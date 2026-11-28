@@ -1,6 +1,6 @@
 # Kiln Cursor CLI and Ordered Fallbacks design refinement state
 
-Started 2026-11-28. Pass 1 in progress on feature/kiln-cursor-cli.
+Started 2026-11-28. Pass 2 paused on feature/kiln-cursor-cli pending live test authority and product review.
 Existing code posture: Preserve (technical design, Existing Code).
 PRD words at start and growth baseline: 2,982. Blob: 8064fe3aa36716cd32cae6c124e4751d776b5198.
 
@@ -11,6 +11,8 @@ The PRD, technical design, assumptions, provider comparison and mockups share th
 ## Passes
 
 Pass 1: 5 new questions, 5 taken, 1 resolved, 4 awaiting provider evidence or a reserved product decision. No deferred, dropped or assumption entries.
+
+Pass 2: no new questions, 5 tracked repeats, no deferred questions. The PRD, design, resolver and release matrix agree on missing-Claude routing. No additional question resolved. The skill pauses after two low-yield passes.
 
 ## Questions
 
@@ -44,6 +46,8 @@ Zero open entries. SETUP-001, USAGE-001 and CONTROL-001 already have stakeholder
 
 Pass 1: checked placement and reconciled the provider comparison and qualification section with the native preset source and routing contract. All 27 criteria retain design coverage. PRD grew from 2,982 to 3,129 words, below the growth-check threshold.
 
+Pass 2: conformance clean. Verified 27 unique criteria, all local Markdown file targets and eight local anchors. No requirements edits this pass.
+
 ## Exploration scripts
 
 None.
@@ -54,8 +58,8 @@ None.
 
 ## Blockers
 
-The design requires separate authorization for personal SDK key use. Managed account entitlement evidence is contract specific.
+Q1–Q2 need a verified test allowance or authorization covering the named-model prompts. The SDK alternative also needs separate personal-key authorization if pursued. Q3 needs Doug’s release scope for managed seats whose payer or base entitlement cannot be proven. Q4 needs his picker review before the mockup changes.
 
 ## Next action
 
-Run pass 2 discovery against the refined documents. Reopen Q1–Q4 as the test route, scope and picker decisions become available.
+Resume from Doug’s qualification decisions. Fold his picker choice into AC-MODEL-01 and the affected prototype states, record the required managed routes, and run the authorized launch, resume and competing-owner tests. Final verification and consolidation follow once the blockers clear.
