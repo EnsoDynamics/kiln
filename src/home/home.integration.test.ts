@@ -15,7 +15,10 @@ import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, type HomeList } from "./home.js";
 import { methodOf, updatePlanFile } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
-import { readJsonLines } from "../state/state-files.js";
+import { newPrdRecord } from "../state/new-record.js";
+import { writePrdRecord, type PrdRecord } from "../state/records.js";
+import { defaultSettings } from "../engine/worktree-setup.js";
+import { prdStateDirectory, stateRoot, readJsonLines } from "../state/state-files.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 
@@ -33,6 +36,15 @@ function repository(name: string) {
   const path = createRepository(sandbox!, name, origin.url);
   git(sandbox!, path, "push", "-qu", "origin", "develop");
   return { path, bare: origin.bare };
+}
+
+function saveRun(checkout: string, folder: string, title: string, configure: (record: PrdRecord) => void) {
+  const directory = `docs/prds/${folder}`;
+  const settings = defaultSettings({ mainCheckoutPath: checkout, repositoryName: "acme-shop", folderName: folder, prdDirectoryFromRoot: directory }, undefined);
+  const record = newPrdRecord({ mainCheckoutPath: checkout, repositoryName: "acme-shop", github: "acme/acme-shop", prdDirectoryFromRoot: directory, featureName: title, settings });
+  record.startedAt = "2026-11-01T10:00:00Z";
+  configure(record);
+  writePrdRecord(prdStateDirectory(stateRoot(sandbox!.env), checkout, "acme-shop", directory), record);
 }
 
 function env(): NodeJS.ProcessEnv {
@@ -97,16 +109,25 @@ async function openedRun(address: string) {
   const headers = { Origin: origin, "X-Kiln-Token": token!, "Content-Type": "application/json" };
   return {
     snapshot: async () => await (await fetch(`${origin}/api/snapshot`, { headers })).json() as Snapshot,
+    status: async () => await (await fetch(`${origin}/api/control/v1/status`, { headers })).json() as { controls: { name: string; available: boolean }[]; status_token: string },
+    startBuild: (controlToken: string) => fetch(`${origin}/api/build/start`, { method: "POST", headers: { ...headers, "X-Kiln-Status": controlToken, "X-Kiln-Command-Id": "home-planned-build" }, body: JSON.stringify({ refinementConfirmed: true }) }),
     start: async (previewId: string | undefined) => await fetch(`${origin}/api/start`, { method: "POST", headers, body: JSON.stringify({ previewId }) }),
   };
 }
 
-async function openFromHome(homeAddress: string, itemId: string, action: string) {
+async function openFromHome(homeAddress: string, itemId: string, action: string, options: { folded?: boolean; details?: string[] } = {}) {
   chrome ??= await launchChrome();
   const page = await chrome.open(homeAddress);
   const selector = `li[data-item=${JSON.stringify(itemId)}] button`;
   const button = `document.querySelector(${JSON.stringify(selector)})`;
   await page.waitFor(`${button}?.textContent.trim() === ${JSON.stringify(action)} && !${button}.disabled`);
+  if (options.folded) {
+    await page.waitFor('document.querySelector("details.folded")');
+    expect(await page.evaluate("document.querySelector('details.folded').open")).toBe(false);
+    await page.click("details.folded summary");
+    expect(await page.evaluate(`${button}.checkVisibility()`)).toBe(true);
+  }
+  for (const detail of options.details ?? []) expect(await page.evaluate(`${button}.closest("li").innerText`)).toContain(detail);
   await page.click(selector);
   await waitFor(async () => (await page.popupUrls()).some(url => url.startsWith("http:"))).catch(async error => {
     throw new Error(`${action} did not open a run for ${itemId}. The Home page reads: ${await page.evaluate("document.body.innerText")}`, { cause: error });
@@ -257,21 +278,90 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   });
 });
 
-it("opens a planned PRD selected on Home at its own start screen (AC-BEGIN-01)", async () => {
+it("opens a folded PRD in its own Kiln after expanding the group (AC-HOME-12)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
-  commitFiles(sandbox, repo, "docs/initiatives/shifts", {
-    "shifts-initiative-prds.md": "# Shifts Initiative PRDs\n| 1 | [Warehouse counts](contracts.md#counts) | none | planned |",
-    "contracts.md": "## Counts\n**PRD directory, when written:** `docs/prds/box-count`",
-  });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-18T12:00:00Z";
+  commitFiles(sandbox, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses" });
   await home(repo, async page => {
-    const planned = (await page.list()).ready.find(item => item.path === "docs/initiatives/shifts/box-count")!;
-    const address = await openFromHome(page.address, planned.id, "Review and start");
-    expect(new URL(address).pathname).toBe("/box-count");
-    const snapshot = await (await openedRun(address)).snapshot();
+    const [saved] = (await page.list()).folded;
+    expect(saved?.title).toBe("Saved addresses");
+    const opened = await openFromHome(page.address, saved!.id, "Open", { folded: true, details: ["PRD written, no technical design yet. Last changed Nov 18."] });
+    expect(new URL(opened).pathname).toBe("/saved-addresses");
+    expect((await (await openedRun(opened)).snapshot()).feature.state).toBe("not_started");
+  });
+});
+
+it("opens an intake record from its source heading, file and kind on Home (AC-HOME-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  const folder = "source-material/wholesale-price-lists";
+  const file = "wholesale-price-lists-requirements-intake.md";
+  commitFiles(sandbox, repo, folder, { [file]: "# Requirements intake: Dealer pricing" });
+  await home(repo, async page => {
+    const [intake] = (await page.list()).ready;
+    expect(intake).toMatchObject({ title: "Dealer pricing", kind: "intake", where: folder + "/" + file });
+    const opened = await openFromHome(page.address, intake!.id, "Review and start", { details: ["Dealer pricing", "Intake record", folder + "/" + file] });
+    const snapshot = await (await openedRun(opened)).snapshot();
     expect(snapshot.feature.state).toBe("not_started");
-    expect(snapshot.requirements?.origin).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/shifts/box-count" });
+    expect(snapshot.requirements?.origin).toMatchObject({ kind: "intake", path: folder });
+  });
+});
+
+it("starts a planned PRD and its first build phase while its built dependency is still outside production (AC-BEGIN-01, AC-HOME-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  const method = join(sandbox.env.CLAUDE_CONFIG_DIR!, "skills/using-the-enso-method");
+  mkdirSync(method, { recursive: true });
+  writeFileSync(join(method, "SKILL.md"), "# Test method");
+  const initiative = "docs/initiatives/shifts";
+  const listFile = "shifts-initiative-prds.md";
+  commitFiles(sandbox, repo, initiative, {
+    [listFile]: "# Shifts Initiative PRDs\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Scanner](../../prds/scanner/scanner-prd.md) | none | built |\n| 2 | [Warehouse counts](contracts.md#counts) | Scanner | planned |\n| 3 | [Rotas](contracts.md#rotas) | None | planned |",
+    "contracts.md": "## Counts\n**PRD directory, when written:** `docs/prds/box-count`\n\n## Rotas\n**PRD directory, when written:** `docs/prds/rotas`",
+  });
+  commitFiles(sandbox, repo, "docs/prds/scanner", { "scanner-prd.md": "# PRD: Scanner", "phase-1-scanner.md": closed("# Phase 1: Scanner") });
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  saveRun(repo, "scanner", "Scanner", record => { record.completedAt = "2026-11-02T10:00:00Z"; });
+  await home(repo, async page => {
+    const dir = "docs/prds/box-count";
+    const { ready } = await page.list();
+    const independent = ready.find(item => item.path === initiative + "/rotas");
+    expect(independent).toMatchObject({ title: "Shifts: Rotas", line: "" });
+    expect(independent).not.toHaveProperty("buildWaitsFor");
+    const planned = ready.find(item => item.path === initiative + "/box-count")!;
+    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, line: "Its build waits for Scanner." });
+    const address = await openFromHome(page.address, planned.id, "Review and start", { details: ["Shifts: Warehouse counts", "Planned PRD", initiative + "/" + listFile, "Its build waits for Scanner."] });
+    expect(new URL(address).pathname).toBe("/box-count");
+    const run = await openedRun(address);
+    const snapshot = await run.snapshot();
+    expect(snapshot.feature.state).toBe("not_started");
+    expect(snapshot.requirements?.origin).toMatchObject({ kind: "planned_prd", path: initiative + "/box-count" });
     expect(snapshot.settings.featureBranch).toBe("feature/box-count");
+    const report = (skill: string) => ({ result: "```kiln-report\n" + JSON.stringify({
+      kilnReport: 1, finished: true, ran: [{ skill, title: skill }], prdDirectory: dir,
+      milestones: [{ name: "requirements_finished", by: "this_session" }], next: { kind: "build", title: "Build", skill: "implement-from-requirements", reaches: [] },
+    }) + "\n```" });
+    writeFileSync(join(sandbox!.root, "home-sessions.json"), JSON.stringify({ sessions: [
+      { actions: [{ write: { path: dir + "/box-count-prd.md", content: PRD } }, { write: { path: dir + "/technical-design.md", content: DESIGN } },
+        { write: { path: dir + "/phase-1-count.md", content: "# Phase 1: Count boxes\n\n## Acceptance criteria covered\nAC-RET-01\n" } }, { commit: "Plan counts" }, report("phase-split"), { exit: 0 }] },
+      { actions: [{ write: { path: dir + "/box-count-stakeholder-review.html", content: "<h1>Count boxes</h1>" } }, { commit: "Review counts" }, report("stakeholder-review-package"), { exit: 0 }] },
+      { actions: [{ result: "Need sample counts." }, { exit: 0 }] },
+    ] }));
+    const startPage = await chrome!.open(address);
+    await startPage.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
+    await startPage.click("main.requirements > button");
+    await waitFor(async () => {
+      const current = await run.snapshot();
+      if (current.feature.state === "needs_you") throw new Error(JSON.stringify(current.needsYou));
+      return current.requirements?.review?.kind === "final";
+    });
+    await startPage.close();
+    await waitFor(async () => (await run.status()).controls.some(control => control.name === "start-build" && control.available));
+    const build = await run.startBuild((await run.status()).status_token);
+    expect(build.status, await build.text()).toBe(200);
+    await waitFor(async () => (await run.snapshot()).needsYou?.phaseId === "1");
+    expect(readJsonLines<{ prompt: string }>(join(sandbox!.root, "home-sessions.json.calls.jsonl")).at(-1)?.prompt).toContain("phase-1-count.md");
   });
 });
 
@@ -286,10 +376,25 @@ it("covers each repository directly inside a folder in one list, naming its repo
     return path;
   };
   const shop = make("acme-shop");
-  make("acme-docs");
+  const docs = make("acme-docs");
+  const admin = make("acme-admin");
+  const ops = make("acme-ops");
+  commitFiles(sandbox, docs, "source-material/feedback", { "notes.md": "Loose feedback only." });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-22T12:00:00Z";
+  commitFiles(sandbox, ops, "docs/prds/restock", { "restock-prd.md": "# PRD: Restock", "phase-1-stock.md": "# Phase 1: Restock\n\n## Acceptance criteria covered\nAC-1" });
+  commitFiles(sandbox, ops, "source-material/stock", { "stock-brief.md": "# Brief: Stock counts" });
+  const nested = createRepository(sandbox, "acme/archive/older", createGithubOrigin(sandbox, "acme", "older").url);
+  commitFiles(sandbox, nested, "source-material/hidden", { "hidden-brief.md": "# Brief: Nested item" });
+  mkdirSync(join(folder, "plain-folder"));
   commitFiles(sandbox, shop, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-01T12:00:00Z";
   // A PRD that changes several repositories is listed once, under the one holding its documents.
   commitFiles(sandbox, shop, "docs/prds/customer-returns", { "customer-returns-prd.md": PRD, "technical-design.md": DESIGN, "phase-1-intake.md": "# Phase 1: Intake\n\n**Repositories:** acme-shop, acme-admin\n\n## Acceptance criteria covered\nAC-1\n" });
+  saveRun(shop, "customer-returns", "Customer returns", record => {
+    const at = "2026-11-01T10:30:00Z";
+    record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [] } };
+    record.repositories.push({ name: "acme-admin", kind: "named", github: "acme/acme-admin", mainCheckoutPath: admin, baseBranch: "develop", worktreePath: join(sandbox!.root, "worktrees/acme-admin") });
+  });
   // A linked worktree inside the folder counts as its main checkout's repository, never as a second one.
   git(sandbox, shop, "worktree", "add", "-q", "-b", "feature/side", join(folder, "acme-shop-side"));
   await home(folder, async (page) => {
@@ -304,9 +409,22 @@ it("covers each repository directly inside a folder in one list, naming its repo
     expect(await runKilnCommand(["new", "docs/prds/x"], { cwd: folder, env: env(), stdout: { write: () => undefined }, stderr: { write: (text: string) => (refused += text) } })).toBe(2);
     expect(refused).toBe("kiln: kiln new takes no arguments.\nUsage: kiln new\nUse kiln new --help for details.\n");
     const list = await page.list();
-    expect(list.scope).toMatchObject({ kind: "folder", name: "acme", repositories: ["acme-docs", "acme-shop"], nothingFound: ["acme-docs"] });
-    expect(list.ready.map(item => [item.repository, item.title])).toEqual([["acme-shop", "Gift card balance lookup"]]);
-    expect(list.underWay.map(item => [item.repository, item.title, item.alsoChanges])).toEqual([["acme-shop", "Customer returns", ["acme-admin"]]]);
+    expect(list.scope).toMatchObject({ kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-ops", "acme-shop"], nothingFound: ["acme-admin", "acme-docs"] });
+    expect(list.ready.map(item => [item.repository, item.title])).toEqual([["acme-ops", "Stock counts"], ["acme-shop", "Gift card balance lookup"]]);
+    expect(list.underWay.map(item => [item.repository, item.title, item.alsoChanges])).toEqual([["acme-shop", "Customer returns", ["acme-admin"]], ["acme-ops", "Restock", []]]);
+    chrome = await launchChrome();
+    const browser = await chrome.open(page.address);
+    const titles = "Array.from(document.querySelectorAll('li[data-item] strong'), el => el.textContent).sort()";
+    await browser.waitFor("document.querySelectorAll('li[data-item]').length === 4");
+    expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup", "Restock", "Stock counts"]);
+    const filter = "nav.filters button";
+    const shopIndex = await browser.evaluate<number>(`Array.from(document.querySelectorAll('${filter}')).findIndex(el => el.textContent.includes('acme-shop'))`);
+    expect(shopIndex).toBeGreaterThan(0);
+    await browser.click(`${filter}:nth-child(${shopIndex + 1})`);
+    expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup"]);
+    await browser.click(`${filter}:first-child`);
+    expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup", "Restock", "Stock counts"]);
+    await browser.close();
   });
   // With nothing found, the screen leads with bringing source material in (AC-HOME-11): the list is empty.
   await home(join(folder, "acme-docs"), async (page) => {
@@ -314,6 +432,27 @@ it("covers each repository directly inside a folder in one list, naming its repo
     expect([list.underWay, list.ready, list.notReady, list.folded].every(items => items.length === 0)).toBe(true);
     expect(list.scope.nothingFound).toEqual(["acme-docs"]);
   }, ["new"]);
+});
+
+it("copies the intake prompt and shows a newly committed brief on the open Home page (AC-HOME-06, AC-HOME-07)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  await home(repo, async homePage => {
+    chrome = await launchChrome();
+    const page = await chrome.open(homePage.address);
+    await page.waitFor("document.querySelector('section.panel pre.prompt')");
+    expect(await page.evaluate("document.querySelector('section.panel .eyebrow').textContent")).toBe("Start here");
+    // Capture the browser clipboard write without replacing the person's clipboard.
+    await page.evaluate("navigator.clipboard.writeText = async text => { window.copiedPrompt = text; }; window.sameDocument = true");
+    await page.click("section.panel button");
+    expect(await page.evaluate("window.copiedPrompt")).toBe("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on.");
+    commitFiles(sandbox!, repo, "source-material/parcel", { "parcel-brief.md": "# Brief: Track a parcel" });
+    const readyTitle = `document.querySelector('section[aria-label="Ready to start"] li strong')?.textContent`;
+    await page.waitFor(readyTitle, 20_000);
+    expect(await page.evaluate(readyTitle)).toBe("Track a parcel");
+    expect(await page.evaluate("window.sameDocument")).toBe(true);
+    await page.close();
+  });
 });
 
 it("shows the reason the plan read it just made failed, never an older method's (AC-PLAN-05)", async () => {

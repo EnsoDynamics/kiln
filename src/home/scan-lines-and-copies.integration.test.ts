@@ -215,3 +215,28 @@ it("names bringing the local shared branch up to date when only origin's copy ho
   git(sandbox, repo, "merge", "-q", "--ff-only", "origin/develop");
   expect((await scanOf(repo, [])).ready.map(item => item.path)).toEqual(["docs/initiatives/teams/leads"]);
 });
+
+it("puts both stopped stakeholder reviews and a stopped phase ahead of other work after their controllers exit (AC-HOME-04)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const works = ["ordinary", "early", "final", "phase"].map(name => {
+    const dir = `docs/prds/${name}`;
+    commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}` });
+    return record(repo, dir, one => {
+      one.startedAt = at;
+      if (name === "early" || name === "final") {
+        one.requirements = requirements({ phase: `${name}_review`, review: { kind: name, readySince: at, file: dir + "/review.html", commit: "c".repeat(40) } });
+      } else if (name === "phase") {
+        one.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [] } };
+      }
+    });
+  });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const { underWay } = await scanOf(repo, works);
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(at));
+  expect(underWay.slice(0, 3).map(item => item.title).sort()).toEqual(["early", "final", "phase"]);
+  for (const item of underWay.slice(0, 3)) expect(item).toMatchObject({ waitsForYou: true, state: "not_running" });
+  expect(underWay.find(item => item.title === "early")?.line).toBe(`Requirements. The early stakeholder review has been ready since ${time}.`);
+  expect(underWay.find(item => item.title === "final")?.line).toBe(`Requirements done. The final stakeholder review has been ready since ${time}.`);
+  expect(underWay.at(-1)?.title).toBe("ordinary");
+});

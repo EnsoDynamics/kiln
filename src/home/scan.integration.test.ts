@@ -399,3 +399,30 @@ it("keeps Home's address when a controller releases its instance lock during the
     await h.cleanup();
   }
 });
+
+it("places planned PRDs by the contract directory and started records regardless of commit subjects (AC-HOME-13)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const initiative = "docs/initiatives/stock";
+  const pairs = [["Count boxes", "boxes"], ["Label pallets", "pallets"], ["Ship crates", "crates"], ["Book space", "space"]];
+  const rows = pairs.map(([name, dir], index) => `| ${index + 1} | [${name}](contracts.md#${dir}) | None | planned |`);
+  const contracts = pairs.map(([, dir]) => `## ${dir}\n\n**PRD directory, when written:** \`docs/prds/${dir}\``);
+  commitFiles(sandbox, repo, initiative, { "stock-initiative-prds.md": ["# Stock Initiative PRDs", ...rows].join("\n"), "contracts.md": contracts.join("\n\n") });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  git(sandbox, repo, "switch", "-qc", "planning");
+  for (const [parent, dir] of [["docs/prds", "boxes"], ["docs/changes", "pallets"]]) {
+    commitFiles(sandbox, repo, parent + "/" + dir, { [dir + "-prd.md"]: "# PRD: " + dir });
+  }
+  git(sandbox, repo, "commit", "--allow-empty", "-qm", "docs(space): complete all phases and ship docs/prds/space");
+  git(sandbox, repo, "switch", "-q", "develop");
+  const works = ["crates", "space"].map(dir => record(repo, initiative + "/" + dir, one => {
+    delete one.prdDirectory;
+    one.origin = { kind: "planned_prd", path: initiative + "/" + dir, title: dir, files: [], commit: "c".repeat(40), committedAt: "2026-11-27T00:00:00Z" };
+    if (dir === "crates") one.startedAt = "2026-11-27T01:00:00Z";
+  }));
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works, probe: async () => ({ state: "not_running" }) });
+  expect(scan.ready.map(item => [item.path, item.title])).toEqual([[initiative + "/space", "Stock: Book space"]]);
+  expect(scan.underWay.map(item => item.path).sort()).toEqual(["docs/changes/pallets", initiative + "/crates", "docs/prds/boxes"]);
+  expect(scan.notReady).toEqual([]);
+  expect(scan.folded).toEqual([]);
+});

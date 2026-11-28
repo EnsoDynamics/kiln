@@ -445,7 +445,8 @@ it.skipIf(process.platform !== "darwin")("replays a recorded live message and th
   const post = await serve();
   expect(await h.engine.start()).toMatchObject({ ok: true });
   try {
-    await waitFor(() => h.engine.feedbackGoesLive());
+    // The controller can open the input pipe before the child records its launch.
+    await waitFor(() => h.engine.feedbackGoesLive() && h.claudeCalls().length > 0);
     const call = h.claudeCalls()[0]!;
     const entry = join(h.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method", "SKILL.md");
     const work = "Count cards\n" + briefFile + " at " + h.engine.record.origin!.commit;

@@ -50,6 +50,10 @@ it("lists what is under way first with each Kiln's state, then what is ready and
   expect(shown).toMatch(/Not ready yet One step from ready to start Email digest docs\/prds\/Email digest\/ A brief not yet committed on develop. Commit it there and it moves up. 1 PRDs/);
   expect(shown).toContain("1 PRDs with requirements but no phase plan Kiln can't tell from the files whether these were built by hand or left unfinished. Newest change first.");
   expect(shown).toContain("Not listed? Bring your source material in");
+  expect(shown).toContain("a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative");
+  expect(shown).toContain("a conversation about what you have and what you meant, so it happens in your own agent session");
+  expect(shown).toContain("When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on.");
+  expect(shown).toContain("How much is enough Several paragraphs on what you want and why, and screens wherever there is something to look at.");
   expect(shown).toContain("Other folders in source-material/, such as a stakeholder's feedback, are not listed.");
   expect(shown).toContain("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on. Copy prompt");
   expect(shown).toContain("Already know the folder? kiln run source-material/<name> opens it directly.");
@@ -60,7 +64,7 @@ it("across a folder of repositories, names each line's repository, filters by re
     scope: { kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-infra", "acme-shop"], nothingFound: ["acme-docs", "acme-infra"] },
     underWay: [item("Supplier contacts", { repository: "acme-admin", state: "working" })],
   }));
-  expect(shown).toContain("Folder acme/ · 4 repositories directly inside it");
+  expect(shown).toContain("Folder acme/ · 4 repositories directly inside it What are we building?");
   expect(shown).toContain("This folder is not a repository, so Kiln looked in each repository inside it.");
   expect(shown).toContain("All repositories 5 acme-admin 1 acme-shop 4 Nothing found in acme-docs or acme-infra");
   expect(shown).toContain("Supplier contacts acme-admin · docs/prds/Supplier contacts/");
@@ -72,9 +76,10 @@ it("with nothing found, leads with bringing source material in and what each kin
   const shown = page(list({ underWay: [], ready: [], notReady: [], folded: [] }));
   expect(shown).toContain("Kiln found no source material and no PRDs in this repository yet. It starts from source material, so that comes first.");
   expect(shown).toContain("Start here Bring your source material in");
-  expect(shown).toContain("A brief What you want and why");
-  expect(shown).toContain("Raw material Meeting transcripts");
-  expect(shown).toContain("Something bigger More than one PRD's worth.");
+  expect(shown).toContain("A brief What you want and why, in your own words, with mockups or a prototype for anything that has a screen.");
+  expect(shown).toContain("Raw material Meeting transcripts, long threads, a folder of documents. The session sorts out what was decided and records it.");
+  expect(shown).toContain("Something bigger More than one PRD's worth. Cutting it into an initiative stays in your own session, and each planned PRD then appears here in its place.");
+  expect(shown).toContain("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on. Copy prompt");
   expect(shown).toContain("Already have a PRD somewhere else? kiln run <PRD folder> opens it at the stage it reached.");
   expect(shown).not.toContain("Under way");
 });
