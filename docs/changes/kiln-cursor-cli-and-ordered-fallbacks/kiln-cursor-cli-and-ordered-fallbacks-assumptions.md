@@ -19,7 +19,59 @@
      when assumptions are validated and moved. NEVER close gaps. -->
 
 **Last Updated**: 2026-11-28
-**Status**: Stakeholder feedback incorporated. No open business assumptions.
+**Status**: Proceeding with one provisional release-scope assumption. Two technical assumptions require provider qualification before implementation.
+
+## Release scope
+
+### BILLING-001. Which managed accounts must work in the first release?
+
+**Assumption**: Release with the managed accounts for which Kiln can establish who pays, what the member’s seat includes and what could cost extra. Show other managed routes as unavailable and explain why. A customer may still use a different qualified route. The existing spending review applies across all three agents.
+
+**If they choose otherwise**: Requiring a particular seat at launch makes proving coverage for that seat a release condition, even if other seats already work.
+
+**Basis**: The spending decision in USAGE-001 covers every provider. The reviewed requirements and contracts identify several distinct seats but name none as indispensable for launch. An administrator’s account can show shared credit while the individual member’s agreement determines whether that credit applies.
+
+**Researched**: 2026-11-28, provider terms, versioned CLI observations and stakeholder rulings in the validated table.
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Require these managed seats or contracts for the first release: _______________
+
+**Confidence**: 80% | **Impact**: 🔴 HIGH
+
+## Technical Assumptions
+
+### MODEL-001. Can Cursor enforce the selected configuration before each request?
+
+**Assumption**: On a qualified CLI version, an isolated profile and admission check can bind the requested named model and every parameter to the effective configuration on launch and same-chat resume. Until that property is demonstrated, a choice that depends on it cannot start work.
+
+**Evidence**: Two Opus 4.8 presets produced different saved contexts and badges while the pre-submit hook reported the same ID. Cursor identifies the post-turn context reading as the server-allocated window.
+
+**Blocked by**: Both test requests were vetoed. Neither produced a server allocation, and there is no current-build paired result for the resumed conversation.
+
+**Would settle it**: Before implementation, compare the guarded choice with the actual allocation after an authorized 300K and 1M turn and a fresh resumed turn for each. Check that a mismatched choice is refused before inference. If the native path fails, qualify another interface for the same contract. Exact selection remains required by SETUP-001.
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — the observed behavior is: _______________
+
+**Confidence**: 30% | **Impact**: 🔴 HIGH
+
+### CONTROL-002. Can one owner account for a named child through hand-back?
+
+**Assumption**: A supported interface can enforce one writer on the retained conversation, establish the effective model of each named child and observe its exit before ownership transfers. Until demonstrated, hold takeover and hand-back.
+
+**Evidence**: Two native terminals reached pre-submit on the same chat. A named child returned its marker, but the tested path exposed only the parent’s Task events.
+
+**Blocked by**: The observations do not establish exclusive admission across independent terminals or the child’s effective configuration and lifetime.
+
+**Would settle it**: Before implementation, challenge the retained chat with an ordinary second terminal during active delegated work. Require the competing submission to be refused, evidence of the child’s effective selection and exit, and a successful same-chat transfer to one new owner. If the interface cannot enforce these boundaries, qualify another interface or apply CONTROL-001 before claiming support.
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — the observed behavior is: _______________
+
+**Confidence**: 25% | **Impact**: 🔴 HIGH
 
 ## Validated Assumptions
 
