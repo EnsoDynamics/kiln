@@ -257,6 +257,24 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   });
 });
 
+it("opens a planned PRD selected on Home at its own start screen (AC-BEGIN-01)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  commitFiles(sandbox, repo, "docs/initiatives/shifts", {
+    "shifts-initiative-prds.md": "# Shifts Initiative PRDs\n| 1 | [Warehouse counts](contracts.md#counts) | none | planned |",
+    "contracts.md": "## Counts\n**PRD directory, when written:** `docs/prds/box-count`",
+  });
+  await home(repo, async page => {
+    const planned = (await page.list()).ready.find(item => item.path === "docs/initiatives/shifts/box-count")!;
+    const address = await openFromHome(page.address, planned.id, "Review and start");
+    expect(new URL(address).pathname).toBe("/box-count");
+    const snapshot = await (await openedRun(address)).snapshot();
+    expect(snapshot.feature.state).toBe("not_started");
+    expect(snapshot.requirements?.origin).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/shifts/box-count" });
+    expect(snapshot.settings.featureBranch).toBe("feature/box-count");
+  });
+});
+
 it("covers each repository directly inside a folder in one list, naming its repository and those with nothing found (AC-HOME-09, AC-HOME-10, AC-HOME-11)", async () => {
   sandbox = createSandbox();
   const folder = join(sandbox.root, "acme");

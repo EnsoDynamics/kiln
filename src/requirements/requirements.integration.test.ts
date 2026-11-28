@@ -7,7 +7,7 @@ import { ASSUMPTIONS, PHASES, PRD, DESIGN } from "../test-support/fixture-docume
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
-import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { inspectSource } from "./source.js";
@@ -19,31 +19,38 @@ afterEach(async () => { await h?.cleanup(); });
 
 it("holds at both reviews and refuses a build without phase documents, including after reopening", async () => {
   const folder = "count-boxes";
-  const dir = "docs/prds/" + folder;
-  const draft = dir + "/" + folder + "-prd.md";
-  const review = dir + "/" + folder + "-stakeholder-review.html";
-  const report = (skill: string, next: string, milestones: string[]) => ({
+  const initialDir = "docs/prds/box-totals";
+  const dir = "docs/prds/inventory-count";
+  const draft = dir + "/inventory-count-prd.md";
+  const review = dir + "/inventory-count-stakeholder-review.html";
+  const report = (skill: string, next: string, milestones: string[], prdDirectory = dir) => ({
     result: "```kiln-report\n" + JSON.stringify({
       kilnReport: 1, ran: [{ skill, title: skill }], finished: true,
       next: { kind: next === "build" ? "build" : "requirements", skill: next, title: next, reaches: ["design_ready"] },
-      milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir,
+      milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory,
     }) + "\n```",
   });
   const openedReviews: ("early" | "final" | undefined)[] = [];
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, engineOptions: {
     openStakeholderReview: async () => { openedReviews.push(h.engine.reviewStop); },
   }, sessions: [
-    { actions: [{ write: { path: draft, content: PRD } }, { commit: "draft" }, report("refine", "design", ["prd_refined"]), { exit: 0 }] },
-    { actions: [{ write: { path: review, content: "<h1>Count boxes</h1>" } }, { commit: "review" }, report("review", "design", []), { exit: 0 }] },
-    { actions: [{ write: { path: dir + "/" + folder + "-assumptions.md", content: ASSUMPTIONS } }, { write: { path: dir + "/technical-design.md", content: DESIGN } }, { write: { path: draft, content: PRD + "\nUpdated after the early review.\n" } }, { commit: "design" }, report("design", "build", ["design_ready"]), { exit: 0 }] },
+    { actions: [{ write: { path: initialDir + "/box-totals-prd.md", content: PRD } }, { commit: "draft" }, report("refine", "design", ["prd_refined"], initialDir), { exit: 0 }] },
+    { actions: [{ write: { path: initialDir + "/box-totals-stakeholder-review.html", content: "<h1>Count boxes</h1>" } }, { commit: "review" }, report("review", "design", [], initialDir), { exit: 0 }] },
+    { actions: [{ waitForFile: dir + "/technical-design.md" }, { write: { path: dir + "/inventory-count-assumptions.md", content: ASSUMPTIONS } }, { write: { path: draft, content: PRD + "\nUpdated after the early review.\n" } }, { commit: "design" }, report("design", "build", ["design_ready"]), { exit: 0 }] },
     { actions: [{ write: { path: review, content: "<h1>Count boxes</h1><p>Revised final review</p>" } }, { commit: "refresh" }, report("review", "build", []), { exit: 0 }] },
-    landingSession(),
+    landingSession(), pullRequestSession(218),
   ] });
   const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
   git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
   h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  // The source commit exists on the local shared branch only.
+  git(h.sandbox, hosted.bare, "update-ref", "refs/heads/develop", "develop~1");
+  git(h.sandbox, h.repository, "fetch", "-q", "origin");
+  const localTip = git(h.sandbox, h.repository, "rev-parse", "develop").trim();
+  expect(git(h.sandbox, hosted.bare, "rev-parse", "develop").trim()).not.toBe(localTip);
   const engine = h.engine;
+  const originalWorktree = engine.worktreePath;
   expect(engine.record.prdDirectory).toBeUndefined();
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "Start the build is available only at the final review." });
   expect(h.claudeCalls()).toHaveLength(0);
@@ -52,7 +59,7 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(buildSnapshot(engine).requirements?.review?.kind, JSON.stringify({ facts: engine.record.phases, events: h.events, session: engine.latestSession(Object.keys(engine.record.phases)[0]!)?.runs.at(-1) })).toBe("early");
   expect(engine.record.preflight?.due).toBeUndefined();
   const earlyToken = engine.controlView().token;
-  expect(engine.record.prdDirectory).toBe(dir);
+  expect(engine.record.prdDirectory).toBe(initialDir);
   expect(h.claudeCalls()).toHaveLength(2);
   expect(openedReviews).toEqual(["early"]);
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "Start the build is available only at the final review." });
@@ -71,12 +78,21 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ reason: "Start the build is available only at the final review." });
     writeJsonAtomically(instance, { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(earlyServer.address) });
-    expect(await runKilnCommand(["start-build", dir, "--only-if-status-matches", earlyToken, "--command-id", "cli-early-start"], context)).not.toBe(0);
+    expect(await runKilnCommand(["start-build", initialDir, "--only-if-status-matches", earlyToken, "--command-id", "cli-early-start"], context)).not.toBe(0);
     expect(log).toMatch(/final review/i);
     expect(h.claudeCalls()).toHaveLength(2);
   } finally { rmSync(instance, { force: true }); await earlyServer.close(); }
   expect(await engine.resume()).toMatchObject({ ok: true });
+  await waitFor(() => h.claudeCalls().length === 3);
+  // The method renames the draft in one commit, then revises the design after the move.
+  git(h.sandbox, originalWorktree, "mv", initialDir, dir);
+  git(h.sandbox, originalWorktree, "mv", dir + "/box-totals-stakeholder-review.html", review);
+  git(h.sandbox, originalWorktree, "mv", dir + "/box-totals-prd.md", draft);
+  git(h.sandbox, originalWorktree, "commit", "-qm", "rename the draft");
+  writeFileSync(join(originalWorktree, dir, "technical-design.md"), DESIGN);
   await engine.settled();
+  expect(engine.record.prdDirectory).toBe(dir);
+  expect(buildSnapshot(engine).feature.prdFolder).toBe(dir + "/");
   expect(buildSnapshot(engine).requirements?.build).toMatchObject({ noPhasePlan: true });
   expect(h.claudeCalls()).toHaveLength(4);
   expect(openedReviews).toEqual(["early", "final"]);
@@ -91,6 +107,18 @@ it("holds at both reviews and refuses a build without phase documents, including
   let address = "", exit: number | undefined;
   const env = { ...h.env, PATH: join(h.sandbox.root, "bin") + delimiter + (h.env.PATH ?? ""), KILN_PORT_RANGE: await reservePortRange() };
   const liveContext = { ...context, env, signals };
+  const sourceSignals = new EventEmitter();
+  let sourceAddress = "", sourceExit: number | undefined;
+  const fromSource = runKilnCommand(["run", "source-material/" + folder], { ...liveContext, signals: sourceSignals,
+    openBrowser: async url => { sourceAddress = url; return { kind: "opened" }; },
+  }).then(code => sourceExit = code);
+  try {
+    await waitFor(() => !!sourceAddress || sourceExit !== undefined);
+    expect(sourceAddress, log).toMatch(/\/count-boxes\/?$/);
+    log = "";
+    expect(await runKilnCommand(["status", dir, "--json"], liveContext)).toBe(0);
+    expect(JSON.parse(log)).toMatchObject({ state: "final_review", execution_id: engine.record.executionId });
+  } finally { if (sourceExit === undefined) sourceSignals.emit("SIGINT"); await fromSource; }
   const controller = runKilnCommand(["run", dir], { ...liveContext, openBrowser: async url => { address = url; return { kind: "opened" }; } }).then(code => exit = code);
   try {
     await waitFor(() => !!address || exit !== undefined);
@@ -177,6 +205,10 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(reopened.record.planReconciliation?.baselineId, JSON.stringify({ phases: reopened.record.phases, reconcile: reopened.record.planReconciliation, preflight: reopened.record.preflight })).toBeTruthy();
     expect(h.claudeCalls()[4]?.prompt).toContain(phase);
     expect(reopened.record.settings.featureBranch).toBe(featureBranch);
+    expect(reopened.worktreePath).toBe(originalWorktree);
+    expect(h.claudeCalls().map(call => call.cwd)).toEqual(Array(6).fill(originalWorktree));
+    expect(git(h.sandbox, hosted.bare, "merge-base", featureBranch, localTip).trim()).toBe(localTip);
+    expect(reopened.record.pullRequests).toEqual([expect.objectContaining({ number: 218, head: featureBranch, base: "develop" })]);
     const commits = git(h.sandbox, hosted.bare, "log", "--format=%s", requirementsTip + ".." + featureBranch);
     expect(commits.split("\n")).toContain("feat: the phase");
     expect(git(h.sandbox, hosted.bare, "show", featureBranch + ":src/change.txt")).toBe("work\n");

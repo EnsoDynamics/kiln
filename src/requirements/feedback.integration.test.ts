@@ -118,6 +118,12 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(calls).toHaveLength(4);
   expect(calls[2]!.prompt).toContain("Message m-1:\nStaff need to look up a count too.");
   expect(calls[2]!.prompt).toContain("every requirements document");
+  for (const field of [
+    "fenced kiln-report block containing JSON", "kilnReport (1)", "skill and title of each method skill",
+    "finished (true when every message is dealt with and committed)", "next (kind, skill, title, reaches",
+    "milestones (an array of objects with name and by)", "prdDirectory (the repository-relative PRD path)",
+    "id and outcome worked_in, or not_worked_in", "changes (short statements of what your changes did to the requirements)",
+  ]) expect(calls[2]!.prompt).toContain(field);
   const refineSha = h.engine.record.requirements!.stages[1]!.pushedSha!;
   expect(feedback()[0]).toMatchObject({ state: "applied", readAt: expect.any(String), appliedCommit: h.engine.record.requirements!.stages[2]!.pushedSha });
   // AC-TALK-04: the plan shows the commit that applied it, on the row it followed.

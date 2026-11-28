@@ -70,8 +70,10 @@ function hosted() {
 
 it("reads the plan once, shows every stage with its model before Start and while running, and follows a method updated mid-run", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
+  const updated: Stage[] = [...UPDATED];
+  updated[1] = ["autonomous-prd-refinement", "Check the draft against the brief", ["prd_refined"]];
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder,
-    planSessions: [planSession(TODAY), planSession(UPDATED)],
+    planSessions: [planSession(TODAY), planSession(updated, { touch: join(signals, "rereading"), waitForFile: join(signals, "release-read") })],
     sessions: [
       // 1. The draft. While it runs the method is updated; the stage finishes on the copy it started with.
       { actions: [{ text: "Drafting the PRD." }, { touch: join(signals, "drafting") }, { waitForFile: join(signals, "updated") }, { write: { path: prd, content: PRD } }, { commit: "draft" }, report(["prd-writing-standards"], "autonomous-prd-refinement", []), { exit: 0 }] },
@@ -94,6 +96,10 @@ it("reads the plan once, shows every stage with its model before Start and while
   hosted();
   expect(h.planReadCalls()).toHaveLength(1);
   expect(h.planReadCalls()[0]!.prompt).toContain(methodSkill().replace("SKILL.md", ""));
+  expect(h.planReadCalls()[0]!.prompt).toContain("Leave out every step that comes before the PRD is written");
+  const skillNames = () => view().rows.filter(row => row.key !== "build").map(row => row.skill);
+  expect(skillNames()).toEqual(["prd-writing-standards", "autonomous-prd-refinement", "stakeholder-review-package",
+    "technical-design-writing-standards", "review-technical-design", "autonomous-design-refinement", "phase-split", "stakeholder-review-package"]);
   const plan = view().plan;
   expect(plan).toMatchObject({ status: "read", agent: "Claude Code", canReadAgain: true });
   expect(plan.methodUpdatedAt).toBe(h.engine.planMethod!.updatedAt);
@@ -148,12 +154,21 @@ it("reads the plan once, shows every stage with its model before Start and while
 
   // AC-PLAN-07: the method changes while the draft runs. The PRD keeps showing its plan until the session ends.
   writeFileSync(methodSkill(), readFileSync(methodSkill(), "utf8") + "\nUpdated.\n");
-  await h.engine.refreshRequirementsPlan({ wait: true });
+  await h.engine.refreshRequirementsPlan();
+  await waitFor(() => existsSync(join(signals, "rereading")));
   expect(h.planReadCalls()).toHaveLength(2);
   expect(rows().map(row => row.key)).toEqual(["prd-writing-standards#1", "autonomous-prd-refinement#1", "kiln:early", "technical-design-writing-standards#1", "review-technical-design#1", "autonomous-design-refinement#1", "phase-split#1", "kiln:final", "build"]);
   expect(view().notice).toBeUndefined();
   writeFileSync(join(signals, "updated"), "");
+  await waitFor(() => !!h.engine.record.requirements!.stages[0]?.pushedSha);
+  expect(h.claudeCalls()).toHaveLength(1);
+  writeFileSync(join(signals, "release-read"), "");
   await h.engine.settled();
+  expect(h.engine.record.requirements!.stages[1]!.expected?.title).toBe("Check the draft against the brief");
+  const reread = view().plan.readAt!;
+  expect(Date.parse(h.engine.record.requirements!.stages[1]!.startedAt)).toBeGreaterThanOrEqual(Date.parse(reread));
+  expect(skillNames()).toEqual(["prd-writing-standards", "autonomous-prd-refinement", "stakeholder-review-package",
+    "technical-design-writing-standards", "design-review-and-refinement", "phase-split", "stakeholder-review-package"]);
   expect(h.engine.reviewStop).toBe("early");
   const after = view();
   expect(after.notice?.changes).toEqual(["No longer in the plan: Design review, Refine the design.", "New in the plan: Review and refine the design.", "The plan has 5 stages where it had 6."]);
@@ -194,6 +209,42 @@ it("reads the plan once, shows every stage with its model before Start and while
   const launched = (id: string) => view().rows.find(row => row.activityId === id)!;
   expect(launched("launched-replacement")).toMatchObject({ key: "design-review-and-refinement#1", savedChoiceUnmatched: { skill: "review-technical-design" }, model: { from: "model_defaults", change: { available: true } } });
   expect(launched("launched-review")).toMatchObject({ key: "kiln:final", title: "Final stakeholder review", skill: "stakeholder-review-package" });
+});
+
+it("keeps the running draft on its original plan when the new method read finishes first (AC-PLAN-07)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-plan-"));
+  h = await createHarness({ folder, sourceBrief: "# Count boxes", planSessions: [planSession(TODAY), planSession(UPDATED)],
+    sessions: [
+      { actions: [{ touch: join(signals, "drafting") }, { waitForFile: join(signals, "finish") },
+        { write: { path: prd, content: PRD } }, { commit: "draft on the original plan" },
+        report(["prd-writing-standards"], "autonomous-prd-refinement", []), { exit: 0 }] },
+      { actions: [{ result: "Waiting for a correction." }, { exit: 0 }] },
+    ] });
+  hosted();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read");
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(join(signals, "drafting")));
+  const before = view();
+  const first = h.claudeCalls()[0]!;
+  expect(first.prompt).toContain(methodSkill());
+  const newFolder = join(h.sandbox.root, ".claude", "skills", "using-the-enso-method");
+  mkdirSync(newFolder, { recursive: true });
+  const newSkill = join(newFolder, "SKILL.md");
+  writeFileSync(newSkill, "# Updated method for this project\n");
+  try {
+    await h.engine.refreshRequirementsPlan({ wait: true });
+    expect(h.planReadCalls()).toHaveLength(2);
+    expect(h.planReadCalls()[1]!.prompt).toContain(newSkill);
+    expect(view().rows.map(row => row.key)).toEqual(before.rows.map(row => row.key));
+    expect(view().notice).toBeUndefined();
+    expect(h.claudeCalls()).toEqual([first]);
+  } finally { writeFileSync(join(signals, "finish"), ""); }
+  await h.engine.settled();
+  expect(h.claudeCalls()).toHaveLength(2);
+  expect(h.claudeCalls()[1]!.prompt).toContain(newSkill);
+  expect(view().rows.find(row => row.key === "prd-writing-standards#1")).toMatchObject({ state: "done" });
+  expect(view().notice?.changes).toContain("New in the plan: Review and refine the design.");
 });
 
 it("shows when the installed method was updated without exposing its version (AC-PLAN-03)", async () => {

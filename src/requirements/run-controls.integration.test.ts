@@ -281,6 +281,7 @@ it("gives a stage's Needs you its own prompt, and a stage whose conversation can
   expect(stop.resumeCommand).toContain(h.engine.worktreePath);
   const prompt = stop.freshSessionPrompt!;
   expect(prompt).toContain("run exactly its next requirements stage");
+  expect(prompt).toContain("If the next step precedes PRD drafting, is the build, or the work already stands at one of these holds, run nothing and report where it stands.");
   expect(prompt).toContain("Feature branch:");
   expect(prompt).not.toContain("implement-from-requirements");
   expect(prompt).not.toContain("Closed");

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { launchChrome } from "../test-support/headless-chrome.js";
@@ -35,7 +35,7 @@ it("selects committed intake and planned rows and explains missing, dirty and co
   expect(await inspect(initiative)).toMatchObject({ problem: expect.stringContaining("box-count") });
   expect(await inspect(initiative + "/box-count")).toMatchObject({ origin: { kind: "planned_prd", files: [initiative + "/" + list, initiative + "/contracts.md"] } });
   writeFileSync(join(repo, initiative, list), row + "\n| 2 | new-prd | none | planned |\n");
-  expect(await inspect(initiative + "/new-prd")).toMatchObject({ problem: expect.stringContaining(list) });
+  expect(await inspect(initiative + "/new-prd")).toMatchObject({ problem: `Commit the changes under ${initiative} on develop:\n M ${initiative}/${list}` });
   commitFiles(sandbox, repo, "docs/prds/boxes", { "boxes-prd.md": "# Boxes" });
   expect(await inspect(source)).toMatchObject({ problem: expect.stringContaining("docs/prds/boxes was written") });
 });
@@ -190,4 +190,91 @@ it("names the intake record's one step left in kiln run, wherever the record is 
   expect(calls.code).toBe(1);
   expect(calls.output).toContain("source-material/calls/calls-requirements-intake.md isn't committed on develop. Commit it on develop.");
   expect(calls.output).not.toContain("has no intake record yet");
+});
+
+it.each([
+  { kind: "intake", folder: "source-material/incoming", args: ["source-material/incoming"], name: "incoming" },
+  { kind: "planned_prd", folder: "docs/initiatives/shifts", args: ["docs/initiatives/shifts", "--prd", "box-count"], name: "box-count" },
+])("opens the $kind in the browser before Start and cuts its named branch", async ({ kind, folder, args, name }) => {
+  const repo = repository();
+  if (kind === "intake") {
+    commitFiles(sandbox, repo, folder, { "incoming-requirements-intake.md": "# Requirements intake: Incoming stock" });
+  } else {
+    commitFiles(sandbox, repo, folder, {
+      "shifts-initiative-prds.md": "# Shifts Initiative PRDs\n| 1 | [Warehouse counts](contracts.md#counts) | none | planned |",
+      "contracts.md": "## Counts\n**PRD directory, when written:** `docs/prds/box-count`",
+    });
+  }
+  const bin = join(sandbox.root, "bin");
+  installStandIns(bin);
+  const method = join(sandbox.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method");
+  mkdirSync(method, { recursive: true });
+  writeFileSync(join(method, "SKILL.md"), "# Test method");
+  const scenario = join(sandbox.root, "source-start.json");
+  writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ result: "Waiting for a correction." }, { exit: 0 }] }] }));
+  const env = { ...sandbox.env, PATH: [bin, sandbox.env.PATH ?? ""].join(delimiter), KILN_STANDIN_SCENARIO: scenario, KILN_PORT_RANGE: await reservePortRange() };
+  const signals = new EventEmitter();
+  let address = "", output = "", exit: number | undefined;
+  const command = runKilnCommand(["run", ...args], { cwd: repo, env, signals,
+    stdout: { write: s => output += s }, stderr: { write: s => output += s },
+    openBrowser: async url => { address = url; return { kind: "opened" }; },
+  }).then(code => exit = code);
+  try {
+    await waitFor(() => !!address || exit !== undefined);
+    expect(address, output).toMatch(new RegExp("/" + name + "/?$"));
+    const chrome = await launchChrome();
+    try {
+      const page = await chrome.open(address);
+      await page.waitFor('document.body.innerText.includes("What Kiln found")');
+      expect(await page.evaluate<string>("document.body.innerText")).toContain(kind === "intake" ? "incoming-requirements-intake.md" : "shifts-initiative-prds.md");
+      expect(await page.evaluate<string>('[...document.querySelectorAll("label")].find(el => el.textContent.includes("Feature branch"))?.querySelector("input")?.value')).toBe("feature/" + name);
+      await page.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
+      await page.click("main.requirements > button");
+      await waitFor(() => !!git(sandbox, repo, "branch", "--list", "feature/" + name));
+      expect(git(sandbox, repo, "rev-parse", "feature/" + name)).toBe(git(sandbox, repo, "rev-parse", "develop"));
+      await page.waitFor('document.body.innerText.includes("Needs you")');
+    } finally { await chrome.close(); }
+  } finally { if (exit === undefined) signals.emit("SIGINT"); await command; }
+});
+
+it("refuses missing, uncommitted and consumed material before opening a browser (AC-BEGIN-02, AC-BEGIN-03)", async () => {
+  const repo = repository();
+  const folder = "source-material/boxes";
+  const brief = folder + "/boxes-brief.md";
+  const initiative = "docs/initiatives/shifts";
+  const list = initiative + "/shifts-initiative-prds.md";
+  mkdirSync(join(repo, folder), { recursive: true });
+  mkdirSync(join(repo, initiative), { recursive: true });
+  writeFileSync(join(repo, folder, "notes.md"), "Loose notes");
+  writeFileSync(join(repo, list), "# Shifts Initiative PRDs\n| 1 | Boxes | none | planned |");
+  const bin = join(sandbox.root, "bin");
+  installStandIns(bin);
+  const env = { ...sandbox.env, PATH: bin + delimiter + sandbox.env.PATH, KILN_PORT_RANGE: await reservePortRange() };
+  const refuse = async (args: string[], reason: string) => {
+    let output = "", opened = false, exit: number | undefined;
+    const signals = new EventEmitter();
+    const command = runKilnCommand(["run", ...args], { cwd: repo, env, signals,
+      stdout: { write: s => output += s }, stderr: { write: s => output += s },
+      openBrowser: async () => { opened = true; return { kind: "opened" }; },
+    }).then(code => exit = code);
+    try {
+      await waitFor(() => opened || exit !== undefined);
+      expect(opened).toBe(false);
+      expect(exit).toBe(1);
+      expect(output).toContain(reason);
+    } finally { if (exit === undefined) signals.emit("SIGINT"); await command; }
+  };
+  await refuse([folder], `Commit ${brief} or ${folder}/boxes-requirements-intake.md on develop.`);
+  writeFileSync(join(repo, brief), "# Brief: Boxes");
+  await refuse([folder], `${brief} isn't committed on develop. Commit it on develop.`);
+  await refuse([initiative, "--prd", "boxes"], `${list} isn't committed on develop. Commit it on develop.`);
+  commitFiles(sandbox, repo, folder, { "boxes-brief.md": "# Brief: Boxes" });
+  for (const [path, filename] of [["docs/initiatives/boxes", "boxes-initiative-prds.md"], ["docs/changes/boxes", "boxes-prd.md"]] as const) {
+    git(sandbox, repo, "switch", "-qc", "written-" + filename);
+    commitFiles(sandbox, repo, path, { [filename]: "# Boxes" });
+    git(sandbox, repo, "switch", "-q", "develop");
+    await refuse([folder], `${path} was written from ${folder}.`);
+    git(sandbox, repo, "branch", "-D", "written-" + filename);
+  }
+  expect(enumerateWork(sandbox.env).work).toEqual([]);
 });

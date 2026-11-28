@@ -6,9 +6,10 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { launchChrome } from "../test-support/headless-chrome.js";
 import { runKilnCommand } from "../kiln-command.js";
 import type { Snapshot } from "../engine/snapshot.js";
-import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
@@ -49,7 +50,7 @@ function installMethod(harness: Harness): void {
 }
 
 /** `kiln run <args>` until `until` holds for its output, then `whileRunning` against its page, then Ctrl+C. */
-async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: { snapshot(): Promise<Snapshot>; post(path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> }) => Promise<void>) {
+async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: { address: string; snapshot(): Promise<Snapshot>; post(path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> }) => Promise<void>) {
   let out = "";
   let address = "";
   const opened: string[] = [];
@@ -74,6 +75,7 @@ async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: {
       const stream = new AbortController();
       void fetch(`${origin}/api/events?token=${token}`, { signal: stream.signal }).then(response => response.body?.cancel()).catch(() => undefined);
       try { await whileRunning({
+        address,
         snapshot: async () => (await (await fetch(`${origin}/api/snapshot`, { headers: { "X-Kiln-Token": token } })).json()) as Snapshot,
         post: async (path, body = {}) => {
           const response = await fetch(`${origin}${path}`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -86,6 +88,16 @@ async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: {
     code = await done;
   }
   return { code, out, address, opened };
+}
+
+async function checkSelectedBranch(address: string, selector: string, branch: string) {
+  const chrome = await launchChrome();
+  try {
+    const screen = await chrome.open(address);
+    await screen.waitFor('document.body.innerText.includes("Start from")');
+    expect(await screen.evaluate<string>('document.querySelector("input[type=radio]:checked")?.parentElement?.textContent')).toContain("A branch that already exists");
+    expect(await screen.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.value`)).toBe(branch);
+  } finally { await chrome.close(); }
 }
 
 it("opens the early review for a PRD already refined by hand before any more work (AC-PLAN-08)", async () => {
@@ -255,6 +267,58 @@ it("shows where a PRD started by hand stands, selects the unmerged branch holdin
   expect(git(h.sandbox, calls[0]!.cwd, "log", "--format=%s", "-3").trim().split("\n")).toEqual(["review", "refine the PRD", "amend the PRD"]);
 });
 
+it("lands the first build phase on the branch that holds the hand-written PRD (AC-BEGIN-08)", async () => {
+  const branch = "prd/customer-returns";
+  const phase = "phase-1-return-intake.md";
+  const harness = await createHarness({ files: { "customer-returns-prd.md": PRD }, sessions: [
+    { actions: [{ write: { path: dir + "/" + phase, content: PHASES[phase]! } }, { commit: "plan return intake" },
+      report("phase-split", "build", ["requirements_finished"]), { exit: 0 }] },
+    { actions: [{ write: { path: dir + "/customer-returns-stakeholder-review.html", content: "<h1>Final review</h1>" } },
+      { commit: "final review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
+    landingSession(),
+  ] });
+  h = harness;
+  installMethod(harness);
+  const bare = hostOnGithub(harness);
+  const repo = harness.repository, box = harness.sandbox;
+  git(box, repo, "switch", "-qc", branch);
+  commitFiles(box, repo, dir, { "technical-design.md": DESIGN });
+  git(box, repo, "branch", "feature/alternate", "develop");
+  git(box, repo, "push", "-q", "origin", "feature/alternate");
+  const handCommit = git(box, repo, "rev-parse", "HEAD").trim();
+  git(box, repo, "push", "-qu", "origin", branch);
+  git(box, repo, "switch", "-q", "develop");
+  const run = await kilnRun(harness, [dir], async page => {
+    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
+    const before = await page.snapshot();
+    await checkSelectedBranch(page.address, "main.requirements label select", branch);
+    expect(before.settings.featureBranch).toBe(branch);
+    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
+    const start = await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    await waitFor(async () => (await page.snapshot()).feature.state === "final_review");
+    const reviewTip = git(box, bare, "rev-parse", branch).trim();
+    expect(git(box, bare, "log", "--format=%s", handCommit + ".." + reviewTip).trim().split("\n")).toEqual(["final review", "plan return intake"]);
+    let output = "", token = "";
+    const context = { cwd: repo, env: kilnEnv(harness), stdout: { write: (s: string) => output += s }, stderr: { write: (s: string) => output += s } };
+    await waitFor(async () => {
+      output = "";
+      expect(await runKilnCommand(["status", dir, "--json"], context)).toBe(0);
+      const status = JSON.parse(output) as { status_token: string; controls: { name: string; available: boolean }[] };
+      token = status.status_token;
+      return status.controls.some(control => control.name === "start-build" && control.available);
+    });
+    output = "";
+    const code = await runKilnCommand(["start-build", dir, "--only-if-status-matches", token, "--command-id", "build-on-original-branch", "--refinement-confirmed"], context);
+    expect(code, output).toBe(0);
+    await waitFor(() => git(box, bare, "rev-parse", branch).trim() !== reviewTip);
+    expect(git(box, bare, "log", "-1", "--format=%s", branch).trim()).toBe("feat: the phase");
+    expect(git(box, bare, "rev-parse", branch + "^").trim()).toBe(reviewTip);
+    expect(git(box, bare, "merge-base", branch, handCommit).trim()).toBe(handCommit);
+  });
+  expect(run.code).toBe(130);
+});
+
 it.each([
   ["design-refinement-state", "the design refinement part-way through"],
   ["pending-feedback-changes", "stakeholder feedback part-way through being applied"],
@@ -359,6 +423,8 @@ it("names the missing design for a phase plan on its branch, as for a checkout (
 it("selects the unmerged branch that holds a PRD whose phase documents are in the checkout (AC-BEGIN-08)", async () => {
   h = await createHarness({ sessions: [] });
   hostOnGithub(h);
+  git(h.sandbox, h.repository, "branch", "feature/alternate", "develop");
+  git(h.sandbox, h.repository, "push", "-q", "origin", "feature/alternate");
   git(h.sandbox, h.repository, "switch", "-q", "-c", "prd/customer-returns");
   writeFileSync(join(h.repository, prdFile), PRD + "\nAmended on its branch.\n");
   git(h.sandbox, h.repository, "commit", "-qam", "amend the PRD");
@@ -368,6 +434,7 @@ it("selects the unmerged branch that holds a PRD whose phase documents are in th
     await waitFor(async () => (await page.snapshot()).documents?.start !== undefined, 20_000);
     const snapshot = await page.snapshot();
     expect(snapshot.requirements).toBeUndefined();
+    await checkSelectedBranch(page.address, "#branch", "prd/customer-returns");
     expect(snapshot.documents?.start).toMatchObject({ from: "existing" });
     expect(snapshot.settings.featureBranch).toBe("prd/customer-returns");
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok", 20_000);
