@@ -19,57 +19,12 @@
      when assumptions are validated and moved. NEVER close gaps. -->
 
 **Last Updated**: 2026-11-28
-**Status**: Draft for product review
+**Status**: Stakeholder feedback incorporated. No open business assumptions.
 
-These are the three product choices the draft takes forward. A correction can name the ID and the behavior to use instead.
+## Validated Assumptions
 
-## First run
-
-### SETUP-001. What should a new Cursor-only installation select?
-
-**Assumption**: Start in single-model mode with Cursor Auto when the signed-in account offers it. If Auto is absent, show the account’s model picker and wait for a selection. Existing Kiln users keep their saved choices.
-
-**Why**: Kiln already lets a Codex-only installation start without configuring every tier. Cursor lists Auto alongside named models. This gives a new user a working setup before they have chosen a model preference.
-
-**If they choose otherwise**: Require an explicit model selection on every new Cursor-only installation, even when Auto is available.
-
-**Confirm or Correct**:
-
-- [ ] Correct as stated
-- [ ] Wrong — correct answer: _______________
-
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
-
-## Usage limits
-
-### USAGE-001. Which Cursor Pro meter should drive the switch?
-
-**Assumption**: Use the account’s overall **Included** percentage for every Cursor model on the observed Pro plan. For example, at a threshold of 95%, an Included reading of 95% makes Cursor eligible to be bypassed even if the user has enabled on-demand spending.
-
-**Why**: Cursor’s Pro screen labels Included as the overall allowance and shows Auto, API and on-demand spending separately. The prototype applies one account threshold. The product choice is whether a person who selects a specific model expects its individual allowance to govern instead.
-
-**If they choose otherwise**: Use a model-specific allowance on plans where Cursor identifies one, and tell the user which meter determined the choice.
-
-**Confirm or Correct**:
-
-- [ ] Correct as stated
-- [ ] Wrong — correct answer: _______________
-
-**Confidence**: 85% | **Impact**: 🔴 HIGH
-
-## Controlling a running phase
-
-### CONTROL-001. Which live controls are needed for the first release?
-
-**Assumption**: The first release is useful with pause after the activity, resume, and terminal recovery. Mid-turn messaging and **Pause now** may ship individually if their guarantees are demonstrated. Otherwise the screen explains which controls are available for the current Cursor session.
-
-**Why**: These are the controls in the approved mockup. The remaining product choice is whether either mid-turn control is essential enough to hold the release. A successful cancel command alone does not establish that work reached a safe checkpoint.
-
-**If they choose otherwise**: Make the named mid-turn control a release requirement and show its additional UI states for review.
-
-**Confirm or Correct**:
-
-- [ ] Correct as stated
-- [ ] Wrong — correct answer: _______________
-
-**Confidence**: 90% | **Impact**: 🟡 MEDIUM
+| ID | Decision | Validated | Where it applies |
+|---|---|---|---|
+| SETUP-001 | Require explicit named-model selection on every installation. Exclude automatic routing. | 2026-11-28 | AC-MODEL-01 to AC-MODEL-04. Stakeholder: “We should never ever use auto mode.” |
+| USAGE-001 | Use the selected model’s applicable allowance for routing. Review spending up front for Claude Code, Codex and Cursor CLI. When Kiln cannot enforce a subscription limit, a user can acknowledge the account-managed risk after seeing setup instructions. Known paid use requires separate permission. | 2026-11-28 | AC-USAGE-01, AC-SPEND-01 to AC-SPEND-04 and AC-RUN-07. Doug: “it should make sure that the user has checked off some sort of warning up front on that” and “This should be the case, really, with all three.” |
+| CONTROL-001 | Full existing control coverage is a release requirement. A demonstrated Cursor limitation comes back for a product decision. | 2026-11-28 | AC-RUN-03 and AC-RUN-05 to AC-RUN-07. Stakeholder: “it has to have full support of all the existing functionality.” |
