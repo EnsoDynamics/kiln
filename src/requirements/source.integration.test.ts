@@ -222,6 +222,15 @@ it.each([
   try {
     await waitFor(() => !!address || exit !== undefined);
     expect(address, output).toMatch(new RegExp("/" + name + "/?$"));
+    const startPath = kind === "intake" ? folder : folder + "/" + name;
+    let statusText = "";
+    const context = { cwd: repo, env, stdout: { write: (s: string) => statusText += s }, stderr: { write: (s: string) => statusText += s } };
+    expect(await runKilnCommand(["status", startPath, "--json"], context)).toBe(0);
+    const status = JSON.parse(statusText);
+    expect(status.requirements.origin).toMatchObject({ kind, path: startPath });
+    statusText = "";
+    expect(await runKilnCommand(["status", "--json"], context)).toBe(0);
+    expect(JSON.parse(statusText).runs).toMatchObject([{ execution_id: status.execution_id, prd_path: join(repo, startPath) }]);
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(address);

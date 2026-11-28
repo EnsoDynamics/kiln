@@ -81,9 +81,15 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(await runKilnCommand(["start-build", initialDir, "--only-if-status-matches", earlyToken, "--command-id", "cli-early-start"], context)).not.toBe(0);
     expect(log).toMatch(/final review/i);
     expect(h.claudeCalls()).toHaveLength(2);
+    log = "";
+    expect(await runKilnCommand(["status", initialDir], context)).toBe(0);
+    expect(log).toContain("Waiting at the early stakeholder review.");
+    expect(await runKilnCommand(["continue", initialDir, "--only-if-status-matches", earlyToken, "--command-id", "continue-early-review"], context)).toBe(0);
+    await waitFor(() => h.claudeCalls().length === 3);
+    log = "";
+    expect(await runKilnCommand(["status", initialDir], context)).toBe(0);
+    expect(log).toContain("design · running");
   } finally { rmSync(instance, { force: true }); await earlyServer.close(); }
-  expect(await engine.resume()).toMatchObject({ ok: true });
-  await waitFor(() => h.claudeCalls().length === 3);
   // The method renames the draft in one commit, then revises the design after the move.
   git(h.sandbox, originalWorktree, "mv", initialDir, dir);
   git(h.sandbox, originalWorktree, "mv", dir + "/box-totals-stakeholder-review.html", review);
@@ -133,6 +139,15 @@ it("holds at both reviews and refuses a build without phase documents, including
       expect(command).toContain(engine.worktreePath);
       expect(command).toMatch(/\bclaude\b/);
     } finally { await chrome.close(); }
+    log = "";
+    expect(await runKilnCommand(["status", dir], liveContext)).toBe(0);
+    expect(log).toContain("Waiting at the final stakeholder review.");
+    log = "";
+    expect(await runKilnCommand(["status", "--json"], liveContext)).toBe(0);
+    expect(JSON.parse(log).runs).toMatchObject([{
+      execution_id: engine.record.executionId, prd_path: join(h.repository, "source-material", folder),
+      prd: { directory: dir }, state: "final_review",
+    }]);
     let statusToken = "";
     for (const target of ["source-material/" + folder, dir, draft]) {
       log = "";

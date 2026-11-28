@@ -76,7 +76,7 @@ it("shows what a method update changed, done stages with their time and commit, 
   expect(shown).toContain("The plan changed at 2:10 PM The Enso Method was updated on this computer Nov 27, 2:08 PM. No longer in the plan: Design review, Refine the design. New in the plan: Review and refine the design. The plan has 5 stages where it had 6. Nothing already done is affected");
   expect(shown).toContain("Requirements plan 1 of 3 done");
   expect(shown).toMatch(/Write the PRD .* Ran on Claude Code · Fable · high Took 12 min · Pushed 7c2e4f1 Done/);
-  expect(shown).toMatch(/Technical design .* Running on Claude Code · Fable · high Started 2:10 PM · 18 min Running/);
+  expect(shown).toContain("Technical design technical-design-writing-standards Running on Claude Code · Fable · high Started 2:10 PM · 18 min Running");
   expect(shown).toContain("A choice saved for review-technical-design no longer applies, since the plan no longer runs it. This stage runs on its default.");
 });
 

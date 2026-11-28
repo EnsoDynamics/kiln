@@ -2,7 +2,7 @@ import { runStartChecks, startChecksPassed, type StartCheckReport } from "../sta
 import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
 import { expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
-import { gitText, locateWrittenPrd, reviewState } from "../requirements/git.js";
+import { gitText, locateWrittenPrd, prdFile, reviewState } from "../requirements/git.js";
 import { requirementsPrompt } from "../session/prompts.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { preparationPermissions } from "./preparation-permissions.js";
@@ -7043,7 +7043,13 @@ export class Engine {
           if (m.name === "design_ready") state.designSpan = false;
           if (m.by === "this_session" && !state.reachedByKiln.includes(m.name)) state.reachedByKiln.push(m.name);
         }
-        if (!prior && found.directory && report.draft) state.draftNote = report.draft;
+        if (!prior && found.directory && report.draft) {
+          // A stage can first identify a PRD committed by a person before this session started.
+          const start = this.record.phases[key]?.repositories[this.record.repositories[0]!.name]?.startCommit;
+          if (start && await gitText(this.git, this.worktreePath, ["--literal-pathspecs", "log", "-1", "--follow", "--diff-filter=A", "--format=%H", `${start}..HEAD`, "--", prdFile(found.directory)])) {
+            state.draftNote = report.draft;
+          }
+        }
         delete this.record.settings.modelChoices.stages?.["kiln:next"];
       } else state.standing = { unknown: true, at };
     }

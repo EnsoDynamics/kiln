@@ -146,6 +146,8 @@ it("reads the plan once, shows every stage with its model before Start and while
   // AC-STAGE-03: the running stage shows its skill and model; the stages still to come follow it.
   expect(rows().slice(0, 2)).toEqual([{ key: "prd-writing-standards#1", title: "Write the PRD", state: "running" }, { key: "autonomous-prd-refinement#1", title: "Refine the PRD", state: "planned", stop: "early" }]);
   await waitFor(() => model("prd-writing-standards#1").state === "running_on");
+  const draft = h.engine.record.requirements!.stages[0]!;
+  expect(view().rows[0]).toMatchObject({ skill: "prd-writing-standards", startedAt: draft.startedAt });
   const running = model("prd-writing-standards#1");
   expect(running).toMatchObject({ state: "running_on", choice: { agent: "Claude Code", model: "claude-fable-5-1", effort: "high" } });
   expect(running.change).toBeUndefined();
@@ -162,6 +164,11 @@ it("reads the plan once, shows every stage with its model before Start and while
   writeFileSync(join(signals, "updated"), "");
   await waitFor(() => !!h.engine.record.requirements!.stages[0]?.pushedSha);
   expect(h.claudeCalls()).toHaveLength(1);
+  // Only the independent plan reader is still running. The PRD clock counts the draft alone.
+  const draftRun = h.engine.latestSession(`req-${draft.activityId}`)!.runs[0]!;
+  expect(buildSnapshot(h.engine).feature.timing).toMatchObject({
+    runningMs: Date.parse(draftRun.endedAt!) - Date.parse(draftRun.startedAt), advancing: "waiting",
+  });
   writeFileSync(join(signals, "release-read"), "");
   await h.engine.settled();
   expect(h.engine.record.requirements!.stages[1]!.expected?.title).toBe("Check the draft against the brief");
@@ -188,7 +195,25 @@ it("reads the plan once, shows every stage with its model before Start and while
     { key: "build", title: "Build", state: "planned" },
   ]);
   const done = view().rows.filter(row => row.state === "done");
-  for (const row of done.slice(0, 2)) expect(row.pushedSha).toMatch(/^[0-9a-f]{40}$/);
+  for (const [index, row] of done.entries()) {
+    const stage = h.engine.record.requirements!.stages[index]!;
+    const commit = ["draft", "refine", "review"][index]!;
+    expect(row).toMatchObject({
+      startedAt: stage.startedAt, finishedAt: h.engine.record.phases[`req-${stage.activityId}`]!.doneAt,
+      pushedSha: git(h.sandbox, h.engine.worktreePath, "rev-parse", `HEAD^{/${commit}}`).trim(),
+    });
+  }
+  // Two ordinary stages use separate provider conversations in the same feature worktree.
+  const conversations = h.claudeCalls().slice(0, 2).map((call, index) => {
+    const stage = h.engine.record.requirements!.stages[index]!;
+    const id = h.engine.latestSession(`req-${stage.activityId}`)!.sessionId;
+    expect(call.cwd).toBe(h.engine.worktreePath);
+    expect(call.prompt).toContain(methodSkill());
+    expect(call.args).not.toContain("--resume");
+    expect(call.args.slice(call.args.indexOf("--session-id"), call.args.indexOf("--session-id") + 2)).toEqual(["--session-id", id]);
+    return id;
+  });
+  expect(conversations[1]).not.toBe(conversations[0]);
   // The per-PRD change follows its key into the new plan; the remembered skill no longer runs, so the stage that replaced it says so (AC-MODEL-04).
   expect(model("technical-design-writing-standards#1")).toMatchObject({ from: "changed", choice: { model: "sonnet" } });
   const replaced = view().rows.find(row => row.key === "design-review-and-refinement#1")!;

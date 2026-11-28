@@ -16,7 +16,7 @@ import { launchChrome } from "../test-support/headless-chrome.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { boundPort } from "../test-support/os-ports.js";
-import { createGithubOrigin, git } from "../test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 
 let h: Harness;
@@ -63,14 +63,15 @@ const feedback = () => h.engine.record.requirements!.feedback;
 it("applies feedback across every document at any moment without stopping the run, at both reviews and between them", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-feedback-"));
   const mockup = `${dir}/mockups/count.html`;
+  const draftNote = { statements: ["A volunteer records each box's count.", "The total shows on the page."], leftOut: ["Accounts", "Export"] };
   const released = () => join(signals, "release");
   const refining = () => join(signals, "refining");
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
     // 1. The draft, with its key statements.
     { actions: [{ write: { path: prd, content: PRD } }, { commit: "draft" }, report({ ran: ["prd-writing-standards"], next: "autonomous-prd-refinement", milestones: [],
-      draft: { statements: ["A volunteer records each box's count.", "The total shows on the page."], leftOut: ["Accounts", "Export"] } }), { exit: 0 }] },
+      draft: draftNote }), { exit: 0 }] },
     // 2. The refinement, which runs until released: feedback is sent meanwhile.
-    { actions: [{ touch: refining() }, { waitForFile: released() }, { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report({ ran: ["autonomous-prd-refinement"], next: "technical-design-writing-standards", milestones: ["prd_refined"] }), { exit: 0 }] },
+    { actions: [{ touch: refining() }, { waitForFile: released() }, { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report({ ran: ["autonomous-prd-refinement"], next: "technical-design-writing-standards", milestones: ["prd_refined"], draft: { statements: ["A later session proposed a different note."], leftOut: [] } }), { exit: 0 }] },
     // 3. The feedback session that applies it before the early review is made.
     { actions: [{ write: { path: prd, content: PRD + "\nRefined.\nStaff can look up a count too.\n" } }, { commit: "feedback" }, report({ next: "technical-design-writing-standards", milestones: ["prd_refined"], messages: [["m-1", "worked_in"]], changes: ["Staff can look up a count."] }), { exit: 0 }] },
     // 4. The early review.
@@ -101,10 +102,33 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await waitFor(() => existsSync(refining()));
   // AC-NOTE-01: the draft's key statements show while the refinement runs, marked as waiting for nothing.
-  expect(buildSnapshot(h.engine).requirements?.draftNote).toEqual({ statements: ["A volunteer records each box's count.", "The total shows on the page."], leftOut: ["Accounts", "Export"] });
+  expect(buildSnapshot(h.engine).requirements?.draftNote).toEqual(draftNote);
+  const chrome = await launchChrome();
+  onTestFinished(() => chrome.close());
+  const page = await chrome.open(server!.address);
+  await page.waitFor('document.querySelector("main.page-main .column-wide")');
+  expect(await page.evaluate<string>('document.querySelector("main.page-main .column-wide").textContent')).toContain("Nothing is waiting on this");
+  expect(await page.evaluate<string[]>('Array.from(document.querySelectorAll("[aria-labelledby=draft-h] li"), li => li.textContent)')).toEqual(draftNote.statements);
+  expect(await page.evaluate<string>('document.querySelector("[aria-labelledby=draft-h] p:last-child").textContent')).toBe("Accounts Export");
   // AC-TALK-01, AC-TALK-03: feedback sent while a stage runs is accepted at once and holds nothing back.
-  const sent = await post("feedback", { text: "Staff need to look up a count too." });
-  expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+  const sendFromScreen = async (heading: string, message: string, stopAgain = false) => {
+    const running = heading === "Anything off?";
+    const screen = running ? "main.page-main #feedback-h" : "main.requirements h2";
+    await page.waitFor(`document.querySelector(${JSON.stringify(screen)})?.textContent.includes(${JSON.stringify(heading)}) && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
+    const count = feedback().length;
+    await page.evaluate(`(() => {
+      const input = document.querySelector('textarea[aria-label="Your feedback"]');
+      input.value = ${JSON.stringify(message)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    const section = 'section[aria-labelledby="feedback-h"]';
+    expect(await page.evaluate<string>(`document.querySelector('${section} button').textContent.trim()`)).toBe(running ? "Send" : "Send feedback");
+    if (stopAgain) await page.click(section + ' input[type="checkbox"]');
+    await page.click(section + " button");
+    await waitFor(() => feedback().length === count + 1);
+    expect(feedback()[count]!.text).toBe(message);
+  };
+  await sendFromScreen("Anything off?", "Staff need to look up a count too.");
   expect(feedback()[0]).toMatchObject({ id: "m-1", state: "waiting" });
   expect(h.engine.record.pause.requestedAt).toBeUndefined();
   expect(h.engine.record.liveControl).toBeUndefined();
@@ -114,6 +138,7 @@ it("applies feedback across every document at any moment without stopping the ru
 
   // AC-TALK-02: applied by a fresh session before the stop, then the review was made; the early review waits.
   expect(h.engine.reviewStop).toBe("early");
+  expect(h.engine.record.requirements!.draftNote).toEqual(draftNote);
   const calls = h.claudeCalls();
   expect(calls).toHaveLength(4);
   expect(calls[2]!.prompt).toContain("Message m-1:\nStaff need to look up a count too.");
@@ -140,26 +165,21 @@ it("applies feedback across every document at any moment without stopping the ru
   expect((await post("settings", { waitAtEarlyReview: false })).status).toBe(409);
 
   // AC-EARLY-03, AC-EARLY-04: Send feedback with Stop here again: one round, then this stop again with what changed.
-  const earlyAt = h.engine.record.requirements!.review!.readySince;
-  const chrome = await launchChrome();
-  onTestFinished(() => chrome.close());
-  const page = await chrome.open(server!.address);
-  const sendFromReview = async (heading: string, message: string, stopAgain = false) => {
-    await page.waitFor(`document.querySelector("main.requirements h2") && document.body.innerText.includes(${JSON.stringify(heading)}) && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
-    const count = feedback().length;
-    await page.evaluate(`(() => {
-      const input = document.querySelector('textarea[aria-label="Your feedback"]');
-      input.value = ${JSON.stringify(message)};
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`);
-    const section = 'section[aria-labelledby="feedback-h"]';
-    if (stopAgain) await page.click(section + ' input[type="checkbox"]');
-    await page.click(section + " button");
-    await waitFor(() => feedback().length === count + 1);
-    expect(feedback()[count]!.text).toBe(message);
+  // Requirements sessions run one at a time. Their observed process intervals account for
+  // every running millisecond. Time since Start outside those intervals is waiting.
+  const checkReviewTime = () => {
+    const stages = h.engine.record.requirements!.stages;
+    const runs = stages.flatMap(stage => h.engine.latestSession(`req-${stage.activityId}`)?.runs ?? []);
+    expect(runs.length).toBe(h.claudeCalls().length);
+    const runningMs = runs.reduce((sum, run) => sum + Date.parse(run.endedAt!) - Date.parse(run.startedAt), 0);
+    const timing = buildSnapshot(h.engine).feature.timing!;
+    expect(timing).toMatchObject({ runningMs, advancing: "waiting" });
+    expect(timing.waitingMs).toBe(Date.parse(timing.asOf) - Date.parse(h.engine.record.startedAt!) - runningMs);
   };
+  checkReviewTime();
+  const earlyAt = h.engine.record.requirements!.review!.readySince;
   const pasted = "Stakeholder review reply\nCounting rule: Counts are whole boxes.";
-  await sendFromReview("Early stakeholder review", pasted, true);
+  await sendFromScreen("Early stakeholder review", pasted, true);
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("early");
   expect(h.claudeCalls()).toHaveLength(5);
@@ -182,7 +202,7 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(git(h.sandbox, hosted.bare, "show", earlyCommit + ":" + review)).toContain("Early review, refreshed");
 
   // Without Stop here again, Kiln carries on to the design, then stops at the final review.
-  await sendFromReview("Early stakeholder review", "Show the date.");
+  await sendFromScreen("Early stakeholder review", "Show the date.");
   // AC-EARLY-04: while Kiln carries on, the screen shows what that round changed.
   await waitFor(() => existsSync(join(signals, "designing")), 20_000);
   expect(h.claudeCalls()[5]!.prompt).toContain("Message m-3:\nShow the date.");
@@ -197,8 +217,9 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(buildSnapshot(h.engine).phases.some(row => row.title === "Return intake")).toBe(true);
 
   // AC-FINAL-02, AC-FINAL-03: feedback at the final review reaches the design and phase plan, and comes back here.
+  checkReviewTime();
   const finalReady = buildSnapshot(h.engine).requirements!.review!.readySince;
-  await sendFromReview("Final stakeholder review", "The design must cover the staff lookup.");
+  await sendFromScreen("Final stakeholder review", "The design must cover the staff lookup.");
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("final");
   const finalCalls = h.claudeCalls().slice(7);
@@ -289,7 +310,7 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
 it("turns a reply given at a requirements Needs you whose checks pass into feedback", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
     { actions: [{ write: { path: prd, content: PRD } }, { result: "Drafted, but I left it uncommitted." }, { exit: 0 }] },
-    { actions: [{ write: { path: prd, content: PRD + "\nWith crates.\n" } }, { commit: "feedback" }, report({ next: "autonomous-prd-refinement", milestones: [], messages: [["m-1", "worked_in"]], changes: ["Counts crates."] }), { exit: 0 }] },
+    { actions: [{ write: { path: prd, content: PRD + "\nWith crates.\n" } }, { commit: "feedback" }, report({ next: "autonomous-prd-refinement", milestones: [], messages: [["m-1", "worked_in"]], changes: ["Counts crates."], draft: { statements: ["Feedback did not draft the PRD."], leftOut: [] } }), { exit: 0 }] },
     { actions: [{ result: "Stopping here." }, { exit: 0 }] },
   ] });
   expect(await h.engine.start()).toMatchObject({ ok: true });
@@ -301,6 +322,24 @@ it("turns a reply given at a requirements Needs you whose checks pass into feedb
   await h.engine.settled();
   expect(feedback()[0]).toMatchObject({ id: "m-1", text: "Also count crates.", state: "applied" });
   expect(h.claudeCalls()[1]!.prompt).toContain("Message m-1:\nAlso count crates.");
+  expect(buildSnapshot(h.engine).requirements?.draftNote).toBeUndefined();
+});
+
+it.each([true, false])("uses the next stage's draft note only if it creates the PRD (hand draft already committed: %s)", async handDraft => {
+  const draft = { statements: ["Volunteers count crates."], leftOut: ["Accounts"] };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ result: "I need a decision." }, { exit: 0 }] },
+    { actions: [{ write: { path: prd, content: PRD + "\nCount crates.\n" } }, { commit: "requirements stage" },
+      report({ ran: [handDraft ? "refine" : "draft"], next: "design", milestones: [], draft }), { exit: 0 }] },
+    { actions: [{ result: "Stop here." }, { exit: 0 }] },
+  ] });
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  if (handDraft) commitFiles(h.sandbox, h.engine.worktreePath, dir, { [folder + "-prd.md"]: PRD });
+  expect(await h.engine.checkAgain()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.record.prdDirectory).toBe(dir);
+  expect(buildSnapshot(h.engine).requirements?.draftNote).toEqual(handDraft ? undefined : draft);
 });
 
 it("lists feedback applied before any stage ran on the first row of the plan (AC-TALK-04)", async () => {
@@ -372,6 +411,9 @@ it.skipIf(process.platform !== "darwin")("delivers a short message live to the r
   expect(live.status, JSON.stringify(live.body)).toBe(202);
   expect(live.body.outcome).toBe("feedback_delivered");
   await h.engine.settled();
+  const stagePrompt = h.claudeCalls()[0]!.prompt;
+  expect(stagePrompt).toContain(`opening with a line "Kiln feedback <id>:", is the person's feedback: work it into this stage as the installed method directs for feedback`);
+  expect(stagePrompt).toContain("one object per feedback message you read, with its id and outcome worked_in, or not_worked_in");
   const inputs = readFileSync(`${h.scenarioPath}.live-inputs.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { message: { content: string } });
   expect(inputs.map(input => input.message.content)).toEqual(["Kiln feedback m-2:\nBoxes can be empty."]);
   expect(h.engine.record.liveControl).toBeUndefined();
@@ -381,6 +423,45 @@ it.skipIf(process.platform !== "darwin")("delivers a short message live to the r
   expect(first).toMatchObject({ state: "applied", appliedCommit: h.engine.record.requirements!.stages[1]!.pushedSha });
   expect(h.claudeCalls()[1]!.prompt).toContain("Message m-1:\n" + long);
   expect(h.claudeCalls()).toHaveLength(3);
+});
+
+it.skipIf(process.platform !== "darwin")("replays a recorded live message and the resulting criterion in the drafting stage's pushed PRD (AC-TALK-01)", async () => {
+  const proof = JSON.parse(readFileSync(new URL("../../test/fixtures/requirements-live-feedback.json", import.meta.url), "utf8")) as {
+    brief: string; prompt: string; liveInput: string; prd: string; report: object;
+  };
+  const briefFile = "source-material/count-cards/count-cards-brief.md";
+  const document = "docs/prds/count-cards/count-cards-prd.md";
+  h = await createHarness({ sourceBrief: proof.brief, folder: "count-cards", sessions: [] });
+  const origin = hostOnGithub();
+  const matched = join(h.sandbox.root, "matched-live-feedback");
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
+    { actions: [{ text: "Drafting." }, { liveMessages: 1 }, { waitForFile: matched },
+      { write: { path: document, content: proof.prd } }, { commit: "draft from recorded live feedback" },
+      { result: "```kiln-report\n" + JSON.stringify(proof.report) + "\n```" }, { exit: 0 }] },
+    { actions: [{ result: "Stop here." }, { exit: 0 }] },
+  ] }));
+  h.env.KILN_STANDIN_VERSION = "2.1.311";
+  mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
+  const post = await serve();
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  try {
+    await waitFor(() => h.engine.feedbackGoesLive());
+    const call = h.claudeCalls()[0]!;
+    const entry = join(h.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method", "SKILL.md");
+    const work = "Count cards\n" + briefFile + " at " + h.engine.record.origin!.commit;
+    expect(call.prompt.trim()).toBe(proof.prompt.replace("{entrySkill}", entry).replace("{work}", work).replace("{worktree}", call.cwd).trim());
+    expect(git(h.sandbox, call.cwd, "show", "HEAD:" + briefFile)).toBe(proof.brief);
+    expect(git(h.sandbox, call.cwd, "branch", "--show-current").trim()).toBe("feature/count-cards");
+    const sent = await post("feedback", { text: "The page should also show how many boxes have been counted, beside the total." });
+    expect(sent.body.outcome).toBe("feedback_delivered");
+    const input = JSON.parse(readFileSync(h.scenarioPath + ".live-inputs.jsonl", "utf8").trim());
+    expect(input.message.content).toBe(proof.liveInput);
+  } finally { writeFileSync(matched, ""); }
+  await h.engine.settled();
+  const draft = h.engine.record.requirements!.stages[0]!;
+  expect(feedback()).toMatchObject([{ id: "m-1", state: "applied", appliedCommit: draft.pushedSha }]);
+  const committed = git(h.sandbox, origin.bare, "show", draft.pushedSha + ":" + document);
+  expect(committed).toContain("**AC-TALLY-03 — The number of boxes counted is shown beside the total.**");
 });
 
 it("takes feedback and the early review setting from the terminal, and shows the feedback in kiln status", async () => {
@@ -439,6 +520,10 @@ it("takes feedback and the early review setting from the terminal, and shows the
   await h.engine.commands.settled();
   expect(h.engine.record.settings.waitAtEarlyReview).toBe(false);
   expect((await cli(["settings", path, "--json"])).json().data).toMatchObject({ wait_at_early_review: false });
+  const on = await cli(["settings", path, "--wait-at-early-review", "on", "--only-if-status-matches", await token(), "--command-id", "wait-on", "--json"]);
+  expect(on.code, on.stdout + on.stderr).toBe(0);
+  await h.engine.commands.settled();
+  expect(buildSnapshot(h.engine).settings.waitAtEarlyReview).toMatchObject({ value: true });
 });
 
 it("applies feedback sent while the stop's review is being made, and refreshes the review, before the stop", async () => {
@@ -553,8 +638,12 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
       execFileSync("git", ["commit", "-qm", "draft"]);
     `);
     const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+    const method = join(codex.home, "skills", "using-the-enso-method");
+    mkdirSync(method, { recursive: true });
+    const codexSkill = join(method, "SKILL.md");
+    writeFileSync(codexSkill, "# Codex requirements method\n");
     codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, itemFirst: true, ordinaryUsageAllowed: true,
-      additionalSkills: ["using-the-enso-method"], skill: join(h.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method", "SKILL.md"),
+      additionalSkills: ["using-the-enso-method"], skill: codexSkill,
       command: `${quote(process.execPath)} ${quote(script)}`,
       finalText: report({ ran: ["prd-writing-standards"], next: "autonomous-prd-refinement", milestones: [] }).result });
     const engine = h.reopen();
@@ -565,6 +654,12 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
     const turnStarted = () => codex.calls().some(call => call.method === "turn/start");
     await waitFor(() => turnStarted() || engine.stoppedPhaseKey() !== undefined);
     expect(turnStarted(), JSON.stringify(buildSnapshot(engine).needsYou)).toBe(true);
+    const calls = codex.calls();
+    expect(calls.find(call => call.method === "thread/start")?.params).toMatchObject({ cwd: engine.worktreePath });
+    expect(calls.some(call => call.method === "thread/resume")).toBe(false);
+    expect(calls.find(call => call.method === "turn/start")?.params?.input).toEqual([
+      expect.objectContaining({ type: "text", text: expect.stringContaining("Use the installed using-the-enso-method skill at " + codexSkill) }),
+    ]);
     expect(buildSnapshot(engine).requirements?.feedbackTo).toBe("next_session");
     expect((await post("feedback", { text: "Count crates too." })).status).toBe(202);
     expect(buildSnapshot(engine).requirements?.feedback[0]).toMatchObject({ id: "m-1", state: "waiting" });
