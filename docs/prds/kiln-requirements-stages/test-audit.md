@@ -1,10 +1,10 @@
 # Test audit: Kiln Requirements Stages
 
-**Status:** 44 Adequate, 15 Weak. Two fixing batches cover 14 Weak rows. AC-BEGIN-06 is waiting for a real GitHub pull-request test or explicit acceptance. All scheduled red checks are complete.
-**Last audit:** 2026-11-28, whole PRD. Source-start and plan evidence checked at `06e1dca`. Other rows retain their Checked commits.
+**Status:** 49 Adequate, 10 Weak. The remaining batch covers nine Home screen criteria. AC-BEGIN-06 is waiting for a real GitHub pull-request test or explicit acceptance. All scheduled red checks are complete.
+**Last audit:** 2026-11-28, whole PRD. Stage controls, time totals, session identity, live feedback and draft notes checked at `f5f2788`. Other rows retain their Checked commits.
 **PRD:** [Kiln Requirements Stages](kiln-requirements-stages-prd.md)
 
-All 13 phases are closed. The re-audit covered all 59 criteria. A shared browser test helper had changed since the earlier grades. The three macOS feedback-receipt tests are collected on macOS. Opt-in provider proofs are excluded from the grades.
+All 13 phases are closed. The re-audit covered all 59 criteria. A shared browser test helper had changed since the earlier grades. The macOS suite includes the feedback-receipt tests and the recorded Claude feedback session. Opt-in provider proofs are excluded from the grades.
 
 Phase 13 proves that a stage can retry after its agent exits before its first response, both before and after initialization. The integration test checks the stage identity, fresh provider session ID, absence of `--resume` and the changed model and effort. A response found in saved history prevents a second launch. A browser test also exercises Start again.
 
@@ -69,6 +69,20 @@ Seventeen deliberate regressions failed their named tests twice. They changed th
 
 Kiln’s full verification (`npm run verify`) took 33 minutes 11 seconds. Dependency, lint and type checks passed, along with 1,463 unit and screen tests, 20 release tests and 19 Codex proof tests. Of 2,417 integration cases, 2,412 passed and three were skipped. Two previously observed timing checks failed in the full run. The model-defaults watcher timed out, and the Ctrl+C completion check took 5.716 seconds against a five-second limit. Both passed unchanged on isolated reruns (5.23 and 7.07 seconds per run). All 12 installed-package tests passed against the locally packed build in 3 minutes.
 
+## Batch 4 of 5 — stage controls, session identity and feedback
+
+Independent reviewers graded all five criteria Adequate. The audit also fixed how Kiln decides which stage can supply the draft note.
+
+- **AC-STAGE-05.** The terminal shows the running stage and identifies both reviews in plain text. Continue advances the early review to design. Turning the wait back on updates the screen. Inventory lists the intake or planned start path and keeps the source path after the PRD is written and renamed.
+- **AC-STAGE-03.** The screen identifies the running skill, elapsed time and model. A real draft, refinement and review supply the row timestamps and Git commits. At both reviews the total matches the sum of the completed session intervals, including feedback sessions. While only the plan reader is running, the PRD counts just the completed draft.
+- **AC-STAGE-01.** Consecutive Claude stages receive distinct fresh session IDs, the feature worktree and the installed method. A Codex stage starts a new thread in that worktree and receives its own installed copy in the actual turn request.
+- **AC-TALK-01.** Chrome sends feedback from the running screen. The normal macOS integration test matches the stage prompt, brief, branch and live message against a recording from an authenticated Claude session. It replays that session's report and draft and checks the requested box-count criterion at the applying commit on the local bare origin.
+- **AC-NOTE-01.** Chrome reads the drafting report's statements, exclusions and non-waiting label during refinement. A later report cannot replace the note. Two tests reproduced a bug where feedback or refinement could supply the note after a person committed an unfinished draft. The fix restricts draft reports to ordinary stages and checks the stage's Git history for creation of the PRD. A stage that creates the PRD after an earlier stop still supplies its note.
+
+All 16 deliberate regressions failed the targeted assertions twice. They covered terminal review and current-stage labels, the source path in inventory, the displayed early-review setting, running skill names, the provider session ID and method path, the stage's feedback instructions, the mounted running screen, the live message prefix, and the draft note's origin and retention. All files were restored byte for byte. Both draft-note bugs were also reproduced twice before the fix. The affected tests passed after restoration and repair.
+
+Full verification (`npm run verify`) took 31 minutes 36 seconds. The dependency audit, lint and type checks passed, along with all 1,463 unit and screen tests, 20 release tests and 19 Codex proof tests. Of 2,420 integration cases, 2,415 passed, three were skipped and two failed. The model-defaults watcher timed out, and the takeover-history test observed an unavailable history while it expected the paused process to be exiting. Both passed unchanged in isolation (10.04 and 7.08 seconds). All 12 installed-package cases passed against the locally packed build in 2 minutes 24 seconds.
+
 ## By criterion
 
 The sections above identify the revision and scope of their red checks. Test references below also retain deliberate breaks observed in earlier audits.
@@ -91,15 +105,15 @@ The sections above identify the revision and scope of their red checks. Test ref
 | AC-PLAN-06 — Each stage's session decides what runs, and reports it (high risk) | Adequate | 22 of 22 | `src/requirements/plan.integration.test.ts`, `src/requirements/run-controls.integration.test.ts`, `src/requirements/started-by-hand.integration.test.ts`, `src/requirements/feedback.integration.test.ts`, `src/requirements/stages.test.ts` | `prompts/requirements-stage.txt`, `prompts/requirements-plan.txt` | 2026-11-28 `06e1dca` |
 | AC-PLAN-07 — A method updated during a run changes the plan, not the work done (high risk) | Adequate | 6 of 6 | `src/requirements/plan.integration.test.ts` (both orders of stage completion and plan reread, and a stage launched on the new installation) | `src/engine/engine.ts` (`refreshRequirementsPlan`) | 2026-11-28 `06e1dca` |
 | AC-PLAN-08 — Kiln's stops follow milestones, not stages (high risk) | Adequate | 13 of 13 | `src/requirements/started-by-hand.integration.test.ts`, `src/requirements/requirements.integration.test.ts`, `src/requirements/stages.test.ts`, `src/requirements/plan.integration.test.ts` (red: ignores an existing design and fails to open the review) | `src/engine/engine.ts` (`judgeRequirements`, `hasRequirementsDesign`) | 2026-11-28 `0d5a2a0` |
-| AC-STAGE-01 — One fresh session for each stage | Weak | 2 of 3 | `src/requirements/run-controls.integration.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/engine.ts` (`launchRequirementStage`) | 2026-11-28 `857e63f` |
+| AC-STAGE-01 — One fresh session for each stage (high risk) | Adequate | 4 of 4 | `src/requirements/plan.integration.test.ts`, `src/requirements/feedback.integration.test.ts` (Codex thread, worktree and method), `src/requirements/started-by-hand.integration.test.ts` | `src/engine/engine.ts` (`launchRequirementStage`), `src/session/prompts.ts` | 2026-11-28 `f5f2788` |
 | AC-STAGE-02 — A stage is finished only when its work is on the feature branch (high risk) | Adequate | 15 of 15 | `src/requirements/plan-notices-and-pushes.integration.test.ts`, `src/requirements/requirements.integration.test.ts`, `src/requirements/run-controls.integration.test.ts`, `src/requirements/stage-pause-now.integration.test.ts` | `src/engine/engine.ts` (`judgeRequirements`) | 2026-11-28 `e758e22` |
-| AC-STAGE-03 — The running screen shows every stage's state | Weak | 7 of 12 | `view/src/screens/requirements-plan-screens.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/snapshot.ts` (`requirementsView`) | 2026-11-28 `857e63f` |
+| AC-STAGE-03 — The running screen shows every stage's state | Adequate | 18 of 18 | `src/requirements/plan.integration.test.ts`, `src/requirements/feedback.integration.test.ts`, `view/src/screens/requirements-plan-screens.test.ts`, `view/src/screens/requirements-run-controls-screens.test.ts`, `src/server/prd-time-totals-in-browser.integration.test.ts` | `src/engine/snapshot.ts`, `view/src/components/RequirementsPlan.svelte` | 2026-11-28 `f5f2788` |
 | AC-STAGE-04 — A stage session gets what a phase session gets (high risk) | Adequate | 28 of 28 | `src/requirements/run-controls.integration.test.ts`, `src/requirements/stage-pause-now.integration.test.ts`, `src/requirements/requirements.integration.test.ts`, `src/requirements/started-by-hand.integration.test.ts`, `view/src/screens/requirements-run-controls-screens.test.ts` (red: billing hold assigned to the wrong session and pending pause carried past review) | `src/engine/engine.ts` (`driveRequirements`, `controlView`, `pause`) | 2026-11-28 `0d5a2a0` |
-| AC-STAGE-05 — The terminal shows and controls the same things | Weak | 9 of 15 | `src/requirements/feedback.integration.test.ts`, `src/requirements/started-by-hand.integration.test.ts` (terminal build and origin commit), `src/requirements/requirements.integration.test.ts` (source and written-PRD status) | `src/control/client.ts`, `src/control/commands.ts` | 2026-11-28 `06e1dca` |
+| AC-STAGE-05 — The terminal shows and controls the same things (high risk) | Adequate | 16 of 16 | `src/requirements/requirements.integration.test.ts`, `src/requirements/feedback.integration.test.ts`, `src/requirements/source.integration.test.ts`, `src/requirements/started-by-hand.integration.test.ts`, `src/requirements/plan.integration.test.ts` | `src/control/client.ts`, `src/control/commands.ts`, `src/control/waiver-facts.ts`, `src/control/projection.ts` | 2026-11-28 `f5f2788` |
 | AC-STAGE-06 — The build never starts by itself (high risk) | Adequate | 3 of 3 | `src/requirements/requirements.integration.test.ts::holds at both reviews…` (red: wrong before-final refusal reason; launch guard kept in place) | `src/engine/engine.ts` (`startRequirementsBuild`, `continue`) | 2026-11-28 `0d5a2a0` |
-| AC-NOTE-01 — The draft's key statements are shown while the refinement runs | Weak | 4 of 5 | `src/requirements/feedback.integration.test.ts`, `view/src/screens/requirements-feedback-screens.test.ts` | `view/src/screens/Running.svelte` | 2026-11-28 `0d5a2a0` |
+| AC-NOTE-01 — The draft's key statements are shown while the refinement runs | Adequate | 5 of 5 | `src/requirements/feedback.integration.test.ts`, `src/requirements/stages.test.ts`, `view/src/screens/requirements-feedback-screens.test.ts` | `src/requirements/stages.ts`, `src/engine/engine.ts` (`judgeRequirements`), `src/engine/snapshot.ts`, `view/src/components/RequirementsFeedback.svelte` | 2026-11-28 `f5f2788` |
 | AC-NOTE-02 — The early review replaces them | Adequate | 1 of 1 | `src/requirements/feedback.integration.test.ts::applies feedback across every document…` | `src/engine/snapshot.ts` | 2026-11-28 `857e63f` |
-| AC-TALK-01 — The running screen takes feedback during every requirements stage | Weak | 5 of 7 | `src/requirements/feedback.integration.test.ts` | `prompts/requirements-stage.txt`, `view/src/screens/Running.svelte` | 2026-11-28 `857e63f` |
+| AC-TALK-01 — The running screen takes feedback during every requirements stage | Adequate | 7 of 7 | `src/requirements/feedback.integration.test.ts`, `test/fixtures/requirements-live-feedback.json`, `view/src/screens/requirements-feedback-screens.test.ts` | `src/engine/engine.ts` (`deliverFeedback`, `settleFeedback`), `prompts/requirements-stage.txt`, `view/src/screens/Running.svelte` | 2026-11-28 `f5f2788` |
 | AC-TALK-02 — Feedback with no session to read it is applied before the next stage (high risk) | Adequate | 9 of 9 | `src/requirements/feedback.integration.test.ts`, `view/src/screens/requirements-feedback-screens.test.ts` (red: premature read timestamp, missing Read state, and incorrect queued message state) | `src/engine/engine.ts` (`deliverFeedback`, `observeFeedbackReceipt`) | 2026-11-28 `0d5a2a0` |
 | AC-TALK-03 — Sending feedback never stops the run | Adequate | 2 of 2 | `src/requirements/feedback.integration.test.ts::applies feedback across every document…` | `src/engine/engine.ts` (`addFeedback`) | 2026-11-28 `857e63f` |
 | AC-TALK-04 — Feedback reaches every document already written | Adequate | 4 of 4 | `src/requirements/feedback.integration.test.ts` (outgoing feedback scope and applied Git content), `view/src/screens/requirements-feedback-screens.test.ts` | `src/engine/snapshot.ts` (`requirementsView`) | 2026-11-28 `0d5a2a0` |
@@ -137,18 +151,12 @@ The sections above identify the revision and scope of their red checks. Test ref
 
 ## To fix, in order
 
-**Batch 4 of 5:** AC-STAGE-05, AC-STAGE-03, AC-TALK-01, AC-STAGE-01, AC-NOTE-01
 **Batch 5 of 5:** AC-HOME-02, AC-HOME-06, AC-HOME-13, AC-HOME-11, AC-HOME-04, AC-HOME-12, AC-HOME-09, AC-HOME-07, AC-HOME-10
 
 Short names: RQ = `src/requirements/requirements.integration.test.ts`, RC = `src/requirements/run-controls.integration.test.ts`, FB = `src/requirements/feedback.integration.test.ts`, PI = `src/requirements/plan.integration.test.ts`, SF = `src/requirements/stage-fallback.integration.test.ts`, SH = `src/requirements/started-by-hand.integration.test.ts`, SI = `src/requirements/source.integration.test.ts`, FS = `view/src/screens/requirements-feedback-screens.test.ts`, HI = `src/home/home.integration.test.ts`, HS = `view/src/screens/home-screens.test.ts`, SC = `src/home/scan.integration.test.ts`, SL = `src/home/scan-lines-and-copies.integration.test.ts`. The view suite renders on the server only (no DOM environment), so parts about clicks, `onMount` or the clipboard need a headless-Chrome integration test in the pattern of `src/server/*-browser.integration.test.ts` (`src/test-support/headless-chrome.ts`).
 
 **Weak**
 
-- **AC-STAGE-05**: 9 of 15. Exercise the current stage and early review in terminal status, the plain-text final review, a successful early-review Continue, turning the early wait on, the planned PRD start path and the source-material path in the status inventory. The terminal build command now lands the first phase on the adopted branch.
-- **AC-STAGE-03**: 7 of 12. PRD totals: running time from Start and waiting time at either review (`feature.timing`); done and running times read from the engine rather than injected; the running row's skill. Fix in PI: drive a run to each review and assert `runningMs`/`waitingMs`; assert `finishedAt` and `startedAt` against the record; include `skill` in the `rows()` helper.
-- **AC-TALK-01**: 5 of 7. The stage prompt's "Kiln feedback <id>:" work-it-in instruction and the `Running.svelte` feedback box. Fix: assert the prompt sentence and report ask in FB's live-delivery test; the same `Running.svelte` render as AC-NOTE-01 asserting the box and Send.
-- **AC-STAGE-01** (2 of 3). Ordinary consecutive stages do not assert a distinct provider session ID or the absence of `--resume`. In PI, compare the two ordinary stage launches, including their worktree and installed-method prompts.
-- **AC-NOTE-01**: 4 of 5. `Running.svelte` mounting the note. Fix: render `Running.svelte` with a `requirements` view carrying `draftNote` in FS; also a later report's `draft` never replaces the first, and a PRD drafted by hand shows none.
 - **AC-HOME-02**: 12 of 20. Use an intake heading that differs from its folder and check its title, kind, location and Home click. Assert the planned PRD’s displayed initiative location, then select a planned PRD whose dependency Kiln has built but the initiative still lists outside production. Check its warning, Start and first build phase. Chrome already opens the brief and planned PRD before Start.
 - **AC-HOME-06**: 3 of 8. What source material is, how much is enough, the conversation in the person's own agent session, "appears under Ready to start … Kiln takes it from the PRD on", and the Copy prompt button copying the prompt. Fix: `toContain` assertions in HS; a headless-Chrome test that stubs `navigator.clipboard.writeText` and clicks Copy prompt.
 - **AC-HOME-13**: 19 of 23. Never commit-subject wording; a planned PRD named by the directory its row gives; a planned PRD Kiln started a PRD from not listed; a planned PRD with a `docs/prds/` or `docs/changes/` folder of its directory's name not listed. Fix in SC: a misleading commit subject; a row whose directory differs from its name; a started record with `origin.kind: "planned_prd"` (and a never-started one that leaves the row listed); the PRD-folder variants.
@@ -160,6 +168,8 @@ Short names: RQ = `src/requirements/requirements.integration.test.ts`, RC = `src
 - **AC-HOME-10**: 2 of 3. Listed once with no line under another in-scope repository it changes: a started record listing a second repository in the folder is never set up. Fix in HI's folder test: create acme-admin in the folder and a started record for customer-returns listing it; expect one line under acme-shop with `alsoChanges: ["acme-admin"]` and acme-admin in `nothingFound`.
 
 **Strong, if asked** (high-risk criteria)
+
+- **AC-STAGE-01 and AC-STAGE-05:** Fresh provider sessions and terminal controls are covered. For Strong, exercise the remaining implied cases, such as last-known feedback after a controller disconnect, and red-check each stated part where safe. Checking the assigned worktree protects edits and checking the command target protects the person's choice of which build to start.
 
 - **AC-PLAN-06 and AC-PLAN-07:** Stage and feedback report instructions and both method-update orders have regression coverage. For Strong, cover the remaining implied report and method-update variants and safely red-check each stated part.
 
@@ -183,16 +193,19 @@ None.
 
 ## Next activity
 
-Kiln starts the next fixing batch after recording this report. The two batches contain only Weak rows of ordinary risk. The person may explicitly accept the remaining Weak rows.
+Nine Home screen rows remain in Batch 5. The implementation change also needs a fresh whole-PRD delivery audit. Kiln schedules the next activity from the submitted report. The person may explicitly accept the remaining Weak rows.
 
 ```text
 kiln stages test audit
 
-PRD: Kiln Requirements Stages
-Scope: whole PRD, all phases
-This chat: continues its test audit, fixing AC-STAGE-05, AC-STAGE-03, AC-TALK-01, AC-STAGE-01 and AC-NOTE-01.
+In service of: Kiln Requirements Stages
+  whole PRD, all phases
+  This chat: continues its test audit, fixing the nine Home screen criteria in Batch 5.
 
-Use the assigned worktree on feature/kiln-requirements-stages. Take Batch 4 of 5 from docs/prds/kiln-requirements-stages/test-audit.md. Kiln supplies the activity, authorization and report contract.
+Worktree: use the Kiln-assigned worktree for this PRD.
+Branch: feature/kiln-requirements-stages
+Read Batch 5 of 5 under To fix in docs/prds/kiln-requirements-stages/test-audit.md.
+Kiln supplies the next activity's authority and report contract.
 
 Re-run the installed test-audit skill on docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md.
 ```
