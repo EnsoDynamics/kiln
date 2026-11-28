@@ -6,18 +6,22 @@
   import { workLine } from "../lib/restart.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
-  let { activity, work, control, pending, disabled, reason, onpress }: { activity: string; work: NeedsYou["work"]; control: NonNullable<NeedsYou["startAgain"]>; pending: boolean; disabled: boolean; reason?: string | undefined; onpress: () => void } = $props();
+  let { activity, requirementsStage = false, work, control, pending, disabled, reason, onpress }: { activity: string; requirementsStage?: boolean; work: NeedsYou["work"]; control: NonNullable<NeedsYou["startAgain"]>; pending: boolean; disabled: boolean; reason?: string | undefined; onpress: () => void } = $props();
 </script>
 
 <section class="card again" aria-label={`Start ${activity} again`}>
   <h2>Fix that, then have Kiln try again</h2>
-  <p>Kiln starts {activity}'s first session again, exactly as it would have. No conversation had begun, so none is lost.</p>
-  <ul class="work"><li><span>{activity}'s work so far</span><span>{workLine(work)}</span></li></ul>
+  {#if requirementsStage}
+    <p>Kiln starts a fresh session on the stage's current model choice.</p>
+  {:else}
+    <p>Kiln starts {activity}'s first session again, exactly as it would have. No conversation had begun, so none is lost.</p>
+    <ul class="work"><li><span>{activity}'s work so far</span><span>{workLine(work)}</span></li></ul>
+  {/if}
   <button type="button" class="button solid" class:busy={pending} aria-busy={pending} disabled={disabled || !control.available} onclick={onpress}>{pending ? "Starting…" : `Start ${activity} again`}</button>
   {#if pending}<BusyStatus text={`Launching ${activity}'s first session again.`} />{/if}
   {#if !control.available && control.reason}<p class="reason">{control.reason}</p>{/if}
   {#if reason}<p class="reason" role="status">{reason}</p>{/if}
-  <p class="hint">There is no reply box here: there is no conversation to reply to.</p>
+  {#if !requirementsStage}<p class="hint">There is no reply box here: there is no conversation to reply to.</p>{/if}
 </section>
 
 <style>

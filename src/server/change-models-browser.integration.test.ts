@@ -152,7 +152,7 @@ it("shows a phase's tier explanation only while the tag is pointed at, focused o
   expect(page.problems).toEqual([]);
 });
 
-it("remembers the requirements skill named by Change before Start and at Needs you (AC-MODEL-03)", async () => {
+it("remembers the requirements skill named by Change and retries it from Needs you (AC-MODEL-03, AC-MODEL-06)", async () => {
   const plan = {
     kilnPlan: 1,
     stages: [
@@ -165,7 +165,7 @@ it("remembers the requirements skill named by Change before Start and at Needs y
     sourceBrief: "# Count boxes\n",
     folder: "count-boxes",
     planSessions: [{ actions: [{ result: "```kiln-plan\n" + JSON.stringify(plan) + "\n```" }, { exit: 0 }] }],
-    sessions: [{ noInit: true, actions: [] }],
+    sessions: [{ noInit: true, actions: [] }, { actions: [{ result: "Still drafting." }, { exit: 0 }] }],
   });
   await h.engine.refreshAgents();
   await waitFor(() => h!.engine.planView().status === "read");
@@ -191,7 +191,20 @@ it("remembers the requirements skill named by Change before Start and at Needs y
   await remember("phase-split", "sonnet", "medium");
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
+  const stopped = h.engine.stoppedPhaseKey()!;
+  const firstSession = h.engine.latestSession(stopped)!.sessionId;
   await page.waitFor(`document.querySelector(".model-changes li[data-stage='prd-writing-standards#1']") !== null`);
   await remember("prd-writing-standards", "haiku", "low");
+  const retry = "Start the requirements stage again";
+  await page.waitFor(hasButton("main", retry));
+  await press(page, "main", retry);
+  await waitFor(() => h!.engine.record.phases[stopped]?.sessionIds.length === 2);
+  await h.engine.settled();
+  expect(h.engine.stoppedPhaseKey()).toBe(stopped);
+  expect(h.engine.latestSession(stopped)?.sessionId).not.toBe(firstSession);
+  const args = h.claudeCalls()[1]!.args;
+  expect(args).not.toContain("--resume");
+  expect(args[args.indexOf("--model") + 1]).toMatch(/haiku/);
+  expect(args[args.indexOf("--effort") + 1]).toBe("low");
   expect(page.problems).toEqual([]);
 });

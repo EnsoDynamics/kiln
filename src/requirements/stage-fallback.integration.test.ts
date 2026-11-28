@@ -4,7 +4,7 @@
 // and the terminal line naming a stage that started on it. Real engine and Git; the Claude account
 // reading is set at the reader's boundary, since an account can't be brought to the threshold on
 // demand.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -14,8 +14,10 @@ import { writeModelDefaults } from "../test-support/model-choices.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
 import type { AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
-import { buildSnapshot } from "../engine/snapshot.js";
+import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
+import { startLocalServer } from "../server/local-server.js";
+import { claudeConfigFolder, findTranscripts } from "../session/transcripts.js";
 
 let h: Harness | undefined;
 let codex: ReturnType<typeof codexWorkFixture> | undefined;
@@ -41,6 +43,22 @@ class SetClaude implements ClaudeInfoSource {
 }
 const weekly = (percent: number) => signedIn([usageRow("session", 20), usageRow("weekly_all", percent)]);
 const rows = () => buildSnapshot(h!.engine).requirements!.rows;
+
+async function retryStageFromNeedsYou(harness: Harness, phaseId: string) {
+  const { engine } = harness;
+  const server = await startLocalServer({ engine, port: 0, folderName: engine.paths.folderName, featureName: engine.paths.featureName, token: engine.record.token });
+  try {
+    const origin = new URL(server.address).origin;
+    const headers = { "X-Kiln-Token": engine.record.token };
+    const snapshot = await (await fetch(`${origin}/api/snapshot`, { headers })).json() as Snapshot & { controlToken: string };
+    expect(snapshot.needsYou).toMatchObject({ phaseId, case: "could_not_start", startAgain: { available: true } });
+    const response = await fetch(`${origin}/api/start-again`, {
+      method: "POST", headers: { ...headers, Origin: origin, "Content-Type": "application/json", "X-Kiln-Status": snapshot.controlToken, "X-Kiln-Command-Id": "retry-stage" },
+      body: JSON.stringify({ bringUpToDate: false }),
+    });
+    return { status: response.status, answer: await response.json() };
+  } finally { await server.close(); }
+}
 
 it("says on the running stage's row why the fallback wasn't used", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-stage-fallback-"));
@@ -207,6 +225,73 @@ it("with no plan, puts the heads-up on the stop's review row when the review is 
   expect(h.engine.modelsProblem).toMatch(/^Early stakeholder review runs on Claude Code · Opus[^:]* · ultra from a choice saved for every PRD for this stage's skill: /);
 });
 
+
+it.each([true, false])("relaunches a requirements stage after it exits before a response (no init: %s; AC-MODEL-06)", async noInit => {
+  const folder = "count-boxes";
+  const plan = { kilnPlan: 1, stages: [
+    { skill: "prd-writing-standards", title: "Write the PRD", reaches: [] },
+    { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] },
+    { skill: "phase-split", title: "Make a phase plan", reaches: ["requirements_finished"] },
+  ], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } };
+  h = await createHarness({
+    sourceBrief: "# Count boxes\n", folder,
+    planSessions: [{ actions: [{ result: "```kiln-plan\n" + JSON.stringify(plan) + "\n```" }, { exit: 0 }] }],
+    sessions: [{ noInit, actions: [{ exit: 1 }] }, { actions: [{ result: "Still drafting." }, { exit: 0 }] }],
+  });
+  const engine = h.engine;
+  await waitFor(() => engine.planView().status === "read");
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  const stage = engine.record.requirements!.stages[0]!;
+  const key = `req-${stage.activityId}`;
+  const first = engine.latestSession(key)!;
+  expect(engine.stoppedPhaseKey()).toBe(key);
+  expect(engine.startedSessionOf(key)).toBeUndefined();
+  expect(engine.conversationBegan(key)).toBe(!noInit);
+  expect(h.claudeCalls()).toHaveLength(1);
+  expect(first).toMatchObject({ model: "fable", effort: "high" });
+  expect(await engine.changeStageModel(stage.activityId, { agentId: "claude_code", model: "opus", effort: "medium" }, false)).toEqual({ ok: true });
+
+  expect(await retryStageFromNeedsYou(h, key)).toMatchObject({ status: 200, answer: { ok: true, outcome: "session_started" } });
+  await engine.settled();
+
+  const second = engine.latestSession(key)!;
+  expect(second.sessionId).not.toBe(first.sessionId);
+  expect(engine.record.phases[key]!.sessionIds).toEqual([first.sessionId, second.sessionId]);
+  expect(engine.record.requirements?.stages.map(one => one.activityId)).toEqual([stage.activityId]);
+  expect(engine.stoppedPhaseKey()).toBe(key);
+  expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: key, resumeOffered: true });
+  expect(buildSnapshot(engine).needsYou?.startAgain).toBeUndefined();
+  const calls = h.claudeCalls();
+  expect(calls).toHaveLength(2);
+  const args = calls[1]!.args;
+  expect(args).not.toContain("--resume");
+  expect(args[args.indexOf("--session-id") + 1]).toBe(second.sessionId);
+  expect(args[args.indexOf("--model") + 1]).toBe("opus");
+  expect(args[args.indexOf("--effort") + 1]).toBe("medium");
+  expect(calls[1]!.prompt).toBe(calls[0]!.prompt);
+});
+
+it("refuses Start again when the stage's saved conversation now contains a response (AC-MODEL-06)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", sessions: [{ actions: [{ exit: 1 }] }] });
+  const engine = h.engine;
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  const key = engine.stoppedPhaseKey()!;
+  const first = engine.latestSession(key)!;
+  expect(engine.startedSessionOf(key)).toBeUndefined();
+  const transcript = findTranscripts(claudeConfigFolder(h.env), first.sessionId).main!;
+  // The terminal can reopen the initialized conversation and generate a response Kiln hasn't seen yet.
+  appendFileSync(transcript, JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), message: { model: "claude-fable-5-1", content: [{ type: "text", text: "I have started drafting." }] } }) + "\n");
+
+  expect(await retryStageFromNeedsYou(h, key)).toMatchObject({ status: 409, answer: { ok: false, reason: expect.stringContaining("already received a model response") } });
+  await engine.settled();
+  expect(engine.record.phases[key]!.sessionIds).toEqual([first.sessionId]);
+  expect(engine.startedSessionOf(key)?.sessionId).toBe(first.sessionId);
+  expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: key, resumeOffered: true });
+  expect(buildSnapshot(engine).needsYou?.startAgain).toBeUndefined();
+  expect(h.claudeCalls()).toHaveLength(1);
+});
 
 it("keeps a started requirements stage on its original agent when the default and usage change (AC-MODEL-01, AC-MODEL-06)", async () => {
   const claude = new SetClaude(weekly(10));

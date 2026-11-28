@@ -8,8 +8,9 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
-import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouMessageSnapshot, runningSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import RequirementsPlan from "../components/RequirementsPlan.svelte";
+import NeedsYou from "./NeedsYou.svelte";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 const choice = (model: string, effort = "high") => ({ agentId: "claude_code" as const, agent: "Claude Code", model, modelName: model.charAt(0).toUpperCase() + model.slice(1), effort });
@@ -86,6 +87,18 @@ it("shows the Fallback tag on the requirements stage that used it (AC-MODEL-06)"
     } }),
   ] }), "implementing");
   expect(shown).toContain("Ran on Claude Code · Fable · high Fallback");
+});
+
+it.each([false, true])("offers Start again for the named requirements stage that got no first response (Resume offered: %s; AC-MODEL-06)", resumeOffered => {
+  const snapshot = needsYouMessageSnapshot();
+  snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you" })] });
+  Object.assign(snapshot.needsYou!, { phaseId: "req-draft", case: "could_not_start", startAgain: { available: true }, resumeOffered });
+  const markup = render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body;
+  expect(text(markup)).toContain("Write the PRD stopped before its first response.");
+  expect(text(markup)).toContain("Kiln starts a fresh session on the stage's current model choice.");
+  expect(markup).toContain("Start the requirements stage again</button>");
+  expect(text(markup)).not.toContain("Reading…");
+  expect(markup.includes(">Your reply to")).toBe(resumeOffered);
 });
 
 it("names the requirements stage running and where Kiln stops next in the header", async () => {

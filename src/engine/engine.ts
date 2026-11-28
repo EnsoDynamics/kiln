@@ -287,6 +287,14 @@ interface LaunchDecision {
   skill?: NonNullable<AuditActivity["skill"]>;
 }
 
+interface SessionLaunchOptions {
+  started?: () => boolean;
+  startedAs?: "carry_on";
+  deliveryBlock?: string;
+  relaunchOf?: SessionRecord["relaunchOf"];
+  beforeFirstResponse?: boolean;
+}
+
 interface WaiveRequest { offered: CheckResult[]; offeredRun: { id: string; at: string }; source: WaiverSource; operationId: string; continueInOrder: boolean }
 
 export type AddRepositoryResult =
@@ -3504,13 +3512,14 @@ export class Engine {
     const key = held ?? this.stoppedPhase();
     // Nothing starts a second merge or push session (AC-MERGE-06).
     if (key === undefined || isPreflightKey(key) || isAfterDeliveryKey(key)) return { offered: false, available: false };
+    if (!held && this.requirementsStageCanRetry(key)) return { offered: false, available: false };
     if (!held && (!this.conversationBegan(key) || this.reopenCheck(key).state !== "unavailable")) return { offered: false, available: false };
     const hold = this.record.liveControl?.takeover;
     const reason = (held && (hold?.carryOnObstacle ?? (!acknowledging && this.liveView()?.reviewRequired?.length ? "Acknowledge each message Kiln isn't sure was delivered first." : undefined))) || this.launchBusy() || this.launchRestriction();
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
-  /** Start Phase N again (AC-CASE-02, AC-CARRY-03): offered when no session of a stopped phase began a conversation. */
+  /** Start again (AC-CASE-02, AC-MODEL-06): retry a phase before a conversation, or a requirements stage before a response. */
   startAgainControl(): { offered: boolean; available: boolean; reason?: string } {
     const stopped = this.stoppedPhaseKey();
     if (isAfterDeliveryKey(stopped)) return { offered: false, available: false };
@@ -3519,7 +3528,7 @@ export class Engine {
     if (key !== undefined && isPreflightKey(key)) {
       const kind = this.record.phases[key]?.stop?.kind;
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
-    } else if (key === undefined || this.conversationBegan(key)) return { offered: false, available: false };
+    } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
     const reason = this.launchBusy() || this.launchRestriction() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : undefined);
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
@@ -6026,7 +6035,8 @@ export class Engine {
         // `selection` stop, naming the choice (Kiln Phase Model Tiers AC-PICK-06).
         if (this.choiceActivity(request.phaseKey) && !this.startedSessionOf(request.phaseKey)) {
           this.current = { phaseKey: request.phaseKey, commits: [], processRunning: false };
-          if (!await this.launchReadiness(request.phaseKey)) { this.current = undefined; this.checking = false; this.returningTakeover = false; this.changed(); return; }
+          const beforeFirstResponse = request.kind === "start_again" && activityKeyKind(request.phaseKey) === "requirements";
+          if (!await this.launchReadiness(request.phaseKey, { beforeFirstResponse })) { this.current = undefined; this.checking = false; this.returningTakeover = false; this.changed(); return; }
         }
         await this.launchAtStop(request);
         // A launch that ended before its session was launched leaves no decision behind for the next one.
@@ -6147,16 +6157,17 @@ export class Engine {
    * read, agent selection and readiness, and Codex launch settings. False when one stopped the
    * activity on its key, or Kiln is stopping.
    */
-  private async launchReadiness(nextKey: string, options: { endsWait?: boolean } = {}): Promise<boolean> {
+  private async launchReadiness(nextKey: string, options: { endsWait?: boolean; beforeFirstResponse?: boolean } = {}): Promise<boolean> {
     const ready = await this.launchReadinessNow(nextKey, options);
     if (!ready) { this.decisions.delete(nextKey); this.changed(); }
     return ready;
   }
 
-  private async launchReadinessNow(nextKey: string, options: { endsWait?: boolean }): Promise<boolean> {
+  private async launchReadinessNow(nextKey: string, options: { endsWait?: boolean; beforeFirstResponse?: boolean }): Promise<boolean> {
     // Every launch of an activity that hasn't started runs the launch decision first (Kiln Phase Model Tiers AC-FALLBACK-02).
     this.decisions.delete(nextKey);
     if (!await this.ensureDecision(nextKey, !!options.endsWait)) return false;
+    if (options.beforeFirstResponse && this.requirementsRetryFoundResponse(nextKey)) return false;
     const decided = this.decisions.get(nextKey);
     // Each launch checks the agent of the activity about to launch (Kiln Phase Model Tiers AC-AGENTS-04).
     const agentId = this.agentOf(nextKey);
@@ -6919,7 +6930,7 @@ export class Engine {
     return this.record.requirements?.stages.find(one => `req-${one.activityId}` === key);
   }
 
-  private async launchRequirementStage(stage: RequirementsStage, options: { started?: () => boolean; relaunchOf?: SessionRecord["relaunchOf"]; carryOn?: { note?: string } } = {}): Promise<void> {
+  private async launchRequirementStage(stage: RequirementsStage, options: Pick<SessionLaunchOptions, "started" | "relaunchOf" | "beforeFirstResponse"> & { carryOn?: { note?: string } } = {}): Promise<void> {
     const key = `req-${stage.activityId}`;
     const found = await resolveSkill({ name: "using-the-enso-method", agent: this.agentOf(key), cwd: this.sessionFolder, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
     if (found.kind !== "found") {
@@ -7653,7 +7664,7 @@ export class Engine {
       const facts = this.record.phases[key];
       // The fresh session clears the stop it carries on from, as a phase's launch at a stop does.
       const started = launch.started ?? (() => { if (facts) delete facts.stop; this.checking = false; return true; });
-      return this.launchRequirementStage(requirements, { started, ...(request.kind === "carry_on" ? { carryOn: request.note ? { note: request.note } : {} } : {}) });
+      return this.launchRequirementStage(requirements, { started, ...(request.kind === "carry_on" ? { carryOn: request.note ? { note: request.note } : {} } : { beforeFirstResponse: true }) });
     }
     if (isPreflightKey(key)) return this.launchPreflightAtStop(key);
     const facts = this.record.phases[key]!;
@@ -7916,7 +7927,7 @@ export class Engine {
    * Launches one session for a phase. The session record is written before spawning; a session
    * recorded but never started (Kiln stopped in between) is launched as planned, same ID.
    */
-  private async launchSession(phaseKey: string, kind: SessionRecord["kind"], prompt: string, options: { started?: () => boolean; startedAs?: "carry_on"; deliveryBlock?: string; relaunchOf?: SessionRecord["relaunchOf"] } = {}): Promise<void> {
+  private async launchSession(phaseKey: string, kind: SessionRecord["kind"], prompt: string, options: SessionLaunchOptions = {}): Promise<void> {
     // Change is unavailable from the launch's decision until the launch ends (Kiln Phase Model Tiers, "Change while a launch of the activity is under way").
     this.launching.add(phaseKey);
     try { await this.launchSessionNow(phaseKey, kind, prompt, options); }
@@ -7926,7 +7937,7 @@ export class Engine {
   /** The activities a launch is under way for, from its decision until it ends. */
   private readonly launching = new Set<string>();
 
-  private async launchSessionNow(phaseKey: string, kind: SessionRecord["kind"], prompt: string, options: { started?: () => boolean; startedAs?: "carry_on"; deliveryBlock?: string; relaunchOf?: SessionRecord["relaunchOf"] }): Promise<void> {
+  private async launchSessionNow(phaseKey: string, kind: SessionRecord["kind"], prompt: string, options: SessionLaunchOptions): Promise<void> {
     const facts = this.record.phases[phaseKey]!;
     const audit = this.auditActivity(phaseKey) ?? this.preflightActivity(phaseKey);
     const auditRecord = this.auditActivity(phaseKey);
@@ -7937,6 +7948,7 @@ export class Engine {
     if (this.choiceActivity(phaseKey) && !this.startedSessionOf(phaseKey) && facts.sessionIds.length && await this.readStart(phaseKey) === "unknown") { this.stopOnUnknownStart(phaseKey); return; }
     // A launch that didn't come through the launch checks (Start again, a carry-on) decides here (AC-FALLBACK-02).
     if (!await this.ensureDecision(phaseKey, !!options.relaunchOf)) return;
+    if (options.beforeFirstResponse && this.requirementsRetryFoundResponse(phaseKey)) return;
     // Only the next launch reads the phase's last record, reusing it when it has no run (run restart "A session record with no run").
     let session = this.lastRecord(phaseKey);
     // Each launch runs on its activity's own choice: what it started on, else its current one (Kiln Phase Model Tiers AC-PICK-01, AC-PICK-04).
@@ -9643,19 +9655,27 @@ export class Engine {
     return read;
   }
 
-  /**
-   * The phase at Needs you when it is a stopped phase (run restart "A Stopped Phase's Facts"): an
-   * implementation leaf that is not held, one of whose sessions has a run, with a `done_check` or
-   * `not_resumable` stop or a billing hold on a resume. A launch hold is not one while it lasts.
-   */
+  /** Init can create a transcript before the model responds. Only the response binds the stage's choice. */
+  private requirementsStageCanRetry(key: string): boolean {
+    return activityKeyKind(key) === "requirements" && !this.startedSessionOf(key) && !this.unknownStarts.has(key);
+  }
+
+  /** A history read can find a response after Start again was offered. Preserve the original stop. */
+  private requirementsRetryFoundResponse(key: string): boolean {
+    if (!this.startedSessionOf(key)) return false;
+    if (this.controlDispatch) this.controlDispatch.reason = "This requirements stage has already received a model response. Use its current recovery controls.";
+    return true;
+  }
+
+  /** A stopped phase eligible for restart recovery, or a requirements stage eligible for a retry or carry-on. */
   stoppedPhase(): string | undefined {
     const key = this.stoppedPhaseKey();
-    // A requirements activity is one only when its conversation can't be reopened, so carry-on is its way on (AC-STAGE-04).
-    if (key === undefined || key === PR_PHASE_KEY || activityKeyKind(key) === "requirements" && this.record.phases[key]?.stop?.kind !== "not_resumable" || this.auditActivity(key) || isPreflightKey(key) || this.record.liveControl) return undefined;
+    if (key === undefined || key === PR_PHASE_KEY || this.auditActivity(key) || isPreflightKey(key) || this.record.liveControl) return undefined;
     const hold = this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold : undefined;
     if (hold && hold.action !== "resume") return undefined;
     const kind = this.record.phases[key]?.stop?.kind;
     if (!hold && kind !== "done_check" && kind !== "not_resumable") return undefined;
+    if (activityKeyKind(key) === "requirements" && kind !== "not_resumable" && (kind !== "done_check" || !this.requirementsStageCanRetry(key))) return undefined;
     return this.phaseRunCount(key) > 0 ? key : undefined;
   }
 
@@ -9672,7 +9692,7 @@ export class Engine {
 
   /** A stopped phase's case (AC-CASE-01): no conversation began, one began and the phase built nothing, or today's page. */
   stoppedCase(phaseKey: string): "could_not_start" | "built_nothing" | "needs_input" {
-    if (!this.conversationBegan(phaseKey)) return "could_not_start";
+    if (this.requirementsStageCanRetry(phaseKey) || !this.conversationBegan(phaseKey)) return "could_not_start";
     const work = this.workOf(phaseKey);
     return work && !("unknown" in work) && work.builtNothing ? "built_nothing" : "needs_input";
   }

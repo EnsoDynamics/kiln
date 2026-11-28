@@ -1340,7 +1340,8 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
   if (engine.stoppedPhase() !== phaseKey) return {};
-  const began = engine.conversationBegan(phaseKey);
+  const stoppedCase = engine.stoppedCase(phaseKey);
+  const began = stoppedCase !== "could_not_start";
   const latest = engine.latestSession(phaseKey);
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;
   const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.worktreePath, one => engine.outputLines(one)) : undefined;
@@ -1350,7 +1351,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const earlierRun = earlier && lastRecordedRun(earlier);
   const start = engine.startAgainControl();
   return {
-    case: engine.stoppedCase(phaseKey),
+    case: stoppedCase,
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
     ...optional("launchFailure", failure),

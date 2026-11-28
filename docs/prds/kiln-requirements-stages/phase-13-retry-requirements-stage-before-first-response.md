@@ -1,5 +1,7 @@
 # Phase 13: Retry a requirements stage that never got a response
 
+**Closed:** 2026-11-28
+
 **Added by test audit:** 2026-11-28, after all planned phases closed.
 **Parent PRD:** [Kiln Requirements Stages](kiln-requirements-stages-prd.md)
 **Technical design:** [Kiln Requirements Stages technical design](kiln-requirements-stages-technical-design.md) — Models and the requirements stage driver
