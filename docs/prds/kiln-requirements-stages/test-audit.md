@@ -1,7 +1,7 @@
 # Test audit: Kiln Requirements Stages
 
-**Status:** 49 Adequate, 10 Weak. The remaining batch covers nine Home screen criteria. AC-BEGIN-06 is waiting for a real GitHub pull-request test or explicit acceptance. All scheduled red checks are complete.
-**Last audit:** 2026-11-28, whole PRD. Stage controls, time totals, session identity, live feedback and draft notes checked at `f5f2788`. Other rows retain their Checked commits.
+**Status:** Done 2026-11-28. 58 Adequate and one Weak. AC-BEGIN-06 is waiting for a real GitHub pull-request test or explicit acceptance. Every planned test batch and red check is complete.
+**Last audit:** 2026-11-28, whole PRD. Home screen evidence checked at `2157a7f`. Other rows retain their Checked commits unless listed below.
 **PRD:** [Kiln Requirements Stages](kiln-requirements-stages-prd.md)
 
 All 13 phases are closed. The re-audit covered all 59 criteria. A shared browser test helper had changed since the earlier grades. The macOS suite includes the feedback-receipt tests and the recorded Claude feedback session. Opt-in provider proofs are excluded from the grades.
@@ -83,13 +83,25 @@ All 16 deliberate regressions failed the targeted assertions twice. They covered
 
 Full verification (`npm run verify`) took 31 minutes 36 seconds. The dependency audit, lint and type checks passed, along with all 1,463 unit and screen tests, 20 release tests and 19 Codex proof tests. Of 2,420 integration cases, 2,415 passed, three were skipped and two failed. The model-defaults watcher timed out, and the takeover-history test observed an unavailable history while it expected the paused process to be exiting. Both passed unchanged in isolation (10.04 and 7.08 seconds). All 12 installed-package cases passed against the locally packed build in 2 minutes 24 seconds.
 
+## Batch 5 of 5 — Home screen
+
+Independent reviewers raised all nine Home criteria to Adequate. Chrome opens an intake by its heading and a folded PRD by its dated stage line. A planned PRD shows a warning about a dependency that Kiln built but the initiative still lists outside production. The test starts that PRD, reaches final review and observes the first build phase run with the warning still applicable. A dependency-free PRD has no warning.
+
+Git fixtures cover consumed planned PRDs, matching directories on other branches, misleading commit subjects, both stopped reviews and a stopped build phase. The combined Home list puts an older waiting PRD ahead of newer work in another repository, lists a multi-repository PRD once, and filters the visible rows when clicked. In Chrome, a new commit appears on the same open page and Copy prompt sends the expected text to the clipboard API. The empty and populated screens both explain how to bring material in.
+
+Sixteen deliberate Home regressions each failed the targeted assertion twice. The checks covered intake names, planned dependency warnings and their absence, copied prompt text, live updates, filter results, secondary repository names, cross-repository order, review text, planned-PRD placement, folded state and contents, the source-material guidance, and the position of the folder label above the Home heading. AC-HOME-01, AC-HOME-08 and AC-BEGIN-01 retained their Adequate grades on re-review. Each original file was restored byte for byte and its test passed.
+
+Full verification (`npm run verify`) took 34 minutes 13 seconds. The dependency audit, lint and type checks passed, along with 1,463 unit and screen tests, 20 release tests and 19 Codex proof tests. The integration suite passed 2,418, skipped three and failed four. The model-defaults watcher timed out, the Ctrl+C check took 5.567 seconds against a five-second limit, the recorded-feedback test read its fixture's launch log too soon, and the unconfirmed-feedback test missed its expected delivery outcome. All four passed unchanged on isolated rerun. All 12 installed-package tests passed in 1 minute 45 seconds.
+
+The recorded-feedback test now waits for the fixture's launch record before comparing the prompt. Changing the live-message prefix made the message-body assertion fail twice. After restoration all 17 feedback integration cases passed. AC-TALK-01 retained its Adequate grade on independent review. After the final assertion and fixture edits, lint, type checking and all five Home screen tests also passed.
+
 ## By criterion
 
 The sections above identify the revision and scope of their red checks. Test references below also retain deliberate breaks observed in earlier audits.
 
 | Criterion | Grade | Parts covered | Tests | Code | Checked |
 |---|---|---|---|---|---|
-| AC-BEGIN-01 — `kiln run` accepts source material | Adequate | 4 of 4 | `src/requirements/source.integration.test.ts` (brief, intake and named planned PRD), `src/home/home.integration.test.ts` (planned PRD selected in Chrome) | `src/kiln-command.ts`, `src/prd-location.ts` | 2026-11-28 `06e1dca` |
+| AC-BEGIN-01 — `kiln run` accepts source material | Adequate | 4 of 4 | `src/requirements/source.integration.test.ts` (brief, intake and named planned PRD), `src/home/home.integration.test.ts` (planned PRD selected in Chrome) | `src/kiln-command.ts`, `src/prd-location.ts` | 2026-11-28 `2157a7f` |
 | AC-BEGIN-02 — Kiln starts only from source material it can name | Adequate | 8 of 8 | `src/requirements/source.integration.test.ts` (CLI refusals and consumed rows), `src/requirements/requirements.integration.test.ts` (reopen by original source) | `src/requirements/source.ts` (`inspectSource`) | 2026-11-28 `06e1dca` |
 | AC-BEGIN-03 — Source material must be committed on the shared branch | Adequate | 7 of 7 | `src/requirements/source.integration.test.ts` (uncommitted brief, intake and initiative list), `src/home/scan-lines-and-copies.integration.test.ts` (worktrees and remote-only contract) | `src/requirements/source.ts` | 2026-11-28 `06e1dca` |
 | AC-BEGIN-04 — A PRD started by hand continues from where it stands (high risk) | Adequate | 10 of 10 | `src/requirements/started-by-hand.integration.test.ts` (CLI checkpoint refusals, saved standing, authenticated first-stage replay) | `src/requirements/branches.ts` (`partWayProblems`), `src/kiln-command.ts` | 2026-11-28 `e758e22` |
@@ -113,7 +125,7 @@ The sections above identify the revision and scope of their red checks. Test ref
 | AC-STAGE-06 — The build never starts by itself (high risk) | Adequate | 3 of 3 | `src/requirements/requirements.integration.test.ts::holds at both reviews…` (red: wrong before-final refusal reason; launch guard kept in place) | `src/engine/engine.ts` (`startRequirementsBuild`, `continue`) | 2026-11-28 `0d5a2a0` |
 | AC-NOTE-01 — The draft's key statements are shown while the refinement runs | Adequate | 5 of 5 | `src/requirements/feedback.integration.test.ts`, `src/requirements/stages.test.ts`, `view/src/screens/requirements-feedback-screens.test.ts` | `src/requirements/stages.ts`, `src/engine/engine.ts` (`judgeRequirements`), `src/engine/snapshot.ts`, `view/src/components/RequirementsFeedback.svelte` | 2026-11-28 `f5f2788` |
 | AC-NOTE-02 — The early review replaces them | Adequate | 1 of 1 | `src/requirements/feedback.integration.test.ts::applies feedback across every document…` | `src/engine/snapshot.ts` | 2026-11-28 `857e63f` |
-| AC-TALK-01 — The running screen takes feedback during every requirements stage | Adequate | 7 of 7 | `src/requirements/feedback.integration.test.ts`, `test/fixtures/requirements-live-feedback.json`, `view/src/screens/requirements-feedback-screens.test.ts` | `src/engine/engine.ts` (`deliverFeedback`, `settleFeedback`), `prompts/requirements-stage.txt`, `view/src/screens/Running.svelte` | 2026-11-28 `f5f2788` |
+| AC-TALK-01 — The running screen takes feedback during every requirements stage | Adequate | 9 of 9 | `src/requirements/feedback.integration.test.ts`, `test/fixtures/requirements-live-feedback.json`, `view/src/screens/requirements-feedback-screens.test.ts` | `src/engine/engine.ts` (`deliverFeedback`, `settleFeedback`), `prompts/requirements-stage.txt`, `view/src/screens/Running.svelte` | 2026-11-28 `2157a7f` |
 | AC-TALK-02 — Feedback with no session to read it is applied before the next stage (high risk) | Adequate | 9 of 9 | `src/requirements/feedback.integration.test.ts`, `view/src/screens/requirements-feedback-screens.test.ts` (red: premature read timestamp, missing Read state, and incorrect queued message state) | `src/engine/engine.ts` (`deliverFeedback`, `observeFeedbackReceipt`) | 2026-11-28 `0d5a2a0` |
 | AC-TALK-03 — Sending feedback never stops the run | Adequate | 2 of 2 | `src/requirements/feedback.integration.test.ts::applies feedback across every document…` | `src/engine/engine.ts` (`addFeedback`) | 2026-11-28 `857e63f` |
 | AC-TALK-04 — Feedback reaches every document already written | Adequate | 4 of 4 | `src/requirements/feedback.integration.test.ts` (outgoing feedback scope and applied Git content), `view/src/screens/requirements-feedback-screens.test.ts` | `src/engine/snapshot.ts` (`requirementsView`) | 2026-11-28 `0d5a2a0` |
@@ -134,38 +146,24 @@ The sections above identify the revision and scope of their red checks. Test ref
 | AC-MODEL-04 — A remembered choice that no longer matches falls back, and says so | Adequate | 6 of 6 | `src/requirements/run-controls.integration.test.ts::says on a PRD's first plan that a saved choice no longer applies…` | `src/engine/snapshot.ts` (`requirementsView`) | 2026-11-28 `857e63f` |
 | AC-MODEL-05 — Stage models can be changed from a terminal | Adequate | 5 of 5 | `src/requirements/plan.integration.test.ts::changes a stage's model… from a terminal` (red check: wrong Requirements stages command result) | `src/control/model-defaults-command.ts` | 2026-11-28 `857e63f` |
 | AC-MODEL-06 — Requirements stages follow the rules a phase follows for its model (high risk) | Adequate | 15 of 15 | `src/requirements/stage-fallback.integration.test.ts` (both pre-response exits, changed model, late response and original agent), `src/server/change-models-browser.integration.test.ts` (Needs you retry), `src/engine/activity-models.test.ts`, `view/src/screens/requirements-plan-screens.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/engine.ts`, `src/engine/snapshot.ts`, `src/engine/activity-models.ts`, `view/src/screens/NeedsYou.svelte` | 2026-11-28 `e758e22` |
-| AC-HOME-01 — `kiln new`, or `kiln` with nothing named, opens the home screen | Adequate | 6 of 6 | `src/home/home.integration.test.ts`, `view/src/screens/home-screens.test.ts` (red check: wrong Home address) | `src/home/home.ts`, `view/src/main.ts` | 2026-11-28 `857e63f` |
-| AC-HOME-02 — Ready to start lists source material nothing was written from yet | Weak | 12 of 20 | `src/home/home.integration.test.ts` (brief and planned PRD open before Start), `src/home/scan.integration.test.ts`, `view/src/screens/home-screens.test.ts` | `src/home/scan.ts` | 2026-11-28 `06e1dca` |
+| AC-HOME-01 — `kiln new`, or `kiln` with nothing named, opens the home screen | Adequate | 6 of 6 | `src/home/home.integration.test.ts`, `view/src/screens/home-screens.test.ts` (red check: wrong Home address) | `src/home/home.ts`, `view/src/main.ts` | 2026-11-28 `2157a7f` |
+| AC-HOME-02 — Ready to start lists source material nothing was written from yet | Adequate | 21 of 21 | `src/home/home.integration.test.ts` (intake from Home, independent planned PRD, dependency warning through first build phase), `src/home/scan.integration.test.ts`, `view/src/screens/home-screens.test.ts` | `src/home/scan.ts` | 2026-11-28 `2157a7f` |
 | AC-HOME-03 — Not ready yet says why | Adequate | 8 of 8 | `src/home/scan.integration.test.ts::puts material a checkout's copy differs from…` (red check: red) | `src/home/scan.ts` (`uncommitted`) | 2026-11-28 `857e63f` |
-| AC-HOME-04 — Under way lists every unfinished PRD, at the stage it reached | Weak | 12 of 14 | `src/home/scan.integration.test.ts`, `src/home/scan-lines-and-copies.integration.test.ts` | `src/home/scan.ts` (`recordLine`) | 2026-11-28 `857e63f` |
-| AC-HOME-13 — Each item is listed in one place, read from file names and Git | Weak | 19 of 23 | `src/home/scan.integration.test.ts`, `src/home/home.integration.test.ts` | `src/home/scan.ts` (`scanRepository`) | 2026-11-28 `857e63f` |
+| AC-HOME-04 — Under way lists every unfinished PRD, at the stage it reached | Adequate | 15 of 15 | `src/home/scan-lines-and-copies.integration.test.ts` (both reviews and saved phase stop), `src/home/home.integration.test.ts` (older waiting PRD first across repositories), `src/home/scan.integration.test.ts` | `src/home/scan.ts` (`recordLine`) | 2026-11-28 `2157a7f` |
+| AC-HOME-13 — Each item is listed in one place, read from file names and Git | Adequate | 25 of 25 | `src/home/scan.integration.test.ts` (planned directory, branch copies, consumed records and misleading subjects), `src/home/scan-lines-and-copies.integration.test.ts`, `src/home/home.integration.test.ts` | `src/home/scan.ts` (`scanRepository`) | 2026-11-28 `2157a7f` |
 | AC-HOME-05 — Each PRD opens in a Kiln of its own (high risk) | Adequate | 11 of 11 | `src/home/home.integration.test.ts`, `src/home/scan.integration.test.ts`, `view/src/screens/home-screens.test.ts` (red checks: wrong popup address, paused probe and caption) | `src/home/home.ts`, `src/home/scan.ts`, `src/control/client.ts`, `view/src/screens/Home.svelte` | 2026-11-28 `857e63f` |
-| AC-HOME-06 — The screen explains how to bring source material in | Weak | 3 of 8 | `view/src/screens/home-screens.test.ts` | `view/src/screens/Home.svelte` (`bringIn`) | 2026-11-28 `857e63f` |
-| AC-HOME-07 — The list keeps itself current | Weak | 1 of 2 | `src/home/home.integration.test.ts::lists each item in one place…, keeps the list current…` | `view/src/screens/Home.svelte` (`EventSource`) | 2026-11-28 `857e63f` |
-| AC-HOME-08 — In a repository, the home screen covers the whole repository | Adequate | 1 of 1 | `src/home/home.integration.test.ts::lists each item in one place…` | `src/home/home.ts` (`homeScope`) | 2026-11-28 `857e63f` |
-| AC-HOME-09 — In a folder of repositories, it covers each repository directly inside | Weak | 3 of 5 | `src/home/home.integration.test.ts::covers each repository directly inside a folder…` | `src/home/scan.ts` (`repositoriesIn`), `view/src/screens/Home.svelte` | 2026-11-28 `857e63f` |
-| AC-HOME-10 — A PRD that changes several repositories is listed once | Weak | 2 of 3 | `src/home/home.integration.test.ts`, `src/home/scan-lines-and-copies.integration.test.ts` | `src/home/home.ts` (`buildHomeList`) | 2026-11-28 `857e63f` |
-| AC-HOME-11 — With nothing found, the screen leads with bringing source material in | Weak | 1 of 4 | `view/src/screens/home-screens.test.ts::with nothing found…` | `view/src/screens/Home.svelte` | 2026-11-28 `857e63f` |
-| AC-HOME-12 — PRDs with nothing showing live work are folded away at the end | Weak | 6 of 8 | `src/home/scan.integration.test.ts`, `view/src/screens/home-screens.test.ts` | `src/home/scan.ts`, `view/src/screens/Home.svelte` | 2026-11-28 `857e63f` |
+| AC-HOME-06 — The screen explains how to bring source material in | Adequate | 12 of 12 | `view/src/screens/home-screens.test.ts` (source types, sufficiency and handoff), `src/home/home.integration.test.ts` (copy in Chrome) | `view/src/screens/Home.svelte` (`bringIn`) | 2026-11-28 `2157a7f` |
+| AC-HOME-07 — The list keeps itself current | Adequate | 2 of 2 | `src/home/home.integration.test.ts` (newly committed brief appears on the open Home page, intake on the event stream) | `view/src/screens/Home.svelte` (`EventSource`) | 2026-11-28 `2157a7f` |
+| AC-HOME-08 — In a repository, the home screen covers the whole repository | Adequate | 1 of 1 | `src/home/home.integration.test.ts::lists each item in one place…` | `src/home/home.ts` (`homeScope`) | 2026-11-28 `2157a7f` |
+| AC-HOME-09 — In a folder of repositories, it covers each repository directly inside | Adequate | 5 of 5 | `src/home/home.integration.test.ts` (direct and nested repositories, merged list, filter clicks), `view/src/screens/home-screens.test.ts` | `src/home/scan.ts` (`repositoriesIn`), `view/src/screens/Home.svelte` | 2026-11-28 `2157a7f` |
+| AC-HOME-10 — A PRD that changes several repositories is listed once | Adequate | 3 of 3 | `src/home/home.integration.test.ts` (saved multi-repository run listed once), `src/home/scan-lines-and-copies.integration.test.ts` | `src/home/home.ts` (`buildHomeList`) | 2026-11-28 `2157a7f` |
+| AC-HOME-11 — With nothing found, the screen leads with bringing source material in | Adequate | 4 of 4 | `view/src/screens/home-screens.test.ts` (three complete entries, intake prompt), `src/home/home.integration.test.ts` (notes-only repository) | `view/src/screens/Home.svelte` | 2026-11-28 `2157a7f` |
+| AC-HOME-12 — PRDs with nothing showing live work are folded away at the end | Adequate | 8 of 8 | `src/home/home.integration.test.ts` (expand, read stage and date, open separate Kiln), `src/home/scan.integration.test.ts`, `view/src/screens/home-screens.test.ts` | `src/home/scan.ts`, `view/src/screens/Home.svelte` | 2026-11-28 `2157a7f` |
 | AC-GUIDE-01 — The public guide covers the requirements stages | Adequate | 8 of 8 | `src/readme-requirements.test.ts` (red check: red) | `README.md`, `AGENTS.md` | 2026-11-28 `857e63f` |
 
 ## To fix, in order
 
-**Batch 5 of 5:** AC-HOME-02, AC-HOME-06, AC-HOME-13, AC-HOME-11, AC-HOME-04, AC-HOME-12, AC-HOME-09, AC-HOME-07, AC-HOME-10
-
-Short names: RQ = `src/requirements/requirements.integration.test.ts`, RC = `src/requirements/run-controls.integration.test.ts`, FB = `src/requirements/feedback.integration.test.ts`, PI = `src/requirements/plan.integration.test.ts`, SF = `src/requirements/stage-fallback.integration.test.ts`, SH = `src/requirements/started-by-hand.integration.test.ts`, SI = `src/requirements/source.integration.test.ts`, FS = `view/src/screens/requirements-feedback-screens.test.ts`, HI = `src/home/home.integration.test.ts`, HS = `view/src/screens/home-screens.test.ts`, SC = `src/home/scan.integration.test.ts`, SL = `src/home/scan-lines-and-copies.integration.test.ts`. The view suite renders on the server only (no DOM environment), so parts about clicks, `onMount` or the clipboard need a headless-Chrome integration test in the pattern of `src/server/*-browser.integration.test.ts` (`src/test-support/headless-chrome.ts`).
-
-**Weak**
-
-- **AC-HOME-02**: 12 of 20. Use an intake heading that differs from its folder and check its title, kind, location and Home click. Assert the planned PRD’s displayed initiative location, then select a planned PRD whose dependency Kiln has built but the initiative still lists outside production. Check its warning, Start and first build phase. Chrome already opens the brief and planned PRD before Start.
-- **AC-HOME-06**: 3 of 8. What source material is, how much is enough, the conversation in the person's own agent session, "appears under Ready to start … Kiln takes it from the PRD on", and the Copy prompt button copying the prompt. Fix: `toContain` assertions in HS; a headless-Chrome test that stubs `navigator.clipboard.writeText` and clicks Copy prompt.
-- **AC-HOME-13**: 19 of 23. Never commit-subject wording; a planned PRD named by the directory its row gives; a planned PRD Kiln started a PRD from not listed; a planned PRD with a `docs/prds/` or `docs/changes/` folder of its directory's name not listed. Fix in SC: a misleading commit subject; a row whose directory differs from its name; a started record with `origin.kind: "planned_prd"` (and a never-started one that leaves the row listed); the PRD-folder variants.
-- **AC-HOME-11**: 1 of 4. Each kind's full entry (brief, raw material, something bigger) is pinned only by its first words. Fix in HS: pin each entry and the prompt with Copy prompt in the leading panel; in HI a repository whose only source folder holds notes counts as nothing found.
-- **AC-HOME-04**: 12 of 14. A run stopped at either review ("… review has been ready since …") never reached in `recordLine`; a line waiting through its record goes to the top when the probe gives no feature. Fix in SL: records at `early_review` and `final_review` with `readySince` and a fixed TZ; a review-stopped record and a Needs-you phase stop with the probe `not_running`, asserting `waitsForYou` and first place.
-- **AC-HOME-12**: 6 of 8. Folded away, closed until opened (`<details class="folded">` with no `open`); a folded line opens like a PRD under way. Fix: assert the raw markup in HS; `page.open()` the folded Saved addresses item in HI.
-- **AC-HOME-09**: 3 of 5. A repository deeper than directly inside not covered; the repository filter narrowing the list. Fix in HI: a nested repository and a plain folder, both absent; two repositories with items merged; a headless-Chrome test clicking a filter (or move the filtering into `view/src/lib/home.ts` and unit-test it).
-- **AC-HOME-07**: 1 of 2. The open page showing the new item (`Home.svelte`'s `home` event listener never runs). Fix: a headless-Chrome test that opens `/home`, commits a brief on develop and waits for it under Ready to start with no navigation.
-- **AC-HOME-10**: 2 of 3. Listed once with no line under another in-scope repository it changes: a started record listing a second repository in the folder is never set up. Fix in HI's folder test: create acme-admin in the folder and a started record for customer-returns listing it; expect one line under acme-shop with `alsoChanges: ["acme-admin"]` and acme-admin in `nothingFound`.
+No further batches. The remaining Weak row is under Waiting.
 
 **Strong, if asked** (high-risk criteria)
 
@@ -193,19 +191,4 @@ None.
 
 ## Next activity
 
-Nine Home screen rows remain in Batch 5. The implementation change also needs a fresh whole-PRD delivery audit. Kiln schedules the next activity from the submitted report. The person may explicitly accept the remaining Weak rows.
-
-```text
-kiln stages test audit
-
-In service of: Kiln Requirements Stages
-  whole PRD, all phases
-  This chat: continues its test audit, fixing the nine Home screen criteria in Batch 5.
-
-Worktree: use the Kiln-assigned worktree for this PRD.
-Branch: feature/kiln-requirements-stages
-Read Batch 5 of 5 under To fix in docs/prds/kiln-requirements-stages/test-audit.md.
-Kiln supplies the next activity's authority and report contract.
-
-Re-run the installed test-audit skill on docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md.
-```
+The planned test work is complete. Kiln schedules delivery from the submitted audit report. The source-started GitHub pull request remains open as a test item.

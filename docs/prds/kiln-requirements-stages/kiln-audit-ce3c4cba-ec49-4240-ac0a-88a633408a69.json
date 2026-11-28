@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d2e263a0-337b-4f25-9a3d-7533ede707f0",
+  "activityId": "ce3c4cba-ec49-4240-ac0a-88a633408a69",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "All nine Home screen criteria rose to Adequate. Across the 59 criteria, 58 are Adequate. AC-BEGIN-06 remains Weak because the source-started run uses a GitHub stand-in for its closing pull request. All planned test batches are complete.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "Earlier audits lost assessors when checkpoint admission timed out. One gate file reached 16.7 MB. The current code still reads and rewrites the entire file under a five-second admission deadline.",
+      "action": "Investigate gate file growth and the five-second admission deadline in src/live/gate.ts."
+    },
+    {
+      "id": "item-14",
+      "problem": "The normal suite follows a source-started run through real Git commits but simulates the single closing pull request on GitHub. The opt-in GitHub proof starts with a preplanned PRD.",
+      "action": "Authorize a disposable GitHub repository for a repeatable source-to-pull-request test, or explicitly accept this criterion at Weak.",
+      "criterion": "AC-BEGIN-06"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "afterDeliveryActions": [
+    "After the audits close and the pull request merges, add the Unreleased changelog entries for source-material starts, requirements stages, both reviews, feedback, and Home opening by default. Release Kiln as a minor version."
+  ]
+}
