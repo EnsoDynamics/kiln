@@ -18,6 +18,7 @@ Cursor is the agent that runs the work. A Claude model selected in Cursor record
 - [ ] **AC-MODEL-02 — The selected model runs.** Save, launch and resume preserve the exact selected provider and model configuration. Kiln never launches Cursor with its default, an unspecified model, Auto or an equivalent automatic route. An imported or previously saved automatic choice requires replacement before use. A rejected, withdrawn or silently substituted selection cannot start work as a different model. Delegated Cursor model work also uses an explicitly selected named model, including when it inherits the parent selection. A separately configured, eligible named fallback remains governed by AC-ROUTE-01.
 - [ ] **AC-MODEL-03 — A change in access has a visible remedy.** Kiln distinguishes a missing CLI, sign-in failure, unreadable or empty catalog, and a saved model the account can no longer use. Refresh reflects the current account. A saved choice remains visible until changed. Kiln explains any launch refusal or selection of a configured fallback.
 - [ ] **AC-MODEL-04 — First use requires a named choice.** A Cursor-only installation can complete setup and run the build without Claude Code or Codex. As on a mixed installation, Kiln waits for the user to select a named Cursor model before Cursor can run. It reuses that saved choice on later launches.
+  - Replaces in part: AC-MODE-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (first use of Cursor requires choosing a named model).
 
 ### Save one model or edit a tier’s fallbacks
 
@@ -37,12 +38,14 @@ The threshold applies to each choice in order. For example, at a 95% threshold, 
 
   | Policy | Behavior before launch |
   |---|---|
-  | Never | Use the first choice. Existing Claude-missing setups with a ready, configured Codex substitute retain their documented startup behavior. |
+  | Never | Use the first choice. |
   | When a choice reaches the configured percentage of a usage limit | Keep the first choice if below the threshold or its usage is unknown, subject to its spending and readiness checks. If an applicable limit reaches or exceeds the threshold, or Kiln has a definitive provider quota block, try configured fallbacks in order. Skip a fallback that fails readiness, has an unknown applicable reading, or meets or exceeds the threshold. Existing Claude and Codex rules determine which limits apply. |
   | Always use configured fallbacks | Start with Fallback 1 and try Fallback 2 if needed. Check readiness without requiring a percentage. With an empty list, apply AC-ROUTE-02. |
 
+  When Claude Code is absent and the activity inherits a Claude tier choice, Never and Threshold use the row’s ready, authorized Codex choice as the first choice for that activity. Show its saved position and the reason. In Threshold mode an unknown Codex reading keeps Codex. A threshold reading or definitive quota block on Codex opens the remaining configured positions in saved order. Claude’s absence alone does not open them.
+
   - Replaces in part: AC-WHEN-01 and AC-WHEN-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (policy labels and outcomes with optional ordered fallbacks).
-  - Replaces in part: AC-FALLBACK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (evaluate both configured candidates in order).
+  - Replaces in part: AC-FALLBACK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (evaluate configured candidates in order and allow a definitive pre-work quota refusal to open the fallback list).
 
 - [ ] **AC-ROUTE-02 — Exhausting the fallbacks has an explicit outcome.** Every policy uses the first choice when the list starts empty or an override removes every fallback. In threshold mode, if all fallbacks were skipped during checks, keep a first choice that can still launch. If it is blocked, preserve its wait or stop. In Always mode, exhausting configured candidates stops the launch. Once an attempted launch was refused, exhausting the remaining positions surfaces that refusal for recovery.
 - [ ] **AC-ROUTE-03 — A second launch cannot duplicate work.** A definitive quota refusal on the first choice can trigger threshold routing. Advance past any attempted choice only after a definitive provider refusal, before any model or tool work, once that attempt has ended. Try only remaining positions allowed by the policy. A lost connection, ambiguous exit, tool permission denial or mid-phase limit leads to recovery with the current agent. Retries, restarts and concurrent Start requests cannot duplicate work.
@@ -51,6 +54,7 @@ The threshold applies to each choice in order. For example, at a 95% threshold, 
   - Replaces in part: AC-WHEN-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` and AC-FALLBACK-03 and AC-FALLBACK-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (show the numbered position and earlier choices).
 
 - [ ] **AC-ROUTE-05 — Each planned activity needs a permitted route.** Apply the saved policy and overrides to each activity, including audits and delivery. Before Start, show which routes an activity requires, which are alternatives and which will be skipped. Start can proceed when every planned activity has a ready choice under its policy. For example, in Always mode an approved Fallback 2 can cover an activity when Fallback 1 is declined. Every launch, including a return to the primary, must pass the spending review.
+  - Replaces in part: AC-AGENTS-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (readiness to start depends on the permitted choices for each activity).
 
 ### Review spending once before autonomous work
 
@@ -65,11 +69,14 @@ The threshold chooses an agent. The spending review tells the user who could bil
   | A charge or credit draw is known, either from first use or automatically after the allowance | Separate paid permission for the named payer and terms, even if the allowance has room today. |
   | A payer, base entitlement or billing route cannot be identified, or authentication is unsupported | Unavailable. Explain what to correct or which alternative can run. Previously observed paid use cannot become warning-only because a field disappeared. |
 
+  - Replaces in part: AC-AGENT-02 and AC-AGENT-04 in `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-prd.md` (an unidentified Claude payer or entitlement makes that route unavailable).
+
 - [ ] **AC-SPEND-02 — Choose how this execution may spend.** The account-managed warning starts unchecked: “I understand this run can spend credits or incur charges if my account settings allow it. Kiln cannot stop those charges.” Expandable instructions identify who can change the applicable provider setting, link to it or its instructions, and explain any remaining exposure.
 
   Paid permission starts unchecked and names each payer, what triggers spending and the applicable limit, including an unreadable or potentially uncapped amount. Offer it up front for a foreseeable transition when those terms can already be disclosed, even if Kiln cannot yet read whether overflow is enabled. The warning alone never authorizes known paid use. Neither choice changes a provider setting, buys credits or submits work.
   - Replaces in part: AC-BILL-02, AC-BILL-03, AC-BILL-04, AC-CODEX-01 and AC-CODEX-02 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md` (a warning-only subscription path and informational Codex credits become explicit pre-run choices according to the route). Existing Codex authentication restrictions in AC-CODEX-03 still apply.
 - [ ] **AC-SPEND-03 — Decide once for each distinct set of spending terms.** Show all reachable routes together, grouped by payer. Two models on one account can need different choices. Share a decision only across matching provider, payer, credential context, route and disclosed exposure in this execution. Store warnings and paid grants independently. A later confirmation of the exact paid transition approved up front uses that grant without another prompt.
+  - Replaces in part: AC-AGENTS-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` and AC-BILL-05 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md` (distinct terms can hold separate grants in one execution, including when it switches between approved routes).
 - [ ] **AC-SPEND-04 — Recheck without interrupting eligible work.** Check every model-consuming launch or continuation, including manual and automatic recovery, terminal hand-back and helpers. Reuse matching decisions through retries, restart and ordinary usage changes. Withdrawal stops future use of that decision. A different payer or execution, or wider spending terms, requires matching authority. When no permitted choice can run, preserve any started conversation, show the reason and remedies, and distinguish the last launch’s billing from the current check. Use existing automatic reset recovery when eligible. Account settings may change during an in-flight turn before Kiln can recheck.
   - Replaces in part: AC-RUN-01 to AC-RUN-04 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md` (which spending decisions allow launch and recovery). Existing context checks and state preservation remain applicable.
 
