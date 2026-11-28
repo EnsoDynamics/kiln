@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d2e263a0-337b-4f25-9a3d-7533ede707f0",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "activityId": "6f5030de-f80e-48e7-a799-55a05d4b9ca7",
+  "summary": "Five criteria rose from Weak to Adequate, and the remaining before-draft check passed after restoration. Independent reviewers graded all six criteria in this batch Adequate, leaving 30 Adequate and 29 Weak across the PRD. Seventeen deliberate regressions were detected twice. Both full-suite timing failures and the corrected package inventory passed on separate reruns. Four test-fix batches remain.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "Earlier audits lost assessors when checkpoint admission timed out. One gate file reached 16.7 MB. The current code still reads and rewrites the entire file under a five-second admission deadline.",
+      "action": "Investigate gate file growth and the five-second admission deadline in src/live/gate.ts."
+    }
+  ],
+  "settled": [
+    {
+      "id": "item-9",
+      "how": "Chrome verified the stopped launch choice, its source and where to change it, and the fallback model, triggering limit and threshold on the running stage card. AC-MODEL-06 is Adequate."
+    },
+    {
+      "id": "item-10",
+      "how": "Chrome started the build with two unconfirmed assumptions. The first phase commit reached the same remote branch, and the separate preflight case proved it launches first at build start. AC-FINAL-04 is Adequate."
+    },
+    {
+      "id": "item-11",
+      "how": "The collected replay matched the first request, hand draft and branch to an authenticated refinement and then observed review and the resulting Git content. CLI tests pinned the checkpoint refusals and saved standings. AC-BEGIN-04 is Adequate."
+    },
+    {
+      "id": "item-12",
+      "how": "Chrome showed the disabled Start, reason and worktree command. Resume pushed the exact new plan commit and exposed the phase before Start. AC-FINAL-06 is Adequate."
+    },
+    {
+      "id": "item-13",
+      "how": "Chrome checked the complete source list, the commit from Git and the proposed feature branch before Start. AC-BEGIN-07 is Adequate."
+    }
+  ],
+  "changedImplementation": false,
+  "raised": [
+    "AC-MODEL-06",
+    "AC-FINAL-04",
+    "AC-BEGIN-04",
+    "AC-FINAL-06",
+    "AC-BEGIN-07"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-FINAL-02",
+        "AC-EARLY-02",
+        "AC-EARLY-03",
+        "AC-FINAL-03",
+        "AC-FINAL-05",
+        "AC-EARLY-04",
+        "AC-EARLY-05"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-BEGIN-06",
+        "AC-BEGIN-01",
+        "AC-BEGIN-03",
+        "AC-BEGIN-02",
+        "AC-PLAN-01",
+        "AC-PLAN-06",
+        "AC-PLAN-07"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-STAGE-05",
+        "AC-STAGE-03",
+        "AC-TALK-01",
+        "AC-STAGE-01",
+        "AC-TALK-04",
+        "AC-NOTE-01"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-HOME-02",
+        "AC-HOME-06",
+        "AC-HOME-13",
+        "AC-HOME-11",
+        "AC-HOME-04",
+        "AC-HOME-12",
+        "AC-HOME-09",
+        "AC-HOME-07",
+        "AC-HOME-10"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "After the audits close and the pull request merges, add the Unreleased changelog entries for source-material starts, requirements stages, both reviews, feedback, and Home opening by default. Release Kiln as a minor version."
+  ]
+}

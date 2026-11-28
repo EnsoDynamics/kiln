@@ -1,16 +1,16 @@
 # Test audit: Kiln Requirements Stages
 
-**Status:** 34 Weak, 25 Adequate. One red check remains for AC-STAGE-02. The five batches below cover every open row.
-**Last audit:** 2026-11-28, whole PRD at `857e63f`, after Phase 13.
+**Status:** 30 Adequate, 29 Weak. The four remaining batches cover all 29 Weak rows. All scheduled red checks are complete.
+**Last audit:** 2026-11-28, whole PRD. Batch 1 re-graded at `e758e22`; other grades retain their Checked commits.
 **PRD:** [Kiln Requirements Stages](kiln-requirements-stages-prd.md)
 
 All 13 phases are closed. The re-audit covered all 59 criteria. A shared browser test helper had changed since the earlier grades. The three macOS feedback-receipt tests are collected on macOS. Opt-in provider proofs are excluded from the grades.
 
-Phase 13 proves that a stage can retry after its agent exits before its first response, both before and after initialization. The integration test checks the stage identity, fresh provider session ID, absence of `--resume` and the changed model and effort. A response found in saved history prevents a second launch. A browser test also exercises Start again. AC-MODEL-06 still has two gaps in the information shown to the person.
+Phase 13 proves that a stage can retry after its agent exits before its first response, both before and after initialization. The integration test checks the stage identity, fresh provider session ID, absence of `--resume` and the changed model and effort. A response found in saved history prevents a second launch. A browser test also exercises Start again.
 
-## Red checks at this revision
+## Whole-PRD red checks at 857e63f
 
-Each change below made its named test fail on the relevant assertion twice. The original files were restored byte for byte. The seven distinct tests then passed together in their respective runners (three unit or screen tests and four integration tests). This audit ran no full suite.
+Each change below made its named test fail on the relevant assertion twice. The original files were restored byte for byte. The seven distinct tests then passed together in their respective runners (three unit or screen tests and four integration tests). The initial grading session ran only the named tests.
 
 | Criterion | Deliberate break | Test that caught it |
 |---|---|---|
@@ -25,19 +25,36 @@ Each change below made its named test fail on the relevant assertion twice. The 
 | AC-MODEL-02 | Assign an open design span to the ordinary requirements model row | Activity models, “puts the Next stage row on Refining the design” |
 | AC-BEGIN-05 | Report zero phase documents for an existing phase plan | Started-by-hand integration, “opens today's Documents found for a PRD whose phase plan was written after Kiln first opened it” |
 
+## Batch 1 of 5 — starting and completing requirements work
+
+Independent reviewers graded all six rows Adequate. Five rose from Weak. AC-STAGE-02 retained its grade after the before-draft check and new coverage for ordinary stages. The reviewers grouped each row’s stated requirements afresh, so its denominator can differ from the earlier grade. Every part counted below has evidence in the normal suites.
+
+| Criterion | Evidence added or checked | What the deliberate regressions changed |
+|---|---|---|
+| AC-STAGE-02 | Three clean Git fixtures stop on an explicitly unfinished report, a commit on another branch, or a rejected push. Each asserts one launch, the failed check and an unfinished stage. Chrome shows the named pre-draft skill for the person’s own session. | The displayed before-draft skill, unfinished-report reason, wrong-branch reason and rejected-push check name. |
+| AC-MODEL-06 | Chrome checks the stopped model, its source and the remedy before retry. The running stage stays open while Chrome checks the fallback model, triggering limit and threshold on its card. | The source of the stopped choice and the fallback information on the current card. |
+| AC-FINAL-04 | Chrome starts the build with two unconfirmed assumptions. The first phase’s commit and file land on the requirements branch in the bare origin. With preflight installed, the first build launch runs preflight. | The assumption count in the snapshot and on the screen, and the preflight session’s task. |
+| AC-BEGIN-04 | The normal integration suite matches a hand draft, its branch and the complete first request to a sanitized authenticated recording before replaying its refinement. It checks that the review comes next and the refined PRD reaches origin. The CLI also checks both PRD checkpoint states and the standing shown for saved design and feedback checkpoints. | The hand-start instruction in both the hold and recorded-refinement cases, the refusal remedy and the two saved checkpoint labels. |
+| AC-FINAL-06 | Chrome checks the disabled build, explanation and own-session command. Clicking Resume pushes the person’s exact plan commit before Start and displays the phase. | The worktree in the own-session command. |
+| AC-BEGIN-07 | Chrome checks both source files, their actual Git commit and the proposed feature branch before Start. | The source files in the live snapshot. |
+
+The package inventory also expects the five requirements-stage commands and the documented branch option on `kiln run`. Hiding `start-build` in the installed package’s help triggered the inventory assertion twice.
+
+All 17 deliberate regressions failed their mapped tests twice. The original files were restored byte for byte and the affected tests passed. Kiln’s full verification ran in 33 minutes 47 seconds. All 1,463 unit and screen tests, 20 release tests and 19 Codex proof tests passed. Of 2,408 integration cases, 2,403 passed, three were skipped and two timing checks failed in the full run. The model-defaults watcher and the Ctrl+C completion check both passed on isolated rerun. Eleven package cases passed in the full package run and the corrected inventory case passed on rerun.
+
 ## By criterion
 
-The red checks above ran at this revision. Test references below also retain deliberate breaks observed in earlier audits.
+The two sections above identify the revision and scope of their red checks. Test references below also retain deliberate breaks observed in earlier audits.
 
 | Criterion | Grade | Parts covered | Tests | Code | Checked |
 |---|---|---|---|---|---|
 | AC-BEGIN-01 — `kiln run` accepts source material | Weak | 1 of 3 | `src/requirements/source.integration.test.ts::opens a committed brief through kiln run…` | `src/kiln-command.ts`, `src/prd-location.ts` | 2026-11-28 `857e63f` |
 | AC-BEGIN-02 — Kiln starts only from source material it can name | Weak | 8 of 10 | `src/requirements/source.integration.test.ts`, `src/kiln-run-reset.integration.test.ts` | `src/requirements/source.ts` (`inspectSource`) | 2026-11-28 `857e63f` |
 | AC-BEGIN-03 — Source material must be committed on the shared branch | Weak | 6 of 8 | `src/requirements/source.integration.test.ts::names what to commit…` | `src/requirements/source.ts` | 2026-11-28 `857e63f` |
-| AC-BEGIN-04 — A PRD started by hand continues from where it stands (high risk) | Weak | 8 of 11 | `src/requirements/started-by-hand.integration.test.ts` | `src/requirements/branches.ts` (`partWayProblems`), `src/kiln-command.ts` | 2026-11-28 `857e63f` |
+| AC-BEGIN-04 — A PRD started by hand continues from where it stands (high risk) | Adequate | 10 of 10 | `src/requirements/started-by-hand.integration.test.ts` (CLI checkpoint refusals, saved standing, authenticated first-stage replay) | `src/requirements/branches.ts` (`partWayProblems`), `src/kiln-command.ts` | 2026-11-28 `e758e22` |
 | AC-BEGIN-05 — A PRD that already has its phase plan starts as it does today (high risk) | Adequate | 4 of 4 | `src/requirements/started-by-hand.integration.test.ts::opens today's Documents found for a PRD whose phase plan was written after…` (red check: red) | `src/kiln-command.ts` (`adoptBuild`) | 2026-11-28 `857e63f` |
 | AC-BEGIN-06 — Source material gets its feature branch when the PRD draft starts | Weak | 4 of 11 | `src/requirements/requirements.integration.test.ts::offers a new branch for source material…` | `src/engine/engine.ts` (`startChoice`), `src/engine/worktree-setup.ts` | 2026-11-28 `857e63f` |
-| AC-BEGIN-07 — Before Start shows what Kiln found (high risk) | Weak | 3 of 6 | `view/src/screens/requirements-location-screens.test.ts`, `src/requirements/source.integration.test.ts` | `view/src/screens/Requirements.svelte` | 2026-11-28 `857e63f` |
+| AC-BEGIN-07 — Before Start shows what Kiln found (high risk) | Adequate | 6 of 6 | `src/requirements/source.integration.test.ts` (Chrome), `view/src/screens/requirements-location-screens.test.ts`, `src/requirements/requirements.integration.test.ts` (header after drafting) | `view/src/screens/Requirements.svelte` | 2026-11-28 `e758e22` |
 | AC-BEGIN-08 — A PRD started on a branch of its own continues on it | Adequate | 7 of 7 | `src/requirements/started-by-hand.integration.test.ts` | `src/kiln-command.ts` (`adoptStartedByHand`) | 2026-11-28 `857e63f` |
 | AC-PLAN-01 — The requirements plan lists every stage, then the build | Weak | 6 of 7 | `src/requirements/plan.integration.test.ts::reads the plan once…`, `view/src/screens/requirements-plan-screens.test.ts` | `src/requirements/rows.ts` (`plannedRows`) | 2026-11-28 `857e63f` |
 | AC-PLAN-02 — The plan comes from the installed method, not from Kiln | Adequate | 4 of 4 | `src/agents/metadata.integration.test.ts`, `src/requirements/plan.integration.test.ts` (merged method stages and newly reported skill), `src/requirements/run-controls.integration.test.ts` (installed method in launch prompt) | `src/agents/codex-metadata.ts`, `src/requirements/plan.ts`, `src/engine/engine.ts` | 2026-11-28 `857e63f` |
@@ -48,7 +65,7 @@ The red checks above ran at this revision. Test references below also retain del
 | AC-PLAN-07 — A method updated during a run changes the plan, not the work done | Weak | 5 of 6 | `src/requirements/plan.integration.test.ts::reads the plan once…` | `src/engine/engine.ts` (`refreshRequirementsPlan`) | 2026-11-28 `857e63f` |
 | AC-PLAN-08 — Kiln's stops follow milestones, not stages (high risk) | Adequate | 13 of 13 | `src/requirements/started-by-hand.integration.test.ts`, `src/requirements/requirements.integration.test.ts`, `src/requirements/stages.test.ts`, `src/requirements/plan.integration.test.ts` (red: ignores an existing design and fails to open the review) | `src/engine/engine.ts` (`judgeRequirements`, `hasRequirementsDesign`) | 2026-11-28 `857e63f` |
 | AC-STAGE-01 — One fresh session for each stage | Weak | 2 of 3 | `src/requirements/run-controls.integration.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/engine.ts` (`launchRequirementStage`) | 2026-11-28 `857e63f` |
-| AC-STAGE-02 — A stage is finished only when its work is on the feature branch (high risk) | Adequate | 12 of 12 | `src/requirements/run-controls.integration.test.ts::rechecks a billing hold on a stage…` (red check: red) | `src/engine/engine.ts` (`judgeRequirements`) | 2026-11-28 `857e63f` |
+| AC-STAGE-02 — A stage is finished only when its work is on the feature branch (high risk) | Adequate | 15 of 15 | `src/requirements/plan-notices-and-pushes.integration.test.ts`, `src/requirements/requirements.integration.test.ts`, `src/requirements/run-controls.integration.test.ts`, `src/requirements/stage-pause-now.integration.test.ts` | `src/engine/engine.ts` (`judgeRequirements`) | 2026-11-28 `e758e22` |
 | AC-STAGE-03 — The running screen shows every stage's state | Weak | 7 of 12 | `view/src/screens/requirements-plan-screens.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/snapshot.ts` (`requirementsView`) | 2026-11-28 `857e63f` |
 | AC-STAGE-04 — A stage session gets what a phase session gets (high risk) | Adequate | 28 of 28 | `src/requirements/run-controls.integration.test.ts`, `src/requirements/stage-pause-now.integration.test.ts`, `src/requirements/requirements.integration.test.ts`, `src/requirements/started-by-hand.integration.test.ts`, `view/src/screens/requirements-run-controls-screens.test.ts` (red: billing hold assigned to the wrong session and pending pause carried past review) | `src/engine/engine.ts` (`driveRequirements`, `controlView`, `pause`) | 2026-11-28 `857e63f` |
 | AC-STAGE-05 — The terminal shows and controls the same things | Weak | 7 of 13 | `src/requirements/feedback.integration.test.ts::takes feedback and the early review setting from the terminal…` | `src/control/client.ts`, `src/control/commands.ts` | 2026-11-28 `857e63f` |
@@ -67,15 +84,15 @@ The red checks above ran at this revision. Test references below also retain del
 | AC-FINAL-01 — Kiln always stops before the build (high risk) | Adequate | 7 of 7 | `src/requirements/requirements.integration.test.ts::holds at both reviews…` (red check: red) | `src/engine/engine.ts` (`driveRequirements`) | 2026-11-28 `857e63f` |
 | AC-FINAL-02 — The final review, the phase plan and Start are one screen | Weak | 4 of 10 | `src/requirements/requirements.integration.test.ts`, `view/src/screens/requirements-feedback-screens.test.ts` | `view/src/screens/Requirements.svelte`, `view/src/App.svelte` | 2026-11-28 `857e63f` |
 | AC-FINAL-03 — Feedback here comes back to the same screen | Weak | 4 of 7 | `src/requirements/feedback.integration.test.ts::applies feedback across every document…` | `src/engine/engine.ts` (`readyReview`) | 2026-11-28 `857e63f` |
-| AC-FINAL-04 — Starting the build is how the person says the review is done (high risk) | Weak | 4 of 8 | `src/requirements/requirements.integration.test.ts` | `src/engine/engine.ts` (`startRequirementsBuild`), `src/engine/snapshot.ts` | 2026-11-28 `857e63f` |
+| AC-FINAL-04 — Starting the build is how the person says the review is done (high risk) | Adequate | 6 of 6 | `src/requirements/requirements.integration.test.ts` (both reviews and planned preflight), `view/src/screens/requirements-feedback-screens.test.ts` | `src/engine/engine.ts` (`startRequirementsBuild`), `src/engine/snapshot.ts` | 2026-11-28 `e758e22` |
 | AC-FINAL-05 — Kiln doesn't ask whether the PRD was refined when it ran the refinements | Weak | 1 of 3 | `src/requirements/requirements.integration.test.ts::holds at both reviews…` | `src/engine/engine.ts` (`needsRefinementConfirmation`) | 2026-11-28 `857e63f` |
-| AC-FINAL-06 — Kiln builds only from a phase plan (high risk) | Weak | 2 of 5 | `src/requirements/requirements.integration.test.ts::holds at both reviews…` | `view/src/screens/Requirements.svelte`, `src/engine/snapshot.ts` | 2026-11-28 `857e63f` |
+| AC-FINAL-06 — Kiln builds only from a phase plan (high risk) | Adequate | 9 of 9 | `src/requirements/requirements.integration.test.ts` (Chrome controls, command and pushed plan commit) | `view/src/screens/Requirements.svelte`, `src/engine/snapshot.ts` | 2026-11-28 `e758e22` |
 | AC-MODEL-01 — Every stage row shows its model, with Change | Adequate | 7 of 7 | `src/requirements/plan.integration.test.ts`, `src/requirements/stage-fallback.integration.test.ts` (red checks: wrong running and finished model effort) | `src/engine/snapshot.ts`, `src/engine/activity-models.ts` | 2026-11-28 `857e63f` |
 | AC-MODEL-02 — Requirements stages default to the most capable model, and refining the design to one model down (high risk) | Adequate | 12 of 12 | `src/models/model-defaults.test.ts`, `src/requirements/plan.integration.test.ts`, `src/server/change-models-browser.integration.test.ts` (red checks: wrong plan and feedback model, and refining beyond design ready) | `src/engine/activity-models.ts` (`rowOfActivity`), `src/engine/engine.ts` | 2026-11-28 `857e63f` |
 | AC-MODEL-03 — A changed stage can be remembered for every PRD | Adequate | 7 of 7 | `src/server/change-models-browser.integration.test.ts::remembers the requirements skill…`, `src/requirements/plan.integration.test.ts` (red check: wrong checkbox scope) | `view/src/components/RowModel.svelte` | 2026-11-28 `857e63f` |
 | AC-MODEL-04 — A remembered choice that no longer matches falls back, and says so | Adequate | 6 of 6 | `src/requirements/run-controls.integration.test.ts::says on a PRD's first plan that a saved choice no longer applies…` | `src/engine/snapshot.ts` (`requirementsView`) | 2026-11-28 `857e63f` |
 | AC-MODEL-05 — Stage models can be changed from a terminal | Adequate | 5 of 5 | `src/requirements/plan.integration.test.ts::changes a stage's model… from a terminal` (red check: wrong Requirements stages command result) | `src/control/model-defaults-command.ts` | 2026-11-28 `857e63f` |
-| AC-MODEL-06 — Requirements stages follow the rules a phase follows for its model (high risk) | Weak | 11 of 13 | `src/requirements/stage-fallback.integration.test.ts` (both pre-response exits, changed model, late response and original agent), `src/server/change-models-browser.integration.test.ts` (Needs you retry), `src/engine/activity-models.test.ts`, `view/src/screens/requirements-plan-screens.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/engine.ts`, `src/engine/snapshot.ts`, `src/engine/activity-models.ts`, `view/src/screens/NeedsYou.svelte` | 2026-11-28 `857e63f` |
+| AC-MODEL-06 — Requirements stages follow the rules a phase follows for its model (high risk) | Adequate | 15 of 15 | `src/requirements/stage-fallback.integration.test.ts` (both pre-response exits, changed model, late response and original agent), `src/server/change-models-browser.integration.test.ts` (Needs you retry), `src/engine/activity-models.test.ts`, `view/src/screens/requirements-plan-screens.test.ts`, `src/requirements/plan.integration.test.ts` | `src/engine/engine.ts`, `src/engine/snapshot.ts`, `src/engine/activity-models.ts`, `view/src/screens/NeedsYou.svelte` | 2026-11-28 `e758e22` |
 | AC-HOME-01 — `kiln new`, or `kiln` with nothing named, opens the home screen | Adequate | 6 of 6 | `src/home/home.integration.test.ts`, `view/src/screens/home-screens.test.ts` (red check: wrong Home address) | `src/home/home.ts`, `view/src/main.ts` | 2026-11-28 `857e63f` |
 | AC-HOME-02 — Ready to start lists source material nothing was written from yet | Weak | 11 of 19 | `src/home/home.integration.test.ts`, `src/home/scan.integration.test.ts` | `src/home/scan.ts` | 2026-11-28 `857e63f` |
 | AC-HOME-03 — Not ready yet says why | Adequate | 8 of 8 | `src/home/scan.integration.test.ts::puts material a checkout's copy differs from…` (red check: red) | `src/home/scan.ts` (`uncommitted`) | 2026-11-28 `857e63f` |
@@ -93,7 +110,6 @@ The red checks above ran at this revision. Test references below also retain del
 
 ## To fix, in order
 
-**Batch 1 of 5:** AC-STAGE-02, AC-MODEL-06, AC-FINAL-04, AC-BEGIN-04, AC-FINAL-06, AC-BEGIN-07
 **Batch 2 of 5:** AC-FINAL-02, AC-EARLY-02, AC-EARLY-03, AC-FINAL-03, AC-FINAL-05, AC-EARLY-04, AC-EARLY-05
 **Batch 3 of 5:** AC-BEGIN-06, AC-BEGIN-01, AC-BEGIN-03, AC-BEGIN-02, AC-PLAN-01, AC-PLAN-06, AC-PLAN-07
 **Batch 4 of 5:** AC-STAGE-05, AC-STAGE-03, AC-TALK-01, AC-STAGE-01, AC-TALK-04, AC-NOTE-01
@@ -101,17 +117,8 @@ The red checks above ran at this revision. Test references below also retain del
 
 Short names: RQ = `src/requirements/requirements.integration.test.ts`, RC = `src/requirements/run-controls.integration.test.ts`, FB = `src/requirements/feedback.integration.test.ts`, PI = `src/requirements/plan.integration.test.ts`, SF = `src/requirements/stage-fallback.integration.test.ts`, SH = `src/requirements/started-by-hand.integration.test.ts`, SI = `src/requirements/source.integration.test.ts`, FS = `view/src/screens/requirements-feedback-screens.test.ts`, HI = `src/home/home.integration.test.ts`, HS = `view/src/screens/home-screens.test.ts`, SC = `src/home/scan.integration.test.ts`, SL = `src/home/scan-lines-and-copies.integration.test.ts`. The view suite renders on the server only (no DOM environment), so parts about clicks, `onMount` or the clipboard need a headless-Chrome integration test in the pattern of `src/server/*-browser.integration.test.ts` (`src/test-support/headless-chrome.ts`).
 
-**Red checks still to run**
-
-- **AC-STAGE-02** reached the ten-check limit for this audit. Change only the displayed next skill in the before-draft stop and run RQ’s “keeps an unfinished stage stopped across restart, then checks a hand-finished stage and honors a before-draft stop”. The test compares that skill to `initiative-breakdown`. Leave the push and launch controls intact.
-
 **Weak**
 
-- **AC-MODEL-06** (11 of 13). The fresh retry is proven. The refused-launch test stops short of asserting the choice, its source and where to change it on the actual Needs you screen. The running-stage tests inspect a plan row and a terminal line. Hold a stage on its fallback and inspect the current-stage card for the model, limit and threshold. Assert the recorded choice and remedy on the stopped screen for a model refused before its first response.
-- **AC-FINAL-04**: 4 of 8. The build on the same feature branch after Start the build; Preflight running at Start the build; the build going ahead on unconfirmed assumptions; the count shown (`openAssumptions` wiring and "N unconfirmed assumptions"). Fix in RQ: after Start the build assert `settings.featureBranch` unchanged and the first phase commit on origin's copy; in the preflight test call `startRequirementsBuild` and expect `preflight.due` and the preflight session first; commit 2 unvalidated and 1 validated entries, expect `openAssumptions === 2` and Start accepted; render the count in FS.
-- **AC-BEGIN-04**: 8 of 11. The PRD-refinement refusal's "Resume it there and let it finish, or tell it to stop, which commits what it has. Then start again." is unpinned. Fix in SH: assert the whole sentence; a committed PRD-refinement state file still refuses; a committed feedback round named in `standsAt` through `kiln run`. The stand-in selects its next stage unconditionally. Pin the installed-method instruction and the first session's actual work against a hand-started fixture with a completed stage. Assert the previous stage is never repeated.
-- **AC-FINAL-06**: 2 of 5. The sentence "The requirements finished without a phase plan. Kiln builds from phase documents."; Start the build disabled on the screen; the command for the person's own session. Fix: an FS render with `build: { noPhasePlan: true, checksFailed: […] }`; in RQ assert `build.checksFailed[0]` and the review's command contains the worktree path.
-- **AC-BEGIN-07**: 3 of 6. Before Start, the listed documents, "Committed at … on <shared>" and the Feature branch field are never rendered or read from the snapshot. Fix: a `not_started` render of `Requirements` in `requirements-location-screens.test.ts`; in SI read `/api/snapshot` before Start and assert `origin.files`, `origin.commit` and `feature/boxes`.
 - **AC-FINAL-02**: 4 of 10. The screen's link to the review; the command shown for the person's own session; Resume after the person's session changed the review's inputs refreshes then returns to the final review; Start the build on the screen (enabled, disabled with failures listed); `App.svelte` routing `final_review` to the one screen. Fix: an FS render of `Requirements` at the final review asserting the `/stakeholder-review` link, "Start the build" enabled and disabled with failure text, the Phase plan heading and no Continue; a headless-Chrome or App render for routing; in RQ assert `review.resumeCommand`/`freshSessionCommand` and run a stale Resume (one review session, then `final` again); pin Resume's refusal reason. Use a review with a resolved question and an outstanding question to verify the final review presents only the outstanding one.
 - **AC-EARLY-02**: 1 of 5. "before the technical design", the review link, "Ready since …", and "comes back at the end as the final review" unasserted. Fix: an FS render of `Requirements` at `early_review` with a fixed TZ asserting each; in an integration test pin `readySince` to the review's readiness.
 - **AC-EARLY-03**: 4 of 8. Resume after the person's own session changed what the review is made from (refresh, then go on without a second stop); Resume with work left at the early review naming the file; the own-session command; Continue and own-session controls on the screen. Fix in RQ: a committed PRD edit at the early stop then Resume, expect a review session then the design with no early stop; an uncommitted edit, expect `ok: false` naming the file; assert `freshSessionCommand`/`resumeCommand`; an FS render with "Continue to the technical design" and "Use a session of your own".
@@ -152,7 +159,7 @@ Short names: RQ = `src/requirements/requirements.integration.test.ts`, RC = `src
 - **AC-TALK-02:** receipt timing, the visible Read state and queueing were seen to fail. Red-check each other feedback path and state.
 
 - **AC-HOME-05:** The destination, paused state and wording were seen to fail. The remaining parts have not each been red-checked.
-- **AC-BEGIN-05, AC-MODEL-02, AC-STAGE-02:** Full coverage of the stated parts. Reaching Strong requires breaking each part safely and covering the implied cases as well.
+- **AC-BEGIN-04, AC-BEGIN-05, AC-BEGIN-07, AC-FINAL-04, AC-FINAL-06, AC-MODEL-02, AC-MODEL-06, AC-STAGE-02:** Full coverage of the stated parts. Reaching Strong requires breaking each part safely and covering the implied cases as well.
 
 ## Waiting
 
@@ -164,12 +171,16 @@ None.
 
 ## Next activity
 
-Kiln starts the next activity. The first test-fix session takes batch 1 in full.
+Kiln starts the second fixing batch. All remaining rows are Weak and none is marked high risk. The person may accept them explicitly.
 
 ```text
-kiln test audit
+kiln requirements review tests
 PRD: Kiln Requirements Stages
 Scope: whole PRD, all phases
-This chat: continues its test audit, fixing AC-STAGE-02, AC-MODEL-06, AC-FINAL-04, AC-BEGIN-04, AC-FINAL-06, AC-BEGIN-07.
-Re-run the installed test-audit skill on docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md. Follow batch 1 in the adjacent test-audit.md in the assigned Kiln worktree on feature/kiln-requirements-stages. Use the execution, activity, branch authority and submission contract from Kiln’s new assignment.
+This chat: continues its test audit, fixing AC-FINAL-02, AC-EARLY-02, AC-EARLY-03, AC-FINAL-03, AC-FINAL-05, AC-EARLY-04, AC-EARLY-05.
+
+Use the assigned Kiln worktree and feature/kiln-requirements-stages.
+The governing PRD and its test-audit.md are in docs/prds/kiln-requirements-stages/.
+Take Batch 2 of 5 under To fix. Kiln supplies the execution, activity and submission contract.
+Re-run the installed test-audit skill on kiln-requirements-stages-prd.md.
 ```
