@@ -194,6 +194,8 @@ it("remembers the requirements skill named by Change and retries it from Needs y
   const stopped = h.engine.stoppedPhaseKey()!;
   const firstSession = h.engine.latestSession(stopped)!.sessionId;
   await page.waitFor(`document.querySelector(".model-changes li[data-stage='prd-writing-standards#1']") !== null`);
+  expect(await page.evaluate<string>('document.querySelector("[data-choice-source]")?.textContent'))
+    .toMatch(/^This launch was on Claude Code · Fable(?: [\d.]+)? · high, chosen from Model defaults\. Change it in Model defaults, or on its row in the requirements plan\.$/);
   await remember("prd-writing-standards", "haiku", "low");
   const retry = "Start the requirements stage again";
   await page.waitFor(hasButton("main", retry));

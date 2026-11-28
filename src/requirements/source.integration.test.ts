@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { launchChrome } from "../test-support/headless-chrome.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { enumerateWork } from "../control/private-state.js";
 import { createSandbox, createGithubOrigin, createRepository, commitFiles, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
@@ -79,6 +80,16 @@ it("opens a committed brief through kiln run and reports its identity through ki
     expect(address, output).toMatch(/\/boxes\/?$/);
     const [work] = enumerateWork(env).work;
     expect(work?.record.origin).toMatchObject({ title: "Shift counter", files: [source + "/boxes-brief.md", source + "/prototype.html"], commit: git(sandbox, repo, "rev-parse", "develop").trim() });
+    const chrome = await launchChrome();
+    try {
+      const page = await chrome.open(address);
+      await page.waitFor('document.body.innerText.includes("What Kiln found")');
+      const documents = await page.evaluate<string[]>('[...document.querySelectorAll("main.requirements > ul li code")].map(el => el.textContent)');
+      expect(documents).toEqual([source + "/boxes-brief.md", source + "/prototype.html"]);
+      const sha = git(sandbox, repo, "rev-parse", "develop").trim();
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("Committed at " + sha.slice(0, 8) + " on develop.");
+      expect(await page.evaluate<string>('[...document.querySelectorAll("label")].find(el => el.textContent.includes("Feature branch"))?.querySelector("input")?.value')).toBe("feature/boxes");
+    } finally { await chrome.close(); }
     expect(work?.record.prdDirectory).toBeUndefined();
     expect(git(sandbox, repo, "branch", "--list", "feature/boxes")).toBe("");
     output = "";

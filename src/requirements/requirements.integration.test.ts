@@ -3,10 +3,11 @@ import { EventEmitter } from "node:events";
 import { runKilnCommand } from "../kiln-command.js";
 import { boundPort, reservePortRange } from "../test-support/os-ports.js";
 import { delimiter, join } from "node:path";
-import { PHASES, PRD, DESIGN } from "../test-support/fixture-documents.js";
+import { ASSUMPTIONS, PHASES, PRD, DESIGN } from "../test-support/fixture-documents.js";
+import { launchChrome } from "../test-support/headless-chrome.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
-import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { inspectSource } from "./source.js";
@@ -34,8 +35,9 @@ it("holds at both reviews and refuses a build without phase documents, including
   }, sessions: [
     { actions: [{ write: { path: draft, content: PRD } }, { commit: "draft" }, report("refine", "design", ["prd_refined"]), { exit: 0 }] },
     { actions: [{ write: { path: review, content: "<h1>Count boxes</h1>" } }, { commit: "review" }, report("review", "design", []), { exit: 0 }] },
-    { actions: [{ write: { path: dir + "/technical-design.md", content: DESIGN } }, { write: { path: draft, content: PRD + "\nUpdated after the early review.\n" } }, { commit: "design" }, report("design", "build", ["design_ready"]), { exit: 0 }] },
+    { actions: [{ write: { path: dir + "/" + folder + "-assumptions.md", content: ASSUMPTIONS } }, { write: { path: dir + "/technical-design.md", content: DESIGN } }, { write: { path: draft, content: PRD + "\nUpdated after the early review.\n" } }, { commit: "design" }, report("design", "build", ["design_ready"]), { exit: 0 }] },
     { actions: [{ write: { path: review, content: "<h1>Count boxes</h1><p>Revised final review</p>" } }, { commit: "refresh" }, report("review", "build", []), { exit: 0 }] },
+    landingSession(),
   ] });
   const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
@@ -93,6 +95,16 @@ it("holds at both reviews and refuses a build without phase documents, including
   try {
     await waitFor(() => !!address || exit !== undefined);
     expect(address, log).toMatch(/\/count-boxes\/?$/);
+    const chrome = await launchChrome();
+    try {
+      const page = await chrome.open(address);
+      await page.waitFor('document.querySelector("h2") && document.body.innerText.includes("Final stakeholder review")');
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("The requirements finished without a phase plan. Kiln builds from phase documents.");
+      expect(await page.evaluate<boolean>('[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Start the build")?.disabled')).toBe(true);
+      const command = await page.evaluate<string>('document.querySelector("details pre")?.textContent');
+      expect(command).toContain(engine.worktreePath);
+      expect(command).toMatch(/\bclaude\b/);
+    } finally { await chrome.close(); }
     let statusToken = "";
     for (const target of ["source-material/" + folder, dir, draft]) {
       log = "";
@@ -114,12 +126,22 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(await reopened.resume()).toMatchObject({ ok: false, reason: expect.stringContaining(phase) });
   git(h.sandbox, reopened.worktreePath, "add", dir + "/" + phase);
   git(h.sandbox, reopened.worktreePath, "commit", "-qm", "plan the work");
-  expect(await reopened.resume()).toMatchObject({ ok: true });
-  expect(buildSnapshot(reopened).requirements?.build?.checksFailed).toBeUndefined();
-  expect(buildSnapshot(reopened).phases[0]?.title).toBe("Return intake");
   expect(h.claudeCalls()).toHaveLength(4);
   const server = await startLocalServer({ engine: reopened, folderName: folder, featureName: folder, port: 0, token: reopened.record.token });
+  const chrome = await launchChrome();
   try {
+    const page = await chrome.open(server.address);
+    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    const featureBranch = "feature/count-boxes";
+    const requirementsTip = git(h.sandbox, reopened.worktreePath, "rev-parse", "HEAD").trim();
+    const pushedTip = () => git(h.sandbox, hosted.bare, "rev-parse", featureBranch).trim();
+    expect(pushedTip()).not.toBe(requirementsTip);
+    await page.click("main.requirements details summary");
+    await page.click("main.requirements details button");
+    await waitFor(() => pushedTip() === requirementsTip);
+    await page.waitFor('document.body.innerText.includes("Return intake") && !document.body.innerText.includes("The requirements finished without a phase plan")');
+    expect(buildSnapshot(reopened).requirements?.build?.checksFailed).toBeUndefined();
+    expect(buildSnapshot(reopened).phases[0]?.title).toBe("Return intake");
     const origin = new URL(server.address).origin;
     const reviewPage = await fetch(origin + "/" + folder + "/stakeholder-review");
     expect(await reviewPage.text()).toContain("Revised final review");
@@ -143,13 +165,22 @@ it("holds at both reviews and refuses a build without phase documents, including
     });
     expect((await send(earlyToken, "old-review")).status).toBe(409);
     expect(reopened.reviewStop).toBe("final");
-    const accepted = await send(reopened.controlView().token, "final-review");
-    expect(accepted.ok, await accepted.text()).toBe(true);
+    expect(buildSnapshot(reopened).requirements?.review?.openAssumptions).toBe(2);
+    expect(await page.evaluate<string>("document.body.innerText")).toContain("2 unconfirmed assumptions.");
+    const startButton = "main.requirements > button";
+    await page.waitFor('document.querySelector("main.requirements > button")?.textContent.trim() === "Start the build"');
+    await page.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
+    await page.click(startButton);
+    await waitFor(() => reopened.record.requirements?.phase === "closed");
     await reopened.settled();
     expect(reopened.record.requirements?.phase).toBe("closed");
     expect(reopened.record.planReconciliation?.baselineId, JSON.stringify({ phases: reopened.record.phases, reconcile: reopened.record.planReconciliation, preflight: reopened.record.preflight })).toBeTruthy();
     expect(h.claudeCalls()[4]?.prompt).toContain(phase);
-  } finally { rmSync(instance, { force: true }); await server.close(); }
+    expect(reopened.record.settings.featureBranch).toBe(featureBranch);
+    const commits = git(h.sandbox, hosted.bare, "log", "--format=%s", requirementsTip + ".." + featureBranch);
+    expect(commits.split("\n")).toContain("feat: the phase");
+    expect(git(h.sandbox, hosted.bare, "show", featureBranch + ":src/change.txt")).toBe("work\n");
+  } finally { await chrome.close(); rmSync(instance, { force: true }); await server.close(); }
 });
 
 it("keeps an unfinished stage stopped across restart, then checks a hand-finished stage and honors a before-draft stop", async () => {
@@ -172,6 +203,15 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
   expect(reopened.record.requirements?.stages[1]?.key).toBe("kiln:next");
   expect(buildSnapshot(reopened).requirements?.beforePrd?.skill).toBe("initiative-breakdown");
   expect(reopened.controlView().controls.filter(c => c.available).map(c => c.name)).toEqual(["reset"]);
+  const server = await startLocalServer({ engine: reopened, folderName: "initiative", featureName: "Initiative", port: 0, token: reopened.record.token });
+  try {
+    const chrome = await launchChrome();
+    try {
+      const page = await chrome.open(server.address);
+      await page.waitFor('document.body.innerText.includes("Divide the initiative")');
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("Run initiative-breakdown in your own session, then reset Kiln for this PRD.");
+    } finally { await chrome.close(); }
+  } finally { await server.close(); }
 });
 
 it("preserves the requirements conversation at a usage limit without starting preflight or a build", async () => {
@@ -217,8 +257,12 @@ it("shows the planned Preflight row just above the build on the requirements pla
   // AC-FINAL-02: each phase carries its model with Change, as the screen before Start shows it.
   expect(final.phases[0]!.model).toMatchObject({ state: "will_run_on", change: { available: true } });
   expect(final.preflight?.planned).toMatchObject({ before: "1", model: { choice: { agent: "Claude Code" } } });
-  // The preflight still runs only at Start the build.
   expect(h.engine.record.preflight?.due).toBeUndefined();
+  expect(h.claudeCalls()).toHaveLength(2);
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.claudeCalls()[2]?.prompt).toMatch(/^Run the Enso Method's build preflight on the governing PRD/);
+  expect(h.engine.record.preflight?.activities).toHaveLength(1);
 });
 
 it("offers a new branch for source material even when the default name's branch is left from a reset, and keeps a typed name (AC-BEGIN-06)", async () => {

@@ -3,7 +3,7 @@
 // holds it, continues there from where it stands, and refuses while a method run is part-way through.
 
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
@@ -106,9 +106,59 @@ it("opens the early review for a PRD already refined by hand before any more wor
     expect((await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).status).toBe(200);
     await waitFor(async () => (await page.snapshot()).feature.state === "early_review");
     expect(h!.claudeCalls()).toHaveLength(2);
-    expect(h!.claudeCalls()[1]!.prompt).toContain("stakeholder review");
+    const [first, second] = h!.claudeCalls();
+    expect(first!.prompt).toContain("Use the installed using-the-enso-method skill at ");
+    expect(first!.prompt).toContain("Determine where this work stands and run exactly its next requirements stage.");
+    expect(first!.prompt).toContain("run nothing and report where it stands");
+    expect(first!.prompt).toContain(dir);
+    expect(second!.prompt).toContain("stakeholder review");
+    expect(git(h!.sandbox, first!.cwd, "log", "--format=%s", "develop..HEAD").trim()).toBe("stakeholder review");
+    expect(readFileSync(join(first!.cwd, prdFile), "utf8")).toBe(PRD + "\nRefined by hand.\n");
   });
   expect(run.opened).toEqual([run.address, new URL("/customer-returns/stakeholder-review", run.address).href]);
+});
+
+it("replays a recorded first-stage request and refinement from a hand-drafted PRD (AC-BEGIN-04)", async () => {
+  const proof = JSON.parse(readFileSync(new URL("../../test/fixtures/requirements-started-by-hand.json", import.meta.url), "utf8")) as {
+    prompt: string; draft: string; refinedPrd: string; invokedSkills: string[]; report: { prdDirectory: string };
+  };
+  const directory = "docs/prds/count-cards";
+  const document = directory + "/count-cards-prd.md";
+  const branch = "prd/count-cards";
+  h = await createHarness({ files: { "customer-returns-prd.md": PRD }, sessions: [] });
+  installMethod(h);
+  const origin = hostOnGithub(h);
+  git(h.sandbox, h.repository, "switch", "-qc", branch);
+  commitFiles(h.sandbox, h.repository, directory, { "count-cards-prd.md": proof.draft });
+  git(h.sandbox, h.repository, "push", "-qu", "origin", branch);
+  git(h.sandbox, h.repository, "switch", "-q", "develop");
+  const matched = join(h.sandbox.root, "matched-recorded-request");
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
+    { actions: [{ waitForFile: matched }, ...proof.invokedSkills.map(skill => ({ skill })),
+      { write: { path: document, content: proof.refinedPrd } }, { commit: "refine the hand draft" },
+      { result: "```kiln-report\n" + JSON.stringify(proof.report) + "\n```" }, { exit: 0 }] },
+    { actions: [{ write: { path: directory + "/count-cards-stakeholder-review.html", content: "<h1>Review</h1>" } }, { commit: "review" },
+      { result: '```kiln-report\n{"kilnReport":1,"ran":[{"skill":"stakeholder-review-package","title":"Review"}],"finished":true}\n```' }, { exit: 0 }] },
+  ] }));
+  await kilnRun(h, [directory], async page => {
+    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
+    expect((await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).status).toBe(200);
+    await waitFor(() => h!.claudeCalls().length === 1);
+    const [first] = h!.claudeCalls();
+    // Only replay the provider's response for the actual prompt, documents and branch it saw.
+    const entry = realpathSync(join(h!.sandbox.root, "claude-config", "skills", "using-the-enso-method", "SKILL.md"));
+    try {
+      expect(first!.prompt.trim()).toBe(proof.prompt.replace("{entrySkill}", entry).replace("{worktree}", first!.cwd).trim());
+      expect(git(h!.sandbox, first!.cwd, "branch", "--show-current").trim()).toBe(branch);
+      expect(git(h!.sandbox, first!.cwd, "show", "HEAD:" + document)).toBe(proof.draft);
+      expect(proof.invokedSkills[0]).toBe("enso-method:autonomous-prd-refinement");
+      expect(proof.invokedSkills).not.toContain("enso-method:prd-writing-standards");
+    } finally { writeFileSync(matched, ""); }
+    await waitFor(async () => (await page.snapshot()).feature.state === "early_review");
+    expect(h!.claudeCalls()).toHaveLength(2);
+    expect(h!.claudeCalls()[1]!.prompt).toContain("Make or refresh the stakeholder review");
+    expect(git(h!.sandbox, origin, "show", branch + ":" + document)).toBe(proof.refinedPrd);
+  });
 });
 
 it("goes directly to the next stage when design work already began (AC-PLAN-08)", async () => {
@@ -205,14 +255,17 @@ it("shows where a PRD started by hand stands, selects the unmerged branch holdin
   expect(git(h.sandbox, calls[0]!.cwd, "log", "--format=%s", "-3").trim().split("\n")).toEqual(["review", "refine the PRD", "amend the PRD"]);
 });
 
-it("names a committed design refinement it accepts in where the PRD stands, as the home screen does (AC-BEGIN-04)", async () => {
-  h = await createHarness({ files: { "customer-returns-prd.md": PRD, "customer-returns-design-refinement-state.md": "checkpoint 1\n" }, sessions: [] });
+it.each([
+  ["design-refinement-state", "the design refinement part-way through"],
+  ["pending-feedback-changes", "stakeholder feedback part-way through being applied"],
+])("names a committed %s checkpoint in where the PRD stands (AC-BEGIN-04)", async (file, standing) => {
+  h = await createHarness({ files: { "customer-returns-prd.md": PRD, [`customer-returns-${file}.md`]: "checkpoint 1\n" }, sessions: [] });
   hostOnGithub(h);
   const { out } = await kilnRun(h, [dir], async (page) => {
     await waitFor(async () => (await page.snapshot()).requirements?.start !== undefined);
-    expect((await page.snapshot()).requirements?.standsAt).toBe("PRD written, no technical design yet, with the design refinement part-way through");
+    expect((await page.snapshot()).requirements?.standsAt).toBe("PRD written, no technical design yet, with " + standing);
   });
-  expect(out).toContain("started by hand: PRD written, no technical design yet, with the design refinement part-way through.");
+  expect(out).toContain("started by hand: PRD written, no technical design yet, with " + standing + ".");
 });
 
 it("opens a PRD from origin's copy of its branch when the local copy is stale, with that branch selected (AC-BEGIN-08)", async () => {
@@ -233,13 +286,15 @@ it("opens a PRD from origin's copy of its branch when the local copy is stale, w
   expect(opened.address).toMatch(/\/gift-cards$/);
 });
 
-it("names the method run part-way through instead of the uncommitted files, and opens nothing (AC-BEGIN-04)", async () => {
+it.each([false, true])("names the method run part-way through and opens nothing (checkpoint committed: %s, AC-BEGIN-04)", async committed => {
   h = await createHarness({ files: { "customer-returns-prd.md": PRD }, sessions: [] });
-  writeFileSync(join(h.repository, dir, "customer-returns-prd-refinement-state.md"), "round 2\n");
+  const checkpoint = "customer-returns-prd-refinement-state.md";
+  if (committed) commitFiles(h.sandbox, h.repository, dir, { [checkpoint]: "round 2\n" });
+  else writeFileSync(join(h.repository, dir, checkpoint), "round 2\n");
   const { code, out, address } = await kilnRun(h, [dir]);
   expect(code).toBe(1);
   expect(address).toBe("");
-  expect(out).toContain(`The PRD refinement is part-way through in ${h.repository} with its work not committed`);
+  expect(out).toContain(`The PRD refinement is part-way through in ${h.repository} with its work not committed. Resume it there and let it finish, or tell it to stop, which commits what it has. Then start again.`);
   expect(out).not.toContain("uncommitted changes");
 });
 

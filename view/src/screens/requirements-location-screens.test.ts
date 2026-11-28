@@ -27,7 +27,7 @@ const now = RUNNING_NOW;
 // Each screen with a header, on its own fixture, given the same location: the headers above every screen of a run.
 const placed = (base: Snapshot, snapshot: Snapshot): Snapshot => ({ ...base, feature: { ...base.feature, prdFolder: snapshot.feature.prdFolder, ...(snapshot.feature.location ? { location: snapshot.feature.location } : {}) } });
 const screens = (snapshot: Snapshot) => [
-  text(render(Requirements, { props: { snapshot, connected: true, now } }).body),
+  text(render(Requirements, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now } }).body),
   text(render(StateHeader, { props: { snapshot, connected: true, now } }).body),
   text(render(DocumentsFound, { props: { snapshot: placed(documentsFoundSnapshot(), snapshot), config: { token: "t", base: "" }, connected: true, now } }).body),
   text(render(FolderMissing, { props: { snapshot: placed(folderMissingSnapshot("gone"), snapshot), connected: true, now, lastSeenAt: undefined } }).body),

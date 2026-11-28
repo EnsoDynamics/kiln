@@ -114,6 +114,54 @@ it("shows a plan read another Kiln holds at once (AC-PLAN-04)", async () => {
   h.engine.close();
 });
 
+it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
+  "holds an ordinary stage with a clean commit after a %s (AC-STAGE-02)", async problem => {
+    h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+    const bare = hostOnGithub();
+    const ready = join(h.sandbox.root, "stage-ready");
+    const finish = join(h.sandbox.root, "finish-stage");
+    const result = { kilnReport: 1, ran: [{ skill: "prd-writing-standards", title: "Write the PRD" }],
+      finished: problem !== "unfinished report", prdDirectory: dir, milestones: [],
+      next: { kind: "requirements", skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] } };
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [
+      { touch: ready }, { waitForFile: finish }, { write: { path: prd, content: PRD } }, { commit: "draft" },
+      { result: "```kiln-report\n" + JSON.stringify(result) + "\n```" }, { exit: 0 },
+    ] }] }));
+    expect(await h.engine.start()).toMatchObject({ ok: true });
+    await waitFor(() => existsSync(ready));
+    const branch = h.engine.record.settings.featureBranch;
+    const tree = h.engine.worktreePath;
+    let remoteTip: string | undefined;
+    try {
+      if (problem === "wrong branch") git(h.sandbox, tree, "switch", "-qc", "other-stage");
+      if (problem === "rejected push") {
+        const base = git(h.sandbox, bare, "rev-parse", "develop").trim();
+        remoteTip = git(h.sandbox, bare, "commit-tree", base + "^{tree}", "-p", base, "-m", "remote edit").trim();
+        git(h.sandbox, bare, "update-ref", "refs/heads/" + branch, remoteTip);
+      }
+    } finally { writeFileSync(finish, ""); }
+    await h.engine.settled();
+    const stages = h.engine.record.requirements!.stages;
+    expect(stages).toHaveLength(1);
+    expect(stages[0]!.report?.finished).toBe(problem !== "unfinished report");
+    const facts = h.engine.record.phases["req-" + stages[0]!.activityId]!;
+    expect(facts.doneAt).toBeUndefined();
+    expect(stages[0]!.pushedSha).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(git(h.sandbox, tree, "status", "--porcelain")).toBe("");
+    expect(facts.stop?.kind).toBe("done_check");
+    const check = facts.stop!.checks.find(one => !one.passed)!;
+    if (problem === "rejected push") {
+      expect(check.name).toBe("Pushed");
+      expect(check.facts.join(" ")).toMatch(/rejected/i);
+      expect(git(h.sandbox, bare, "rev-parse", branch).trim()).toBe(remoteTip);
+    } else {
+      expect(check.name).toBe("Everything committed");
+      expect(check.facts).toContain(problem === "unfinished report" ? "The session did not report a finished stage." : tree + " must be on " + branch + ".");
+    }
+  },
+);
+
 it("pushes the person's own commits when Continue or Resume leaves a review and when the build starts, and stays at the review when Git rejects the push (AC-STAGE-02)", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-phase-10-"));
   const phase = "phase-1-return-intake.md";

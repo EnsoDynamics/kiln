@@ -16,6 +16,7 @@ import type { AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
+import { launchChrome } from "../test-support/headless-chrome.js";
 import { startLocalServer } from "../server/local-server.js";
 import { claudeConfigFolder, findTranscripts } from "../session/transcripts.js";
 
@@ -160,7 +161,9 @@ it("with a plan, keeps the heads-up on the stopped stage's row and takes a Chang
 });
 
 it("names the requirements stage in the terminal line when it starts on the fallback (Phase Model Tiers AC-FALLBACK-03)", async () => {
-  h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", engineOptions: { claude: new SetClaude(weekly(10)) }, sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }] });
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", engineOptions: { claude: new SetClaude(weekly(10)) }, sessions: [] });
+  const finish = join(h.sandbox.root, "finish-running-stage");
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Drafting." }, { waitForFile: finish }, { result: "Not finished." }, { exit: 0 }] }] }));
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
   codex.configureEnvironment(h.env);
@@ -174,6 +177,18 @@ it("names the requirements stage in the terminal line when it starts on the fall
   await waitFor(() => !h!.engine.readers.claude_code.state.pending && !h!.engine.readers.codex.state.pending);
   await waitFor(() => !!h!.engine.headsUp(), 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
+  const server = await startLocalServer({ engine: h.engine, port: 0, folderName: "count-boxes", featureName: "Count boxes", token: h.engine.record.token });
+  try {
+    const chrome = await launchChrome();
+    try {
+      const page = await chrome.open(server.address);
+      await page.waitFor('document.querySelector(".now .latest")?.textContent.includes("Drafting.")');
+      const card = await page.evaluate<string>('document.querySelector(".now").innerText');
+      expect(card).toMatch(/Claude Code · Fable [0-9.]+ · high/);
+      expect(card).toMatch(/Codex's .* limit was at 97% .* at or above your 95% threshold/);
+      expect(card).toContain("finishes on Claude Code");
+    } finally { await chrome.close(); }
+  } finally { writeFileSync(finish, ""); await server.close(); }
   await h.engine.settled();
   const stage = rows().find(row => row.activityId)!;
   expect(stage.model).toMatchObject({ choice: { agent: "Claude Code", model: "claude-fable-5-1", effort: "high" }, fallback: { used: true, limit: { agent: "Codex", percent: 97 }, threshold: 95 } });

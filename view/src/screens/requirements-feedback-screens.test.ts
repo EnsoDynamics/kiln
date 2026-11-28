@@ -91,6 +91,7 @@ it("shows the final review's phase plan as the screen before Start does, with ea
     { id: "2", title: "Viewer list", file: "phase-2-viewer-list.md", state: "planned", finishedByPerson: false, tier: { value: "standard" }, model: { state: "will_run_on", choice: choice("Opus 5.5", "medium"), from: "model_defaults", change: { available: true } } },
   ], preflight: { planned: { before: "1", model: { state: "will_run_on", choice: choice("Opus 5.5", "high"), from: "model_defaults" } } } };
   const page = text(render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body);
+  expect(page).toContain("2 unconfirmed assumptions. The build can proceed with these assumptions.");
   const plan = page.slice(page.indexOf("Phase plan"));
   expect(plan.indexOf("PF Preflight")).toBeGreaterThan(-1);
   expect(plan.indexOf("PF Preflight")).toBeLessThan(plan.indexOf("1 Audit record store"));
