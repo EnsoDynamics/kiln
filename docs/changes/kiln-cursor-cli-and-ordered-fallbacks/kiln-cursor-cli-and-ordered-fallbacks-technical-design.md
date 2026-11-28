@@ -81,7 +81,7 @@ Replaces in part: [Billing Safeguards, §§ Approval and Dispatch, Codex Account
 
 ## Cursor execution and controls
 
-**AC-MODEL-02 · AC-RUN-01 to AC-RUN-03 · AC-RUN-05 and AC-RUN-06.** The candidate interface is the native interactive `agent` in a Kiln-owned pseudoterminal, with an attempt-scoped local hook plugin supplied via `--plugin-dir`. Run it in the exact authorized workspace. Pass the complete model as one argument, use the saved chat ID on resume, and resolve each required Enso skill in Cursor’s effective workspace and local skill directories. Surface an absent or ambiguous skill during candidate readiness. Record the resolved skill and its invocation in the packaged run. [Cursor skill directories](https://cursor.com/docs/skills#skill-directories) The interactive pre-submit hook is the last demonstrated point at which Kiln can veto a mismatched named model. The feasibility results below limit this choice.
+**AC-MODEL-02 · AC-RUN-01 to AC-RUN-03 · AC-RUN-05 and AC-RUN-06.** The candidate interface is the native interactive `agent` in a Kiln-owned pseudoterminal, with an attempt-scoped local hook plugin supplied via `--plugin-dir`. Run it in the exact authorized workspace. Pass the complete model as one argument, use the saved chat ID on resume, and resolve each required Enso skill in Cursor’s effective workspace and local skill directories. Surface an absent or ambiguous skill during candidate readiness. Record the resolved skill and its invocation in the packaged run. [Cursor skill directories](https://cursor.com/docs/skills#skill-directories) The interactive pre-submit hook is the last demonstrated point at which Kiln can veto a mismatched named model.
 
 | Contract | Kiln behavior required for support |
 | --- | --- |
