@@ -15,6 +15,7 @@ import { processStartTime } from "../platform/process-start-time.js";
 import { stateRoot } from "../state/state-files.js";
 import { methodOf, updatePlanFile } from "./plan.js";
 import { startLocalServer } from "../server/local-server.js";
+import { launchChrome } from "../test-support/headless-chrome.js";
 import { boundPort } from "../test-support/os-ports.js";
 
 let h: Harness;
@@ -208,10 +209,16 @@ it("pushes the person's own commits when Continue or Resume leaves a review and 
     expect(h.claudeCalls()).toHaveLength(2);
     // Once Git takes it, Continue pushes the commit before the next stage starts.
     git(h.sandbox, bare, "update-ref", `refs/heads/${branch}`, pushedBefore);
-    const continued = await continueRun();
-    expect(continued.status, await continued.clone().text()).toBe(200);
-    await waitFor(() => existsSync(join(signals, "designing")), 30_000);
-    expect(onOrigin()).toBe(notes);
+    const chrome = await launchChrome();
+    try {
+      const page = await chrome.open(server.address);
+      await page.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
+      expect(await page.evaluate<string>('document.querySelector("main.requirements > button").textContent')).toBe("Continue to the technical design");
+      await page.click("main.requirements > button");
+      await waitFor(() => existsSync(join(signals, "designing")), 30_000);
+      expect(onOrigin()).toBe(notes);
+      expect(h.engine.record.requirements!.feedback).toEqual([]);
+    } finally { await chrome.close(); }
   } finally { await server.close(); }
   writeFileSync(join(signals, "go"), "");
   await h.engine.settled();

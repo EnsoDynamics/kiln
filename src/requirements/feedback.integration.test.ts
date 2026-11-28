@@ -9,9 +9,10 @@ import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
-import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
+import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
+import { launchChrome } from "../test-support/headless-chrome.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { boundPort } from "../test-support/os-ports.js";
@@ -30,15 +31,23 @@ const assumptions = `${dir}/${folder}-assumptions.md`;
 const design = `${dir}/technical-design.md`;
 const phase = "phase-1-return-intake.md";
 
-type Report = { ran?: string[]; next: string; reaches?: string[]; milestones: string[]; messages?: [string, "worked_in" | "not_worked_in"][]; changes?: string[]; draft?: { statements: string[]; leftOut: string[] } };
+type Report = { ran?: string[]; next: string; reaches?: string[]; milestones: string[]; earlier?: string[]; messages?: [string, "worked_in" | "not_worked_in"][]; changes?: string[]; draft?: { statements: string[]; leftOut: string[] } };
 const report = (r: Report) => ({ result: "```kiln-report\n" + JSON.stringify({
   kilnReport: 1, ran: (r.ran ?? []).map(skill => ({ skill, title: skill })), finished: true,
   next: { kind: r.next === "build" ? "build" : "requirements", skill: r.next, title: r.next, reaches: r.reaches ?? [] },
-  milestones: r.milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir,
+  milestones: r.milestones.map(name => ({ name, by: r.earlier?.includes(name) ? "earlier" : "this_session" })), prdDirectory: dir,
   ...(r.messages ? { messages: r.messages.map(([id, outcome]) => ({ id, outcome })) } : {}),
   ...(r.changes ? { changes: r.changes } : {}), ...(r.draft ? { draft: r.draft } : {}),
 }) + "\n```" });
 const reviewSession = (content: string) => ({ actions: [{ write: { path: review, content } }, { commit: "review" }, { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" }, { exit: 0 }] });
+
+function hostOnGithub() {
+  const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+  git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
+  git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  return hosted;
+}
 
 async function serve() {
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: folder, featureName: folder, token: h.engine.record.token });
@@ -53,6 +62,7 @@ const feedback = () => h.engine.record.requirements!.feedback;
 
 it("applies feedback across every document at any moment without stopping the run, at both reviews and between them", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-feedback-"));
+  const mockup = `${dir}/mockups/count.html`;
   const released = () => join(signals, "release");
   const refining = () => join(signals, "refining");
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
@@ -66,7 +76,7 @@ it("applies feedback across every document at any moment without stopping the ru
     // 4. The early review.
     reviewSession("<h1>Early review</h1>"),
     // 5. Feedback at the early review, Stop here again ticked: the PRD, its assumptions and the review in one round.
-    { actions: [{ write: { path: prd, content: PRD + "\nRefined.\nStaff can look up a count too.\nCounts are whole boxes.\n" } }, { write: { path: assumptions, content: "# Assumptions\n" } }, { write: { path: review, content: "<h1>Early review, refreshed</h1>" } }, { commit: "early feedback" },
+    { actions: [{ write: { path: prd, content: PRD + "\nRefined.\nStaff can look up a count too.\nCounts are whole boxes.\n" } }, { write: { path: assumptions, content: "# Assumptions\nPartial boxes are excluded from the count.\n" } }, { write: { path: mockup, content: "<label>Whole boxes <input type=number step=1></label>" } }, { write: { path: review, content: "<h1>Early review, refreshed</h1>" } }, { commit: "early feedback" },
       report({ next: "technical-design-writing-standards", milestones: ["prd_refined", "review_made"], messages: [["m-2", "worked_in"]], changes: ["Counts are whole boxes.", "Added an assumption on partial boxes."] }), { exit: 0 }] },
     // 6. Feedback at the early review again, not stopping: Kiln carries on to the design without waiting.
     { actions: [{ write: { path: prd, content: PRD + "\nRefined.\nStaff can look up a count too.\nCounts are whole boxes.\nShow the date.\n" } }, { write: { path: review, content: "<h1>Early review, again</h1>" } }, { commit: "second early feedback" },
@@ -74,14 +84,15 @@ it("applies feedback across every document at any moment without stopping the ru
     // 7. The design and phase plan, held while the screen is read.
     { actions: [{ touch: join(signals, "designing") }, { waitForFile: join(signals, "design-go") }, { write: { path: design, content: DESIGN } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { commit: "design" }, report({ ran: ["technical-design-writing-standards"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"] }), { exit: 0 }] },
     // The design only adds files, so the early review is still current and the final review needs no session.
-    // 8. Feedback at the final review reaches the design and the phase plan, and refreshes the review.
-    { actions: [{ write: { path: design, content: DESIGN + "\nStaff lookup uses the same page.\n" } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]!.replace("# Phase 1: Return intake", "# Phase 1: Return intake and staff lookup") + "\nCovers the staff lookup.\n" } }, { write: { path: review, content: "<h1>Final review, refreshed</h1>" } }, { commit: "final feedback" },
-      report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], messages: [["m-4", "worked_in"]], changes: ["The design covers the staff lookup."] }), { exit: 0 }] },
+    // 8. The final feedback changes review inputs. The review still predates the edit, so Kiln schedules its refresh.
+    { actions: [{ write: { path: prd, content: PRD + "\nStaff look up the count on the same page.\n" } }, { write: { path: design, content: DESIGN + "\nStaff lookup uses the same page.\n" } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]!.replace("# Phase 1: Return intake", "# Phase 1: Return intake and staff lookup") + "\nCovers the staff lookup.\n" } }, { commit: "final feedback" },
+      report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"], messages: [["m-4", "worked_in"]], changes: ["The design covers the staff lookup."] }), { exit: 0 }] },
+    reviewSession("<h1>Final review, refreshed</h1><p>Staff lookup uses the same page.</p>"),
+    // When the feedback session itself updates the review, no separate refresh is needed.
+    { actions: [{ write: { path: review, content: "<h1>Final review with staff lookup example</h1>" } }, { commit: "clarify final review" },
+      report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], messages: [["m-5", "worked_in"]], changes: ["Added a staff lookup example."] }), { exit: 0 }] },
   ] });
-  const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
-  git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
-  git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
-  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  const hosted = hostOnGithub();
   const post = await serve();
   // Before Start: no feedback is taken, and the wait is on by default and can be changed.
   expect((await post("feedback", { text: "Too early." })).status).toBe(409);
@@ -124,7 +135,25 @@ it("applies feedback across every document at any moment without stopping the ru
 
   // AC-EARLY-03, AC-EARLY-04: Send feedback with Stop here again: one round, then this stop again with what changed.
   const earlyAt = h.engine.record.requirements!.review!.readySince;
-  expect((await post("feedback", { text: "Counts are whole boxes.", stopAgain: true })).status).toBe(202);
+  const chrome = await launchChrome();
+  onTestFinished(() => chrome.close());
+  const page = await chrome.open(server!.address);
+  const sendFromReview = async (heading: string, message: string, stopAgain = false) => {
+    await page.waitFor(`document.querySelector("main.requirements h2") && document.body.innerText.includes(${JSON.stringify(heading)}) && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
+    const count = feedback().length;
+    await page.evaluate(`(() => {
+      const input = document.querySelector('textarea[aria-label="Your feedback"]');
+      input.value = ${JSON.stringify(message)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    const section = 'section[aria-labelledby="feedback-h"]';
+    if (stopAgain) await page.click(section + ' input[type="checkbox"]');
+    await page.click(section + " button");
+    await waitFor(() => feedback().length === count + 1);
+    expect(feedback()[count]!.text).toBe(message);
+  };
+  const pasted = "Stakeholder review reply\nCounting rule: Counts are whole boxes.";
+  await sendFromReview("Early stakeholder review", pasted, true);
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("early");
   expect(h.claudeCalls()).toHaveLength(5);
@@ -136,12 +165,21 @@ it("applies feedback across every document at any moment without stopping the ru
   const earlyRows = rows().filter(row => row.title === "Stakeholder review" || row.addedByKiln === "early");
   expect(earlyRows).toHaveLength(1);
   expect(earlyRows[0]!.feedback?.map(applied => applied.commit)).toEqual([feedback()[1]!.appliedCommit]);
-  expect(git(h.sandbox, h.engine.worktreePath, "show", "HEAD:" + assumptions)).toContain("Assumptions");
+  const earlyCommit = feedback()[1]!.appliedCommit!;
+  const earlyCall = h.claudeCalls()[4]!;
+  expect(earlyCall.prompt).toContain("Message m-2:\n" + pasted);
+  expect(earlyCall.prompt).toContain("every requirements document");
+  expect(earlyCall.args).not.toContain("--resume");
+  expect(git(h.sandbox, hosted.bare, "show", earlyCommit + ":" + prd)).toContain("Counts are whole boxes.");
+  expect(git(h.sandbox, hosted.bare, "show", earlyCommit + ":" + assumptions)).toContain("Partial boxes are excluded");
+  expect(git(h.sandbox, hosted.bare, "show", earlyCommit + ":" + mockup)).toContain("Whole boxes <input type=number step=1>");
+  expect(git(h.sandbox, hosted.bare, "show", earlyCommit + ":" + review)).toContain("Early review, refreshed");
 
   // Without Stop here again, Kiln carries on to the design, then stops at the final review.
-  expect((await post("feedback", { text: "Show the date." })).status).toBe(202);
+  await sendFromReview("Early stakeholder review", "Show the date.");
   // AC-EARLY-04: while Kiln carries on, the screen shows what that round changed.
   await waitFor(() => existsSync(join(signals, "designing")), 20_000);
+  expect(h.claudeCalls()[5]!.prompt).toContain("Message m-3:\nShow the date.");
   expect(h.engine.reviewStop).toBeUndefined();
   expect(buildSnapshot(h.engine).requirements!.whatChanged).toEqual({ kind: "early", items: ["Shows the date."], commit: feedback()[2]!.appliedCommit });
   writeFileSync(join(signals, "design-go"), "");
@@ -153,15 +191,36 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(buildSnapshot(h.engine).phases.some(row => row.title === "Return intake")).toBe(true);
 
   // AC-FINAL-02, AC-FINAL-03: feedback at the final review reaches the design and phase plan, and comes back here.
-  expect((await post("feedback", { text: "The design must cover the staff lookup." })).status).toBe(202);
+  const finalReady = buildSnapshot(h.engine).requirements!.review!.readySince;
+  await sendFromReview("Final stakeholder review", "The design must cover the staff lookup.");
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("final");
-  expect(h.claudeCalls()).toHaveLength(8);
+  const finalCalls = h.claudeCalls().slice(7);
+  expect(finalCalls).toHaveLength(2);
+  expect(finalCalls[0]!.args).not.toContain("--resume");
+  expect(finalCalls[0]!.prompt).toContain("Message m-4:\nThe design must cover the staff lookup.");
+  expect(finalCalls[0]!.prompt).toContain("a change reaches the technical design and the phase plan too when they are written");
+  expect(finalCalls[0]!.prompt).toContain("Then refresh the stakeholder review");
+  expect(finalCalls[1]!.prompt).toContain("Make or refresh the stakeholder review");
+  const finalCommit = feedback()[3]!.appliedCommit!;
+  expect(git(h.sandbox, hosted.bare, "show", finalCommit + ":" + prd)).toContain("Staff look up the count on the same page.");
+  expect(git(h.sandbox, hosted.bare, "show", finalCommit + ":" + design)).toContain("Staff lookup uses the same page.");
+  expect(git(h.sandbox, hosted.bare, "show", finalCommit + ":" + dir + "/" + phase)).toContain("Covers the staff lookup.");
+  expect(git(h.sandbox, hosted.bare, "show", h.engine.record.settings.featureBranch + ":" + review)).toContain("Final review, refreshed");
   const final = buildSnapshot(h.engine);
-  expect(final.requirements!.review).toMatchObject({ kind: "final", whatChanged: { items: ["The design covers the staff lookup."] } });
+  expect(final.requirements!.review).toMatchObject({ kind: "final", readySince: finalReady, refreshedAt: expect.any(String), whatChanged: { items: ["The design covers the staff lookup."], commit: finalCommit } });
   expect(git(h.sandbox, h.engine.worktreePath, "show", `HEAD:${dir}/${phase}`)).toContain("Covers the staff lookup.");
   expect(final.phases.some(row => row.title === "Return intake and staff lookup")).toBe(true);
   expect(feedback().map(message => message.state)).toEqual(["applied", "applied", "applied", "applied"]);
+  await page.waitFor('document.querySelector("main.requirements .phases")?.innerText.includes("Return intake and staff lookup")');
+  expect(await page.evaluate<string>('document.querySelector("main.requirements").innerText')).toContain("Final stakeholder review");
+
+  expect((await post("feedback", { text: "Add a staff lookup example to the review." })).status).toBe(202);
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  expect(h.claudeCalls()).toHaveLength(10);
+  expect(h.engine.record.requirements!.review!.commit).toBe(feedback()[4]!.appliedCommit);
+  expect(git(h.sandbox, hosted.bare, "show", feedback()[4]!.appliedCommit + ":" + review)).toContain("Final review with staff lookup example");
   // Every push landed on origin.
   expect(git(h.sandbox, hosted.bare, "rev-parse", h.engine.record.settings.featureBranch)).toBe(git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD"));
 
@@ -178,13 +237,14 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
     { actions: [{ touch: drafting() }, { waitForFile: released() }, { write: { path: prd, content: PRD } }, { commit: "draft" }, report({ ran: ["prd-writing-standards"], next: "autonomous-prd-refinement", milestones: [] }), { exit: 0 }] },
     { actions: [{ write: { path: prd, content: PRD + "\nPartly.\n" } }, { commit: "feedback" }, report({ next: "autonomous-prd-refinement", milestones: [], messages: [["m-1", "not_worked_in"]] }), { exit: 0 }] },
-    { actions: [{ write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report({ ran: ["autonomous-prd-refinement"], next: "technical-design-writing-standards", milestones: ["prd_refined"] }), { exit: 0 }] },
+    { actions: [{ touch: join(signals, "refining") }, { waitForFile: join(signals, "finish-refinement") }, { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report({ ran: ["autonomous-prd-refinement"], next: "technical-design-writing-standards", milestones: ["prd_refined"] }), { exit: 0 }] },
     reviewSession("<h1>Early review</h1>"),
     { actions: [{ write: { path: design, content: DESIGN } }, { commit: "design" }, report({ ran: ["technical-design-writing-standards"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"] }), { exit: 0 }] },
   ] });
   const post = await serve();
   expect((await post("settings", { waitAtEarlyReview: false })).status).toBe(200);
   expect(h.engine.record.settings.waitAtEarlyReview).toBe(false);
+  expect((await post("settings", { waitAtEarlyReview: true })).status).toBe(200);
   expect(await h.engine.start()).toMatchObject({ ok: true });
   // Feedback to a session that takes no live messages waits, and is applied before the next stage.
   await waitFor(() => existsSync(drafting()));
@@ -199,7 +259,14 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   expect(h.claudeCalls()).toHaveLength(2);
   // Check again with everything committed settles it as applied; a reply given at Resume when the checks pass becomes feedback.
   expect(await h.engine.checkAgain()).toMatchObject({ ok: true });
+  try {
+    await waitFor(() => existsSync(join(signals, "refining")));
+    expect(buildSnapshot(h.engine).settings.waitAtEarlyReview).toEqual({ value: true, canChange: true });
+    expect((await post("settings", { waitAtEarlyReview: false })).status).toBe(200);
+  } finally { writeFileSync(join(signals, "finish-refinement"), "go"); }
   await h.engine.settled();
+  expect(buildSnapshot(h.engine).settings.waitAtEarlyReview).toEqual({ value: false, canChange: false });
+  expect((await post("settings", { waitAtEarlyReview: true })).status).toBe(409);
   expect(feedback()[0]).toMatchObject({ state: "applied" });
   // AC-EARLY-05: with the wait off, the early review is made and Kiln goes on to the design without stopping, then stops at the final review.
   expect(h.claudeCalls()).toHaveLength(5);
@@ -509,3 +576,122 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
     await codex.sandbox.cleanup();
   }
 }, 40_000);
+
+it("resumes the person's committed edits at both reviews and opens the current review from the same screen", async () => {
+  const questions = "<p>Who owns the count?</p><p>Who approves it?</p>";
+  const openQuestion = "<p>Who approves it?</p>";
+  const opened: string[] = [];
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, engineOptions: {
+    openStakeholderReview: async () => { opened.push(h.engine.reviewStop!); },
+  }, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { commit: "refine the PRD" },
+      report({ ran: ["autonomous-prd-refinement"], next: "design", milestones: ["prd_refined"] }), { exit: 0 }] },
+    reviewSession(questions),
+    reviewSession("<h1>Updated early review</h1>" + questions),
+    { actions: [{ write: { path: design, content: DESIGN } }, { write: { path: assumptions, content: ASSUMPTIONS } },
+      { write: { path: dir + "/" + phase, content: PHASES[phase]! } }, { commit: "design and plan" },
+      report({ ran: ["autonomous-design-refinement"], next: "build", milestones: ["prd_refined", "design_ready"] }), { exit: 0 }] },
+    reviewSession("<h1>Final review</h1>" + openQuestion),
+  ] });
+  hostOnGithub();
+  await serve();
+  const started = Date.now();
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const early = buildSnapshot(h.engine).requirements!.review!;
+  expect(early.kind).toBe("early");
+  const ready = Date.parse(early.readySince);
+  expect(ready).toBeGreaterThanOrEqual(started);
+  expect(ready).toBeLessThanOrEqual(Date.now());
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.open(server!.address);
+    const body = () => page.evaluate<string>("document.body.innerText");
+    const link = () => page.evaluate<string>('document.querySelector("main.requirements a[target=_blank]").href');
+    await page.waitFor('document.body.innerText.includes("Early stakeholder review")');
+    const earlyText = await body();
+    expect(earlyText).toContain("before the technical design");
+    expect(earlyText).toContain("comes back at the end as the final review");
+    const readyText = await page.evaluate<string>(`new Date(${ready}).toLocaleString()`);
+    expect(earlyText).toContain("Ready since " + readyText);
+    expect(earlyText).toContain("Continue to the technical design");
+    expect(earlyText).toContain("Send feedback");
+    expect(new URL(await link()).pathname).toBe("/count-boxes/stakeholder-review");
+    expect(await (await fetch(await link())).text()).toContain(questions);
+
+    const editPrd = (decision: string) => writeFileSync(join(h.engine.worktreePath, prd), PRD + "\n" + decision + "\n");
+    const commitPrd = () => git(h.sandbox, h.engine.worktreePath, "commit", "-qm", "record review decision", "--", prd);
+    const ownSession = "main.requirements details";
+    await page.click(ownSession + " summary");
+    const command = await page.evaluate<string>('document.querySelector("main.requirements details pre").textContent');
+    expect(command).toContain(h.engine.worktreePath);
+    expect(command).toMatch(/\bclaude\b/);
+    editPrd("Counts are whole boxes.");
+    await page.click(ownSession + " button");
+    await page.waitFor('document.querySelector("main.requirements [role=alert]")');
+    expect(await page.evaluate<string>('document.querySelector("main.requirements [role=alert]").textContent')).toContain(prd);
+    expect(h.engine.reviewStop).toBe("early");
+    expect(h.claudeCalls()).toHaveLength(2);
+    commitPrd();
+    await page.waitFor('document.querySelector("main.requirements details button").disabled === false');
+    await page.click(ownSession + " button");
+    await waitFor(() => opened.length === 2 || !!h.engine.stoppedPhaseKey(), 20_000);
+    expect(h.engine.stoppedPhaseKey(), JSON.stringify(h.engine.record.phases)).toBeUndefined();
+    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    expect(opened).toEqual(["early", "final"]);
+    expect(h.claudeCalls()[2]!.prompt).toContain("Make or refresh the stakeholder review");
+    expect(git(h.sandbox, h.engine.worktreePath, "log", "-2", "--format=%s").trim().split("\n")).toEqual(["design and plan", "review"]);
+
+    editPrd("Counts are whole boxes. The staff lead owns the count.");
+    commitPrd();
+    if (!await page.evaluate<boolean>('document.querySelector("main.requirements details").open')) await page.click(ownSession + " summary");
+    await page.click(ownSession + " button");
+    await waitFor(() => opened.length === 3, 20_000);
+    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    expect(opened).toEqual(["early", "final", "final"]);
+    expect(h.claudeCalls()).toHaveLength(5);
+    expect(h.claudeCalls()[4]!.prompt).toContain("Make or refresh the stakeholder review");
+    const finalText = await body();
+    expect(finalText).toContain("Phase plan");
+    expect(finalText).toContain("Return intake");
+    expect(finalText).toContain("Send feedback");
+    expect(finalText).not.toContain("Continue to the technical design");
+    expect(await page.evaluate<boolean>('document.querySelector("main.requirements > button").disabled')).toBe(false);
+    expect(await page.evaluate<string>('document.querySelector("main.requirements > button").textContent')).toContain("Start the build");
+    expect(finalText).not.toContain("I confirm the documents have been through requirements refinement");
+    expect(buildSnapshot(h.engine).requirements!.build!.refinementConfirmation).toBe("not_needed");
+    const current = await (await fetch(await link())).text();
+    expect(current).toContain(openQuestion);
+    expect(current).not.toContain("Who owns the count?");
+  } finally { await chrome.close(); }
+});
+
+it.each(["prd_refined", "design_ready"])("requires confirmation at Start when %s was reached by hand", async earlier => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { write: { path: design, content: DESIGN } },
+      { write: { path: assumptions, content: ASSUMPTIONS } }, { write: { path: dir + "/" + phase, content: PHASES[phase]! } },
+      { commit: "finish requirements" }, report({ ran: ["phase-split"], next: "build", milestones: ["prd_refined", "design_ready"], earlier: [earlier] }), { exit: 0 }] },
+    reviewSession("<h1>Final review</h1>"),
+  ] });
+  hostOnGithub();
+  const post = await serve();
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const build = buildSnapshot(h.engine).requirements?.build;
+  expect(build).toMatchObject({ refinementConfirmation: "needed" });
+  expect(build?.checksFailed).toBeUndefined();
+  expect(await post("build/start", {})).toMatchObject({ status: 400, body: { reason: "Confirm the documents have been through requirements refinement first." } });
+  expect(h.engine.reviewStop).toBe("final");
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.open(server!.address);
+    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    expect(await page.evaluate<string>('document.querySelector("main.requirements > label").textContent')).toContain("I confirm the documents have been through requirements refinement");
+    const disabled = () => page.evaluate<boolean>('document.querySelector("main.requirements > button").disabled');
+    expect(await disabled()).toBe(true);
+    await page.click('main.requirements > label input[type="checkbox"]');
+    expect(await disabled()).toBe(false);
+    await page.click("main.requirements > button");
+    await waitFor(() => h.engine.record.requirements?.phase === "closed");
+  } finally { await chrome.close(); }
+});
