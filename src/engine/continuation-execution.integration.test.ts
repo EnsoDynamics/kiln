@@ -229,7 +229,7 @@ it("offers Not now and a fresh choice in the real browser, then retains readable
           await page.waitFor("document.body.innerText.includes('Review the refreshed offer')"); expect(h.claudeCalls()).toHaveLength(0);
           await page.waitFor(`${button("Continue with 7 phases")} && !${button("Continue with 7 phases")}.disabled`);
           await page.evaluate(`${button("Continue with 7 phases")}.click()`);
-          await waitFor(() => h.engine.record.executionId !== oldId && !!h.engine.record.billing?.hold, 60_000);
+          await waitFor(() => h.engine.record.executionId !== oldId && h.claudeCalls().length === 1, 60_000);
           await reviewContinuationSpending(h.engine);
           expect(h.claudeCalls()).toHaveLength(1);
           await page.waitFor("document.body.innerText.includes('Earlier deliveries') && document.body.innerText.includes('View earlier phases and sessions')");

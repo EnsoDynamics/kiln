@@ -10,10 +10,8 @@ let stopped = false;
 const stop = () => { if (stopped) return; stopped = true; writeFileSync(marker, boundary); process.kill(process.pid, 'SIGSTOP'); };
 const save = Engine.prototype.save;
 Engine.prototype.save = function () {
-  const result = save.call(this); const state = this.record.preparation; const attempt = state?.attempts.at(-1);
+  const result = save.call(this); const state = this.record.preparation;
   if (boundary === 'preparation-session' && state?.stage === 'preparation' && this.latestSession(state.phaseId)?.runs.length === 0
-    || boundary === 'verification-intent' && attempt?.outcome === 'running' && !attempt.pid
-    || boundary === 'verification-process' && attempt?.outcome === 'running' && attempt.processStartTime
     || boundary === 'verified-checkpoint' && state?.verifiedCheckpoint && state.stage === 'verification'
     || boundary === 'implementation-intent' && state?.stage === 'implementation' && !this.latestSession(state.phaseId)?.runs[state.implementationRun]) stop();
   return result;

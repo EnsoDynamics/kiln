@@ -469,7 +469,26 @@ export interface LiveRunFacts {
 }
 export type LiveContract = "unproven" | "unrecognised";
 
+export interface CursorRunFacts {
+  commands?: import("./development-delivery.js").CommandEvidence[];
+  attemptId: string;
+  processOwner: string;
+  ownedProcesses?: { pid: number; startTime: string }[];
+  generation?: string;
+  outstanding: Record<string, string>;
+  delegates: number;
+  previousDelegates?: string[];
+  priorMessages?: number;
+  priorDigest?: string;
+  inputAttemptedAt?: string;
+  confirmedModel?: string;
+  terminal?: boolean;
+  settled?: boolean;
+  failure?: string;
+}
+
 export interface SessionRun {
+  cursor?: CursorRunFacts;
   live?: LiveRunFacts;
   control?: { operationId: string; attemptId: string; submitted?: boolean; promptDigest: string; delivered?: boolean };
   billing?: BillingSummary;
@@ -571,6 +590,7 @@ export const STEP_NAMES = ["Build", "Deliverable review", "Test hardening", "Com
 export type StepName = (typeof STEP_NAMES)[number];
 
 export interface SessionRecord {
+  cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };
   /** Changes before any replacement of saved output; ordinary appends retain the generation. */
   outputGeneration?: string;
   /** Explicit binding for inspection; older records require retained controller migration evidence. */

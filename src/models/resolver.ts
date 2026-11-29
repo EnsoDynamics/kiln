@@ -135,7 +135,7 @@ export function resolveFamily(choice: FamilyChoice, list: ModelList): ResolvedCh
 export function resolveModel(choice: ModelChoice, list: ModelList): ResolvedChoice {
   if (choice.agentId === "cursor") {
     const found = list.models ? newestOfFamily(choice, list.models) : { problem: listProblem("cursor", list) };
-    return { ...choice, modelName: found.entry?.displayName ?? cursorKey(choice), ...(found.problem ? { problem: found.problem } : {}) };
+    return { ...choice, ...(found.entry?.cursor?.launchSpec ? { launchSpec: found.entry.cursor.launchSpec } : {}), modelName: found.entry?.displayName ?? cursorKey(choice), ...(found.problem ? { problem: found.problem } : {}) };
   }
   const base = { agentId: choice.agentId, model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) };
   if (!list.models) return { ...base, modelName: choice.model, problem: listProblem(choice.agentId, list) };

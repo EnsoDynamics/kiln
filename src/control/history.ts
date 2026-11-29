@@ -50,9 +50,9 @@ export function readHistory(work: SavedWork, activeId?: string, deadline = Date.
         validateInspectionSession(work, phase, id, session, deadline);
         if (selectors.has(id)) unread(`Duplicate execution-local session selector: ${id}. Selection is ambiguous.`);
         selectors.add(id);
-        const rawProvider = session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
+        const rawProvider = session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
         const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
-        if (session.agentId === "codex" && rawProvider != null && !provider) unread(`Saved session ${phase}/${id} has a malformed provider conversation ID.`);
+        if ((session.agentId === "codex" || session.agentId === "cursor") && rawProvider != null && !provider) unread(`Saved session ${phase}/${id} has a malformed provider conversation ID.`);
         const attempt = session.runs.at(-1);
         const entry = { session_id: id, provider_session_id: provider, agent: session.agentId ?? "claude_code", activity_kind: session.kind,
           identity_availability: provider ? "known" : "unknown", identity_reason: provider ? null : "Provider conversation ID was never observed.",
@@ -61,7 +61,7 @@ export function readHistory(work: SavedWork, activeId?: string, deadline = Date.
           provider_history: { state: "unknown", observed_at: null, reason: "Provider history has not been checked by this inventory." },
           attempts: session.runs.map((run, index) => ({ attempt_id: run.control?.attemptId ?? createHash("sha256").update(`${record.executionId}:${id}:${index}`).digest("hex"), started_at: run.startedAt, ended_at: run.endedAt ?? null, cause: run.cause,
             state: activeId === id && index === session.runs.length - 1 ? "running" : run.endedAt ? "stopped" : "unknown",
-            requested: run.codex?.requested ?? { model: session.model, effort: session.effort ?? null }, effective: run.codex?.effective ?? (session.initModel ? { model: session.initModel } : null),
+            requested: session.cursor ? { model: session.cursor.launchSpec } : run.codex?.requested ?? { model: session.model, effort: session.effort ?? null }, effective: run.cursor?.confirmedModel ? { model: run.cursor.confirmedModel } : run.codex?.effective ?? (session.initModel ? { model: session.initModel } : null),
             account: run.codex?.account ? publicProvenance(run.codex.account) : run.account ? publicLegacyAccount(run.account) : null, billing: run.billing ? publicBillingSummary(run.billing, true) : null })) };
         deadlineCheck(deadline);
         projected.append(entry); sessionList.append({ phase, id, record: session });
@@ -138,7 +138,7 @@ export function readInspectionSession(work: SavedWork, phase: string, id: string
 }
 function validateInspectionSession(work: SavedWork, phase: string, id: string, session: SessionRecord, deadline: number): void {
   if (!session || !Number.isInteger(session.schemaVersion) || session.schemaVersion < 1 || session.schemaVersion > SCHEMA_VERSION || session.schemaVersion >= 4 && session.agentId === undefined
-    || session.sessionId !== id || sessionStorageKey(session) !== phase || !Array.isArray(session.runs) || !["claude_code", "codex", undefined].includes(session.agentId)
+    || session.sessionId !== id || sessionStorageKey(session) !== phase || !Array.isArray(session.runs) || !["claude_code", "codex", "cursor", undefined].includes(session.agentId)
     || session.executionId && session.executionId !== work.record.executionId) throw new ControlFailure("state_unavailable", "Saved inspection session identity does not match this execution.");
   if (!session.executionId) {
     const binding = privateJson<{ execution_id: string; sessions: Record<string, string> }>(work.root, join(work.directory, "inspection-bindings.json"), deadline);

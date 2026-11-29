@@ -51,11 +51,11 @@ it.skipIf(process.platform !== "darwin")("preserves literal text/order and the s
   expect((await post("live/message", { instructionId: "late", target, text: "late" })).status).toBe(409);
   expect(inputs()).toHaveLength(2);
 });
-it.skipIf(process.platform !== "darwin")("withdraws spending before a live follow-up, retaining the conversation without sending text", async () => {
+it.skipIf(process.platform !== "darwin")("detects a new external billing route before a live follow-up, retaining the conversation without sending text", async () => {
   const target = await setup([{ waitForFile: "release" }, { result: "Ended the original turn." }]);
   try {
-    const decision = h.engine.billing.view.decisions!.find(d => d.kind === "warning")!;
-    await h.engine.billingCommand("clear", { executionId: target.executionId, decisionId: decision.id });
+    h.env.ANTHROPIC_API_KEY = "offline-api-route";
+    await h.engine.refreshBilling(true);
     await post("live/message", { instructionId: "withdrawn", target, text: "Do more work" });
     await h.engine.commands.settled();
     expect(receipt("withdrawn").message?.delivery).toBe("not_sent");

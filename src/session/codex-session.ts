@@ -11,7 +11,7 @@ import { readSessionRecord, writeSessionRecord, sessionStorageKey, type SessionR
 import { appendJsonLine, ensurePrivateDirectory } from "../state/state-files.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexWorkRpc, codexRequestDecision, type CodexMessage } from "./codex-work-rpc.js";
-import { assertCodexEffective, codexServerArguments, codexThreadParameters, prepareCodexLaunch, type CodexEffectiveSettings, type CodexLaunchOptions } from "./codex-launch-profile.js";
+import { assertCodexEffective, codexAccountProvenance, codexServerArguments, codexThreadParameters, prepareCodexLaunch, type CodexEffectiveSettings, type CodexLaunchOptions } from "./codex-launch-profile.js";
 import { CodexHistoryRpc, type HistoryRpc } from "./codex-history-rpc.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
@@ -83,7 +83,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   if (options.signal?.aborted) throw new Error("Kiln is stopping.");
   // A launch at the end of a wait for an activity that hasn't started is bounded by the activity's own record (Kiln Phase Model Tiers, "A Wait Before the Start").
   const attempt = options.cause === "launch" ? options.automaticAttempt : undefined;
-  const automaticRelease = options.cause === "limit_resume" ? codexUsageRelease(record, previous!.limitRefusal!, prepared.usage) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, prepared.usage) : undefined;
+  const releaseFor = (reading: typeof prepared.usage) => options.cause === "limit_resume" ? codexUsageRelease(record, previous!.limitRefusal!, reading) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, reading) : undefined;
+  let automaticRelease = releaseFor(prepared.usage);
   if (automaticRelease && automaticRelease.state !== "allowed") {
     writeSessionRecord(options.stateDirectory, record);
     attempt?.save();
@@ -102,7 +103,6 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const prompt = options.cause === "launch" && ["phase", "delivery_audit", "test_audit"].includes(record.kind) ? codexSessionPrompt(task, prepared.profile.skills, record.kind === "delivery_audit" ? "delivery-audit" : record.kind === "test_audit" ? "test-audit" : "implement-from-requirements") : task;
   const now = () => new Date().toISOString();
   const facts: CodexRunFacts = { intentAt: now(), requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner: randomUUID(), cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING };
-  if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
   options.checkBilling?.(billing);
   const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
   record.runs.push(run); save(); // No child exists until this durable intent succeeds.
@@ -225,15 +225,20 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     const prior = options.cause === "launch" ? [] : await turns(rpc, parentId);
     if (prior.length) options.onHistory?.(parentId, prior);
     if (prior.some(turn => !TERMINAL.has(turn.status))) throw new Error("Codex conversation still has unsettled work. Check it before resuming.");
-    if (options.admitBilling) {
+    if (options.admitBilling || automaticRelease) {
       const workAccount = await readCodexAccount(rpc, now());
-      const workBilling = options.admitBilling(codexBillingSummary(workAccount), env);
-      // The prepared account owns any recovery entitlement and this attempt's retained identity.
-      if (workBilling.accountId !== billing.accountId || workBilling.email !== billing.email || workBilling.plan !== billing.plan) throw new Error("The Codex work server changed paying accounts. Review spending and resume.");
-      billing = workBilling;
+      facts.account = codexAccountProvenance(workAccount);
+      const observed = codexBillingSummary(workAccount);
+      billing = options.admitBilling?.(observed, env) ?? observed;
+      if (automaticRelease) {
+        automaticRelease = releaseFor(workAccount);
+        attempt?.save();
+        if (automaticRelease?.state !== "allowed") throw new CodexUsageRecoveryUnavailable(automaticRelease!);
+      }
     }
     if (stopping) throw new Error("Codex stopped before dispatch.");
     options.checkBilling?.(billing);
+    if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
     facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; save();
     const started = await rpc.call<{ turn: Turn }>("turn/start", { threadId: parentId, model: record.model, ...(record.effort ? { effort: record.effort } : {}), input: [{ type: "text", text: prompt }], clientUserMessageId: createHash("sha256").update(`${record.sessionId}:${record.runs.length}:${facts.dispatch.at}`).digest("hex") });
     run.billing = billing;

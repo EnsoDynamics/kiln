@@ -87,10 +87,7 @@ describe("a schema 1 record read by this Kiln", () => {
     await engine.refreshAgents();
     await engine.refreshBilling();
     const migrated = buildSnapshot(engine).needsYou!;
-    expect(migrated.resumeCommand).toBeUndefined();
-    expect(migrated.terminalSpendingReason).toContain("Review spending");
-    const review = engine.billing.view;
-    await engine.billingCommand("approval", { executionId: review.executionId, readingId: review.next!.readingId, kind: "warning", approved: true });
+    expect(migrated.terminalSpendingReason).toBeUndefined();
     await engine.refreshAgents();
     // The next kiln run checks the stop again, reading its commits from Git, as v1 does.
     expect(await engine.decide()).toEqual({ kind: "needs_you", phaseKey: "1", again: true });

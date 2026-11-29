@@ -4,7 +4,6 @@
  * tests set it themselves, so `fixture` hands the new harness to `keep` and `request` reads the
  * current one through `current`.
  */
-import { recoveryRequest } from "./phase-recovery-request.js";
 import { Engine } from "../engine/engine.js";
 import { readPrdRecord } from "../state/records.js";
 import { createCometContinuation } from "./comet-continuation-fixture.js";
@@ -23,14 +22,8 @@ export function continuationFixture(current: () => Harness, keep: (h: Harness) =
   return { fixture, request };
 }
 
-/** The person reviews the personal-seat warning under the replacement execution before its first turn. */
+/** A new execution continues on its signed-in subscription without another spending action. */
 export async function reviewContinuationSpending(engine: Engine, waitForWork = true): Promise<void> {
-  await engine.settled();
-  const hold = engine.record.billing?.hold;
-  const charge = hold?.observed.spending?.charges[0];
-  if (!charge || charge.required !== "warning" || charge.warningId) throw new Error("Expected the new execution to need its own warning.");
-  await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: charge.readingId, kind: "warning", approved: true });
-  const result = await engine.checkAgain(recoveryRequest(engine, "verify"));
-  if (!result.ok) throw new Error(result.reason);
   if (waitForWork) await engine.settled();
+  if (engine.record.billing?.hold) throw new Error(engine.record.billing.hold.reason);
 }

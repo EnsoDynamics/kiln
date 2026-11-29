@@ -110,7 +110,7 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     const codexEntry = agentEntry(h.engine, "codex")!;
     // Phase 1 is next on Claude. Phase 2b can also use Claude because Codex crossed its threshold.
     expect(claude).toMatchObject({ inUse: true, neededBy: { fallbackOnly: false }, billing: { executionId: h.engine.record.executionId } });
-    expect(codexEntry).toMatchObject({ neededBy: { activities: [], fallbackOnly: true }, account: { agentId: "codex" }, billing: { next: { agentId: "codex", canApprove: true, canClear: true } } });
+    expect(codexEntry).toMatchObject({ neededBy: { activities: [], fallbackOnly: true }, account: { agentId: "codex" }, billing: { next: { agentId: "codex", canApprove: false, canClear: false } } });
     expect(codexEntry.inUse).toBeUndefined();
     // The 82% window is at or above the 80% threshold and is marked; the 4% one isn't.
     const limits = codexEntry.account!.limits as { percent?: number; overThreshold?: true }[];
@@ -159,7 +159,7 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
       const usage = account.other_agents[0]!.usage.value!;
       expect(usage.find(row => row.percent === 82)?.over_threshold).toBe(true);
       expect(usage.find(row => row.percent === 4)?.over_threshold).toBe(false);
-      expect(account.other_agents[0]!.billing).toMatchObject({ next: { agentId: "codex", canApprove: true, canClear: true } });
+      expect(account.other_agents[0]!.billing).toMatchObject({ next: { agentId: "codex", canApprove: false, canClear: false } });
       expect(JSON.stringify(account)).not.toContain("selectionGeneration");
     } finally { releaseResult(status); }
 
@@ -195,7 +195,7 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     const claude = agentEntry(h.engine, "claude_code")!;
     // Installed, so its model list shows, but nothing else and nothing blocks.
     expect(claude.models?.length).toBeGreaterThan(0);
-    expect(claude.spendingRoutes).toEqual([]); expect(claude.billing?.decisions?.[0]?.kind).toBe("warning"); expect(claude.account).toBeUndefined(); expect(claude.readinessErrors).toBeUndefined();
+    expect(claude.spendingRoutes).toEqual([]); expect(claude.billing?.decisions ?? []).toEqual([]); expect(claude.account).toBeUndefined(); expect(claude.readinessErrors).toBeUndefined();
     await expect(h.engine.billingCommand("approval", {})).rejects.toMatchObject({ code: "invalid_request" });
   });
 });

@@ -2,7 +2,7 @@
 // technical design, "Whether the conversation can be reopened"). The check reports the cause as
 // data; the page and the command line word it. Browser-safe: no Node imports.
 
-export type ReopenReason = "missing" | "unsafe" | "not_a_file" | "no_messages" | "unreadable" | "reopen_failed" | "codex";
+export type ReopenReason = "missing" | "unsafe" | "not_a_file" | "no_messages" | "unreadable" | "reopen_failed" | "codex" | "cursor";
 export type ReopenDefect = "writable_by_others" | "link" | "other_owner";
 
 /**
@@ -46,6 +46,7 @@ export function reopenSentence(check: ReopenCheck): string {
     case "no_messages": return "The saved conversation has no messages Kiln can reopen.";
     case "unreadable": return "Kiln couldn't read the saved conversation.";
     case "reopen_failed": return "Kiln tried to reopen the conversation, and the agent stopped before it began.";
+    case "cursor": return check.detail ?? "Kiln could not open the saved Cursor conversation.";
     case "codex": return check.detail ?? "Kiln couldn't open the saved Codex conversation.";
     default: return "";
   }

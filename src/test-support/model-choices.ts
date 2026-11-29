@@ -22,13 +22,7 @@ export const CODEX_CHOICE = { agentId: "codex", model: "gpt-6.1-sol", effort: "h
 export async function runPrdOn(engine: Engine, choice: ModelChoice = CODEX_CHOICE, refresh = true): Promise<void> {
   engine.record.settings.modelChoices.kept = { ...choice };
   engine.modelChoicesChanged();
-  if (refresh) {
-    await engine.refreshAgents();
-    const billing = engine.billing.forTarget(engine.billingTarget(choice.agentId, choice.model));
-    for (const charge of billing.next?.spending?.charges ?? []) {
-      if (charge.required === "warning" && !charge.warningId) await engine.billingCommand("approval", { executionId: billing.executionId, readingId: charge.readingId, kind: "warning", approved: true });
-    }
-  }
+  if (refresh) await engine.refreshAgents();
 }
 
 /** Writes Model defaults for every PRD on the test's computer: the rows given, the rest Kiln's own. */
@@ -71,50 +65,44 @@ export function writePrdSettings(stateDirectory: string, settings: SavedSettings
   return path;
 }
 
-/** Complete the stand-in personal account's warning through the same controller route as the browser. */
+/** Wait for the fixture accounts to finish their passive billing reads. */
 export async function acceptFixtureWarning(address: string, token: string): Promise<void> {
   const origin = new URL(address).origin;
   const headers = { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" };
   const snapshot = async () => (await (await fetch(origin + "/api/snapshot", { headers })).json()) as Snapshot;
   await waitFor(async () => (await snapshot()).agents.every(a => !a.pending && !a.billing?.pending));
-  for (const agent of (await snapshot()).agents) {
-    const billing = agent.billing;
-    const charge = billing?.next?.spending?.charges.find(c => c.required === "warning" && !c.warningId);
-    if (!billing || !charge || !billing.next?.canApprove) continue;
-    const response = await fetch(origin + "/api/billing/approval", { method: "POST", headers, body: JSON.stringify({ executionId: billing.executionId, readingId: charge.readingId, kind: "warning", approved: true }) });
-    if (!response.ok) throw new Error("The fixture spending warning could not be acknowledged: " + await response.text());
-  }
+
 }
 
-/** Switch both the launch credential and the warning decision to the scripted account. */
+/** Switch the launch credential to another scripted subscription. */
 export async function reviewSwitchedClaudeAccount(engine: Engine, env: NodeJS.ProcessEnv, account: { email?: string; orgId?: string }) {
   const path = join(engine.stateDirectory, "fixture-claude-account.json");
   env.KILN_STANDIN_ACCOUNT = path;
   writeFileSync(path, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: account.email, orgId: account.orgId, subscriptionType: "max" }));
   await engine.refreshBilling(true);
   const billing = engine.billing.view;
-  const charge = billing.next?.spending?.charges.find(c => c.required === "warning" && !c.warningId);
-  if (!charge) throw new Error("Expected the new Claude account to need its own spending warning.");
-  await engine.billingCommand("approval", { executionId: billing.executionId, readingId: charge.readingId, kind: "warning", approved: true });
+  if (!billing.canLaunch) throw new Error("Expected the switched subscription to continue.");
 }
 
 export async function reviewCodexFixtureWarning(engine: Engine, env: NodeJS.ProcessEnv) {
   const target = engine.billingTarget("codex", "");
   await engine.billing.refresh(engine.billingCwd, env, [], true, target);
-  const billing = engine.billing.forTarget(target);
-  const charge = billing.next?.spending?.charges[0];
-  if (charge?.required === "warning" && !charge.warningId) {
-    await engine.billingCommand("approval", { executionId: billing.executionId, readingId: charge.readingId, kind: "warning", approved: true });
-  }
+
 }
 
-/** Withdraw the fixture's reviewed seat through the real authority, as on the spending panel. */
-export async function withdrawFixtureWarning(engine: Engine) {
-  const view = engine.billing.view;
-  const warning = view.decisions!.find(d => d.kind === "warning")!;
-  await engine.billingCommand("clear", { executionId: view.executionId, decisionId: warning.id });
+/** Introduce a separate billing route while the run is stopped, then restore its subscription. */
+export async function introduceExternalBilling(engine: Engine) {
+  const env = engine.environment;
+  const old = env.ANTHROPIC_API_KEY;
+  const org = env.KILN_STANDIN_API_ORG;
+  env.KILN_STANDIN_API_ORG = "fixture-api-org";
+  env.ANTHROPIC_API_KEY = "offline-test-credential";
+  await engine.refreshBilling(true);
   return async () => {
+    if (old === undefined) delete env.ANTHROPIC_API_KEY;
+    else env.ANTHROPIC_API_KEY = old;
+    if (org === undefined) delete env.KILN_STANDIN_API_ORG;
+    else env.KILN_STANDIN_API_ORG = org;
     await engine.refreshBilling(true);
-    await engine.billingCommand("approval", { executionId: view.executionId, readingId: engine.billing.view.next!.readingId, kind: "warning", approved: true });
   };
 }

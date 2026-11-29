@@ -1,5 +1,7 @@
 # Phase 4: Run the build with Cursor
 
+**Closed:** 2026-11-29
+
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Forecast, dispatch and recovery", "Qualification and decisions before implementation"
 **Model tier:** demanding — AC-RUN-02 requires interrupted and delegated Cursor work to be accounted for before another writer can enter the worktree (concurrent work; lost records)
@@ -22,7 +24,7 @@ Use the recorded ordered decision when attaching the Cursor adapter. Replace the
 
 ## Carried forward from stakeholder feedback, 2026-11-29
 
-The native resume investigation is recorded in the technical design under “Phase 4 native resume qualification”. Doug resolved the product decision. The adapter and the shared spending changes are in progress in the assigned worktree.
+The native resume investigation is recorded in the technical design under “Phase 4 native resume qualification”. Doug resolved the product decision. The adapter and shared spending changes shipped together on the feature branch.
 
 - Implement the revised AC-MODEL-02 on native resume. Pass the saved chat ID and full named configuration, with no user-installed hook or required pre-submit model confirmation. Demonstrate one continuation of the original conversation, genuine provider errors and ownership checks.
 - Correct the shared Phase 2 spending behavior and its Phase 3 routing callers for all three agents (AC-SPEND-01 to AC-SPEND-04, AC-ROUTE-05). A supplied or switched subscription runs under account settings. A missing optional identity or meter alone cannot block subscription resume. Preserve the distinct threshold rules for unknown usage.
@@ -33,3 +35,9 @@ The native resume investigation is recorded in the technical design under “Pha
 Under AC-RUN-01 the selected agent runs the project's tests, including any tests the phase calls for after integrating earlier work. This applies to Claude Code, Codex and Cursor. The model tier is a recommendation. A preparation instruction does not require a particular agent or model.
 
 Remove Kiln's separate project-test runner and the Cursor-specific preparation refusal. Keep the shared Git checks for the assigned worktree, branch and integration of the expected commit. Cover all three agents with a preparation case where the agent runs the requested test, handles a failure and reports the passing result before dependent work proceeds. Verify that Kiln never launches the test itself.
+
+## Verification
+
+The macOS native runs recorded in the technical design confirmed the named 300K preset, same-chat continuation without a user-installed hook, shell output and delegate completion. The Cursor-only integration tests exercised both completion audits, pull-request dispatch, quota recovery and interruption. Preparation tests for Claude Code, Codex and Cursor each ran a failing project test and then a passing retry inside the same agent session.
+
+The final repository check passed its dependency audit, lint, type checks, 1,570 unit tests, release checks and Codex proof. Of 2,364 integration tests, 2,360 passed in the parallel run and two were skipped. The two browser failures concerned a model-choice refusal message and a tier tooltip. Both files passed all seven cases on a serial rerun. All 12 installed-package tests passed.

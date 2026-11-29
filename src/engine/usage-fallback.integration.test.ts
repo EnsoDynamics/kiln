@@ -875,8 +875,8 @@ describe("ordered dispatch through Start", () => {
     await applyChoices(h.engine);
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
-    const ids = h.engine.record.phases["1"]!.sessionIds;
-    expect(ids).toHaveLength(2);
+    const ids = h.engine.record.phases["1"]?.sessionIds ?? [];
+    expect(ids, JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toHaveLength(2);
     const refused = h.engine.sessionRecord("1", ids[0]!)!;
     expect(refused.runs[0]).toMatchObject({ preWorkRefusal: { kind: "selection" }, codex: { cleanup: "tracked_processes_stopped" } });
     expect(h.engine.sessionRecord("1", ids[1]!)).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2, skipped: [expect.stringContaining("different-model")] } } });
@@ -886,34 +886,32 @@ describe("ordered dispatch through Start", () => {
 
   it("uses the second authorized alternative in Always, but holds when another activity requires the declined route", async () => {
     const h = await fixture([{ actions: [{ text: "Work on the permitted route." }, { exit: 0 }] }], new SetClaude(weekly(100)), { withCodex: true });
+    h.env.ANTHROPIC_API_KEY = "offline-test-credential";
     const path = writeModelDefaults(h.env, {});
     const claude = { agentId: "claude_code", family: "opus", effort: "high" };
     const codexChoice = { agentId: "codex", family: "sol", effort: "high" };
-    const candidates = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [codexChoice, claude] };
+    const candidates = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [claude, codexChoice] };
     const rows = { standard: candidates, demanding: candidates, mechanical: candidates, audits: candidates, preflight_pr: candidates };
-    const save = async (requireCodex: boolean) => {
+    const save = async (requireClaude: boolean) => {
       writeFileSync(path, JSON.stringify({ schemaVersion: 3, fallback: { use: "everything", threshold: 95 },
-        rows: { ...rows, ...(requireCodex ? { preflight_pr: { first: codexChoice, fallbacks: [] } } : {}) } }));
+        rows: { ...rows, ...(requireClaude ? { preflight_pr: { first: claude, fallbacks: [] } } : {}) } }));
       await applyChoices(h.engine);
     };
     await save(true);
-    const reviewed = h.engine.billing.forTarget(h.engine.billingTarget("codex", ""));
-    const warning = reviewed.next?.spending?.charges[0]?.warningId;
-    expect(warning).toBeDefined();
-    await h.engine.billingCommand("clear", { executionId: reviewed.executionId, decisionId: warning });
     const delivery = h.engine.spendingTargets().filter(route => route.activity === "the pull request session");
-    expect(delivery).toMatchObject([{ agentId: "codex", required: true }]);
-    expect(h.engine.billing.forTarget(h.engine.billingTarget("codex", "")).canLaunch).toBe(false);
+    expect(delivery).toMatchObject([{ agentId: "claude_code", required: true }]);
+    expect(h.engine.billing.forTarget(h.engine.billingTarget("claude_code", "")).canLaunch).toBe(false);
     const held = await h.engine.start({ refinementConfirmed: true });
     expect(held).toMatchObject({ ok: false, reason: expect.stringMatching(/pull request/i) });
     expect(h.claudeCalls()).toHaveLength(0);
     await save(false);
     const routes = h.engine.spendingTargets().filter(route => route.activity === "Phase 1");
-    expect(routes).toMatchObject([{ slot: 1, skipped: expect.any(String) }, { slot: 2, agentId: "claude_code" }]);
+    expect(routes).toMatchObject([{ slot: 1, skipped: expect.any(String) }, { slot: 2, agentId: "codex" }]);
     expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(true);
     await h.engine.settled();
-    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "claude_code", launch: { attemptedSlots: [2], fallback: { forEverything: true, slot: 2, skipped: [expect.stringContaining("Fallback 1")] } } });
-    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [2], fallback: { forEverything: true, slot: 2, skipped: [expect.stringContaining("Fallback 1")] } } });
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+    expect(h.claudeCalls()).toHaveLength(0);
   });
 
   it("starts slot 2 once across concurrent starts and retains the skipped slot after restart", async () => {

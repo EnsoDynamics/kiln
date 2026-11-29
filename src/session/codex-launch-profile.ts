@@ -17,6 +17,10 @@ export interface CodexLaunchOptions {
 }
 export const codexServerArguments = (owner?: string): string[] => [...(process.platform === "win32" ? ["-c", "windows.sandbox=mxc"] : []), ...(owner ? ["-c", `shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER='${owner}'`] : []), "app-server", "--listen", "stdio://"];
 
+export function codexAccountProvenance(account: AgentAccount): CodexAccountProvenance {
+  return { at: account.updatedAt, ...(account.accountId ? { accountId: account.accountId } : {}), ...(account.email ? { email: account.email } : {}), ...(account.plan ? { plan: account.plan } : {}) };
+}
+
 export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<PreparedCodexLaunch> {
   const cwd = realpathSync(options.cwd);
   const writableRoots = [...new Set(options.writableRoots.map(path => realpathSync(path)))];
@@ -48,7 +52,7 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<P
     if (supervised.exitCode !== 0 || supervised.stdout.trim() !== metadata.versionOutput) throw new Error("Codex Windows Job Object startup failed. Resolve PowerShell/application restrictions in a terminal before work; Kiln will not bypass them.");
     profile.powerShell = { executable, version: powerShellVersion };
   }
-  return { profile, choice: { ...options.choice }, usage: metadata.account, account: { at: metadata.account.updatedAt, ...(metadata.account.accountId ? { accountId: metadata.account.accountId } : {}), ...(metadata.account.email ? { email: metadata.account.email } : {}), ...(metadata.account.plan ? { plan: metadata.account.plan } : {}) } };
+  return { profile, choice: { ...options.choice }, usage: metadata.account, account: codexAccountProvenance(metadata.account) };
 }
 
 /**

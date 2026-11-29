@@ -119,12 +119,18 @@ createInterface({ input: process.stdin }).on('line', async line => {
       if (fixture.dropDispatch) { process.exit(1); }
       result = { turn: { ...turn } };
       const finish = () => {
+        if (fixture.preparationRelease && turnId === 'turn-1' && !existsSync(fixture.preparationRelease)) {
+          setTimeout(finish, 25);
+          return;
+        }
         const error = fixture.usageRefusal ? { message: 'Allowance exhausted; prose reset is not structured evidence.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: 'Try again tomorrow.' } : fixture.terminalError;
         if (error || fixture.retryError) send({ method: 'error', params: { threadId, turnId, error: error ?? fixture.retryError, willRetry: !error } });
-        if (fixture.command) {
-          const command = fixture.command;
-          const callId = 'command-' + turnId;
+        const commands = fixture.preparationRelease && turnId === 'turn-1'
+          ? ['git diff --quiet HEAD && git rev-parse HEAD && ./validate', 'touch "$KILN_TEST_REPAIR"', 'git diff --quiet HEAD && git rev-parse HEAD && ./validate'] : fixture.command ? [fixture.command] : [];
+        for (const [index, command] of commands.entries()) {
+          const callId = 'command-' + turnId + (index ? '-' + index : '');
           raw('response_item', { type: 'function_call', name: 'exec_command', call_id: callId, arguments: JSON.stringify({ cmd: command, workdir: process.cwd() }) });
+          const startedAtMs = Date.now();
           const item = { type: 'commandExecution', id: callId, command, cwd: process.cwd(), status: 'inProgress', aggregatedOutput: null, exitCode: null };
           send({ method: 'item/started', params: { threadId, turnId, item } });
           // Fixture programs and retained command evidence use POSIX shell syntax on every host.
@@ -132,7 +138,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
           Object.assign(item, { status: result.status === 0 ? 'completed' : 'failed', aggregatedOutput: result.stdout + result.stderr, exitCode: result.status });
           const turns = history(); turns.find(turn => turn.id === turnId).items.push(item); writeFileSync(historyFile(), JSON.stringify(turns));
           raw('response_item', { type: 'function_call_output', call_id: callId, output: result.stdout + result.stderr });
-          raw('event_msg', { type: 'item_completed', thread_id: threadId, turn_id: turnId, item: { type: 'CommandExecution', id: callId, command: ['/bin/sh', '-c', command], cwd: process.cwd(), status: item.status } });
+          raw('event_msg', { type: 'item_completed', started_at_ms: startedAtMs, thread_id: threadId, turn_id: turnId, item: { type: 'CommandExecution', id: callId, command: ['/bin/sh', '-c', command], cwd: process.cwd(), status: item.status } });
           send({ method: 'item/completed', params: { threadId, turnId, item } });
         }
         if ((!error || fixture.modelBeforeRefusal) && !(fixture.toolOnlyFirst && history().length === 1)) {

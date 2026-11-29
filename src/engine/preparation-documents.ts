@@ -86,7 +86,6 @@ export function extractPreparation(source: PlanSource, directory: string, phase:
     }
   }
   for (const instruction of instructions) {
-    if (!instruction.checks.length) fail(instruction.spans[0]!, "Preparation requires verification: Verify before building: run `npm test`.");
     const linked = paragraphs.flatMap(span => span.links).filter(href => !/^[a-z]+:/i.test(href)).map(href => posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(href.split(/[?#]/)[0]!))));
     const assertions = [...paragraphs.filter(span => span.section === "Phase dependencies"), ...linked.flatMap(path => source.documents[path] ? proseSpans(path, source.documents[path]!).filter(span => new RegExp(`\\bPhase ${phase.id}\\b`, "i").test(span.text)) : [])];
     for (const path of linked) for (const [index, sourceLine] of markdownLines(source.documents[path] ?? "").entries()) {

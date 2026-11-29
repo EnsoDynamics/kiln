@@ -543,7 +543,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
 
   app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); return c.json({ settings: snapshot().settings, agents: snapshot().agents }); });
-  for (const action of ["approval", "clear"] as const) app.post(`/api/billing/${action}`, async c => {
+  app.post("/api/billing/approval", async c => {
     try {
       const reader = c.req.raw.body?.getReader();
       if (!reader) throw new BillingError("invalid_request", "A JSON billing request is required.", 400);
@@ -553,7 +553,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       let body: unknown;
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new BillingError("invalid_request", "A JSON billing request is required.", 400); }
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new BillingError("invalid_request", "A JSON object is required.", 400);
-      const billing = await engine.billingCommand(action, body as Record<string, unknown>);
+      const billing = await engine.billingCommand("approval", body as Record<string, unknown>);
       return c.json({ ok: true, decisionId: billing.decisionId, billing, ...(c.req.header("X-Kiln-Command-Id") ? { controlToken: engine.controlView().token } : {}) });
     } catch (error) {
       const failure = error instanceof BillingError ? error : new BillingError("billing_state_write_failed", "Billing state could not be saved. No work was authorized.", 500);

@@ -1,0 +1,57 @@
+import { afterEach, expect, it } from "vitest";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { findExecutable } from "../platform/helper-process.js";
+
+let h: Harness | undefined;
+afterEach(async () => { await h?.cleanup(); });
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each(["manual", "automatic"] as const)("resumes a Cursor-only phase on the exact conversation after a confirmed quota refusal (%s)", async mode => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  const scenario = join(root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", ...(mode === "automatic" ? { resetInSeconds: 2 } : {}) }));
+  const engine = await configureCursorOnly(h);
+  engine.record.settings.resumeAfterUsageLimit = true;
+  const start = await engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: true });
+  await engine.settled();
+  const first = engine.latestSession("1");
+  expect(first?.runs[0]?.cursor, JSON.stringify({ stop: engine.record.phases["1"]?.stop?.kind, cursor: first?.runs[0]?.cursor?.failure, result: first?.runs[0]?.result })).toMatchObject({ settled: true, terminal: true });
+  expect(first?.runs[0]?.limitRefusal).toMatchObject({ agentId: "cursor" });
+  if (mode === "automatic") {
+    await waitFor(() => engine.latestSession("1")?.runs.length === 2, 30000);
+    await engine.settled();
+    const latest = engine.latestSession("1")!;
+    expect(latest.runs[1]).toMatchObject({ cause: "limit_resume", cursor: { settled: true }, limitRefusal: { agentId: "cursor" } });
+    expect(engine.record.phases["1"]?.wait).toBeUndefined();
+    expect(engine.record.phases["1"]?.stop).toBeDefined();
+    const attempts = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+    expect(attempts.map(turn => [turn.chat, turn.model])).toEqual([[first!.cursor!.chatId, attempts[0].model], [first!.cursor!.chatId, attempts[0].model]]);
+    return;
+  }
+  expect(engine.record.phases["1"]?.wait).toBeUndefined();
+  writeFileSync(scenario, JSON.stringify({ exitAfterInput: true }));
+  const response = await engine.resume({ ...recoveryRequest(engine), note: "Use the earlier context." });
+  expect(response, JSON.stringify(response)).toMatchObject({ ok: true });
+  await engine.settled();
+  const interrupted = engine.latestSession("1")!;
+  expect(interrupted.cursor?.chatId).toBe(first!.cursor!.chatId);
+  expect(interrupted.runs.at(-1)).toMatchObject({ exitCode: 1, cursor: { settled: true }, result: { text: expect.stringContaining("Cursor exited before reporting a terminal result") } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  expect(await engine.resume({ ...recoveryRequest(engine), note: "Finish in this conversation." })).toMatchObject({ ok: true });
+  await engine.settled();
+  const turns = join(root, "cursor-turns.jsonl");
+  expect(existsSync(turns)).toBe(true);
+  const [initial, continued, completed, ...extra] = readFileSync(turns, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+  expect(extra).toEqual([]);
+  expect(completed.chat).toBe(first!.cursor!.chatId);
+  expect(completed.prompt).toContain("Finish in this conversation.");
+  expect(initial.prompt).toContain(join(root, "claude-config/skills/implement-from-requirements/SKILL.md"));
+  expect(continued).toMatchObject({ chat: first!.cursor!.chatId, resume: true, cwd: initial.cwd, model: initial.model });
+  expect(continued.prompt).toContain("Use the earlier context.");
+  expect(engine.latestSession("1")?.runs.at(-1)).toMatchObject({ exitCode: 0, control: { delivered: true } });
+});

@@ -61,8 +61,8 @@ describe("Claude billing browser controls", () => {
     expect(await page.evaluate(`${panel}.querySelector('.overflow').textContent`)).toContain("Paid usage is enabled in your Claude account. Your account's spending limits apply.");
     expect(await page.evaluate(`getComputedStyle(${panel}.querySelector('.overflow')).color`)).toBe("rgb(230, 180, 80)");
     expect(await page.evaluate(`${panel}.querySelectorAll('input,[role=meter]').length`)).toBe(0);
-    expect(h.engine.billing.view.canLaunch).toBe(false); expect(h.engine.billing.view.next?.overflow?.enabled).toBe(true);
-    await clickChoice(page); await waitFor(() => h!.engine.billing.view.canLaunch);
+    expect(h.engine.billing.view.canLaunch).toBe(true); expect(h.engine.billing.view.next?.overflow?.enabled).toBe(true);
+    expect(await page.evaluate(choiceBox)).toBeNull();
     writeFileSync("/tmp/kiln-billing-no-meters-360.png", await page.screenshot());
     for (const enabled of [false, undefined]) {
       report(enabled); await h.engine.refreshAgents(); await h.engine.refreshBilling();
@@ -109,8 +109,8 @@ describe("Claude billing browser controls", () => {
       await page.evaluate(`${resume}.click()`); await page.waitFor(`document.body.textContent.includes('Phase 1 is already complete.')`);
       expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
     }
-    await clickChoice(page); await page.waitFor(`!${review}.querySelector('input').checked`);
-    // The box unticks in the browser at once; the engine hears of it when the request lands.
+    expect(await page.evaluate(`${choiceBox}.disabled && ${choiceBox}.checked`)).toBe(true);
+    h.env.KILN_STANDIN_API_ORG = "another-api-payer"; await h.engine.refreshBilling();
     await waitFor(() => !h!.engine.billing.view.canLaunch);
     const accept = mode === "verify" ? verify : button("Advance without sending reply");
     expect(await page.evaluate(`${accept}.disabled`)).toBe(false); await page.evaluate(`${accept}.click()`);
@@ -118,7 +118,7 @@ describe("Claude billing browser controls", () => {
     expect(h.engine.record.phases["1"]!.finishedByPerson).toBe(true); expect(h.engine.record.pause.activeSince).toBeDefined();
     expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   });
-  it("shows subscription email, attributed overflow and existing usage; handles API choice, stale click, clear and disconnect", async () => {
+  it("shows subscription email, attributed overflow and existing usage; handles API choice, stale click, read-only acceptance and disconnect", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "2.1.312";
     const usage = join(h.sandbox.root, "usage.jsonl");
     const base = readFileSync(new URL("../../test/fixtures/proof-gate-1/usage-report-idle.jsonl", import.meta.url), "utf8");
@@ -144,7 +144,12 @@ describe("Claude billing browser controls", () => {
     await page.waitFor(`!${review}.querySelector('input').checked`);
     await clickChoice(page); await waitFor(() => activePaid() === true);
     await page.waitFor(`${review}.querySelector('input').checked`); expect(h.claudeCalls()).toHaveLength(0);
-    await clickChoice(page); await waitFor(() => activePaid() === false); await page.waitFor(`!${review}.querySelector('input').checked`);
+    expect(await page.evaluate(`${choiceBox}.disabled && ${choiceBox}.checked`)).toBe(true);
+    expect(await page.evaluate(`${review}.innerText`)).not.toContain("Withdraw");
+    const origin = new URL(server!.address).origin;
+    const rejected = await fetch(origin + "/api/billing/clear", { method: "POST", headers: { origin, "X-Kiln-Token": h.engine.record.token } });
+    expect(rejected.status).toBe(404);
+    expect(activePaid()).toBe(true);
     expect(await page.evaluate(`document.body.innerText`)).not.toContain("private-browser-canary");
     // Resize via a second actual browser page to prove the narrow layout too.
     const narrow = await chrome!.open(server!.address, { width: 360 }); await narrow.waitFor(`${review}.querySelector('input')`);

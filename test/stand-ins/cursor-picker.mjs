@@ -5,9 +5,10 @@ import { createInterface } from "node:readline";
 
 const signedIn = process.env.KILN_CURSOR_FIXTURE !== "signed-out";
 const model = "claude-opus-4-8";
-const values = { context: "300k", fast: "false" };
+const build = !!process.env.KILN_CURSOR_TEST_ROOT;
+const values = { context: "300k", fast: "false", ...(build ? { thinking: "true", effort: "high" } : {}) };
 const configOptions = () => Object.entries(values).map(([id, currentValue]) => ({
-  id, currentValue, options: (id === "context" ? ["300k", "1m"] : ["false"]).map(value => ({ value })),
+  id, currentValue, options: (id === "context" ? ["300k", "1m"] : [currentValue]).map(value => ({ value })),
 }));
 const result = data => process.stdout.write(JSON.stringify(data) + "\n");
 switch (process.argv[2]) {
@@ -26,7 +27,7 @@ switch (process.argv[2]) {
           response = { models: [{ value: "auto", name: "Auto", configOptions: [] }, ...(process.env.KILN_CURSOR_FIXTURE === "empty" ? [] : [{ value: model, name: "Opus 4.8", configOptions: configOptions() }])] };
           break;
         case "session/new":
-          response = { sessionId: "picker", models: { availableModels: [{ modelId: "auto[]", name: "Auto" }, { modelId: model + "[context=300k,fast=false]", name: "Opus 4.8" }] } };
+          response = { sessionId: "picker", models: { availableModels: [{ modelId: "auto[]", name: "Auto" }, { modelId: model + "[" + Object.entries(values).map(([k, v]) => k + "=" + v).join(",") + "]", name: "Opus 4.8" }] } };
           break;
         case "session/set_config_option":
           if (params.configId !== "model") values[params.configId] = params.value;
@@ -37,6 +38,10 @@ switch (process.argv[2]) {
       }
       result({ jsonrpc: "2.0", id, result: response });
     }
+    break;
+  case "--trust":
+    if (!build) throw new Error("Unexpected execution");
+    await import("./cursor-build-terminal.mjs");
     break;
   default: throw new Error("Unexpected picker command");
 }

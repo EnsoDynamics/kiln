@@ -21,7 +21,7 @@ nativeIt("runs preparation through revised-scope audits, audit-added implementat
   writeFileSync(join(h.repository, COMET_DIRECTORY, "value.mjs"), "export const value = () => 42;\n");
   writeFileSync(join(h.repository, COMET_DIRECTORY, "value.test.mjs"), "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n");
   writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", COMET_DIRECTORY, ".gitignore"); git(h.sandbox, h.repository, "commit", "-qm", "test: supply audit proof"); f.publish();
-  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Preparation only" }, { waitForFile: f.release }, { result: "Prepared" }, { exit: 0 }] }, ...Array.from({ length: 7 }, (_, i) => landingSession(`capability-${i+9}.txt`)), landingSession("audit-repair.txt"), { actions: [{ openPullRequest: { number: 43, repository: "comet-library" } }, ...pullRequestSession(43).actions.slice(1)] }], auditSessions: [audit({ gap: true }), audit(), audit()] }));
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Preparation only" }, { waitForFile: f.release }, { bash: "git diff --quiet HEAD && git rev-parse HEAD && ./validate" }, { result: "Prepared" }, { exit: 0 }] }, ...Array.from({ length: 7 }, (_, i) => landingSession(`capability-${i+9}.txt`)), landingSession("audit-repair.txt"), { actions: [{ openPullRequest: { number: 43, repository: "comet-library" } }, ...pullRequestSession(43).actions.slice(1)] }], auditSessions: [audit({ gap: true }), audit(), audit()] }));
   const hosted = await startFixtureController({ engine: h.engine, folderName: "library-catalog", featureName: "Comet Library", token: h.engine.record.token });
   try {
     const old = h.engine.record.executionId!; await f.accept(); await f.submit();
@@ -31,7 +31,7 @@ nativeIt("runs preparation through revised-scope audits, audit-added implementat
     expect(h.engine.record.completionAudits!.activities.every(row => row.acceptedResult)).toBe(true);
     expect(h.engine.record.pullRequests?.map(row => row.number)).toEqual([43]);
     expect(h.engine.historicalExecution(old)?.record.pullRequests?.map(row => row.number)).toEqual([12]);
-    expect(h.engine.record.preparation!.attempts).toHaveLength(1); expect(h.engine.latestSession("9")!.runs).toHaveLength(2);
+    expect(h.engine.record.preparation!.attempts).toHaveLength(0); expect(h.engine.latestSession("9")!.runs).toHaveLength(2);
     git(h.sandbox, h.repository, "merge", "--no-edit", h.engine.record.settings.featureBranch); f.publish();
     // GitHub shows the new delivery's pull request merged into develop (Kiln After Delivery AC-WAIT-01).
     h.setPullRequestViews({ "fictional/comet-library#43": recordedPullRequest("merged", { number: 43, base: "develop", mergeCommit: git(h.sandbox, h.repository, "rev-parse", "HEAD").trim() }) });
@@ -53,7 +53,7 @@ nativeIt.each([false, true])("reconciles append/split during preparation return 
   git(h.sandbox, active, "add", COMET_DIRECTORY); git(h.sandbox, active, "commit", "-qm", "test: revise plan in preparation"); git(h.sandbox, active, "push", "-qu", "origin", h.engine.record.settings.featureBranch);
   await f.submit();
   expect(h.engine.record.planReconciliation?.handback).toMatchObject({ addedPhaseIds: split ? ["9a", "9b"] : ["16"], remainingCount: 7 });
-  expect(h.engine.record.preparation?.attempts.map(row => row.outcome)).toEqual(["succeeded"]);
+  expect(h.engine.record.preparation?.attempts.map(row => row.outcome)).toEqual([]);
   expect(h.engine.latestSession("9")!.runs).toHaveLength(2);
   expect(h.claudeCalls()[1]!.prompt).toContain(split ? "phase-9a-catalog.md" : "phase-9-catalog.md");
   expect(h.engine.record.phases["9"]?.doneAt).toBeDefined();
@@ -64,7 +64,7 @@ nativeIt("continues preparation using its assigned plan when the original checko
   const f = await fixture(); await f.accept();
   f.write("phase-16-catalog.md", cometPhase(16));
   await f.submit();
-  expect(h.engine.record.preparation?.stage).toBe("implementation"); expect(h.engine.record.preparation?.attempts.map(row => row.outcome)).toEqual(["succeeded"]);
+  expect(h.engine.record.preparation?.stage).toBe("implementation"); expect(h.engine.record.preparation?.attempts.map(row => row.outcome)).toEqual([]);
   expect(h.engine.latestSession("9")!.runs).toHaveLength(2);
   expect(h.engine.record.planReconciliation?.check?.status).toBe("accepted");
   expect(h.engine.record.plan?.some(phase => phase.id === "16")).toBe(false);
@@ -76,8 +76,8 @@ nativeIt("ignores original-checkout edits made during native preparation verific
   const f = await fixture(); await f.accept();
   const native = await import("./preparation-verifier.js");
   const verify = native.verifyPreparation;
-  const spy = vi.spyOn(native, "verifyPreparation").mockImplementation(async context => {
-    const checkpoint = await verify(context);
+  const spy = vi.spyOn(native, "verifyPreparation").mockImplementation(async (...args) => {
+    const checkpoint = await verify(...args);
     // Deterministic external editor scheduling; native verification itself is real.
     f.write("phase-16-catalog.md", cometPhase(16));
     return checkpoint;
@@ -121,7 +121,7 @@ nativeIt.each([false, true])("prepares every leaf of an external/carried split p
     const sessionId = h.engine.latestSession("9")!.sessionId;
     await f.submit();
     expect(h.engine.record.preparation?.reason).toBeUndefined();
-    expect(h.engine.record.preparation?.attempts.map(row => row.outcome)).toEqual(["succeeded", "succeeded"]);
+    expect(h.engine.record.preparation?.attempts.map(row => row.outcome)).toEqual([]);
     expect(h.engine.record.preparation?.stage).toBe("implementation");
     expect(h.engine.latestSession("9")!.sessionId).toBe(sessionId); expect(h.engine.latestSession("9")!.runs).toHaveLength(2);
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-9a-catalog.md");

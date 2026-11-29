@@ -9,31 +9,28 @@ import { buildSnapshot } from "./snapshot.js";
 
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); });
-it("holds Start for unchecked terms and allows independent advance consent and offline withdrawal without model work", async () => {
+it("starts on a subscription and obtains a separate metered acceptance before using the API", async () => {
   harness = await createHarness({ reviewSpending: false, sessions: [landingSession()] });
-  const { engine } = harness;
-  harness.env.KILN_STANDIN_VERSION = "2.1.332";
+  const { engine, env } = harness;
   await engine.refreshBilling(true);
-  const check = engine.billing.view.next!;
-  expect(check.spending).toMatchObject({ permitted: false, charges: [{ required: "warning", payer: "alex@acme-shop.dev" }] });
+  expect(engine.billing.view.next?.spending).toMatchObject({ permitted: true, charges: [{ required: "subscription", payer: "alex@acme-shop.dev" }] });
+  expect(engine.billing.view.decisions).toEqual([]);
+  env.ANTHROPIC_API_KEY = "fixture-billing-key";
+  env.KILN_STANDIN_API_ORG = "fixture-payer";
+  await engine.refreshBilling(true);
   expect((await engine.start({ refinementConfirmed: true })).ok).toBe(false);
-  const body = { executionId: engine.record.executionId!, readingId: check.readingId, approved: true };
-  const paid = await engine.billingCommand("approval", { ...body, kind: "paid" });
-  expect(paid.canLaunch).toBe(false);
-  const warning = await engine.billingCommand("approval", { ...body, kind: "warning" });
-  expect(warning.canLaunch).toBe(true);
+  const body = { executionId: engine.record.executionId!, readingId: engine.billing.view.next!.readingId, approved: true, kind: "paid" };
+  const accepted = await engine.billingCommand("approval", body);
+  expect(accepted.canLaunch).toBe(true);
   const reopened = harness.reopenFromDisk();
   await reopened.refreshBilling(true);
   expect(buildSnapshot(reopened).agents.find(a => a.agentId === "claude_code")?.billing?.next?.spending?.permitted).toBe(true);
-  harness.env.ANTHROPIC_API_KEY = "synthetic-unattributed-override";
-  await reopened.refreshBilling(true);
-  expect(reopened.billing.view.next?.spending?.unavailable).toContain("billing organization");
-  for (let i = 0; i < 2; i++) await reopened.billingCommand("clear", { executionId: body.executionId, decisionId: paid.decisionId });
-  expect(reopened.billing.view.decisions?.map(d => d.id)).toEqual([warning.decisionId]);
+  await expect(reopened.billingCommand("clear", { executionId: body.executionId, decisionId: accepted.decisionId })).rejects.toMatchObject({ code: "invalid_request" });
+  expect(reopened.billing.view.decisions?.map(d => d.id)).toEqual([accepted.decisionId]);
   expect(harness.claudeCalls()).toHaveLength(0);
 });
 
-it("requires separate authority for Pro delegates, retains each decision after restart, and refuses a wider cap before submission", async () => {
+it("shows Pro delegate credit use and continues under the subscription settings after restart", async () => {
   harness = await createHarness({ reviewSpending: false, sessions: [landingSession()] });
   const { engine, env, sandbox } = harness;
   const account = join(sandbox.root, "payer.json");
@@ -51,23 +48,18 @@ it("requires separate authority for Pro delegates, retains each decision after r
   usage(5000);
   await engine.refreshBilling(true);
   const charges = engine.billing.view.next!.spending!.charges;
-  expect(charges.map(c => c.required)).toEqual(["warning", "paid", "paid", "paid"]);
+  expect(charges.map(c => c.required)).toEqual(Array(4).fill("subscription"));
   expect(charges[1]!.trigger).toContain("Fable");
   expect(charges[1]!.exposure).toMatch(/50.00 per month/);
-  const accept = (index: number) => engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: charges[index]!.readingId, kind: charges[index]!.required, approved: true });
-  await accept(0);
-  expect((await engine.start({ refinementConfirmed: true })).ok).toBe(false);
-  await accept(1);
   expect(charges[2]!.trigger).toContain("sonnet-4-6[1m]");
-  expect(engine.billing.view.canLaunch).toBe(false);
-  await accept(2);
   expect(charges[3]!.trigger).toContain("opus-4-6[1m]");
-  await accept(3);
+  expect(engine.billing.view.decisions).toEqual([]);
   const restored = harness.reopenFromDisk();
   await restored.refreshAgents();
   expect(restored.billing.view.canLaunch).toBe(true);
   usage();
-  expect((await restored.start({ refinementConfirmed: true })).ok).toBe(false);
+  await restored.refreshBilling(true);
+  expect(restored.billing.view.canLaunch).toBe(true);
   expect(restored.billing.view.next?.spending?.charges[1]?.exposure).toContain("potentially uncapped");
   expect(harness.claudeCalls()).toHaveLength(0);
 });

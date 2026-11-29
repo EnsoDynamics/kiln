@@ -17,6 +17,7 @@ import { buildSnapshot } from "./snapshot.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
+import { writeSessionRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
@@ -258,6 +259,20 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(h!.engine.record.afterDelivery!.merge).toMatchObject({ summary: SUMMARY, closedAt: expect.any(String) });
   });
 
+  it("holds a merged pull request until the Cursor attempt accounts for its last tool", async () => {
+    await finished([stopping("Waiting on a review.")]);
+    await control("merge");
+    const engine = h!.engine;
+    const session = engine.latestSession(MERGE_KEY)!;
+    session.agentId = "cursor";
+    session.runs.at(-1)!.cursor = { attemptId: "pending-tool", processOwner: "fixture-owner-merge", outstanding: { shell: "Shell" }, delegates: 0 };
+    writeSessionRecord(h!.stateDirectory, session);
+    mergeByHand();
+    expect(await control("check-again")).toMatchObject({ outcome: "completion_checks_failed" });
+    expect(engine.record.afterDelivery!.merge!.closedAt).toBeUndefined();
+    expect(engine.record.phases[MERGE_KEY]!.stop!.checks).toContainEqual(expect.objectContaining({ name: "Agent process cleanup and dispatch", passed: false }));
+  });
+
   it("closes the activity without resuming when Resume finds every pull request merged, and refuses Resume when GitHub can't be read", async () => {
     await finished([stopping("Waiting on a review.")]);
     await control("merge");
@@ -341,11 +356,7 @@ describe("the press from the page (AC-MERGE-02)", () => {
       expect(buildSnapshot(h!.engine).mergeAgent).toBe("Codex");
       expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
       await h!.engine.settled();
-      const hold = h!.engine.record.billing!.hold!;
-      expect(hold).toMatchObject({ phaseKey: MERGE_KEY, observed: { agentId: "codex", spending: { permitted: false } } });
-      expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
-      await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: hold.observed.spending!.charges[0]!.readingId, kind: "warning", approved: true });
-      await control("check-again");
+      expect(h!.engine.record.billing!.hold).toBeUndefined();
       const starts = f.calls().filter(call => call.method === "turn/start");
       expect(starts).toHaveLength(1);
       const input = JSON.stringify(starts[0]!.params!.input);

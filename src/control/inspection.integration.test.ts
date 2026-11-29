@@ -17,7 +17,7 @@ import { SCHEMA_VERSION, writePrdRecord, writeSessionRecord, type SessionRecord 
 import { Engine } from "../engine/engine.js";
 import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 import { codexCredential, providerTerms } from "../billing/provider-terms.js";
-import { emptySpending, grantSpending, reviewSpending } from "../billing/spending.js";
+import { emptySpending, reviewSpending } from "../billing/spending.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { enumerateWork, readWork, INSPECTION_RECORD_BYTES } from "./private-state.js";
@@ -317,10 +317,8 @@ describe('inspection at real filesystem / Git / HTTP / stdout boundaries',()=>{
     // kiln handoff reads saved sessions itself, so it stays available with the controller gone (AC-BOT-01).
     for(const c of retained.filter(c=>c.name!=='handoff')){expect(c.available).toBe(false);expect(c.reason).toContain('disconnected');}
     expect(retained.find(c=>c.name==='handoff')).toMatchObject({available:true,reason:null,invocation:['kiln','handoff',path]});
-    // The disconnected reader still has its earlier snapshot when the durable decision is withdrawn.
-    const warning = h.engine.billing.view.decisions!.find(d => d.kind === 'warning')!;
-    await h.engine.billingCommand('clear', {executionId: h.engine.record.executionId, decisionId: warning.id});
-    expect(buildSnapshot(h.engine).needsYou).toMatchObject({freshSessionCommand: '', terminalSpendingReason: expect.stringContaining('spending')});
+    // A disconnected reader must not offer a subscription command under a new API override.
+    h.env.ANTHROPIC_API_KEY = 'offline-billing-override';
     const withdrawn = await command(['handoff',path,'--json'],h.env,h.sandbox.root);
     expect(withdrawn.code).toBe(4);
     expect(withdrawn.json().data).toMatchObject({session_id: browser.sessionId, resumable: false, resume_command: null, fresh_session_instructions: null});
@@ -1180,8 +1178,6 @@ it('returns successful historical Codex handoff with exact saved provider argume
     const summary: BillingSummary = { agentId: 'codex', route: 'subscription', accountId: 'personal-seat', routedAccount: true, email: 'alex@example.test', plan: 'Plus', observedAt: '2026-01-03T00:00:00Z', sources: [], diagnostics: [], approved: false };
     const launchEnv = { ...sandbox.env, CODEX_HOME: home };
     const evidence = providerTerms({ summary, identity: codexCredential(summary, launchEnv), launchEnv });
-    const terms = reviewSpending(state.key, ledger, evidence);
-    grantSpending(ledger, 'codex', terms.charges[0]!, 'warning', summary.observedAt);
     summary.spending = reviewSpending(state.key, ledger, evidence);
     summary.approved = summary.spending.permitted;
     writePrdRecord(f.directory, f.record);

@@ -86,10 +86,10 @@ export class BillingAuthority {
     const inspection = reading && this.valid(reading) ? reading.inspection : undefined;
     const summary = inspection?.summary;
     const review = summary?.spending;
-    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && !d.withdrawnAt) ?? [];
+    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", "ChatGPT personal credits", "Cursor personal included pools"].includes(d.terms.route)) ?? [];
     const charge = review?.charges[0];
     const reason = inspection?.readinessError ?? review?.unavailable;
-    const next = summary && { ...summary, readingId: charge?.readingId ?? "", canApprove: !!charge && !reason && !this.busy && !this.options.busy() && !this.pending, canClear: !!active.length, ...(reason ? { readinessError: reason } : {}) };
+    const next = summary && { ...summary, readingId: charge?.readingId ?? "", canApprove: charge?.required === "paid" && !charge.paidId && !reason && !this.busy && !this.options.busy() && !this.pending, canClear: false, ...(reason ? { readinessError: reason } : {}) };
     const lastLaunch = state.lastLaunch?.[target.agentId];
     return { executionId: state.executionId, pending: this.pending, decisions: active, ...(next ? { next } : {}), ...(lastLaunch ? { lastLaunch } : {}), ...(state.hold ? { hold: state.hold } : {}), canLaunch: !!review?.permitted && !reason };
   }
@@ -134,16 +134,9 @@ export class BillingAuthority {
     if (typeof body.executionId !== "string" || Object.keys(body).some(k => !allowed.includes(k))) throw new BillingError("invalid_request", "Specify the execution and spending decision.", 400);
     const state = this.options.state();
     if (body.executionId !== state.executionId) throw new BillingError("execution_changed", "The execution changed. Review spending again.");
-    if (action === "clear") {
-      if (typeof body.decisionId !== "string") throw new BillingError("invalid_request", "Specify the saved decision to withdraw.", 400);
-      const decision = state.spending?.decisions.find(d => d.id === body.decisionId);
-      if (!decision) throw new BillingError("stale_billing_reading", "This execution has no such spending decision.");
-      if (!decision.withdrawnAt) this.update(s => { s.spending!.decisions.find(d => d.id === decision.id)!.withdrawnAt = this.options.now(); s.revision++; });
-      this.reproject();
-      return { ...this.forTarget({ agentId: decision.agentId, model: "" }), decisionId: decision.id };
-    }
+    if (action !== "approval") throw new BillingError("invalid_request", "Metered choices last for the execution.", 400);
     const kind = body.kind;
-    if (body.approved !== true || (kind !== "paid" && kind !== "warning") || typeof body.readingId !== "string") throw new BillingError("invalid_request", "Choose warning or paid permission and explicitly accept the reviewed terms.", 400);
+    if (body.approved !== true || kind !== "paid" || typeof body.readingId !== "string") throw new BillingError("invalid_request", "Accept the reviewed charges for this execution.", 400);
     if (this.commandBusy || this.options.busy()) throw new BillingError("billing_busy", "Kiln is saving a spending decision.");
     const reviewed = [...this.readings.values()].find(r => this.valid(r) && r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId));
     if (!reviewed && [...this.readings.values()].some(r => r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId))) throw new BillingError("execution_changed", "The selected account changed. Review spending again.");
@@ -154,7 +147,7 @@ export class BillingAuthority {
       if (reviewed.cwd !== cwd) throw new BillingError("stale_billing_reading", "The working directory changed. Refresh spending for this activity.");
       const read = await this.refresh(cwd, env, reviewed.args, true, reviewed.target);
       const charge = read.summary.spending?.charges.find(c => c.readingId === body.readingId);
-      if (!charge || charge.required === "included" || (kind === "warning" && charge.required !== "warning") || state.revision !== revision || read.readinessError || read.summary.spending?.unavailable) throw new BillingError("stale_billing_reading", "The spending terms changed. Review them again.");
+      if (!charge || charge.required !== "paid" || state.revision !== revision || read.readinessError || read.summary.spending?.unavailable) throw new BillingError("stale_billing_reading", "The spending terms changed. Review them again.");
       let decisionId = "";
       this.update(s => { decisionId = grantSpending(s.spending!, reviewed.target.agentId, charge, kind, this.options.now()).id; s.revision++; });
       this.reproject();
@@ -178,6 +171,7 @@ export class BillingAuthority {
     const review = summary.spending;
     const ledger = this.options.state().spending;
     const current = this.forTarget(target).next?.spending;
+    if (current?.permitted && review?.permitted && current.charges.every(c => c.required === "subscription") && review.charges.every(c => c.required === "subscription")) return true;
     if (!current?.permitted || !review || current.charges.length !== review.charges.length || !review.charges.every(c => current.charges.some(now => now.termsId === c.termsId && now.required === c.required))) return false;
     return !!ledger && !!review?.permitted && review.charges.every(c => c.required === "included" || ledger.decisions.some(d => d.id === (c.required === "paid" ? c.paidId : c.warningId) && !d.withdrawnAt && d.termsId === c.termsId));
   }

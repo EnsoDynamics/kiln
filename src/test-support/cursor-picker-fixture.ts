@@ -1,4 +1,6 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import type { Harness } from "./engine-harness.js";
+import { runPrdOn } from "./model-choices.js";
+import { chmodSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,4 +20,15 @@ function installFixture(directory: string, name: string, fixture: string): strin
   writeFileSync(executable, win ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   chmodSync(executable, 0o755);
   return executable;
+}
+
+
+export async function configureCursorOnly(h: Harness) {
+  const root = h.sandbox.root;
+  Object.assign(h.env, { HOME: root, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal" });
+  symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
+  Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")), claude: join(root, "missing-claude"), codex: join(root, "missing-codex") });
+  const engine = h.reopenFromDisk();
+  await runPrdOn(engine, { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } });
+  return engine;
 }

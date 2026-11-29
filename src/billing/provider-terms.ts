@@ -15,16 +15,16 @@ export function providerTerms(read: Inspection): SpendingEvidence {
     charge = { payer: s.orgId, plan: s.plan, route: "Anthropic API", trigger: "API inference, including delegated work, from the first request", exposure: "Organization limit unreadable, potentially uncapped",
       instructions: "The organization owner can check Anthropic Console billing and spend limits. Remove the API credential to use a qualified subscription.", settingsUrl: "https://platform.claude.com/settings/limits", status: "payable" };
   } else if (s.agentId === "claude_code") {
-    if (s.route !== "subscription" || !s.email || !s.orgId || !/^(pro|max) plan$/i.test(s.plan ?? "") || s.diagnostics.length) {
+    if (s.route !== "subscription" || !/^(pro|max) plan$/i.test(s.plan ?? "") || s.diagnostics.length) {
       return { ...evidence, unavailable: s.route === "metered" ? "Kiln cannot identify the billing organization and contract for this API or cloud credential. Remove the override and refresh, or choose a qualified account." : "Kiln could not establish a personal Claude subscription and its payer. Check sign-in and seat type, or choose a qualified account." };
     }
-    charge = { payer: s.email, plan: s.plan!, route: "Claude subscription", trigger: s.fastMode ? "Usage credits from the first fast-mode request" : "Usage credits after the included allowance", exposure: s.overflow?.limit ?? "Monthly usage-credit limit unreadable, potentially uncapped",
+    charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan!, route: "Claude subscription", trigger: s.fastMode ? "Usage credits from the first fast-mode request" : "Usage credits after the included allowance", exposure: s.overflow?.limit ?? "Monthly usage-credit limit unreadable, potentially uncapped",
       instructions: "The account owner can turn off usage credits in Claude Settings → Usage. Turning off auto-reload leaves existing credits available. Changes during a turn can still incur charges.",
       settingsUrl: "https://claude.ai/settings/usage", status: s.fastMode ? "payable" : s.overflow ? s.overflow.enabled ? "payable" : "overflow-off" : "overflow-unknown" };
   } else if (s.agentId === "codex") {
-    if (!s.accountId || !s.email || !/^(plus|pro)$/i.test(s.plan ?? "") || !s.routedAccount) return { ...evidence, unavailable: "Use a ChatGPT-authenticated personal seat with a verified billing account. A workspace balance alone cannot establish the member’s contract." };
+    if (s.route !== "subscription" || !/^(plus|pro)$/i.test(s.plan ?? "")) return { ...evidence, unavailable: "Use a ChatGPT-authenticated personal seat with a verified billing account. A workspace balance alone cannot establish the member’s contract." };
     const paid = s.credits?.some(c => c.hasCredits === true || c.unlimited || Number(c.balance) > 0);
-    charge = { payer: s.email, plan: s.plan!, route: "ChatGPT personal credits", trigger: "Credit draw after the included allowance", exposure: "Reload and spending limit unreadable, potentially uncapped",
+    charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan!, route: "ChatGPT personal credits", trigger: "Credit draw after the included allowance", exposure: "Reload and spending limit unreadable, potentially uncapped",
       instructions: "The account owner can review credits and auto-reload in ChatGPT Settings → Usage. Turning off auto-reload leaves existing credits available. An in-flight turn can still draw credits.",
       settingsUrl: "https://chatgpt.com/codex/settings/usage", status: paid ? "payable" : "overflow-unknown" };
   } else {
@@ -34,7 +34,7 @@ export function providerTerms(read: Inspection): SpendingEvidence {
   for (const model of s.firstUseModels ?? []) {
     charges.push({ ...charge, route: "Claude model usage credits", trigger: `Usage credits from the first ${model} request, including delegated work`, status: "payable" });
   }
-  return { ...evidence, charges };
+  return { ...evidence, charges, subscription: s.route === "subscription" };
 }
 
 export function codexCredential(summary: BillingSummary, env: NodeJS.ProcessEnv) {

@@ -6,7 +6,7 @@ import type { BillingSummary } from "./inspection.js";
 export function codexBillingSummary(account: AgentAccount | undefined, now = Date.now()): BillingSummary {
   const current = account && !account.error ? account : undefined;
   const credits = current?.credits?.filter(credit => credit.accountId === current.accountId && now - Date.parse(credit.observedAt) >= 0 && now - Date.parse(credit.observedAt) <= 5 * 60_000);
-  return { agentId: "codex", route: "settings", sources: [], diagnostics: [], approved: false,
+  return { agentId: "codex", route: /^(plus|pro)$/i.test(current?.plan ?? "") ? "subscription" : "settings", sources: [], diagnostics: [], approved: false,
     observedAt: account?.updatedAt ?? new Date(now).toISOString(),
     ...(current?.email ? { email: current.email } : {}), ...(current?.plan ? { plan: current.plan } : {}),
     ...(current?.accountId ? { accountId: current.accountId, routedAccount: current.accountId === current.routingAccountId } : {}), ...(credits?.length ? { credits } : {}),

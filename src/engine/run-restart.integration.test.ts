@@ -11,7 +11,7 @@ import { findTranscripts } from "../session/transcripts.js";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { existsSync } from "node:fs";
 import { writeSessionRecord } from "../state/records.js";
-import { withdrawFixtureWarning } from "../test-support/model-choices.js";
+import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import type { Engine } from "./engine.js";
@@ -325,10 +325,10 @@ describe("the limits both session-starting buttons keep (AC-CARRY-03)", () => {
     await h.engine.settled();
     expect(control(h.engine, "carry-on")).toMatchObject({ available: true });
     // A billing reading that says Kiln can't launch, as the launch path's own check reads it.
-    const restoreWarning = await withdrawFixtureWarning(h.engine);
+    const restoreSubscription = await introduceExternalBilling(h.engine);
     expect(h.engine.carryOnControl()).toMatchObject({ offered: true, available: false, reason: expect.stringContaining("Billing restrictions would stop a launch") });
     expect(control(h.engine, "carry-on")).toMatchObject({ available: false, reason: expect.stringContaining("Billing") });
-    await restoreWarning();
+    await restoreSubscription();
 
     const token = h.engine.controlView().token;
     const first = h.engine.commands.submit({ command_id: "carry-1", execution_id: h.engine.record.executionId!, status_token: token, action: "carry-on", inputs: {} }, "caller", true);
@@ -351,7 +351,7 @@ describe("the limits both session-starting buttons keep (AC-CARRY-03)", () => {
     await h.engine.settled();
     expect(buildSnapshot(h.engine).needsYou!.case).toBe("could_not_start");
     expect(control(h.engine, "start-again")).toMatchObject({ available: true });
-    const restoreWarning = await withdrawFixtureWarning(h.engine);
+    const restoreSubscription = await introduceExternalBilling(h.engine);
     const billing = "Billing restrictions would stop a launch. Review and approve this billing setup, or change its source and recheck.";
     expect(h.engine.startAgainControl()).toEqual({ offered: true, available: false, reason: billing });
     expect(buildSnapshot(h.engine).needsYou!.startAgain).toEqual({ available: false, reason: billing });
@@ -360,7 +360,7 @@ describe("the limits both session-starting buttons keep (AC-CARRY-03)", () => {
     await h.engine.commands.settled(); await h.engine.settled();
     expect(refused.ok, JSON.stringify(refused)).toBe(false);
     expect(h.engine.phaseSessions("1")).toHaveLength(1);
-    await restoreWarning();
+    await restoreSubscription();
     // A session running for the PRD, with this stop still on record.
     const engine = h.engine as unknown as { current: unknown };
     const saved = engine.current; engine.current = { phaseKey: "1", processRunning: true };

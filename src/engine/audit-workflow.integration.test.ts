@@ -1,4 +1,6 @@
 import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
+import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // Automatic routing with real Git, packaged CLI/HTTP, persisted state and scripted provider
 // transcripts. Both actual providers are separately exercised by the installed-package proof.
@@ -33,11 +35,12 @@ const files = {
   "value.mjs": "export const value = () => 42;\n",
   "value.test.mjs": "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n",
 };
-async function fixture(auditSessions?: unknown[], sessions = [pullRequestSession()], documentFiles = files, engineOptions: Partial<EngineOptions> = {}) {
+async function fixture(auditSessions?: unknown[], sessions = [pullRequestSession()], documentFiles = files, engineOptions: Partial<EngineOptions> = {}, cursorOnly = false) {
   h = await createHarness({ folder: "proof", files: documentFiles, sessions, auditCycles: true, engineOptions });
   h.useGithubOrigin();
   writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-m", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "origin", "develop");
   if (auditSessions) writeFileSync(h.scenarioPath, JSON.stringify({ sessions, auditSessions }));
+  if (cursorOnly) await configureCursorOnly(h);
   const hosted = await startFixtureController({ engine: h.engine, folderName: "proof", featureName: "Audit value", token: h.engine.record.token });
   server = hosted.server; release = hosted.release;
   return h;
@@ -46,6 +49,27 @@ const auditSession = (behavior: Record<string, unknown> = {}) => ({ actions: [{ 
 // Multi-cycle scenarios below run several real provider/Git/audit boundaries. Their
 // two-minute budgets cover that complete workflow, not an individual operation.
 describe("automatic completion activities", () => {
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs both completion audits on Cursor alone and applies the ordinary pull request check", async () => {
+    const current = await fixture(undefined, [], files, {}, true);
+    const root = current.sandbox.root;
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true }));
+    expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await current.engine.settled();
+    const activities = current.engine.record.completionAudits!.activities;
+    expect(activities.map(a => a.kind), JSON.stringify(buildSnapshot(current.engine).needsYou)).toEqual(["delivery_audit", "test_audit"]);
+    for (const activity of activities) {
+      expect(activity.acceptedResult).toBeTruthy();
+      expect(current.engine.latestSession(auditKey(activity))?.agentId).toBe("cursor");
+    }
+    const prompts = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line).prompt);
+    expect(prompts).toHaveLength(3);
+    expect(prompts[0]).toContain("/delivery-audit/SKILL.md");
+    expect(prompts[1]).toContain("/test-audit/SKILL.md");
+    expect(prompts[2]).toMatch(/pull request/i);
+    expect(buildSnapshot(current.engine).needsYou?.checks.some(check => !check.passed)).toBe(true);
+    expect(current.engine.record.completedAt).toBeUndefined();
+    expect(current.claudeCalls()).toEqual([]);
+  });
   it("keeps the controller alive and the same audit stopped when completion evidence is unavailable", async () => {
     const current = await fixture([auditSession({ noReport: true })]);
     const submit = vi.spyOn(auditAdmission, "submitAudit").mockRejectedValue(new AuditRefusal("evidence_unavailable", "Broken Codex compaction window chain.", 503));
@@ -867,7 +891,6 @@ describe("automatic completion activities", () => {
     server=await startLocalServer({engine:again,port,folderName:"proof",featureName:"Audit value",token:again.record.token});
     expect(await again.decide()).toMatchObject({kind:"resume",phaseKey:"1",sessionId:original.sessionId});
     expect(again.record.completionAudits!.activities).toEqual([]);
-    await again.billingCommand("approval", { executionId: again.record.executionId, readingId: again.billing.view.next!.readingId, kind: "warning", approved: true });
     await again.continue();
     expect(again.record.completedAt,JSON.stringify(again.record.phases)).toBeTruthy();
     expect(again.record.phases["1"]!.sessionIds).toEqual([original.sessionId]);

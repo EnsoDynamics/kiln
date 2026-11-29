@@ -11,20 +11,26 @@ function harness() {
   return { state, authority, read, body, next: (value: Inspection) => { next = value; }, generation: () => { generation++; }, busy: (value: boolean) => { busy = value; }, fail: () => { fail = true; }, cancel: () => { cancelled = true; }, writes: () => writes };
 }
 describe("execution-scoped billing approval", () => {
-  it("holds a prepared launch when another model discovers charging on its reviewed route", async () => {
+  it("keeps a supplied subscription eligible when overages change or the signed-in seat switches", async () => {
     const h = harness();
     const seat = inspection("subscription", "subscription");
     seat.summary.overflow = { enabled: false, observedAt: at };
     h.next(seat);
     await h.read();
-    await h.authority.command("approval", { ...h.body(), kind: "warning" }, "/repo", {});
+    await expect(h.authority.command("approval", { ...h.body(), kind: "warning" }, "/repo", {})).rejects.toMatchObject({ code: "invalid_request" });
     const prepared = structuredClone(h.authority.view.next!);
     expect(h.authority.stillPermitted(prepared)).toBe(true);
 
     seat.summary.overflow.enabled = true;
     await h.authority.refresh("/repo", {}, [], true, { agentId: "claude_code", model: "sonnet[1m]" });
-    expect(h.authority.view.next?.spending?.charges[0]?.required).toBe("paid");
-    expect(h.authority.stillPermitted(prepared)).toBe(false);
+    expect(h.authority.view.next?.spending?.charges[0]?.required).toBe("subscription");
+    const switched = inspection("second-seat", "subscription");
+    delete switched.summary.email;
+    delete switched.summary.orgId;
+    h.next(switched);
+    await h.read();
+    expect(h.authority.stillPermitted(prepared)).toBe(true);
+    expect(h.state.spending?.decisions).toEqual([]);
   });
   it("requires a current reviewed reading, never exposes HMAC material, survives unchanged readings and timestamp-only changes", async () => {
     const h = harness(); await h.read(); expect(h.authority.view.canLaunch).toBe(false);
@@ -53,12 +59,13 @@ describe("execution-scoped billing approval", () => {
     const h = harness(); await h.read(); await h.authority.command("approval", h.body(), "/repo", {});
     const unavailable = inspection("unavailable", "settings"); unavailable.summary.sources = []; unavailable.summary.diagnostics = ["inspection_timeout"]; h.next(unavailable); await h.read();
     expect(h.authority.view.next?.spending).toMatchObject({ permitted: false, unavailable: expect.any(String) });
-    h.next(inspection("subscription", "subscription")); await h.read(); expect(h.authority.view.next?.spending?.charges[0]?.required).toBe("warning"); expect(h.authority.view.canLaunch).toBe(false);
+    h.next(inspection("subscription", "subscription")); await h.read(); expect(h.authority.view.next?.spending?.charges[0]?.required).toBe("subscription"); expect(h.authority.view.canLaunch).toBe(true);
   });
-  it("clears explicitly without launching and a new execution cannot inherit a grant", async () => {
+  it("retains a metered choice for this execution and rejects withdrawal", async () => {
     const h = harness(); await h.read(); await h.authority.command("approval", h.body(), "/repo", {});
-    const body = { executionId: h.state.executionId, decisionId: h.state.spending!.decisions[0]!.id }; await h.authority.command("clear", body, "/repo", {});
-    expect(h.state.approval).toBeUndefined(); expect(h.authority.view.canLaunch).toBe(false);
+    const body = { executionId: h.state.executionId, decisionId: h.state.spending!.decisions[0]!.id }; await expect(h.authority.command("clear", body, "/repo", {})).rejects.toMatchObject({ code: "invalid_request" });
+    expect(h.authority.view.canLaunch).toBe(true);
+    expect(h.state.spending?.decisions[0]?.withdrawnAt).toBeUndefined();
     expect(newBillingState("new-execution")).not.toHaveProperty("approval");
     expect(() => assertBillingState(h.state, "different-execution")).toThrow("Invalid billing authorization");
   });

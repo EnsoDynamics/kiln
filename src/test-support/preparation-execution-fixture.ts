@@ -66,7 +66,7 @@ export async function fixture(command = "exit 0", destination = "this phase's br
   const make = () => new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
   h.engine = make(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
   const release = join(h.sandbox.root, "release-preparation");
-  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Preparation only; any claimed checks are not engine receipts." }, { waitForFile: release }, { result: "Prepared source references submitted." }, { exit: 0 }] }, landingSession(), { actions: [{ result: "Next phase remains unfinished." }, { exit: 0 }] }] }));
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Preparing the pinned source." }, { waitForFile: release }, { bash: "git diff --quiet HEAD && git rev-parse HEAD && ./validate", ...(api ? { repository: "comet-library" } : {}) }, ...(api ? [{ bash: "git diff --quiet HEAD && git rev-parse HEAD && ./validate", repository: "lending-api" }] : []), { result: "Prepared source references submitted." }, { exit: 0 }] }, landingSession(), { actions: [{ result: "Next phase remains unfinished." }, { exit: 0 }] }] }));
   const accept = async () => {
     const check = await h.engine.checkCompletedPlan();
     const body = { proposalId: check.result!.proposal!.id, executionId: h.engine.record.executionId!, commandId: "accept-preparation", statusToken: h.engine.controlView().token };
@@ -85,7 +85,7 @@ export async function fixture(command = "exit 0", destination = "this phase's br
       const binding = state.bindings.find(row => row.repository === "lending-api")!;
       expect(await h.engine.submitPreparation({ executionId: h.engine.record.executionId, phaseId: "9", bindingId: binding.id, references: [{ kind: "git_revision", repository: "lending-api", commit: api.sha }] })).toMatchObject({ ok: true });
     }
-    expect(state.attempts).toHaveLength(0); expect(h.claudeCalls()).toHaveLength(1);
+    expect(h.claudeCalls()).toHaveLength(1);
     writeFileSync(release, "release"); await h.engine.settled();
     return body;
   };
@@ -95,7 +95,7 @@ export async function fixture(command = "exit 0", destination = "this phase's br
 export async function resumePreparation() {
   const release = join(h.sandbox.root, "release-native-recovery");
   const before = h.engine.latestSession("9")!.runs.length;
-  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [] }, { actions: [{ waitForFile: release }, { result: "Recovered preparation." }, { exit: 0 }] }, landingSession(), { actions: [{ result: "Later work held." }, { exit: 0 }] }] }));
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [] }, { actions: [{ waitForFile: release }, { bash: "git diff --quiet HEAD && git rev-parse HEAD && ./validate" }, { result: "Recovered preparation." }, { exit: 0 }] }, landingSession(), { actions: [{ result: "Later work held." }, { exit: 0 }] }] }));
   await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
   expect(await h.engine.resume({ target: h.engine.phaseRecoveryTarget() })).toMatchObject({ ok: true, outcome: "resume_requested" });
   await waitFor(() => h.engine.latestSession("9")!.runs.length === before + 1 && !!h.engine.latestSession("9")!.runs.at(-1)?.pid);

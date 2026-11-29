@@ -13,6 +13,7 @@ import { messageReceiptLabel } from "../live/target.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { sessionFiles } from "../session/claude-session.js";
 import { dirname, join } from "node:path";
 import { recentSavedOutput } from "./logs.js";
 import { readWork, retainedAliases } from "./private-state.js";
@@ -21,7 +22,7 @@ import { sessionStorageKey } from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
-import { buildSnapshot, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
@@ -65,7 +66,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
     continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${engine.record.prdDirectory}/${plan.file}`) } : {}) }),
-    fresh_session_instructions: providerFresh ? { command: session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
+    fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
 /** Reuse the browser's presentation/eligibility without loading whole transcripts for status. */
@@ -89,7 +90,7 @@ function inspectionReader(engine: Engine, deadline: number): Engine {
   const bounded = new Proxy(engine, { get(target, name, receiver) {
     deadlineCheck(deadline);
     if (name === "sessionRecord") return sessionRecord;
-    if (name === "transcriptMissing") return (session: SessionRecord) => session.agentId === "codex" ? target.transcriptMissing(session) : !claudeHistoryAvailability(target.environment, session.sessionId, deadline).available;
+    if (name === "transcriptMissing") return (session: SessionRecord) => (session.agentId === "codex" || session.agentId === "cursor") ? target.transcriptMissing(session) : !claudeHistoryAvailability(target.environment, session.sessionId, deadline).available;
     if (name === "current" && target.current?.session) {
       const current = target.current; const saved = sessionRecord(current.phaseKey, current.session!.sessionId);
       if (!saved) throw new ControlFailure("state_unavailable", "The active inspection session is unavailable.");
@@ -366,7 +367,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     activity: activityFacts((view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? savedActivity) as Record<string, unknown>),
     // The reported activity's agent and model: its session's recorded choice, else its row's choice (Kiln Phase Model Tiers, "Command line").
     agent: view?.current?.agentId ?? stop?.agentId ?? modelSession?.agentId ?? reportedChoice?.agentId ?? null, model: view?.current?.requested ?? view?.current?.model ?? stop?.requested ?? (reportedChoice ? { model: reportedChoice.model, ...(reportedChoice.effort ? { effort: reportedChoice.effort } : {}) } : null),
-    requested_model: modelSession ? { model: modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
+    requested_model: modelSession ? { model: modelSession.cursor?.launchSpec ?? modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.cursor?.confirmedModel ? { model: modelSession.runs.at(-1)!.cursor!.confirmedModel } : modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
     started_at: record.startedAt ?? null, last_activity: { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) },
     live_control: view?.liveControl ? { ...view.liveControl, messages: view.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...view.liveControl.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null,
     compatibility: statusCompatibility(record),
@@ -444,7 +445,7 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if (!selected) return control(false, "No saved session.");
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");
-  const provider = selected.record.agentId === "codex" ? selected.record.conversation?.threadId : selected.record.sessionId;
+  const provider = selected.record.agentId === "cursor" ? selected.record.cursor?.chatId : selected.record.agentId === "codex" ? selected.record.conversation?.threadId : selected.record.sessionId;
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
   const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
   const liveRun = selected.record.runs.at(-1);
@@ -461,9 +462,14 @@ function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: Ag
   const billing = engine ? engine.billing.forTarget(engine.billingTarget(agent, model)) : exact?.billing ?? (ordinary ? ordinaryBilling : undefined);
   const review = billing?.next?.spending;
   if (!billing || billing.executionId !== work.record.executionId || !review?.permitted || !billing.canLaunch) return false;
+  if (billing.next?.route === "subscription" && !engine) {
+    if (agent === "cursor" && (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT)) return false;
+    if (agent === "claude_code" && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL || ["BEDROCK", "VERTEX", "FOUNDRY"].some(provider => env["CLAUDE_CODE_USE_" + provider] === "1"))) return false;
+  }
   if (agent === "codex") return reviewedCodexHome(engine?.record.billing ?? work.record.billing, billing.next, env);
   const ledger = (engine?.record.billing ?? work.record.billing)?.spending;
   return review.charges.length > 0 && review.charges.every(c => {
+    if (c.required === "subscription") return true;
     if (!c.routeId || c.required !== "paid" && ledger?.paidRoutes.includes(c.routeId)) return false;
     return c.required === "included" || ledger?.decisions.some(d =>
       d.id === (c.required === "paid" ? c.paidId : c.warningId) && d.termsId === c.termsId && !d.withdrawnAt);
@@ -493,25 +499,27 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     // so a Model defaults, tier or change made after Kiln stopped names the agent its fresh session runs on (AC-PICK-07).
     const offline = !engine && stop && view && notStartedRow(work, view, stop.phaseId) ? offlineChoice(work, view, stop.phaseId, env).agentId : undefined;
     const choice = stop && view ? engine?.notStartedChoice(stop.phaseId) ?? offlineChoice(work, view, stop.phaseId, env) : undefined;
-    const mayOpen = choice && terminalSpending(work, view, choice.agentId, choice.model ?? "", env, engine);
+    const mayOpen = choice && terminalSpending(work, view, choice.agentId, choice.launchSpec ?? choice.model ?? "", env, engine);
     return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: {
       // With no session, the facts follow the activity's current choice (Kiln Phase Model Tiers AC-AGENTS-04).
       session_id: null, provider_session_id: null, agent: (stop && engine ? engine.agentOf(stop.phaseId) : offline) ?? view?.agents?.find(entry => entry.inUse)?.agentId ?? null,
       phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and review spending before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
-      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
+      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
     } }, history.errors);
   }
   const session = selected.record; const cwd = session.workingDirectory ?? work.record.settings.worktreePath;
-  const rawProvider = session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
+  const rawProvider = session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
   const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
   let available = false; let reason = "Provider conversation identity is unknown.";
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) reason = "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.";
   else if (!workingDirectoryAvailable(cwd)) reason = "The recorded working directory is unavailable.";
   else if (provider) {
     try {
-      if (session.agentId === "codex") {
+      if (session.agentId === "cursor") {
+        available = !!session.cursor?.transcript && existsSync(session.cursor.transcript) && session.runs.at(-1)?.cursor?.settled === true;
+      } else if (session.agentId === "codex") {
         const rpc = new CodexHistoryRpc("codex", cwd, { ...env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, AbortSignal.timeout(30000));
         try { await rpc.initialize(); const response = await rpc.call<{ thread: { id: string } }>("thread/read", { threadId: provider, includeTurns: false }); available = response.thread.id === provider; } finally { await rpc.close(); }
       } else {
@@ -543,9 +551,10 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   // With Kiln not running, the choice is resolved now from the saved record, Model defaults and the plan on disk.
   const movedTo = engine ? (engine.reopenMatchesChoice(selected.phase, session) ? undefined : engine.agentOf(selected.phase)) : cachedChoiceMove(work, view, selected.phase, session, env);
   const choiceMoved = movedTo !== undefined;
+  const freshChoice = choiceMoved ? engine?.notStartedChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
-    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
+    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
   }
   if (available && movedTo) {
     available = false;
@@ -553,21 +562,20 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   }
   const historyAvailable = available;
   const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
-  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.model, resumeEnv, engine);
-  const freshChoice = choiceMoved ? engine?.notStartedChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env)) : undefined;
-  const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.model, env, engine);
+  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine);
+  const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.launchSpec ?? freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, env, engine);
   if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and review spending for ${AGENT_NAMES[movedTo]} before starting a fresh session.`;
   if (available && !permitted) {
     available = false;
     reason = "Open Kiln and review spending for this conversation before resuming in a terminal.";
   }
-  const argv = session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
+  const argv = session.cursor ? ["agent", "--model", session.cursor.launchSpec, "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
     provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
-    resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
+    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session, work.directory) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_argv: available ? argv : null, environment: session.cursor ? { CURSOR_CONFIG_DIR: join(sessionFiles(work.directory, session).directory, "cursor-profile") } : session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }
 /**

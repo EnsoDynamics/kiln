@@ -424,9 +424,12 @@ for (const action of session.actions) {
     writeFileSync(statePath, JSON.stringify(state));
     toolResult(toolCall("Bash", { command: `gh pr create --repo github.com/${repo} --head ${branch} --base ${base}` }), state.pulls.at(-1).url);
   } else if (action.bash) {
+    const folder = process.cwd();
+    process.chdir(worktreeOf(action.repository));
     const id = toolCall("Bash", { command: action.bash });
     const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8" });
     toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
+    process.chdir(folder);
   } else if (action.rejected) {
     toolResult(toolCall("Bash", { command: action.rejected.command }), "Error: Permission for this action was denied.", true, action.rejected.meta);
   } else if (action.powershell) {

@@ -17,7 +17,7 @@ let h: Harness; let chrome: HeadlessChrome | undefined; let server: LocalServer 
 afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); });
 const review = `document.querySelector('[aria-label="Spending review"]')`;
 const panel = `document.querySelector('[aria-label="Codex billing"]')`;
-it("groups reachable choices by payer and records the warning independently of advance paid permission", async () => {
+it("groups signed-in subscriptions by payer without requiring spending approval", async () => {
   h = await createHarness({ sessions: [], reviewSpending: false });
   const fixture = installCodexMetadataFixture(h.sandbox);
   const { paths, record } = h.engine;
@@ -33,22 +33,14 @@ it("groups reachable choices by payer and records the warning independently of a
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 360 });
   const groups = `Array.from(${review}.querySelectorAll('h3')).map(h => h.textContent.trim())`;
-  const labels = `Array.from(${review}.querySelectorAll('label'))`;
-  const warning = "I understand this run can spend credits or incur charges if my account settings allow it. Kiln cannot stop those charges.";
-  const paid = `${labels}.find(l => l.textContent.trim().startsWith('Allow alex@acme-shop.dev')).querySelector('input')`;
   try {
     await page.waitFor(`${review} && ${groups}.includes('fixture@example.test') && ${groups}.includes('alex@acme-shop.dev')`);
     expect(await page.evaluate(groups)).toHaveLength(2);
-    expect(await page.evaluate(`${labels}.filter(l => l.textContent.trim() === ${JSON.stringify(warning)}).length`)).toBe(2);
-    expect(await page.evaluate(`${review}.querySelectorAll('input:checked').length`)).toBe(0);
+    expect(await page.evaluate(`${review}.querySelectorAll('input').length`)).toBe(0);
     const text = await page.evaluate<string>(`${review}.innerText`);
     expect(text).toContain("Phase 1"); expect(text).toContain("the delivery audit");
     expect(await page.evaluate(`${review}.querySelector('details a[href="https://claude.ai/settings/usage"]') !== null`)).toBe(true);
-    await page.waitFor(`!${paid}.disabled`);
-    await page.evaluate(`${paid}.click()`);
-    await page.waitFor(`${paid}.checked && !${paid}.disabled`);
-    expect(await page.evaluate(`${review}.querySelectorAll('input:checked').length`)).toBe(1);
-    expect(h.engine.billing.view.canLaunch).toBe(false);
+    expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(h.claudeCalls()).toEqual([]);
     expect(fixture.calls().some(c => c.method === "turn/start")).toBe(false);
   } finally { await page.close(); }
@@ -66,11 +58,6 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
     try {
       await page.waitFor(`${panel}?.innerText.includes('ChatGPT account')`);
       await page.evaluate(`document.querySelector('#refined').click()`);
-      if (width === 1280) {
-        // The preceding credit balance was known payable. Losing that field cannot restore the warning-only route.
-        await page.waitFor(`${review}.querySelector("input:not(:checked):not(:disabled)") && document.querySelector("button.start").disabled`);
-        await page.evaluate(`${review}.querySelector("input").click()`);
-      }
       await page.waitFor(`!document.querySelector('button.start').disabled`);
       expect(await page.evaluate(`${panel}.querySelector('.billing-title').nextElementSibling.textContent`)).toBe("fixture@example.test");
       const text = await page.evaluate<string>(`${panel}.textContent`);
@@ -82,10 +69,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
       const windows = h.engine.readers.codex.state.account!.limits.map(row => row.label);
       for (const label of windows) expect(await page.evaluate(`document.body.innerText`)).toContain(label);
-      if (width === 1280) {
-        await page.evaluate(`${review}.querySelector("input:checked").click()`);
-        await page.waitFor(`document.querySelector("button.start").disabled`);
-      }
+      expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
       const usage = { accountId: "fixture-account", ordinaryUsageAllowed: false, rateLimitsByLimitId: { a: { credits: { balance: "50", hasCredits: true, unlimited: true, privateField: "credit-secret-canary" }, primary: { usedPercent: 12, windowDurationMins: 1440 } }, b: { credits: { hasCredits: false, unlimited: false }, secondary: { usedPercent: 45 } } } };
       f.set({ usage }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}.innerText.includes('credits [a]: 50')`);
@@ -93,8 +77,10 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`${panel}.textContent`)).not.toMatch(/unlimited|auto-reload|enabled/);
       expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter],input').length`)).toBe(0);
       await page.waitFor(`${review}.innerText.includes("Credit draw after the included allowance")`);
-      expect(await page.evaluate(`${review}.querySelector('input').checked`)).toBe(false);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
+      expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(true);
+      // Wait for the page to receive the completed refresh. The subscription controls credit use.
+      await page.waitFor(`!document.querySelector('button.start').disabled`);
       const safeResponse = await fetch(new URL("/api/snapshot", server.address), { headers: { "X-Kiln-Token": record.token } });
       expect(await safeResponse.text()).not.toContain("credit-secret-canary");
       expect(JSON.stringify(h.engine.record)).not.toContain("credit-secret-canary");

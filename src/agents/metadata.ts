@@ -1,3 +1,5 @@
+import { cursorSkills } from "./cursor-skills.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { readCursorCatalog } from "./cursor-catalog.js";
 import { readAuthStatus, type AccountStatus } from "../account/claude-account.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
@@ -178,7 +180,11 @@ export class AgentInfo {
           if (state !== this.state || this.abort.signal.aborted) return;
           state.models = models;
           state.modelListError = undefined;
-          state.blockers = ["This Kiln version can save Cursor choices. Running Cursor requires the Cursor execution adapter."];
+          const installed = cursorSkills(cwds, this.options.env);
+          state.blockers = METHOD_SKILLS.filter(name => installed.get(name)?.size !== 1).map(name => `Enable exactly one installed ${name} skill for Cursor in the assigned workspace.`);
+          if (process.platform !== "darwin" || !findExecutable("tmux", this.options.env)) state.blockers.push("Cursor execution requires the qualified macOS native terminal and tmux.");
+          state.optionalSkills = { buildPreflight: installed.get("build-preflight")?.size === 1 };
+          state.auditSkills = { delivery_audit: installed.get("delivery-audit")?.size === 1, test_audit: installed.get("test-audit")?.size === 1 };
         } catch (error) {
           if (state !== this.state || this.abort.signal.aborted) return;
           state.models = undefined;

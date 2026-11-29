@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { withdrawFixtureWarning } from "../test-support/model-choices.js";
+import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
@@ -163,9 +163,9 @@ it("kiln carry-on: a stale token, a billing restriction and a running session ea
   expect(stale.code).toBe(3);
   expect(h!.claudeCalls()).toHaveLength(1);
   // Billing would stop a launch.
-  const restoreWarning = await withdrawFixtureWarning(h!.engine);
+  const restoreSubscription = await introduceExternalBilling(h!.engine);
   const billed = await cli(["carry-on", "--only-if-status-matches", await token(), "--command-id", "cli-carry-billing"]);
-  await restoreWarning();
+  await restoreSubscription();
   expect(billed.code).toBe(3);
   expect(JSON.stringify(billed.body)).toMatch(/billing|spending/i);
   expect(h!.claudeCalls()).toHaveLength(1);
@@ -189,7 +189,7 @@ it("kiln carry-on: a stale token, a billing restriction and a running session ea
 
 it("kiln start-again is refused under a billing restriction (run restart AC-CARRY-04)", async () => {
   await host([exitsBeforeInit, exitsBeforeInit]);
-  await withdrawFixtureWarning(h!.engine);
+  await introduceExternalBilling(h!.engine);
   const billed = await cli(["start-again", "--only-if-status-matches", await token(), "--command-id", "cli-start-billing"]);
   expect(billed.code).toBe(3);
   expect(JSON.stringify(billed.body)).toMatch(/billing|spending/i);

@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import type { ReviewedCharge, SpendingKind } from "../../../src/billing/spending.js";
-  import { SPENDING_WARNING } from "../../../src/billing/spending-warning.js";
+  import type { ReviewedCharge } from "../../../src/billing/spending.js";
   import { billingApproval, refreshMetadata } from "../lib/api.js";
   import BillingPanel from "./BillingPanel.svelte";
   import { viewContext } from "../lib/view-context.js";
@@ -24,11 +23,11 @@
     }
     return [...charges.values()];
   }
-  async function choose(kind: SpendingKind, readingId: string, decisionId?: string) {
+  async function choose(readingId: string) {
     if (!execution || !connected || busy) return;
     busy = true;
     try {
-      const result = await billingApproval(config, decisionId ? "clear" : "approval", decisionId ? { executionId: execution, decisionId } : { executionId: execution, readingId, kind, approved: true });
+      const result = await billingApproval(config, "approval", { executionId: execution, readingId, kind: "paid", approved: true });
       reason = result.ok ? "" : result.reason;
     } finally { busy = false; }
   }
@@ -60,14 +59,18 @@
       {@const charge = group.charge}
       <p><strong>{charge.plan} · {charge.route}</strong></p>
       <p>{[...group.routes].join(" · ")}</p>
+      {#if charge.required === "subscription"}<p>{charge.trigger}. {charge.exposure}.</p>{/if}
       <details><summary>How to manage charges</summary><p>{charge.instructions} <a href={charge.settingsUrl} target="_blank" rel="noreferrer">Open account settings ↗</a></p></details>
-      {#if charge.required === "included"}
+      {#if charge.required === "subscription"}
+        <p>Ready. Your subscription’s spending settings apply.</p>
+      {:else if charge.required === "included"}
         <p>Ready. The provider enforces included-only use.</p>
-      {:else}
-        {#if charge.required === "warning"}
-          <label><input type="checkbox" checked={!!charge.warningId} disabled={!connected || busy || !charge.warningId && !group.canApprove} onclick={(event) => { event.preventDefault(); void choose("warning", charge.readingId, charge.warningId); }} />{SPENDING_WARNING}</label>
-        {/if}
-        <label><input type="checkbox" checked={!!charge.paidId} disabled={!connected || busy || !charge.paidId && !group.canApprove} onclick={(event) => { event.preventDefault(); void choose("paid", charge.readingId, charge.paidId); }} />Allow {payer} to pay for this execution. {charge.trigger}. {charge.exposure}.</label>
+      {:else if charge.required === "paid"}
+        <p>{charge.trigger}. {charge.exposure}.</p>
+        <label><input type="checkbox" checked={!!charge.paidId} disabled={!!charge.paidId || !connected || busy || !group.canApprove}
+          onclick={(event) => { event.preventDefault(); void choose(charge.readingId); }} />
+          {charge.paidId ? "Accepted for this execution." : "Allow separate charges for this run."}
+        </label>
       {/if}
     {/each}
   {/each}
@@ -82,7 +85,7 @@
   {/each}
   {#if decisions.length}
     <details><summary>Saved spending decisions</summary>
-      {#each decisions as d (d.id)}<p>{d.terms.payer} · {d.terms.trigger} · {d.terms.exposure} · {d.kind} <button disabled={!connected || busy} onclick={() => choose(d.kind, d.termsId, d.id)}>Withdraw</button></p>{/each}
+      {#each decisions as d (d.id)}<p>{d.terms.payer} · {d.terms.trigger} · {d.terms.exposure} · {d.kind}</p>{/each}
     </details>
   {/if}
   <button class="button small" disabled={!connected || busy} onclick={refresh}>Recheck spending</button>

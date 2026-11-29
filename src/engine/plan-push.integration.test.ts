@@ -1,4 +1,3 @@
-import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Kiln After Delivery, Phase 3 (Continue pushes the plan first) with real Git, a local bare origin
 // behind the run's GitHub address, scripted provider sessions and the control journal. No paid
 // model calls. The push session "pushes" with real Git from the person's main checkout; Kiln
@@ -93,9 +92,8 @@ const buildCalls = () => h!.claudeCalls().filter(call => call.prompt.includes("p
 const status = () => statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), h!.engine) as unknown as { after_delivery: Parameters<typeof afterDeliveryText>[0] & Record<string, unknown>; controls: { name: string; available: boolean; reason: string | null }[] };
 /** Waits until the build Continue started has activated its fresh execution and run phase 9's session. */
 async function buildStarted(completedExecutionId: string) {
-  await waitFor(() => h!.engine.record.executionId !== completedExecutionId && !!h!.engine.record.billing?.hold, 30_000);
-  await reviewContinuationSpending(h!.engine);
-  expect(buildCalls().length).toBeGreaterThan(0);
+  await waitFor(() => h!.engine.record.executionId !== completedExecutionId && buildCalls().length > 0, 30_000);
+  expect(h!.engine.record.billing?.hold).toBeUndefined();
   await h!.engine.settled();
 }
 

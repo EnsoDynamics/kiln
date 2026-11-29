@@ -141,12 +141,9 @@ it("the open page resets through its confirmation, returns to Documents found wi
       // Fixed, a reload finds every check passing.
       rmSync(join(h.repository, "scratch.txt"));
       await page.evaluate("location.reload()");
-      const warning = `[...document.querySelectorAll("label")].find(l => l.textContent.includes("I understand this run can spend"))?.querySelector("input")`;
-      await page.waitFor(`${text}.includes("Working tree is clean") && ${warning} && !${warning}.disabled`, 30_000);
-      expect(await page.evaluate(`${warning}.checked`)).toBe(false);
-      await page.evaluate(`${warning}.click()`);
-      await page.waitFor(`${warning}.checked && !document.querySelector(".cant-start")`);
-      // A fresh execution requires its own spending review and refinement confirmation.
+      await page.waitFor(`${text}.includes("Working tree is clean") && !document.querySelector(".cant-start")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("I understand this run can spend");
+      // A fresh execution asks for refinement confirmation on the supplied subscription.
       await page.evaluate(`[...document.querySelectorAll("label")].find(l => l.innerText.includes("These documents have been through requirements refinement")).querySelector("input").click()`);
       await page.waitFor(`document.querySelector("button.start") && !document.querySelector("button.start").disabled`, 30_000);
       expect(page.problems).toEqual([]);

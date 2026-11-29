@@ -3,7 +3,7 @@ import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
 import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
-import { runLastOutputAt } from "../session/claude-session.js";
+import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
@@ -120,7 +120,15 @@ export interface SessionIdentityView {
 }
 
 export function sessionIdentity(session: SessionRecord): SessionIdentityView {
-  const run = session.runs.at(-1)?.codex;
+  const attempt = session.runs.at(-1);
+  if (session.agentId === "cursor") return {
+    agentId: "cursor", agent: AGENT_NAMES.cursor,
+    ...optional("providerSessionId", session.cursor?.chatId),
+    ...(session.cursor ? { requested: { model: session.cursor.launchSpec } } : {}),
+    ...(attempt?.cursor?.confirmedModel ? { effective: { model: attempt.cursor.confirmedModel } } : {}),
+    ...optional("failure", attempt?.cursor?.failure),
+  };
+  const run = attempt?.codex;
   return {
     agentId: session.agentId ?? "claude_code", agent: AGENT_NAMES[session.agentId ?? "claude_code"],
     ...optional("providerSessionId", session.conversation?.threadId),
@@ -1093,12 +1101,14 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // The fresh-session command and its prompt name the agent the activity's next session runs on:
   // what it started on, or for one that hasn't started its current choice (Kiln Phase Model Tiers AC-PICK-07).
   const nextAgent = engine.agentOf(phaseKey);
-  const nextModel = engine.startedSessionOf(phaseKey)?.model ?? engine.notStartedChoice(phaseKey).model ?? "";
+  const started = engine.startedSessionOf(phaseKey);
+  const choice = engine.notStartedChoice(phaseKey);
+  const nextModel = started?.cursor?.launchSpec ?? started?.model ?? choice.launchSpec ?? choice.model ?? "";
   const freshBilling = engine.billing.forTarget(engine.billingTarget(nextAgent, nextModel));
   const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
   const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? "Review spending for this activity before opening a terminal session.";
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
-  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
+  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
   if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
 
   const run = session.runs.at(-1);
@@ -1153,7 +1163,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  const resumeBilling = engine.billing.forTarget(engine.billingTarget(recovery!.agentId ?? "claude_code", recovery!.model));
+  const resumeBilling = engine.billing.forTarget(engine.billingTarget(recovery!.agentId ?? "claude_code", recovery!.cursor?.launchSpec ?? recovery!.model));
   const resumeEnv = recovery!.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: recovery!.conversation.codexHome } : engine.environment;
   const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv));
   const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
@@ -1172,7 +1182,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
     ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!, engine.stateDirectory) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(),
         agentId: session.agentId ?? "claude_code",
@@ -1380,6 +1390,13 @@ export function claudeCommand(worktreePath: string, args?: string, platform: Nod
 function shellArgument(value: string, platform: NodeJS.Platform): string {
   if (platform === "win32") return `'${value.replaceAll("'", "''")}'`;
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+export function cursorCommand(folder: string, model: string, session?: SessionRecord, stateDirectory?: string): string {
+  const prefix = claudeCommand(folder, undefined, "darwin").replace(/claude$/, "");
+  const profile = session && stateDirectory ? join(sessionFiles(stateDirectory, session).directory, "cursor-profile") : undefined;
+  const args = ["agent", "--model", model, ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
+  return prefix + (profile ? "CURSOR_CONFIG_DIR=" + shellArgument(profile, "darwin") + " " : "") + args.map(arg => shellArgument(arg, "darwin")).join(" ");
 }
 
 export function codexCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform, codexHome?: string): string {
@@ -2280,9 +2297,10 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
       }
 
     }
-    if (routes.length || saved || launched) {
+    const inspected = engine.billing.forTarget(engine.billingTarget(agentId, ""));
+    if (routes.length || saved || launched || inspected.next) {
       view.spendingRoutes = routes.map(t => ({ ...t, ...(agentId === "cursor" ? { meter: engine.cursorUsage(t.model) } : {}), billing: engine.billing.forTarget(engine.billingTarget(agentId, t.model)) }));
-      view.billing = view.spendingRoutes[0]?.billing ?? engine.billing.forTarget({ agentId, model: "" });
+      view.billing = view.spendingRoutes[0]?.billing ?? inspected;
     }
     views.push(view);
   }

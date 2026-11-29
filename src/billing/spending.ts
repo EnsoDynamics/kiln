@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import type { AgentId } from "../state/records.js";
 
 export type SpendingKind = "warning" | "paid";
-export type SpendingRequirement = SpendingKind | "included";
+export type SpendingRequirement = SpendingKind | "included" | "subscription";
 export interface ChargeTerms {
   payer: string;
   plan: string;
@@ -22,6 +22,7 @@ export interface SpendingEvidence {
   agentId: AgentId;
   credential: unknown;
   charges: ChargeObservation[];
+  subscription?: boolean;
   unavailable?: string;
 }
 export interface SpendingDecision {
@@ -64,17 +65,17 @@ export function reviewSpending(key: string, ledger: SpendingLedger, evidence: Sp
     const termsId = digest(key, ["terms-v1", route, terms.trigger, terms.exposure]);
     const withdrawn = ledger.decisions.filter(d => d.termsId === termsId && d.withdrawnAt).map(d => d.id);
     const readingId = digest(key, ["reading", termsId, withdrawn]);
-    if (source === "observation") {
+    if (!evidence.subscription && source === "observation") {
       if (status === "payable" && !ledger.paidRoutes.includes(route)) ledger.paidRoutes.push(route);
       if (status === "overflow-off" || status === "included-only") ledger.paidRoutes = ledger.paidRoutes.filter(id => id !== route);
     }
-    const required = status === "payable" || ledger.paidRoutes.includes(route) ? "paid" : status === "included-only" ? "included" : "warning";
-    const active = ledger.decisions.filter(d => d.termsId === termsId && !d.withdrawnAt);
+    const required = evidence.subscription ? "subscription" : status === "payable" || ledger.paidRoutes.includes(route) ? "paid" : status === "included-only" ? "included" : "warning";
+    const active = evidence.subscription ? [] : ledger.decisions.filter(d => d.termsId === termsId && !d.withdrawnAt);
     const warning = active.find(d => d.kind === "warning");
     const paid = active.find(d => d.kind === "paid");
     return { ...terms, routeId: route, readingId, termsId, required, ...(warning ? { warningId: warning.id } : {}), ...(paid ? { paidId: paid.id } : {}) };
   });
-  return { charges, permitted: charges.every(c => c.required === "included" || !!(c.required === "paid" ? c.paidId : c.warningId)) };
+  return { charges, permitted: charges.every(c => c.required === "subscription" || c.required === "included" || !!(c.required === "paid" ? c.paidId : c.warningId)) };
 }
 export function grantSpending(ledger: SpendingLedger, agentId: AgentId, charge: ReviewedCharge, kind: SpendingKind, now: string): SpendingDecision {
   const existing = ledger.decisions.find(d => d.termsId === charge.termsId && d.kind === kind && !d.withdrawnAt);
