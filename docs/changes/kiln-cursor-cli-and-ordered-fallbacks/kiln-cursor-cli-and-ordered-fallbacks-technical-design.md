@@ -10,7 +10,7 @@
 
 ## Choosing and saving a model
 
-**AC-MODEL-01 to AC-MODEL-04 · AC-CHOICE-01 to AC-CHOICE-04.** The provider ID identifies the agent that works and owns the conversation. A Claude model run by Cursor has provider ID `cursor`. Billing attribution is a separate contract.
+**AC-MODEL-01, AC-MODEL-02, AC-MODEL-04, AC-MODEL-05 · AC-CHOICE-01 to AC-CHOICE-04.** The provider ID identifies the agent that works and owns the conversation. A Claude model run by Cursor has provider ID `cursor`. Billing attribution is a separate contract.
 
 | Setting | Stored meaning |
 | --- | --- |
@@ -33,7 +33,7 @@ Replaces in part: [Model Modes, §§ Settings in Force, Resolving a Choice, Savi
 
 ## Forecast, dispatch and recovery
 
-**AC-ROUTE-01 to AC-ROUTE-05 · AC-USAGE-01 to AC-USAGE-03.** Resolve a started activity from its saved launch. For upcoming work, apply its override to the first choice and omit matching fallback CLIs. Use the five existing rows for implementation, audits and fixes, preflight, PR creation, merge and plan push. The same resolver returns a forecast for the run screen and an ordered set of positions for dispatch. A forecast carries the saved primary, predicted position, reasons and observation time. It reserves neither quota nor permission.
+**AC-MODEL-06 · AC-ROUTE-01 to AC-ROUTE-05 · AC-USAGE-01 to AC-USAGE-03.** Resolve a started activity from its saved launch. For upcoming work, apply its override to the first choice and omit matching fallback CLIs. Use the five existing rows for implementation, audits and fixes, preflight, PR creation, merge and plan push. The same resolver returns a forecast for the run screen and an ordered set of positions for dispatch. A forecast carries the saved primary, predicted position, reasons and observation time. It reserves neither quota nor permission.
 
 | Policy | Initial choice and exhaustion |
 | --- | --- |

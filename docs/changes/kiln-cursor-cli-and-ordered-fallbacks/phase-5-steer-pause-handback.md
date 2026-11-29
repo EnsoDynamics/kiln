@@ -1,0 +1,17 @@
+# Phase 5: Steer, pause, and hand back
+
+**Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
+**Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Delivering a literal instruction"
+**Model tier:** standard
+
+## Summary
+While Cursor is running a phase or an audit, the person can send one instruction, pause and later release the same conversation, or take over the terminal and hand it back. Those actions follow the limits Kiln already uses for its other agents, and a repeated send does not deliver the instruction twice.
+
+## Acceptance criteria covered
+AC-RUN-03, AC-RUN-05, AC-RUN-06, AC-SPEND-04 (also applies to this phase's work)
+
+## Out of scope for this phase
+The published record of a real run (Phase 6).
+
+## Phase dependencies
+2 (the spending check hand-back and resume must pass); 4 (a running Cursor attempt and its saved conversation)
