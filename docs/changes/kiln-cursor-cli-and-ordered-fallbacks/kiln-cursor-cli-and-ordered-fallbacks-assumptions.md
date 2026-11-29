@@ -49,7 +49,7 @@
 
 **Blocked by**: Both test requests were vetoed. Neither produced a server allocation, and there is no current-build paired result for the resumed conversation.
 
-**Would settle it**: Before implementation, compare the guarded choice with the actual allocation after an authorized 300K and 1M turn and a fresh resumed turn for each. Check that a mismatched choice is refused before inference. If the native path fails, qualify another interface for the same contract. Exact selection remains required by SETUP-001.
+**Would settle it**: Before implementation, compare the guarded choice with the actual allocation after a 300K and a 1M turn and a fresh resumed turn for each. Doug’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) covers all four turns. Check that a mismatched choice is refused before inference. If the native path fails, the same authorization covers an SDK test against that contract. Exact selection remains required by SETUP-001.
 
 **Confirm or Correct**:
 - [ ] Correct as stated
@@ -65,7 +65,7 @@
 
 **Blocked by**: The observations do not establish exclusive admission across independent terminals or the child’s effective configuration and lifetime.
 
-**Would settle it**: Before implementation, challenge the retained chat with an ordinary second terminal during active delegated work. Require the competing submission to be refused, evidence of the child’s effective selection and exit, and a successful same-chat transfer to one new owner. If the interface cannot enforce these boundaries, qualify another interface or apply CONTROL-001 before claiming support.
+**Would settle it**: Before implementation, use the [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) to challenge the retained chat with an ordinary second terminal during active delegated work. Require the competing submission to be refused, evidence of the child’s effective selection and exit, and a successful same-chat transfer to one new owner. If the interface cannot enforce these boundaries, qualify another interface or apply CONTROL-001 before claiming support.
 
 **Confirm or Correct**:
 - [ ] Correct as stated

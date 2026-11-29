@@ -4,6 +4,8 @@
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Spending authority", "Account evidence and its limits", "Qualification and decisions before implementation"
 **Model tier:** demanding — AC-SPEND-01 requires the warning, the paid permission, or unavailable from payer, overflow and cap evidence (rules that interact; money)
 
+**Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance.
+
 ## Summary
 Before Kiln starts, it shows who pays for each agent and model the run can reach, and whether that route is ready, needs a warning, needs permission before a charge, or cannot be used. The same decision covers matching terms for the rest of that run; when it no longer applies, Kiln stops using it and keeps any conversation already started.
 

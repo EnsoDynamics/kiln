@@ -4,6 +4,8 @@
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Delivering a literal instruction", "Qualification and decisions before implementation"
 **Model tier:** demanding — AC-RUN-06 requires exclusive single-writer ownership across controllers, delegates and competing native terminals during takeover and hand-back, and AC-RUN-05 requires single delivery across retries (concurrent and repeated work; lost records)
 
+**Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance.
+
 ## Summary
 While Cursor is running a phase or an audit, the person can send one instruction, pause and later release the same conversation, or take over the terminal and hand it back on the exact selected model. Those actions follow the limits Kiln already uses for its other agents, and a repeated send does not deliver the instruction twice.
 

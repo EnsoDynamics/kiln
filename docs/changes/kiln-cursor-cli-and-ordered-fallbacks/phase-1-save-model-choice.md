@@ -4,6 +4,8 @@
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Choosing and saving a model"
 **Model tier:** demanding — AC-CHOICE-03 requires a rejected or crashed save of both setting scopes to leave the previous choices intact (concurrent work; lost records)
 
+**Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance. Run the model and hand-back qualifications in the technical design before implementation.
+
 ## Summary
 A person can choose one named Cursor model for the whole piece of work, or a first choice and up to two fallbacks for each group of activities, and can override a single activity. Kiln saves that for every project on the computer or only the current one, and says what to fix when Cursor or a saved model cannot be used.
 

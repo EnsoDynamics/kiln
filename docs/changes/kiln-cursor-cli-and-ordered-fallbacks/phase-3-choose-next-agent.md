@@ -4,6 +4,8 @@
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Forecast, dispatch and recovery", "Account evidence and its limits"
 **Model tier:** demanding — AC-ROUTE-03 requires one start when Start is retried or two starts arrive together (repeated work; lost records)
 
+**Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance.
+
 ## Summary
 Kiln reads each account's applicable usage without starting a model turn, decides which saved agent and model starts each activity from the person's policy, and explains a refusal or an earlier choice that was passed over. A repeated or overlapping start does not run the work twice.
 

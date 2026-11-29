@@ -110,3 +110,25 @@ Someone using Cursor should reach the same reviewable pull request and have the 
 This change covers the build and delivery activities available on the base branch. Kiln’s separately planned [Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md) adds its own model selectors. If those stages land before this change ships, apply the same model, usage and spending rules to its stage defaults, plan reader, feedback sessions and remembered per-skill choices. Where its plan reader runs before build Start, review and authorize its route before its first model request. Reuse matching decisions within the same execution and review those screen states. Building Requirements Stages itself belongs to that PRD.
 
 Before implementation, the technical design must establish how each supported route is identified, what Kiln can enforce, and which provider instructions make a warning actionable. Demonstrate exact-model launch and continuation and the required Cursor controls on the proposed interface. A demonstrated Cursor control limitation requires a product decision under CONTROL-001. Under BILLING-001, the initial release supports managed billing routes that qualify. A managed seat with unresolved payer or entitlement remains unavailable and other qualified routes can ship. External billing routes may remain unavailable when Kiln cannot establish all their charges. Adding another provider integration is outside this change.
+
+## Cursor CLI authorization
+
+Doug authorized all use of his Cursor CLI account needed to qualify, implement, test, audit and deliver this PRD. The total available to spend is **$20 across the entire PRD**, including named child agents, retries, resumed sessions and the packaged proof. Each successor session inherits this authorization and the remaining balance. Carry the amount already spent into each handoff and keep subsequent work within the balance. The spending review specified for Kiln users still applies to the product.
+
+Doug’s words in the build-preflight conversation (`01a22503-7421-79f2-996a-865705a349d8`):
+
+> To be clear, you have my complete authorization to do anything that you need to with the Cursor CLI account, including spending up to the full $20 that it has.
+
+Use the native Cursor CLI first, as Kiln does with Claude Code and Codex. If it cannot meet a required capability, Doug authorizes testing the Cursor SDK and creating or using a personal key for the same Cursor account. Verify how the SDK usage is billed before running a paid test. CLI and SDK use share the single $20 PRD budget across all sessions.
+
+Doug confirmed in the same conversation:
+
+> Yes, if necessary, go ahead with the Cursor SDK test. The preference would be to use the CLI like Claude Code and Codex, but if we really have to, then go ahead and do what is needed with the Cursor SDK.
+
+## Phase 6 repository authorization
+
+Doug authorizes the phase 6 agent to choose the name and create a private GitHub repository specifically for the packaged Cursor proof. Its name must clearly identify it as temporary. This approval covers seeding the fixture, pushing the proof branch, opening the proof pull request and exercising the delivery steps called for by this PRD in that repository. The phase 6 agent can proceed under this decision.
+
+Doug’s words in the build-preflight conversation (`01a22503-7421-79f2-996a-865705a349d8`):
+
+> I don't really care what disposable repository you use. If you're just creating one for temporary use, and it's clearly named that way, and it is clearly a private repository, then you have authorization to do that as well.

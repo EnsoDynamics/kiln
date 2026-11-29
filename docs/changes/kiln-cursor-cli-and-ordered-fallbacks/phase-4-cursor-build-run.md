@@ -4,6 +4,8 @@
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Forecast, dispatch and recovery", "Qualification and decisions before implementation"
 **Model tier:** demanding — AC-RUN-02 requires interrupted and delegated Cursor work to be accounted for before another writer can enter the worktree (concurrent work; lost records)
 
+**Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance.
+
 ## Summary
 Cursor runs the exact selected model through Kiln's build — on a mixed or Cursor-only installation, from preflight to the pull request, including delegated work — and keeps that model and conversation across resume and mid-work quota recovery. Kiln shows real progress, explains launch refusals, and stops when evidence is incomplete or prior work has not settled.
 
