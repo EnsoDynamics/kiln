@@ -10,5 +10,8 @@ A packaged copy of Kiln records a real Cursor build through both audits and the 
 ## Acceptance criteria covered
 AC-RUN-04, AC-RUN-07
 
+## Out of scope for this phase
+Live-account threshold crossings, building Requirements Stages itself, adding another provider, and publishing a Kiln release.
+
 ## Phase dependencies
 1 (the two-scope save the release record recovers); 2 (the billing routes and grants the record distinguishes); 3 (ordered choices below, at and above the threshold); 4 (a Cursor build that reaches the pull request); 5 (steering, pause, takeover and named-model resume)

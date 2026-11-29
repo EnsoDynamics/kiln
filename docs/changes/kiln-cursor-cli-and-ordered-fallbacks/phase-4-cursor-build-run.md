@@ -1,17 +1,17 @@
 # Phase 4: Run the build with Cursor
 
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
-**Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Qualification and decisions before implementation"
-**Model tier:** standard
+**Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Forecast, dispatch and recovery", "Qualification and decisions before implementation"
+**Model tier:** demanding — AC-RUN-02 requires interrupted and delegated Cursor work to be accounted for before another writer can enter the worktree (concurrent work; lost records)
 
 ## Summary
-Cursor runs the selected model through Kiln's build, from the checks before the work to the pull request, including work handed off inside the same run, and resuming keeps that model and conversation. Kiln shows the run's real progress and stops when the evidence is incomplete.
+Cursor runs the exact selected model through Kiln's build — on a mixed or Cursor-only installation, from preflight to the pull request, including delegated work — and keeps that model and conversation across resume and mid-work quota recovery. Kiln shows real progress, explains launch refusals, and stops when evidence is incomplete or prior work has not settled.
 
 ## Acceptance criteria covered
-AC-MODEL-02, AC-RUN-01, AC-RUN-02, AC-SPEND-04 (also applies to this phase's work)
+AC-MODEL-02, AC-MODEL-08, AC-USAGE-03, AC-RUN-01, AC-RUN-02, AC-SPEND-04 (also applies to this phase's work), AC-MODEL-06 (also applies to this phase's work)
 
 ## Out of scope for this phase
 Sending an instruction, pausing, and handing the terminal back (Phase 5). The published record of a real run (Phase 6).
 
 ## Phase dependencies
-1 (the exact saved model configuration); 2 (the spending check on a Cursor launch); 3 (the agent, model and conversation the router recorded)
+1 (the exact saved model configuration); 2 (the spending check on a Cursor launch); 3 (the router's recorded dispatch decision and Cursor account and usage checks)

@@ -8,10 +8,10 @@
 A person can choose one named Cursor model for the whole piece of work, or a first choice and up to two fallbacks for each group of activities, and can override a single activity. Kiln saves that for every project on the computer or only the current one, and says what to fix when Cursor or a saved model cannot be used.
 
 ## Acceptance criteria covered
-AC-MODEL-01, AC-MODEL-04, AC-MODEL-05, AC-CHOICE-01, AC-CHOICE-02, AC-CHOICE-03, AC-CHOICE-04
+AC-MODEL-01, AC-MODEL-05, AC-MODEL-07, AC-CHOICE-01, AC-CHOICE-02, AC-CHOICE-03, AC-CHOICE-04
 
 ## Out of scope for this phase
-Explaining a launch refusal or a fallback selection (Phase 3). Who pays, and permission to spend (Phase 2). Which saved choice starts an activity (Phase 3). Cursor carrying the build (Phase 4). Sending an instruction, pausing, and handing the terminal back (Phase 5). The published record of a real run (Phase 6).
+Who pays, and permission to spend (Phase 2). Which saved choice starts an activity, and explaining a launch refusal or fallback selection (Phase 3). Cursor carrying a build, including on a Cursor-only installation (Phase 4). Sending an instruction, pausing, and handing the terminal back (Phase 5). The published record of a real run (Phase 6).
 
 ## Phase dependencies
 None.

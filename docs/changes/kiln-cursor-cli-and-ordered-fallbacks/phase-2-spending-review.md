@@ -1,7 +1,7 @@
 # Phase 2: Review spending before work
 
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
-**Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Spending authority", "Account evidence and its limits"
+**Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Spending authority", "Account evidence and its limits", "Qualification and decisions before implementation"
 **Model tier:** demanding — AC-SPEND-01 requires the warning, the paid permission, or unavailable from payer, overflow and cap evidence (rules that interact; money)
 
 ## Summary
