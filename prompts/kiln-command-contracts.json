@@ -2067,7 +2067,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller with the model feature, in a run underway that isn't complete; status reports current eligibility, and each activity's model.change says whether its phase can change.",
-      "usage": "kiln model <PRD-path> (--phase <id> | --audits | --preflight-pr) (--agent <claude_code|codex> --model <value> [--effort <value>] | --use-default) --only-if-status-matches <token> --command-id <id> [--json]",
+      "usage": "kiln model <PRD-path> (--phase <id> | --audits | --preflight-pr) (--agent <claude_code|codex|cursor> --model <value> [--effort <value>] | --use-default) --only-if-status-matches <token> --command-id <id> [--json]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -2097,12 +2097,12 @@
           "source": "This PRD's Preflight and pull request choice, which the preflight, the pull request session, and the merge and push sessions after delivery run on. Never refused for an activity's state: it reaches every such activity that hasn't started, and one launching or running takes it only if it ends with no response. Refused once the run is complete."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The agent to run on."
         },
         "model": {
           "value": "value",
-          "source": "A model value from that agent's list, as kiln status reports in each activity's model.choice.model."
+          "source": "A model value from that agent's list, as kiln status reports in each activity's model.choice.model. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -2327,7 +2327,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults set --row <demanding|standard|mechanical|audits|preflight-pr> [--first-agent <agent> --first-model <family> [--first-effort <value>]] [--fallback-agent <agent> --fallback-model <family> [--fallback-effort <value>]] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults set --row <demanding|standard|mechanical|audits|preflight-pr> [--first-agent <agent> --first-model <family> [--first-effort <value>]] [--fallback-agent <agent> --fallback-model <family> [--fallback-effort <value>]] [--fallback-2-agent <agent> --fallback-2-model <model> [--fallback-2-effort <value>]] [--remove-fallback <1|2|all>] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -2339,24 +2339,24 @@
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
         },
         "first-agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The first choice's agent; goes with --first-model."
         },
         "first-model": {
           "value": "family",
-          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "first-effort": {
           "value": "value",
           "source": "The first choice's effort. Omitted: none for a model that takes no effort, otherwise the default the agent reports for the family's newest model, refused when it reports none (Claude Code reports none)."
         },
         "fallback-agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The fallback's agent; goes with --fallback-model."
         },
         "fallback-model": {
           "value": "family",
-          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "fallback-effort": {
           "value": "value",
@@ -2369,6 +2369,22 @@
         "prd": {
           "value": "PRD-path",
           "source": "A PRD file or directory Kiln has a record of, as kiln status lists it. The command then reads the settings in force for that PRD, or saves for that PRD only, which gives it settings of its own when it has none; every other PRD keeps Model defaults."
+        },
+        "fallback-2-agent": {
+          "value": "claude_code|codex|cursor",
+          "source": "The CLI in Fallback 2."
+        },
+        "fallback-2-model": {
+          "value": "model",
+          "source": "The family or complete Cursor preset in Fallback 2."
+        },
+        "fallback-2-effort": {
+          "value": "value",
+          "source": "The effort in Fallback 2 for Claude Code or Codex."
+        },
+        "remove-fallback": {
+          "value": "1|2|all",
+          "source": "Remove one position and move any later choice up, or remove all fallbacks."
         }
       },
       "required_exclusive_groups": [
@@ -2635,7 +2651,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults mode (--recommended | --one-model [--agent <claude_code|codex> --model <family> [--effort <value>]]) [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults mode (--recommended | --one-model [--agent <claude_code|codex|cursor> --model <family> [--effort <value>]]) [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -2655,12 +2671,12 @@
           "source": "One model for everything: every phase, both audits, the preflight, and the pull request, merge and push sessions that haven't started run on one agent, model and effort, with no fallback."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The one model's agent; goes with --model and --one-model."
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -2752,7 +2768,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults one-model --agent <claude_code|codex> --model <family> [--effort <value>] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults one-model --agent <claude_code|codex|cursor> --model <family> [--effort <value>] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -2764,12 +2780,12 @@
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The one model's agent; goes with --model."
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",

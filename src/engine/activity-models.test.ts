@@ -121,7 +121,7 @@ describe("one model for everything, from the saved settings (Kiln Model Modes AC
     }
     expect(notStartedChoice(one, "2")).toMatchObject({ model: "fable", from: "changed" });
     expect(activityFallback(one, "2", notStartedChoice(one, "2"))).toBeUndefined();
-    expect(modelView(one, "1", { finished: false })).toEqual({ state: "will_run_on", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, from: "one_model" });
+    expect(modelView(one, "1", { finished: false })).toEqual({ fallbacks: [], state: "will_run_on", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, from: "one_model" });
   });
 
   it("is Codex · GPT Sol · high on a computer where Claude Code isn't installed, not each row's Codex choice", () => {
@@ -135,13 +135,13 @@ describe("a row that hasn't started while the fallback is used for everything (K
   it("shows its fallback as its choice with the Fallback tag and its first choice, and says when it has none", () => {
     writeDefaults({ schemaVersion: 2, fallback: { use: "everything" } });
     const plan = context({ phases: { "1": { agentId: "codex", model: "gpt-6.2-sol", effort: "low" } } });
-    expect(modelView(plan, "2", { finished: false })).toEqual({
+    expect(modelView(plan, "2", { finished: false })).toEqual({ fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" } }],
       state: "will_run_on", from: "model_defaults",
       choice: { agentId: "codex", agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" },
       fallback: { from: "model_defaults", used: true, forEverything: true, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable 5.2", effort: "high" } },
     });
     // Phase 1 was changed to a model on its fallback's own agent: it has no fallback, keeps its mark, and says so (mockup 7, state B).
-    expect(modelView(plan, "1", { finished: false })).toEqual({ state: "will_run_on", from: "changed", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "low" }, noFallback: true });
+    expect(modelView(plan, "1", { finished: false })).toEqual({ fallbacks: [], state: "will_run_on", from: "changed", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "low" }, noFallback: true });
     expect(modelView(plan, "audit-planned", { finished: false })).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.2-Sol", effort: "xhigh" }, fallback: { used: true, forEverything: true, first: { modelName: "Opus 5.5", effort: "high" } } });
     expect(modelView(plan, "pr", { finished: false })).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.2-Sol", effort: "medium" }, fallback: { used: true, forEverything: true, first: { modelName: "Opus 5.5", effort: "medium" } } });
     // The fallback records no limit and no threshold: no usage was read.

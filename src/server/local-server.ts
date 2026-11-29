@@ -28,7 +28,8 @@ import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import type { CommandResult, Engine } from "../engine/engine.js";
 import { buildSnapshot, labelledExecution, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
-import { NewerSchemaError, type AgentId, type Settings } from "../state/records.js";
+import { NewerSchemaError, type Settings } from "../state/records.js";
+import { cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { DEFAULTS_ROWS, type DefaultsRow, type FamilyChoice, type ModelChoice } from "../models/model-defaults.js";
 import type { ModelTarget } from "../engine/engine.js";
 import { chooseForPrd, saveSettings, settingsView, useDefaults, type ModelsBlockChoice, type Refusal } from "../models/model-defaults-edit.js";
@@ -489,19 +490,35 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   // The settings in force for this PRD, its own or Model defaults, and a save of the page's changes for every PRD or for this one (Kiln Model Modes AC-SAVE-01 to AC-SAVE-05; "HTTP").
   const defaultsBody = () => settingsView(engine.settingsPaths, { prd: options.featureName, lists: engine.modelContext.lists, agents: engine.modelDefaultsAgents(), claudeCodeInstalled: engine.claudeCodeInstalled });
-  const unread = (refusal: Refusal) => ({ source: refusal.source, reason: refusal.reason, path: refusal.path, canRestore: refusal.canRestore });
+  const unread = (refusal: Refusal) => ({ source: refusal.source, reason: refusal.reason, path: refusal.path, canRestore: refusal.canRestore, revision: refusal.revision });
+  app.get("/api/cursor-presets", async c => {
+    const group = c.req.query("model");
+    if (!group || group.length > 128) return refuse(c, 400, "Give a named Cursor model ID.");
+    try {
+      const entries = await engine.readers.cursor.cursorPresets(group);
+      return c.json({ entries: entries.map(one => ({ value: one.value, name: one.displayName, efforts: [] })) });
+    } catch (error) { return refuse(c, 422, `Could not refresh Cursor presets. ${(error as Error).message}`); }
+  });
   app.get("/api/model-defaults", (c) => {
     const view = defaultsBody();
-    return view.ok ? c.json(view.view) : c.json(unread(view), 409);
+    return view.ok ? c.json(view.view) : c.json({ ...unread(view), ...(view.committed ? { committed: true, transactionId: view.transactionId } : {}) }, view.status);
   });
   app.post("/api/model-defaults", async (c) => {
     const body = await jsonBody(c);
-    const request = body === undefined ? undefined : settingsRequest(body);
+    const { revision, ...operation } = body ?? {};
+    if (revision !== undefined && typeof revision !== "string") return refuse(c, 400, "revision must be a string.");
+    const request = body === undefined ? undefined : settingsRequest(operation);
     if (request === undefined || typeof request === "string") return refuse(c, 400, request ?? "The body must be a JSON object.");
-    const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists)
-      : "choose" in request ? chooseForPrd(engine.settingsPaths, request.choose, engine.modelContext.lists, engine.claudeCodeInstalled)
-      : useDefaults(engine.settingsPaths);
-    if (!answer.ok) return c.json({ ok: false, ...(answer.status === 409 ? unread(answer) : { reason: answer.reason }) }, answer.status);
+    const edits = "save" in request ? request.save.changes : "choose" in request ? request.choose : undefined;
+    if (edits) {
+      const rows = "rows" in edits ? Object.values((edits as SettingsChange).rows ?? {}) : [];
+      const problem = await engine.loadCursorChoices([edits.oneModel, ...rows.flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []])]);
+      if (problem) return refuse(c, 422, problem);
+    }
+    const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision)
+      : "choose" in request ? chooseForPrd(engine.settingsPaths, request.choose, engine.modelContext.lists, engine.claudeCodeInstalled, revision)
+      : useDefaults(engine.settingsPaths, revision);
+    if (!answer.ok) return c.json({ ok: false, ...(answer.status === 409 ? unread(answer) : { reason: answer.reason }), ...(answer.committed ? { committed: true, transactionId: answer.transactionId } : {}) }, answer.status);
     engine.modelChoicesChanged();
     const view = defaultsBody();
     return view.ok ? c.json({ ...view.view, ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}) }) : c.json(unread(view), 409);
@@ -511,6 +528,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await jsonBody(c);
     const change = body === undefined ? undefined : modelChange(body);
     if (change === undefined || typeof change === "string") return refuse(c, 400, change ?? "The body must be a JSON object.");
+    const lookup = await engine.loadCursorChoices([change.choice]);
+    if (lookup) return refuse(c, 422, lookup);
     const checked = engine.checkModelChange(change.target, change.choice);
     if (!checked.ok) return commandRefused(c, checked);
     if (engine.record.startedAt === undefined) {
@@ -520,7 +539,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     if (typeof change.target !== "string") { const refused = engine.modelChangeRefusal(checked.key, `Phase ${change.target.phase}`); if (refused) return c.json({ ok: false, reason: refused }, 409); }
     const choice = change.choice;
-    return legacyControl(c, "model", { ...(change.target === "audits" ? { audits: true } : change.target === "preflight_pr" ? { preflight_pr: true } : { phase: change.target.phase }), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
+    return legacyControl(c, "model", { ...(change.target === "audits" ? { audits: true } : change.target === "preflight_pr" ? { preflight_pr: true } : { phase: change.target.phase }), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
   });
 
   app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); await engine.refreshBilling(); return c.json({ settings: snapshot().settings, agents: snapshot().agents }); });
@@ -854,7 +873,7 @@ function tokenMatches(given: string | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function refuse(c: Context, status: 400 | 403 | 404 | 409, reason: string) {
+function refuse(c: Context, status: 400 | 403 | 404 | 409 | 422, reason: string) {
   const response = c.json(c.req.path.startsWith("/api/control/") ? controlResult({}, [errorFact(status === 403 ? "ownership_mismatch" : "invalid_input", reason)]) : { ok: false, reason }, status);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
   return response;
@@ -949,12 +968,16 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
   const parsedTarget: ModelTarget | undefined = target === "audits" || target === "preflight_pr" ? target : target && typeof target === "object" && !Array.isArray(target) && Object.keys(target).join() === "phase" && typeof target.phase === "string" && target.phase !== "" ? { phase: target.phase } : undefined;
   if (!parsedTarget) return "target is { phase: \"<id>\" }, \"audits\" or \"preflight_pr\".";
   if (body.choice === "default") return { target: parsedTarget, choice: "default" };
+  if (isRecord(body.choice) && body.choice.agentId === "cursor") {
+    const choice = cursorChoice(body.choice);
+    return choice ? { target: parsedTarget, choice } : "A Cursor choice takes model and parameters.";
+  }
   const choice = modelChoiceOf(body.choice, "model");
   return typeof choice === "string" ? choice : { target: parsedTarget, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
 }
 
 /** A choice in a body: `{ agentId, model | family, effort? }`, the effort never empty; a string is why it was refused. */
-function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: AgentId; value: string; effort?: string } | string {
+function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex"; value: string; effort?: string } | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `A choice is { agentId, ${name}, effort? }.`;
   const choice = raw as Record<string, unknown>;
   if (Object.keys(choice).some(key => !["agentId", name, "effort"].includes(key))) return `A choice takes agentId, ${name} and effort.`;
@@ -998,15 +1021,24 @@ function settingsChangeOf(value: unknown): SettingsChange | string {
   const change: SettingsChange = {};
   if (value.restore !== undefined) { if (value.restore !== true) return "restore is true."; change.restore = true; }
   if (value.mode !== undefined) { if (value.mode !== "recommended" && value.mode !== "one_model") return "mode is recommended or one_model."; change.mode = value.mode; }
-  const family = (given: unknown): FamilyChoice | string => { const choice = modelChoiceOf(given, "family"); return typeof choice === "string" ? choice : { agentId: choice.agentId, family: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) }; };
+  const family = (given: unknown): FamilyChoice | string => { if (isRecord(given) && given.agentId === "cursor") return cursorChoice(given) ?? "A Cursor choice takes model and parameters."; const choice = modelChoiceOf(given, "family"); return typeof choice === "string" ? choice : { agentId: choice.agentId, family: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) }; };
   if (value.oneModel !== undefined) { const choice = family(value.oneModel); if (typeof choice === "string") return choice; change.oneModel = choice; }
   if (value.rows !== undefined) {
     if (!isRecord(value.rows) || !Object.keys(value.rows).length) return "rows names at least one row.";
     change.rows = {};
     for (const [row, given] of Object.entries(value.rows)) {
       if (!DEFAULTS_ROWS.includes(row as DefaultsRow)) return "A row is demanding, standard, mechanical, audits or preflight_pr.";
-      if (!isRecord(given) || !Object.keys(given).length || Object.keys(given).some(key => key !== "first" && key !== "fallback")) return "A row changes first, fallback or both.";
-      const sides: { first?: FamilyChoice; fallback?: FamilyChoice } = {};
+      if (!isRecord(given) || !Object.keys(given).length || Object.keys(given).some(key => !["first", "fallback", "fallbacks"].includes(key))) return "A row changes first, fallback or fallbacks.";
+      const sides: { first?: FamilyChoice; fallback?: FamilyChoice; fallbacks?: FamilyChoice[] } = {};
+      if (given.fallbacks !== undefined) {
+        if (given.fallback !== undefined || !Array.isArray(given.fallbacks)) return "Send either fallback or the fallbacks array.";
+        sides.fallbacks = [];
+        for (const raw of given.fallbacks) {
+          const choice = family(raw);
+          if (typeof choice === "string") return choice;
+          sides.fallbacks.push(choice);
+        }
+      }
       for (const side of ["first", "fallback"] as const) {
         if (given[side] === undefined) continue;
         const choice = family(given[side]);

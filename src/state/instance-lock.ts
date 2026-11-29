@@ -18,6 +18,7 @@ interface PortEntry {
 type PortRegistry = Record<string, PortEntry>;
 
 export interface InstanceLockContent {
+  modelSettingsSchema?: number;
   pid: number;
   processStartTime: string;
   port: number;
@@ -74,7 +75,7 @@ export async function takeInstanceLock(root: string, prdStateDirectory: string, 
 
     // Any lock still here is stale or unreadable; the registry lock keeps another kiln run from racing this.
     unlinkQuietly(lockPath);
-    const content: InstanceLockContent = { pid: process.pid, processStartTime: ownStartTime, port };
+    const content: InstanceLockContent = { modelSettingsSchema: 3, pid: process.pid, processStartTime: ownStartTime, port };
     const temporary = `${lockPath}.${randomBytes(6).toString("hex")}.tmp`;
     writeFileSync(temporary, JSON.stringify(content), { mode: 0o600 });
     try {

@@ -90,23 +90,23 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   const saved = () => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")) as { rows?: unknown; fallback?: { use?: string } }; } catch { return undefined; } };
   await press(page, "[data-save-bar]", "Save");
   await waitFor(() => saved()?.rows !== undefined);
-  expect(saved()).toEqual({ schemaVersion: 2, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+  expect(saved()).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
   await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
 
   // Restore Kiln's defaults shows Kiln's choices at once, and clears what was saved on Save.
   await press(page, ".restore", "Restore Kiln's defaults");
   await page.waitFor(`document.querySelector('[data-row="standard"]').innerText.includes("Claude Code · Opus · medium")`);
-  expect(saved()).toEqual({ schemaVersion: 2, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+  expect(saved()).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
   await press(page, "[data-save-bar]", "Save");
   await waitFor(() => saved()?.rows === undefined);
-  expect(saved()).toEqual({ schemaVersion: 2 });
+  expect(saved()).toEqual({ schemaVersion: 3 });
 
   // The threshold setting, for every PRD, saved with the threshold the page shows.
   await page.evaluate(`document.querySelector('input[name="fallback"][value="threshold"]').click()`);
   await page.waitFor(hasButton("[data-save-bar]", "Save"));
   await press(page, "[data-save-bar]", "Save");
   await waitFor(() => saved()?.fallback?.use === "threshold");
-  expect(saved()).toEqual({ schemaVersion: 2, fallback: { use: "threshold", threshold: 95 } });
+  expect(saved()).toEqual({ schemaVersion: 3, fallback: { use: "threshold", threshold: 95 } });
 
   // The button back, named for the PRD, returns to it, which shows the fallback's threshold.
   await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]') !== null`);

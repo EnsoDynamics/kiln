@@ -25,12 +25,12 @@ import type { ModelChoice } from "../models/model-defaults.js";
 import { migrateModelChoices, migratePreflightPrChoice, assertModelChoices } from "../models/keep.js";
 import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
 
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 export type Effort = string;
-export type AgentId = "claude_code" | "codex";
-export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex" };
-export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex"];
+export type AgentId = "claude_code" | "codex" | "cursor";
+export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI" };
+export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex", "cursor"];
 export interface AgentChoice { model: string; effort?: string }
 export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -75,7 +75,7 @@ export function agentSettings(settings: Omit<Settings, "modelChoices"> & { model
 }
 
 export function assertAgent(agent: unknown): asserts agent is AgentId {
-  if (agent !== "claude_code" && agent !== "codex") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
+  if (agent !== "claude_code" && agent !== "codex" && agent !== "cursor") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
 }
 
 /** `preflight`: a preflight that reported items stops on its key (build preflight "The Preflight Stop"). */
@@ -698,7 +698,7 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
     if (reconciliation.check && (!["accepted", "failed"].includes(reconciliation.check.status) || !Number.isFinite(Date.parse(reconciliation.check.attemptedAt)) || reconciliation.check.status === "failed" && typeof reconciliation.check.problem !== "string")) throw new Error("Malformed plan reconciliation check.");
   }
   if (record.schemaVersion > SCHEMA_VERSION) throw new NewerSchemaError("Update Kiln to read this newer record.");
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28].includes(record.schemaVersion)) throw new NewerSchemaError("Unrecognized Kiln record schema.");
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29].includes(record.schemaVersion)) throw new NewerSchemaError("Unrecognized Kiln record schema.");
   if (record.schemaVersion >= 5 && record.schemaVersion < 9) {
     // A missing legacy environment is corruption, never a new branch-wide grant.
     for (const grant of record.developmentAuthorization?.grants ?? []) normalizeTarget(grant.target);

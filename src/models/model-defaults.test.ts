@@ -38,7 +38,7 @@ describe("Model defaults", () => {
     write({ schemaVersion: 1, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } }, fallback: { enabled: true, threshold: 90 } });
     const read = readModelDefaults(path);
     if (!read.ok) throw new Error(read.reason);
-    expect(read.defaults.rows.standard).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallback: SHIPPED_DEFAULTS.standard.fallback, firstSet: true, fallbackSet: false });
+    expect(read.defaults.rows.standard).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.standard.fallback], firstSet: true, fallbackSet: false });
     expect(read.defaults.rows.demanding.first).toEqual(SHIPPED_DEFAULTS.demanding.first);
     expect(read.defaults.fallback).toEqual({ use: "threshold", threshold: 90, useSet: true, thresholdSet: true });
   });
@@ -68,7 +68,7 @@ describe("Model defaults", () => {
   });
 
   it("says a file a newer Kiln wrote needs a newer Kiln, and can't be restored over", () => {
-    write({ schemaVersion: 3, rows: {} });
+    write({ schemaVersion: 4, rows: {} });
     expect(readModelDefaults(path)).toEqual({ ok: false, reason: `Model defaults at ${path} was written by a newer Kiln; update Kiln.`, path, canRestore: false });
   });
 
@@ -90,7 +90,7 @@ describe("a schema 2 settings file (Kiln Model Modes, \"Settings files\")", () =
     const read = readModelDefaults(path);
     if (!read.ok) throw new Error(read.reason);
     expect(read.defaults).toMatchObject({ mode: "one_model", modeSet: true, oneModel: { agentId: "codex", family: "sol", effort: "low" }, fallback: { use: "everything", threshold: 95, useSet: true, thresholdSet: false } });
-    expect(read.defaults.rows.preflight_pr).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallback: SHIPPED_DEFAULTS.preflight_pr.fallback, firstSet: true, fallbackSet: false });
+    expect(read.defaults.rows.preflight_pr).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.preflight_pr.fallback], firstSet: true, fallbackSet: false });
     // The fallback setting is in force only while models are picked for each phase (AC-MODE-03).
     expect(fallbackInForce(read.defaults)).toBe("never");
     expect(fallbackInForce({ ...read.defaults, mode: "recommended" })).toBe("everything");
@@ -129,21 +129,21 @@ describe("a file saved before the upgrade keeps its meaning (AC-CARRY-01's table
 
   it("keeps a row's first choice and fallback", () => {
     const standard = { first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallback: { agentId: "codex", family: "astra", effort: "high" } };
-    expect(read({ schemaVersion: 1, rows: { standard } }).rows.standard).toEqual({ ...standard, firstSet: true, fallbackSet: true });
+    expect(read({ schemaVersion: 1, rows: { standard } }).rows.standard).toEqual({ first: standard.first, fallbacks: [standard.fallback], firstSet: true, fallbackSet: true });
   });
 
   it("starts the new row from both of a changed Audits row's sides, whichever side was changed (CARRY-001)", () => {
     const first = { agentId: "claude_code", family: "sonnet", effort: "high" };
     const one = read({ schemaVersion: 1, rows: { audits: { first } } });
-    expect(one.rows.preflight_pr).toEqual({ first, fallback: SHIPPED_DEFAULTS.audits.fallback, firstSet: true, fallbackSet: true });
+    expect(one.rows.preflight_pr).toEqual({ first, fallbacks: [SHIPPED_DEFAULTS.audits.fallback], firstSet: true, fallbackSet: true });
     const fallback = { agentId: "codex", family: "astra", effort: "high" };
     const other = read({ schemaVersion: 1, rows: { audits: { fallback } } });
-    expect(other.rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.audits.first, fallback, firstSet: true, fallbackSet: true });
+    expect(other.rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.audits.first, fallbacks: [fallback], firstSet: true, fallbackSet: true });
   });
 
   it("starts the new row at Kiln's choices when the Audits row was never changed, and never carries in a file this version wrote", () => {
-    expect(read({ schemaVersion: 1, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }).rows.preflight_pr).toEqual({ ...SHIPPED_DEFAULTS.preflight_pr, firstSet: false, fallbackSet: false });
-    expect(read({ schemaVersion: 2, rows: { audits: { first: { agentId: "claude_code", family: "sonnet", effort: "high" } } } }).rows.preflight_pr).toEqual({ ...SHIPPED_DEFAULTS.preflight_pr, firstSet: false, fallbackSet: false });
+    expect(read({ schemaVersion: 1, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }).rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.preflight_pr.first, fallbacks: [SHIPPED_DEFAULTS.preflight_pr.fallback], firstSet: false, fallbackSet: false });
+    expect(read({ schemaVersion: 2, rows: { audits: { first: { agentId: "claude_code", family: "sonnet", effort: "high" } } } }).rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.preflight_pr.first, fallbacks: [SHIPPED_DEFAULTS.preflight_pr.fallback], firstSet: false, fallbackSet: false });
   });
 });
 
@@ -174,7 +174,7 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     expect(inForce.source).toBe("prd");
     expect(inForce.read).toMatchObject({ ok: false, path: file, reason: expect.stringContaining(file) });
     expect(!inForce.read.ok && inForce.read.reason).toContain("This PRD's own settings");
-    own({ schemaVersion: 3 });
+    own({ schemaVersion: 4 });
     expect(settingsInForce(paths()).read).toMatchObject({ ok: false, canRestore: false, reason: expect.stringContaining("newer Kiln") });
   });
 

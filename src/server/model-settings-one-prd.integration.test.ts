@@ -52,8 +52,8 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
     // Saved for this PRD only: the copy starts from what Model defaults holds, with the change.
     const saved = await post({ save: { target: "this_prd", changes: { fallback: { use: "everything" } } } });
     expect(saved).toMatchObject({ status: 200, body: { source: "prd", prd: "Customer returns", fallback: { use: "everything", enabled: true, threshold: 95 }, rows: { standard: { first: { familyName: "Sonnet", set: true }, fallback: { set: false } } } } });
-    expect(json(own)).toEqual({ schemaVersion: 2, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
-    expect(json(defaults)).toEqual({ schemaVersion: 2, rows: { standard: { first: sonnet } } });
+    expect(json(own)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+    expect(json(defaults)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } } });
     // Its activities that haven't started take their choices and fallbacks from the copy, at once.
     expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "codex", ownSettings: true });
     // The copy is kept outside every repository.
@@ -70,7 +70,7 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
       expect(other.notStartedChoice("3")).toMatchObject({ model: "sonnet", effort: "high", from: "model_defaults" });
       expect(other.settingsInForce.source).toBe("defaults");
     } finally { await second.close(); other.close(); }
-    expect(json(own)).toEqual({ schemaVersion: 2, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+    expect(json(own)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
 
     // Kiln stopped and started again: the PRD still has its own settings.
     const again = await withPlan(h, h.reopen(), "customer-returns");
@@ -103,24 +103,30 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
     expect(await post({ save: { target: "every_prd", changes: { rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "low" } } } } } })).toMatchObject({ status: 422, body: { reason: expect.stringMatching(/^Model defaults: The Standard row's first choice and fallback would both be on Claude Code\./) } });
     expect(readFileSync(own, "utf8")).toBe(before);
 
-    // A second write that fails after Model defaults was written is a failed save naming the file not written; saving again finishes it.
+    // A commit survives a failed second replacement. Readers wait for repair and replay it.
     const conflicting = readFileSync(defaults, "utf8");
     writeFileSync(defaults, JSON.stringify({ schemaVersion: 2 }));
     const change = { save: { target: "every_prd", changes: { fallback: { use: "threshold", threshold: 80 } } } };
     chmodSync(h.stateDirectory, 0o500);
     try {
-      expect(await post(change)).toMatchObject({ status: 500, body: { ok: false, reason: expect.stringMatching(new RegExp(`^Model defaults were saved, but this PRD's own settings at ${own.replace(/[.]/g, "\\.")} were not: .* Save again to finish\\.$`)) } });
+      const pending = await post(change);
+      expect(pending).toMatchObject({ status: 500, body: { committed: true, transactionId: expect.any(String), reason: expect.stringContaining("Recovery is pending") } });
+      expect(await get()).toMatchObject({ status: 500, body: { transactionId: pending.body.transactionId } });
     } finally { chmodSync(h.stateDirectory, 0o700); }
-    expect(json(defaults)).toEqual({ schemaVersion: 2, fallback: { use: "threshold", threshold: 80 } });
-    expect(readFileSync(own, "utf8")).toBe(before);
-    expect((await post(change)).status).toBe(200);
+    expect((await get()).status).toBe(200);
+    expect(json(defaults)).toEqual({ schemaVersion: 3, fallback: { use: "threshold", threshold: 80 } });
     expect(json(own)).toMatchObject({ mode: "one_model", fallback: { use: "threshold", threshold: 80 } });
     writeFileSync(own, before); writeFileSync(defaults, conflicting);
 
     // Own settings that can't be read: the read and every save answer 409 with the file and whether Use my defaults here is allowed.
     writeFileSync(own, "{ broken");
     const unread = { source: "prd", path: own, canRestore: true, reason: expect.stringContaining("isn't valid JSON") };
-    expect(await get()).toMatchObject({ status: 409, body: unread });
+    const damaged = await get();
+    expect(damaged).toMatchObject({ status: 409, body: { ...unread, revision: expect.any(String) } });
+    writeFileSync(own, before);
+    expect(await post({ useDefaults: true, revision: damaged.body.revision })).toMatchObject({ status: 409, body: { reason: expect.stringMatching(/changed/i) } });
+    expect(readFileSync(own, "utf8")).toBe(before);
+    writeFileSync(own, "{ broken");
     expect(await post({ save: { target: "this_prd", changes: { restore: true } } })).toMatchObject({ status: 409, body: unread });
     expect(readFileSync(own, "utf8")).toBe("{ broken");
     // Use my defaults here removes them at once, and the PRD follows the defaults again.
@@ -152,7 +158,7 @@ describe("a choice in the Models block (AC-PRD-02)", () => {
 
       // One model for this PRD, with no Save: own settings created from Model defaults, carrying the one model the block showed.
       expect(await post({ choose: { mode: "one_model" } })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 80 } } });
-      expect(json(own)).toEqual({ schemaVersion: 2, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 80 } });
+      expect(json(own)).toEqual({ schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 80 } });
       expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "one_model", ownSettings: true });
       // Nothing changes for another PRD or the defaults.
       expect(readFileSync(defaults, "utf8")).toBe(defaultsBefore);

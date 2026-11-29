@@ -114,7 +114,7 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
 export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined }
 /** An agent's choices in an editor; none while its list can't be read, with the reason. */
 export interface EditorAgent { agentId: AgentId; agent: string; options: EditorOption[]; problem?: string | undefined }
-type AgentId = "claude_code" | "codex";
+type AgentId = import("../../../src/state/records.js").AgentId;
 
 const EFFORT_WORDS: Record<string, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max", ultra: "ultra" };
 
@@ -140,7 +140,7 @@ export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
  *   // [{ agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high"] }] }]
  */
 export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
-  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
+  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
 }
 
 /**
@@ -251,4 +251,10 @@ export function fallbackStory(fallback: FallbackView | undefined, noun: string, 
   if (!fallback.limit) return { heading: `This ${noun} started on the fallback`, body: `The fallback is set to be used for everything, so the ${noun} began on it without reading usage.${first}${finishes}` };
   const limit = fallback.limit.percent === undefined ? `${limitPhrase(fallback.limit)} when the ${noun} began` : `${limitPhrase(fallback.limit)} when the ${noun} began, at or above your ${fallback.threshold}% threshold`;
   return { heading: `This ${noun} started on the fallback`, body: `${limit}.${first}${finishes}` };
+}
+
+/** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */
+export function cursorCatalogKey(agents: Snapshot["agents"]): string {
+  const cursor = agents.find(agent => agent.agentId === "cursor");
+  return cursor ? JSON.stringify([cursor.installed, cursor.pending, cursor.modelListError, cursor.models?.map(model => model.value)]) : "";
 }

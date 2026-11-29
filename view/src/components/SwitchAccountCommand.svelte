@@ -4,8 +4,8 @@
   // account's email as text to type, since its address is the person's to fill in.
   import CopyButton from "./CopyButton.svelte";
 
-  let { agentId = "claude_code" }: { agentId?: "claude_code" | "codex" | undefined } = $props();
-  const COMMAND = $derived(agentId === "codex" ? "codex login" : "claude auth login");
+  let { agentId = "claude_code" }: { agentId?: "claude_code" | "codex" | "cursor" | undefined } = $props();
+  const COMMAND = $derived(agentId === "cursor" ? "agent login" : agentId === "codex" ? "codex login" : "claude auth login");
 </script>
 
 <div class="block">

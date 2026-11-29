@@ -80,6 +80,8 @@ The recorded plan keeps the field for each phase (AC-TIER-01). Like the Attended
 
 ## Resolving a Choice (AC-PICK-01, AC-PICK-03, AC-PICK-04, AC-DEFAULT-01, AC-DEFAULT-03, AC-DEFAULT-04, AC-OTHER-01, AC-KEEP-02)
 
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
+
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Resolving a Choice (step 4 reads the settings in force and the mode; step 5; every activity that isn't a phase or an audit, the merge and the plan push included, has its own row and entry; no fallback under one model).
 
 ```
@@ -235,6 +237,8 @@ Every installed agent's model list is read when Kiln starts and at each refresh,
 `kiln account` and the account in full status also report every other needed agent (§Command line).
 
 ## Interfaces
+
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 ### Model defaults file
 

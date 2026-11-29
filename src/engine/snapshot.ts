@@ -1,3 +1,4 @@
+import { editorKey } from "../models/cursor-choice.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
@@ -16,7 +17,7 @@ import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
 import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
+import { modelModeOf, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord } from "../state/records.js";
@@ -2183,7 +2184,7 @@ export interface AgentView {
   readinessErrors?: string[];
   neededBy: { activities: string[]; fallbackOnly: boolean };
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
-  models?: { value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
+  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
   modelListError?: string;
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above the fallback's threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
@@ -2196,10 +2197,10 @@ export interface AgentView {
  * reads as a row that hasn't started does: its fallback as the choice, with `fallback`, or
  * `noFallback` (AC-WHEN-03).
  */
-export interface AuditsChoiceView { choice?: ChoiceView; changedByYou: boolean; claudeCodeMissing?: true; problem?: string; change: { available: boolean; reason?: string }; useDefault?: true; fallback?: FallbackView; noFallback?: true }
+export interface AuditsChoiceView { choice?: ChoiceView; fallbacks?: ModelView["fallbacks"]; changedByYou: boolean; claudeCodeMissing?: true; problem?: string; change: { available: boolean; reason?: string }; useDefault?: true; fallback?: FallbackView; noFallback?: true }
 
 /** `settings.models.oneModel` (Kiln Model Modes, "Snapshot"). */
-export interface OneModelView { agentId: AgentId; agent: string; family: string; familyName: string; modelName?: string; effort?: string; problem?: string }
+export interface OneModelView { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; modelName?: string; effort?: string; problem?: string }
 
 function auditsChoice(engine: Engine): AuditsChoiceView {
   const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
@@ -2209,7 +2210,7 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
     ...(model.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}), ...optional("problem", model.problem),
     change: complete ? { available: false, reason: "The run is complete; no activity is left to change." } : { available: true },
     ...(!complete && model.from === "changed" ? { useDefault: true as const } : {}),
-    ...optional("fallback", model.fallback), ...(model.noFallback ? { noFallback: true as const } : {}),
+    ...optional("fallback", model.fallback), ...optional("fallbacks", model.fallbacks), ...(model.noFallback ? { noFallback: true as const } : {}),
   };
 }
 
@@ -2221,12 +2222,13 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
 function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"], "source" | "mode" | "oneModel" | "fallback"> {
   const inForce = engine.settingsInForce;
   const settings = inForce.read.ok ? inForce.read.defaults : shippedDefaults();
-  const one = oneModelOf(settings, engine.claudeCodeInstalled);
+  const cursorOnly = engine.cursorInstalled && !engine.codexInstalled && !engine.claudeCodeInstalled;
+  const one = oneModelOf(settings, engine.claudeCodeInstalled, cursorOnly);
   const resolved = resolveFamily(one, engine.modelContext.lists[one.agentId] ?? { pending: true });
-  const oneModel: OneModelView = { agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: one.family, familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
+  const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
   const { use, threshold } = settings.fallback;
-  return { source: inForce.source, mode: settings.mode, oneModel, fallback: { use, threshold, enabled: use !== "never", ...(warning ? { warning } : {}) } };
+  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, threshold, enabled: use !== "never", ...(warning ? { warning } : {}) } };
 }
 
 /**
@@ -2247,7 +2249,7 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
     const metadata = engine.readers[agentId].state;
     const view: AgentView = { agentId, agent: AGENT_NAMES[agentId], installed, pending: installed && metadata.pending, ...(need && inUse === agentId ? { inUse: true as const } : {}), neededBy: need ?? { activities: [], fallbackOnly: false } };
     if (installed) {
-      if (metadata.models) view.models = metadata.models.map(model => ({ value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(model.supportsAutoMode ? {} : { needsAutoMode: true as const }) }));
+      if (metadata.models) view.models = metadata.models.map(model => ({ ...(model.cursor ? { model: model.cursor.model, parameters: model.cursor.parameters, launchSpec: model.cursor.launchSpec } : {}), value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(agentId !== "claude_code" || model.supportsAutoMode ? {} : { needsAutoMode: true as const }) }));
       if (metadata.modelListError) view.modelListError = metadata.modelListError;
     }
     if (need) {
@@ -2256,7 +2258,7 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
       if (installed && metadata.account) {
         view.account = { ...metadata.account, ...(inUse === agentId ? { inUse: true as const } : {}), limits: metadata.account.limits.map(limit => threshold !== undefined && limit.percent !== undefined && limit.percent >= threshold ? { ...limit, overThreshold: true as const } : limit) };
       }
-      if (installed) view.billing = agentId === "claude_code" ? engine.billing.view : codexBillingView(metadata, engine.record.executionId!, engine.record.billing?.lastLaunch?.codex);
+      if (installed && agentId !== "cursor") view.billing = agentId === "claude_code" ? engine.billing.view : codexBillingView(metadata, engine.record.executionId!, engine.record.billing?.lastLaunch?.codex);
     }
     views.push(view);
   }

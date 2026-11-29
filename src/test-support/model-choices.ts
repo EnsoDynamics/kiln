@@ -8,7 +8,7 @@ import type { Engine } from "../engine/engine.js";
 import { modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelMode } from "../models/model-defaults.js";
 
 /** The Codex choice the Codex fixtures offer: the latest GPT Sol at high. */
-export const CODEX_CHOICE: ModelChoice = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" };
+export const CODEX_CHOICE = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" } satisfies ModelChoice;
 
 /**
  * Runs every activity of the engine's PRD that hasn't started on one choice, marked Changed by

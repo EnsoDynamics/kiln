@@ -1,4 +1,5 @@
-import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { controlModelChoice } from "../models/cursor-choice.js";
+import { AGENT_NAMES } from "../state/records.js";
 import { spoolResult, releaseResult } from "./spool.js";
 import { strictJson } from "../audit/storage.js";
 /** Versioned inspection and durable control API, behind the local server's unchanged authentication middleware. */
@@ -138,9 +139,11 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         if (command.action === "model" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
           const target: import("../engine/engine.js").ModelTarget = typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight_pr === true ? "preflight_pr" : "audits";
-          const choice = inputs.use_default === true ? "default" as const : typeof inputs.agent_id === "string" && typeof inputs.model === "string" ? { agentId: inputs.agent_id as AgentId, model: inputs.model, ...(typeof inputs.effort === "string" ? { effort: inputs.effort } : {}) } : undefined;
+          const choice = inputs.use_default === true ? "default" as const : controlModelChoice(inputs);
           if (choice) {
             const engine = current();
+            const lookup = await engine.loadCursorChoices([choice]);
+            if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
             const checked = engine.checkModelChange(target, choice);
             if (!checked.ok) {
               // The Preflight and pull request choice is refused once the run is complete, as a phase that can't change now is.

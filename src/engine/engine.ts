@@ -1,3 +1,4 @@
+import { controlModelChoice, cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { preparationPermissions } from "./preparation-permissions.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
 import type { ReopenCheck } from "./reopen-check.js";
@@ -212,6 +213,7 @@ export interface EngineTools {
   gh: string;
   claude: string;
   codex?: string;
+  cursor?: string;
 }
 
 /** What the terminal prints while Kiln works (AC-START-09): one line per event. */
@@ -268,7 +270,7 @@ export type CommandResult =
 export type WaiveAnswer = { ok: boolean; outcome?: MarkCompleteOutcome | string; reason?: string; code?: string; status?: number; waiver_id?: string; changes?: ItemChange[] };
 /** A launch's decision, saved on the session before its process starts (Kiln Phase Model Tiers, "The launch decision"). */
 interface LaunchDecision {
-  choice: ModelChoice & { modelName: string };
+  choice: DecisionChoice;
   launch: NonNullable<SessionRecord["launch"]>;
   /** Both agents' usage was read for this launch, so the launch checks don't read the decided agent again. */
   read: boolean;
@@ -610,9 +612,18 @@ export class Engine {
     this.settingsPath = prdSettingsPath(options.stateDirectory);
     this.claudeCodeInstalled = executableAvailable(options.tools.claude, options.env);
     this.codexInstalled = !!options.tools.codex && executableAvailable(options.tools.codex, options.env);
+    this.cursorInstalled = !!options.tools.cursor && executableAvailable(options.tools.cursor, options.env);
     // One reader per agent (Kiln Phase Model Tiers, "Agents"): each holds its own readiness, model list, account and usage.
     const claudeReader = new AgentInfo({ agentId: "claude_code", ...(options.claude ? { claude: options.claude } : {}), executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
-    this.readers = { claude_code: claudeReader, codex: new AgentInfo({ agentId: "codex", claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env }) };
+    const savedCursorChoices = () => {
+      const current = settingsInForce(this.settingsPaths).read;
+      const saved = this.record.settings.modelChoices;
+      const values = [saved.kept, saved.audits, saved.preflightPr, ...Object.values(saved.phases)];
+      const defaults = current.ok ? [current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks])] : [];
+      return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
+    };
+    const siblingReader = (agentId: "codex" | "cursor") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
+    this.readers = { claude_code: claudeReader, codex: siblingReader("codex"), cursor: siblingReader("cursor") };
     this.offClaude = (() => { const offs = AGENT_IDS.map(id => this.readers[id].onChange(() => this.modelsChanged())); return () => offs.forEach(off => off()); })();
     this.record.executionId ??= randomUUID();
     this.record.billing ??= newBillingState(this.record.executionId);
@@ -926,7 +937,7 @@ export class Engine {
       case "message": return this.acceptLiveMessage(inputs.target, inputs.text, receipt);
       case "message-review": return this.reviewMessages(inputs.target, inputs.receipt_ids);
       case "take-over": return this.acceptTakeover(inputs.target, receipt);
-      case "model": answer = await this.changeModel(typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight_pr === true ? "preflight_pr" : "audits", inputs.use_default === true ? "default" : { agentId: inputs.agent_id as AgentId, model: inputs.model as string, ...(typeof inputs.effort === "string" ? { effort: inputs.effort } : {}) });
+      case "model": answer = await this.changeModel(typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight_pr === true ? "preflight_pr" : "audits", inputs.use_default === true ? "default" : controlModelChoice(inputs)!);
         break;
       case "request-pause": answer = this.pause(); break;
       case "cancel-pause": answer = this.cancelPause(); break;
@@ -1594,7 +1605,8 @@ export class Engine {
   readonly readers: Record<AgentId, AgentInfo>;
   /** Whether Codex is installed, read when Kiln starts and at each refresh. */
   codexInstalled: boolean;
-  installedAgents(): AgentId[] { return AGENT_IDS.filter(id => id === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled); }
+  cursorInstalled: boolean;
+  installedAgents(): AgentId[] { return AGENT_IDS.filter(id => this.installed(id)); }
   readonly billing: BillingAuthority;
   private billingLaunch: BillingSummary | undefined;
   get billingCwd(): string { return this.isUnderway ? this.sessionFolder : this.paths.mainCheckoutPath; }
@@ -1626,7 +1638,7 @@ export class Engine {
     for (const id of AGENT_IDS) {
       const metadata = this.readers?.[id]?.state;
       if (!metadata) continue;
-      lists[id] = !this.installed(id) ? { error: `${AGENT_NAMES[id]} isn't installed.` } : { models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
+      lists[id] = !this.installed(id) ? { installed: false, error: id === "cursor" ? installRemedy(id) : `${AGENT_NAMES[id]} isn't installed.` } : { installed: true, models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
     }
     return {
       record: this.record, plan: this.shownPlan, defaultsPath: this.defaultsPath, settingsPath: this.settingsPath, claudeCodeInstalled: this.claudeCodeInstalled,
@@ -1771,7 +1783,8 @@ export class Engine {
    * every later session runs on what it started on, Claude Code's concrete model ID from that
    * session's init included, so no newer version runs in its place; otherwise its current choice.
    */
-  launchChoice(key: string): ModelChoice & { modelName: string } {
+  launchChoice(key: string): DecisionChoice {
+    if (this.agentOf(key) === "cursor") throw new Error("Running Cursor requires the Cursor execution adapter.");
     const started = this.startedSessionOf(key);
     if (started) {
       const agentId = started.agentId ?? "claude_code";
@@ -2011,6 +2024,15 @@ export class Engine {
     return needs;
   }
   /** Each installed agent with its readiness, for the Model defaults page beside its model list ("Agents"). */
+  async loadCursorChoices(values: unknown[]): Promise<string | undefined> {
+    const groups = new Set(values.flatMap(raw => {
+      const choice = cursorChoice(raw);
+      return choice && !this.readers.cursor.state.models?.some(item => item.cursor && cursorKey(item.cursor) === cursorKey(choice)) ? [choice.model] : [];
+    }));
+    try { for (const id of groups) await this.readers.cursor.cursorPresets(id); }
+    catch (error) { return (error as Error).message; }
+    return undefined;
+  }
   modelDefaultsAgents(): { agentId: AgentId; installed: boolean; readinessKnown: boolean; readinessErrors?: string[] }[] {
     // Claude Code's readiness is read only while the run needs it; Codex's one metadata read always carries it.
     return this.installedAgents().map(agentId => { const blockers = this.readers[agentId].state.blockers; return { agentId, installed: true, readinessKnown: agentId === "codex" || this.isNeeded(agentId), ...(blockers.length ? { readinessErrors: blockers } : {}) }; });
@@ -2033,6 +2055,7 @@ export class Engine {
   async refreshAgents(): Promise<void> {
     this.claudeCodeInstalled = executableAvailable(this.options.tools.claude, this.options.env);
     this.codexInstalled = !!this.options.tools.codex && executableAvailable(this.options.tools.codex, this.options.env);
+    this.cursorInstalled = !!this.options.tools.cursor && executableAvailable(this.options.tools.cursor, this.options.env);
     this.startReaders();
     await Promise.all(this.installedAgents().map(id => this.isNeeded(id) ? this.readers[id].refresh() : this.readers[id].refreshModels()));
   }
@@ -2055,7 +2078,7 @@ export class Engine {
   /** Whether the run needs the agent now: an unfinished activity or, with the threshold setting in force, a fallback names it. */
   isNeeded(agentId: AgentId): boolean { return this.neededBy()[agentId] !== undefined; }
   /** Whether the agent is installed, read when Kiln starts and at each refresh. */
-  installed(agentId: AgentId): boolean { return agentId === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled; }
+  installed(agentId: AgentId): boolean { if (agentId === "cursor") return this.cursorInstalled; return agentId === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled; }
 
   /**
    * Every activity not yet finished that Kiln will run, with the plan row Start's reason names it
@@ -2111,6 +2134,7 @@ export class Engine {
    * read, not installed, a readiness problem, or a missing Claude Code billing approval.
    */
   agentProblem(agentId: AgentId, ignorePending = false): string | undefined {
+    if (agentId === "cursor" && this.cursorInstalled) return this.readers.cursor.state.modelListError ?? "This version of Kiln can save Cursor choices. Running Cursor requires the Cursor execution adapter.";
     if (!this.installed(agentId)) return installRemedy(agentId);
     const metadata = this.readers[agentId].state;
     if (metadata.pending && !ignorePending && !metadata.models) return `Reading ${AGENT_NAMES[agentId]} models and readiness…`;
@@ -3541,7 +3565,7 @@ export class Engine {
       // A checkpoint that wasn't saved recorded nothing to finish, so the receipt must not claim one.
       try { this.commands.checkpoint(receipt); } catch (error) { delete receipt.reset; throw error; }
       writePrdRecord(this.options.stateDirectory, freshResetRecord(this.record, executionId));
-      discardResetState(this.options.stateDirectory);
+      discardResetState(this.options.stateDirectory, this.defaultsPath);
     } catch (error) {
       finish();
       throw new ControlFailure("reset_incomplete", resetFailureReason(error));

@@ -24,7 +24,7 @@ function accepted(modelChoices: ModelChoices) {
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   const acceptance = newAcceptance(record, stateDirectory, proposal, "c".repeat(64), { id: "r1", command_id: "cmd-1" } as Receipt, "2026-11-01T10:00:00.000Z");
   // An acceptance written from now on says its settings hold the Preflight and pull request entry (Kiln Model Modes, "Data Models").
-  expect(acceptance.formatVersion).toBe(2);
+  expect(acceptance.formatVersion).toBe(3);
   return acceptance.settings.modelChoices;
 }
 
@@ -37,6 +37,11 @@ describe("continuing a finished PRD", () => {
   it("keeps any other kept choice, marked Changed by you on each added phase, and every entry as it is", () => {
     expect(accepted({ phases: {}, audits: { agentId: "claude_code", model: "sonnet", effort: "low" }, kept: { agentId: "claude_code", model: "opus", effort: "high" } }))
       .toEqual({ phases: {}, audits: { agentId: "claude_code", model: "sonnet", effort: "low" }, kept: { agentId: "claude_code", model: "opus", effort: "high" } });
+  });
+
+  it("retains every parameter of an explicit Cursor choice across continuation", () => {
+    const choice = { agentId: "cursor" as const, model: "claude-opus-4-8", parameters: { context: "1m", fast: false } };
+    expect(accepted({ phases: { "2": choice }, kept: choice })).toEqual({ phases: { "2": choice }, kept: choice });
   });
 
   it("carries the Preflight and pull request entry forward with the others (Kiln Model Modes, \"Data Models\")", () => {

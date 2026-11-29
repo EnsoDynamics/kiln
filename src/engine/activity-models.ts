@@ -2,8 +2,9 @@
 // see them (Kiln Phase Model Tiers, technical design "Resolving a Choice" and "When an Activity
 // Starts"). Every row and every launch asks here, so they can't disagree.
 
+import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
-import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { ROW_NAMES, settingsInForce, type DefaultsRow, type ModelDefaults } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
 import { isAfterDeliveryKey, isAuditKey, isPhaseKey } from "../state/activity-keys.js";
@@ -21,6 +22,7 @@ export interface AgentNeed { activities: string[]; fallbackOnly: boolean }
 
 /** What a person does about an agent that isn't installed: today's Codex message, and Claude Code's. */
 export function installRemedy(agentId: AgentId): string {
+  if (agentId === "cursor") return "Install the Cursor CLI on PATH, sign in with agent login and refresh models.";
   return agentId === "codex" ? `Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login.` : `Claude Code is not on PATH. Install ${requirement("claudeCode")} and sign in.`;
 }
 
@@ -33,12 +35,13 @@ export function listWords(words: string[]): string {
 export interface TierView { value: Tier | "not_rated"; reason?: string }
 
 /** A model choice as a row shows it (technical design, "Snapshot"). */
-export interface ChoiceView { agentId: AgentId; agent: string; model: string; modelName: string; effort?: string }
+export interface ChoiceView { parameters?: CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; model: string; modelName: string; effort?: string }
 
 /** A row's `model` (AC-PICK-02). */
 export interface ModelView {
   state: "will_run_on" | "running_on" | "ran_on" | "none_recorded";
   choice?: ChoiceView;
+  fallbacks?: { slot: number; choice: ChoiceView }[];
   from?: ChoiceSource;
   claudeCodeMissing?: true;
   /** A choice that can't be used, known before launch (AC-PICK-06). */
@@ -68,8 +71,8 @@ export interface FallbackView { used: boolean; forEverything?: true; limit?: Lim
 type SavedFallback = NonNullable<NonNullable<SessionRecord["launch"]>["fallback"]>;
 
 /** A recorded agent, model and effort as a row names it. */
-export function choiceView(choice: { agentId: AgentId; model: string; modelName: string; effort?: string | undefined }): ChoiceView {
-  return { agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], model: choice.model, modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
+export function choiceView(choice: { parameters?: CursorParameters; launchSpec?: string; agentId: AgentId; model: string; modelName: string; effort?: string | undefined }): ChoiceView {
+  return { ...(choice.parameters ? { parameters: choice.parameters } : {}), ...(choice.launchSpec ? { launchSpec: choice.launchSpec } : {}), agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], model: choice.model, modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
 }
 
 /** A saved decision as the row, card and phase detail show it. */
@@ -290,7 +293,7 @@ export function sessionChoice(session: SessionRecord): ChoiceView {
 
 function resolvedView(choice: ResolvedChoice): ChoiceView | undefined {
   if (!choice.modelName) return undefined;
-  return { agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], model: choice.model ?? "", modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
+  return choiceView({ ...choice, model: choice.model ?? "" });
 }
 
 export interface RowState {
@@ -322,7 +325,13 @@ export function modelView(context: ModelContext, key: string, state: RowState): 
   if (state.liveSession) return { state: "will_run_on", choice: sessionChoice(state.liveSession), ...launchMarks(state.liveSession.launch, true), ...rowFallback(state.liveSession, state.current, false) };
   const choice = notStartedChoice(context, key);
   const view = resolvedView(choice);
+  const current = settingsNow(context);
+  const fallbacks = "defaults" in current ? configuredFallbacks({ defaults: current.defaults, row: rowOfActivity(context.plan, key), lists: context.lists }, choice.everything?.first ?? choice).flatMap(item => {
+    const resolved = resolvedView(item);
+    return resolved ? [{ slot: item.slot, choice: resolved }] : [];
+  }) : [];
   return {
+    fallbacks,
     state: "will_run_on", ...(view ? { choice: view } : {}), from: choice.from,
     ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
     ...(choice.problem ? { problem: choice.problem } : {}),

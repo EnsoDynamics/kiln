@@ -13,6 +13,7 @@ import { EFFORT_LEVELS, type Effort } from "../state/records.js";
 /** One model as Kiln keeps it from the list. */
 export interface ModelEntry {
   value: string;
+  cursor?: import("../models/cursor-choice.js").CursorChoice;
   resolvedModel: string;
   /** Kiln's name, made from the model ID: "Opus 5.5". */
   displayName: string;

@@ -52,7 +52,7 @@ it("offers Never, the threshold setting and For everything under the tier table,
   expect(existsSync(modelDefaultsPath(h.env))).toBe(false);
   await page.evaluate(`${save}.click()`);
   await waitFor(() => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")).fallback?.threshold === 90; } catch { return false; } });
-  expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8"))).toEqual({ schemaVersion: 2, fallback: { use: "threshold", threshold: 90 } });
+  expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8"))).toEqual({ schemaVersion: 3, fallback: { use: "threshold", threshold: 90 } });
   await page.waitFor(`${save}.disabled`);
   expect(await selected()).toBe("threshold");
   expect(await page.evaluate<string>(`${threshold}.value`)).toBe("90");

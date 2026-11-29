@@ -5,10 +5,11 @@
 // installed (DEF-003); and last, while the fallback is used for everything, its fallback in place
 // of that choice (Kiln Model Modes, "Resolving a Choice").
 
+import { cursorKey, namedCursorModel, type CursorChoice } from "./cursor-choice.js";
 import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import type { Tier } from "../plan/phase-document.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
-import { fallbackInForce, oneModelOf, type DefaultsRow, type FamilyChoice, type ModelChoice, type ModelDefaults } from "./model-defaults.js";
+import { fallbackInForce, modelModeOf, oneModelOf, type DefaultsRow, type FamilyChoice, type ModelChoice, type ModelDefaults } from "./model-defaults.js";
 
 /** A choice with what the row shows: the model's name as the agent reports it, and why it can't be used. */
 export interface ResolvedChoice {
@@ -17,6 +18,8 @@ export interface ResolvedChoice {
   model?: string;
   /** "Opus 5.5", or the family's name ("Opus", "GPT Sol") while it can't be resolved. */
   modelName: string;
+  parameters?: CursorChoice["parameters"];
+  launchSpec?: string;
   effort?: string;
   /** Why this choice can't be used, known before launch (AC-PICK-06). */
   problem?: string;
@@ -42,10 +45,16 @@ export interface ActivityChoice extends ResolvedChoice {
 }
 
 /** What the agent's model list reads now. `pending` while the first read hasn't finished. */
-export interface ModelList { models?: ModelEntry[] | undefined; error?: string | undefined; pending?: boolean }
+export interface ModelList { installed?: boolean; models?: ModelEntry[] | undefined; error?: string | undefined; pending?: boolean }
+
+export function cursorOnlyInstallation(lists: Partial<Record<AgentId, ModelList>>): boolean {
+  const installed = (id: AgentId) => lists[id] !== undefined && lists[id]!.installed !== false;
+  return installed("cursor") && !installed("claude_code") && !installed("codex");
+}
 
 /** A family's name as a person reads it: Claude Code's alias capitalised, Codex's after "GPT". */
-export function familyName(choice: Pick<FamilyChoice, "agentId" | "family">): string {
+export function familyName(choice: FamilyChoice): string {
+  if (choice.agentId === "cursor") return choice.model ? cursorKey(choice) : "Choose a named Cursor model";
   const word = choice.family.charAt(0).toUpperCase() + choice.family.slice(1);
   return choice.agentId === "codex" ? `GPT ${word}` : word;
 }
@@ -73,8 +82,13 @@ function compareVersions(a: number[], b: number[]): number {
  *
  *   newestOfFamily({ agentId: "codex", family: "sol" }, codexModels)  // the gpt-6.2-sol entry
  */
-export function newestOfFamily(choice: Pick<FamilyChoice, "agentId" | "family">, models: ModelEntry[]): { entry?: ModelEntry; problem?: string } {
+export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { entry?: ModelEntry; problem?: string } {
   const name = familyName(choice);
+  if (choice.agentId === "cursor") {
+    if (!choice.model) return { problem: "Choose a named Cursor model to finish setup." };
+    const entry = namedCursorModel(choice.model) ? models.find(one => one.cursor && cursorKey(one.cursor) === name) : undefined;
+    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. Refresh models or choose a replacement.` };
+  }
   if (choice.agentId === "claude_code") {
     const entry = models.find(one => one.value === choice.family);
     return entry ? { entry } : { problem: `Claude Code doesn't offer ${name} on this account.` };
@@ -103,6 +117,7 @@ function listProblem(agentId: AgentId, list: ModelList): string {
 
 /** A Model defaults side against its agent's model list now. */
 export function resolveFamily(choice: FamilyChoice, list: ModelList): ResolvedChoice {
+  if (choice.agentId === "cursor") return resolveModel(choice, list);
   const name = familyName(choice);
   const base = { agentId: choice.agentId, ...(choice.effort ? { effort: choice.effort } : {}) };
   if (!list.models) return { ...base, modelName: name, problem: listProblem(choice.agentId, list) };
@@ -116,6 +131,10 @@ export function resolveFamily(choice: FamilyChoice, list: ModelList): ResolvedCh
 
 /** A saved choice for one activity (a change, or a kept choice) against its agent's model list now. */
 export function resolveModel(choice: ModelChoice, list: ModelList): ResolvedChoice {
+  if (choice.agentId === "cursor") {
+    const found = list.models ? newestOfFamily(choice, list.models) : { problem: listProblem("cursor", list) };
+    return { ...choice, modelName: found.entry?.displayName ?? cursorKey(choice), ...(found.problem ? { problem: found.problem } : {}) };
+  }
   const base = { agentId: choice.agentId, model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) };
   if (!list.models) return { ...base, modelName: choice.model, problem: listProblem(choice.agentId, list) };
   const entry = list.models.find(one => one.value === choice.model);
@@ -150,6 +169,7 @@ export interface ResolveInputs {
  *   // { agentId: "codex", modelName: "GPT-6.2-Astra", from: "model_defaults", row: "demanding", everything: { first: { agentId: "claude_code", modelName: "Fable 5.2", … } } }
  */
 export function resolveNotStarted(inputs: ResolveInputs): ActivityChoice {
+  if (inputs.defaults.mode !== modelModeOf(inputs.defaults, cursorOnlyInstallation(inputs.lists))) inputs = { ...inputs, defaults: { ...inputs.defaults, mode: "one_model" } };
   const own = inputs.source === "prd" ? { ownSettings: true as const } : {};
   const choice: ActivityChoice = { ...ownChoice(inputs), ...own };
   if (fallbackInForce(inputs.defaults) !== "everything") return choice;
@@ -160,7 +180,7 @@ export function resolveNotStarted(inputs: ResolveInputs): ActivityChoice {
 
 /** A choice without where it came from. */
 function resolvedOnly(choice: ResolvedChoice): ResolvedChoice {
-  return { agentId: choice.agentId, ...(choice.model === undefined ? {} : { model: choice.model }), modelName: choice.modelName, ...(choice.effort === undefined ? {} : { effort: choice.effort }), ...(choice.problem === undefined ? {} : { problem: choice.problem }) };
+  return { ...(choice.parameters ? { parameters: choice.parameters } : {}), ...(choice.launchSpec ? { launchSpec: choice.launchSpec } : {}), agentId: choice.agentId, ...(choice.model === undefined ? {} : { model: choice.model }), modelName: choice.modelName, ...(choice.effort === undefined ? {} : { effort: choice.effort }), ...(choice.problem === undefined ? {} : { problem: choice.problem }) };
 }
 
 /** Steps 2 to 4. */
@@ -169,12 +189,13 @@ function ownChoice(inputs: ResolveInputs): ActivityChoice {
   if (inputs.entry && inputs.entry !== "default") return { ...resolveModel(inputs.entry, list(inputs.entry.agentId)), from: "changed" };
   if (inputs.entry === undefined && inputs.kept) return { ...resolveModel(inputs.kept, list(inputs.kept.agentId)), from: "changed" };
   if (inputs.defaults.mode === "one_model") {
-    const one = oneModelOf(inputs.defaults, inputs.claudeCodeInstalled);
+    const one = oneModelOf(inputs.defaults, inputs.claudeCodeInstalled, cursorOnlyInstallation(inputs.lists));
     return { ...resolveFamily(one, list(one.agentId)), from: "one_model" };
   }
   const row = inputs.defaults.rows[inputs.row];
-  if (row.first.agentId === "claude_code" && !inputs.claudeCodeInstalled) {
-    return { ...resolveFamily(row.fallback, list(row.fallback.agentId)), from: "model_defaults", row: inputs.row, claudeCodeMissing: true };
+  const substitute = row.fallbacks.find(choice => choice.agentId === "codex");
+  if (row.first.agentId === "claude_code" && !inputs.claudeCodeInstalled && substitute) {
+    return { ...resolveFamily(substitute, list(substitute.agentId)), from: "model_defaults", row: inputs.row, claudeCodeMissing: true };
   }
   return { ...resolveFamily(row.first, list(row.first.agentId)), from: "model_defaults", row: inputs.row };
 }
@@ -187,7 +208,14 @@ function ownChoice(inputs: ResolveInputs): ActivityChoice {
  */
 export function fallbackFor(inputs: Pick<ResolveInputs, "defaults" | "row" | "lists">, choice: Pick<ActivityChoice, "agentId" | "everything">): ResolvedChoice | undefined {
   if (inputs.defaults.mode === "one_model" || choice.everything) return undefined;
-  const fallback = inputs.defaults.rows[inputs.row].fallback;
-  if (fallback.agentId === choice.agentId) return undefined;
-  return resolveFamily(fallback, inputs.lists[fallback.agentId] ?? { pending: true });
+  return configuredFallbacks(inputs, choice)[0];
+}
+
+
+/** Original configured positions stay attached when an upcoming activity changes its first CLI. */
+export function configuredFallbacks(inputs: Pick<ResolveInputs, "defaults" | "row" | "lists">, choice: Pick<ActivityChoice, "agentId">): (ResolvedChoice & { slot: number })[] {
+  if (modelModeOf(inputs.defaults, cursorOnlyInstallation(inputs.lists)) === "one_model") return [];
+  return inputs.defaults.rows[inputs.row].fallbacks.flatMap((item, index) => item.agentId === choice.agentId ? [] : [{
+    ...resolveFamily(item, inputs.lists[item.agentId] ?? { pending: true }), slot: index + 1,
+  }]);
 }

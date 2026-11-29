@@ -81,6 +81,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     // The run's effort changed after the build: the merge session takes the run's model and effort as they are now (AC-MERGE-05).
     // It runs on the Preflight and pull request choice (Kiln Model Modes AC-ROW-01), changed here the way the page changes it.
     const choice = h!.engine.launchChoice(MERGE_KEY);
+    if (choice.agentId !== "claude_code") throw new Error("Expected the installed Claude Code choice.");
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
     h!.engine.record.settings.modelChoices.preflightPr = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
 

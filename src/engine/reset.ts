@@ -4,7 +4,9 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { MODEL_DEFAULTS_FILE } from "../models/model-defaults.js";
+import { withSettingsLock } from "../models/settings-transaction.js";
 import { newBillingState } from "../billing/authority.js";
 import { readReceipts, type Receipt, type ResetForgets } from "../control/commands.js";
 import { writeDurableMetadata } from "../control/durable-file.js";
@@ -60,7 +62,11 @@ export function freshResetRecord(old: PrdRecord, executionId: string): PrdRecord
  * step 3 wrote, the receipt files of this and every earlier reset, their command-index entries and
  * the sequence cursor (technical design "How reset discards").
  */
-export function discardResetState(stateDirectory: string): void {
+export function discardResetState(stateDirectory: string, defaultsPath = join(dirname(dirname(stateDirectory)), MODEL_DEFAULTS_FILE)): void {
+  withSettingsLock(defaultsPath, () => discardStateFiles(stateDirectory));
+}
+
+function discardStateFiles(stateDirectory: string): void {
   const resets = readReceipts(stateDirectory).filter(receipt => receipt.instruction.action === "reset");
   const keptReceipts = new Set(resets.map(receipt => join("controls", hash(receipt.execution_id), `${hash(receipt.command_id)}.json`)));
   const keptIndex = new Set(resets.map(receipt => join("control-index", `${hash(receipt.command_id)}.json`)));
@@ -83,10 +89,10 @@ export function discardResetState(stateDirectory: string): void {
 }
 
 /** Steps 3 and 4, whichever remain for a reset whose new execution is `executionId`. */
-export function finishResetSteps(stateDirectory: string, executionId: string): void {
+export function finishResetSteps(stateDirectory: string, executionId: string, defaultsPath: string): void {
   const record = readPrdRecord(stateDirectory);
   if (record && record.executionId !== executionId) writePrdRecord(stateDirectory, freshResetRecord(record, executionId));
-  discardResetState(stateDirectory);
+  discardResetState(stateDirectory, defaultsPath);
 }
 
 /**
@@ -94,14 +100,14 @@ export function finishResetSteps(stateDirectory: string, executionId: string): v
  * that never settled is finished and settled `completed`, or, when it recorded nothing to discard,
  * settled `failed`, `not_applied`. Returns whether a reset was finished, so the run starts as a first run.
  */
-export function recoverReset(stateDirectory: string): boolean {
+export function recoverReset(stateDirectory: string, defaultsPath = join(dirname(dirname(stateDirectory)), MODEL_DEFAULTS_FILE)): boolean {
   if (!existsSync(join(stateDirectory, "controls"))) return false;
   let finished = false;
   for (const receipt of readReceipts(stateDirectory).filter(one => one.instruction.action === "reset" && one.stage !== "settled" || one.instruction.action === "reset" && one.state === "indeterminate")) {
     const settled: Receipt = { ...receipt, stage: "settled", updated_at: new Date().toISOString() };
     if (!receipt.reset) Object.assign(settled, { state: "failed", outcome: "not_applied", reason: "The reset stopped before it discarded anything. Nothing was reset." });
     else {
-      finishResetSteps(stateDirectory, receipt.reset.new_execution_id);
+      finishResetSteps(stateDirectory, receipt.reset.new_execution_id, defaultsPath);
       Object.assign(settled, { state: "completed", outcome: "reset", reason: null });
       finished = true;
     }

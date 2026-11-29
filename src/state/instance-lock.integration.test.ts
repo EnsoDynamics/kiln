@@ -59,7 +59,7 @@ describe("takeInstanceLock", () => {
     const port = first.taken ? first.port : 0;
     expect(port).toBeGreaterThanOrEqual(4700);
     expect(port).toBeLessThanOrEqual(4799);
-    expect(JSON.parse(readFileSync(join(prd("customer-returns"), "instance.lock"), "utf8"))).toEqual({ pid: process.pid, processStartTime: await processStartTime(process.pid), port });
+    expect(JSON.parse(readFileSync(join(prd("customer-returns"), "instance.lock"), "utf8"))).toEqual({ modelSettingsSchema: 3, pid: process.pid, processStartTime: await processStartTime(process.pid), port });
 
     // This process is the live holder, so a second take is refused with its address.
     expect(await takeInstanceLock(root, prd("customer-returns"))).toEqual({ taken: false, reason: "already_running", port });

@@ -73,7 +73,7 @@ it("offers the two choices, and a choice applies to this PRD alone at once, givi
   // Mockup 6: One model for this PRD, with no Save. The PRD has its own settings at once, carrying the one model shown.
   await choose(page, "one_model");
   await page.waitFor(`document.querySelector("[data-own-settings]") !== null && ${editor} !== null`);
-  expect(json(own)).toEqual({ schemaVersion: 2, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 90 } });
+  expect(json(own)).toEqual({ schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 90 } });
   expect(readFileSync(defaults, "utf8")).toBe(defaultsBefore);
   const picked = await block(page);
   expect(picked).toContain("At a usage limit this PRD waits and picks up again.");
@@ -84,7 +84,7 @@ it("offers the two choices, and a choice applies to this PRD alone at once, givi
   await page.waitFor(`document.querySelector('[data-phase="1"]').innerText.includes("Opus")`);
   expect(await rowText(page, "1")).toMatch(/Claude Code · Opus \d+(\.\d+)* · high/);
   // The editor rendering and filling itself in wrote nothing.
-  expect(json(own)).toEqual({ schemaVersion: 2, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 90 } });
+  expect(json(own)).toEqual({ schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 90 } });
 
   // Picking the effort applies at once, and reaches the plan.
   await pick(page, 1, "low");

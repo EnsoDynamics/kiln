@@ -520,7 +520,7 @@
 {/snippet}
 
 <style>
-  .phase-model { flex-basis: 100%; padding-left: 40px; }
+  .phase-model { flex-basis: 100%; min-width: 0; padding-left: 40px; }
   .models .value { font-size: 14.5px; color: var(--text); }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }

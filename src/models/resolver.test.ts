@@ -140,7 +140,7 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
 
   it("makes each row's fallback its choice, keeps what it would have run on as its first choice, and leaves it no fallback", () => {
     const choice = resolveNotStarted(base);
-    expect(choice).toEqual({ agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "model_defaults", row: "demanding", everything: { first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } } });
+    expect(choice).toEqual({ slot: 1, agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "model_defaults", row: "demanding", everything: { first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } } });
     expect(fallbackFor({ defaults: everything, row: "demanding", lists }, choice)).toBeUndefined();
     // Each tier keeps the fallback that fits it: the stronger one for a demanding phase, the lighter for the rest.
     expect(resolveNotStarted({ ...base, row: "standard" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high", row: "standard" });
@@ -152,7 +152,7 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
     const entry = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
     for (const inputs of [{ entry }, { kept: entry }]) {
       const choice = resolveNotStarted({ ...base, ...inputs });
-      expect(choice).toEqual({ agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "changed", row: "demanding", everything: { first: { agentId: "claude_code", model: "sonnet", modelName: "Sonnet 5.5", effort: "low" } } });
+      expect(choice).toEqual({ slot: 1, agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "changed", row: "demanding", everything: { first: { agentId: "claude_code", model: "sonnet", modelName: "Sonnet 5.5", effort: "low" } } });
     }
   });
 
@@ -174,7 +174,7 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
   });
 
   it("follows a row whose sides the person swapped, and says the settings in force are the PRD's own", () => {
-    const swapped: ModelDefaults = { ...everything, rows: { ...everything.rows, demanding: { first: { agentId: "codex", family: "astra", effort: "high" }, fallback: { agentId: "claude_code", family: "fable", effort: "high" }, firstSet: true, fallbackSet: true } } };
+    const swapped: ModelDefaults = { ...everything, rows: { ...everything.rows, demanding: { first: { agentId: "codex", family: "astra", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "fable", effort: "high" }], firstSet: true, fallbackSet: true } } };
     expect(resolveNotStarted({ ...base, defaults: swapped, source: "prd" })).toMatchObject({ agentId: "claude_code", model: "fable", from: "model_defaults", ownSettings: true, everything: { first: { agentId: "codex", model: "gpt-6-astra" } } });
     expect(resolveNotStarted({ ...base, defaults: shippedDefaults(), source: "prd" })).toMatchObject({ agentId: "claude_code", model: "fable", ownSettings: true });
     expect(resolveNotStarted({ ...base, defaults: shippedDefaults() }).ownSettings).toBeUndefined();

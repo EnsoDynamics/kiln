@@ -82,24 +82,24 @@ export const refreshMetadata = (config: PageConfig) => send(config, "POST", "/ap
 export const changeModel = (config: PageConfig, target: { phase: string } | "audits" | "preflight_pr", choice: { agentId: string; model: string; effort?: string } | "default") => send(config, "POST", "/api/model", { target, choice });
 type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;
 /** The settings in force for this PRD, or why they can't be read: which file, and whether its one write is allowed (Kiln Model Modes, "HTTP"). */
-export type ModelDefaultsAnswer = { ok: true; view: ModelDefaultsView; notice?: string } | { ok: false; reason: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean };
+export type ModelDefaultsAnswer = { ok: true; view: ModelDefaultsView; notice?: string } | { ok: false; reason: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string; conflict?: boolean };
 
 async function modelDefaultsRequest(config: PageConfig, body?: unknown): Promise<ModelDefaultsAnswer> {
   try {
     const response = await fetch("/api/model-defaults", { ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }), headers: { "X-Kiln-Token": config.token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
     const answer = await response.json() as Record<string, unknown>;
     if (response.ok) return { ok: true, view: answer as never, ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}) };
-    return { ok: false, reason: String(answer.reason ?? response.statusText), ...(answer.source === "defaults" || answer.source === "prd" ? { source: answer.source } : {}), canRestore: answer.canRestore === true, unreadable: response.status === 409 };
+    return { ok: false, reason: String(answer.reason ?? response.statusText), ...(answer.source === "defaults" || answer.source === "prd" ? { source: answer.source } : {}), ...(typeof answer.revision === "string" ? { revision: answer.revision } : {}), conflict: response.status === 409 && !answer.source, canRestore: answer.canRestore === true, unreadable: response.status === 409 && typeof answer.source === "string" };
   } catch (error) { return { ok: false, reason: (error as Error).message, canRestore: false, unreadable: false }; }
 }
 /** The settings in force as the files say now (AC-SAVE-05). */
 export const modelDefaults = (config: PageConfig) => modelDefaultsRequest(config);
 /** Saves the page's changes for every PRD on this computer or for this PRD only (AC-SAVE-01, AC-SAVE-03, AC-SAVE-04). */
-export const saveModelDefaults = (config: PageConfig, target: import("../../../src/models/settings-change.js").SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange) => modelDefaultsRequest(config, { save: { target, changes } });
+export const saveModelDefaults = (config: PageConfig, target: import("../../../src/models/settings-change.js").SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange, revision?: string) => modelDefaultsRequest(config, { revision, save: { target, changes } });
 /** A choice in the Models block, applied to this PRD alone at once (AC-PRD-02): the mode, the one model, or both. */
-export const chooseModels = (config: PageConfig, choose: import("../../../src/models/model-defaults-edit.js").ModelsBlockChoice) => modelDefaultsRequest(config, { choose });
+export const chooseModels = (config: PageConfig, choose: import("../../../src/models/model-defaults-edit.js").ModelsBlockChoice, revision?: string) => modelDefaultsRequest(config, { revision, choose });
 /** Use my defaults here: removes this PRD's own settings (AC-SAVE-05). */
-export const useModelDefaults = (config: PageConfig) => modelDefaultsRequest(config, { useDefaults: true });
+export const useModelDefaults = (config: PageConfig, revision?: string) => modelDefaultsRequest(config, { revision, useDefaults: true });
 /** Resume at Needs you, with the person's note when they wrote one (usage-limit recovery AC-RESUME-02, 03). */
 export const resume = (config: PageConfig, note: string, bringUpToDate = false) => send(config, "POST", "/api/resume", { ...(note.trim() === "" ? {} : { note }), bringUpToDate });
 /** Resume now, during a wait; it takes no note (usage-limit recovery AC-LIMIT-02). */

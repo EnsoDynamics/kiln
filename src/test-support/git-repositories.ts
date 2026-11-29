@@ -4,7 +4,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { findExecutable } from "../platform/helper-process.js";
 import { fileURLToPath } from "node:url";
 
 export interface Sandbox {
@@ -19,6 +20,13 @@ export interface Sandbox {
 export function posixShellPath(path: string): string {
   const native = process.platform === "win32" ? path.replaceAll("\\", "/") : path;
   return "'" + native.replaceAll("'", "'\\''") + "'";
+}
+
+/** A test CLI sees its fixture agents without discovering the developer's signed-in providers. */
+export function fixtureAgentPath(env: NodeJS.ProcessEnv, ...fixtureBins: string[]): string {
+  const directories = (env.PATH ?? env.Path ?? "").split(delimiter);
+  const system = directories.filter(path => !["claude", "codex", "agent"].some(name => findExecutable(name, { ...env, PATH: path })));
+  return [...fixtureBins, ...system].join(delimiter);
 }
 
 export function createSandbox(): Sandbox {

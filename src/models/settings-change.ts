@@ -4,14 +4,16 @@
 // the person's edits over a base, which is what was last read, or Kiln's choices once Restore is
 // pending. Only what differs from the base is sent (AC-SAVE-01, AC-SAVE-03).
 
+import { cursorKey } from "./cursor-choice.js";
 import type { DefaultsRow, FallbackUse, FamilyChoice, ModelMode } from "./model-defaults.js";
 
 /** The changes a save carries; `restore` clears the file before the rest is applied (SAVE-008). */
+export interface RowChange { first?: FamilyChoice; fallback?: FamilyChoice; fallback2?: FamilyChoice; removeFallback?: 1 | 2; fallbacks?: FamilyChoice[] }
 export interface SettingsChange {
   restore?: true;
   mode?: ModelMode;
   oneModel?: FamilyChoice;
-  rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallback?: FamilyChoice }>>;
+  rows?: Partial<Record<DefaultsRow, RowChange>>;
   fallback?: { use?: FallbackUse; threshold?: number };
 }
 /** A person's edits to the page: every change but Restore, which the draft holds beside them. */
@@ -21,14 +23,16 @@ export type SettingsEdits = Omit<SettingsChange, "restore">;
 export interface SettingsValues {
   mode: ModelMode;
   oneModel: FamilyChoice;
-  rows: Record<DefaultsRow, { first: FamilyChoice; fallback: FamilyChoice }>;
+  rows: Record<DefaultsRow, { first: FamilyChoice; fallbacks: FamilyChoice[] }>;
   fallback: { use: FallbackUse; threshold: number };
 }
 
 /** Where a save goes: Model defaults, for every PRD on this computer, or one PRD's own settings (AC-SAVE-01). */
 export type SaveTarget = "every_prd" | "this_prd";
 
-const SIDES = ["first", "fallback"] as const;
+export function sameFallbacks(one: FamilyChoice[], other: FamilyChoice[]): boolean {
+  return one.length === other.length && one.every((choice, index) => sameChoice(choice, other[index]!));
+}
 
 /**
  * Whether two choices are the same agent, family and effort.
@@ -36,10 +40,11 @@ const SIDES = ["first", "fallback"] as const;
  *   sameChoice({ agentId: "codex", family: "sol", effort: "high" }, { agentId: "codex", family: "sol" })  // false
  */
 export function sameChoice(one: FamilyChoice, other: FamilyChoice): boolean {
+  if (one.agentId === "cursor" || other.agentId === "cursor") return one.agentId === "cursor" && other.agentId === "cursor" && cursorKey(one) === cursorKey(other);
   return one.agentId === other.agentId && one.family === other.family && one.effort === other.effort;
 }
 
-const copy = (choice: FamilyChoice): FamilyChoice => ({ agentId: choice.agentId, family: choice.family, ...(choice.effort === undefined ? {} : { effort: choice.effort }) });
+const copy = (choice: FamilyChoice): FamilyChoice => choice.agentId === "cursor" ? { ...choice, parameters: { ...choice.parameters } } : { ...choice };
 
 /**
  * What the page shows: the base with the person's edits over it.
@@ -47,7 +52,12 @@ const copy = (choice: FamilyChoice): FamilyChoice => ({ agentId: choice.agentId,
  *   withEdits(base, { fallback: { use: "everything" } }).fallback  // { use: "everything", threshold: 95 }
  */
 export function withEdits(base: SettingsValues, edits: SettingsEdits): SettingsValues {
-  const rows = Object.fromEntries((Object.keys(base.rows) as DefaultsRow[]).map(row => [row, { first: copy(edits.rows?.[row]?.first ?? base.rows[row].first), fallback: copy(edits.rows?.[row]?.fallback ?? base.rows[row].fallback) }])) as SettingsValues["rows"];
+  const rows = Object.fromEntries((Object.keys(base.rows) as DefaultsRow[]).map(row => {
+    const held = base.rows[row];
+    const edit = edits.rows?.[row];
+    const fallbacks = edit?.fallbacks ?? (edit?.fallback ? [edit.fallback, ...held.fallbacks.slice(1)] : held.fallbacks);
+    return [row, { first: copy(edit?.first ?? held.first), fallbacks: fallbacks.map(copy) }];
+  })) as SettingsValues["rows"];
   return { mode: edits.mode ?? base.mode, oneModel: copy(edits.oneModel ?? base.oneModel), rows, fallback: { use: edits.fallback?.use ?? base.fallback.use, threshold: edits.fallback?.threshold ?? base.fallback.threshold } };
 }
 
@@ -60,7 +70,11 @@ export function withEdits(base: SettingsValues, edits: SettingsEdits): SettingsV
 export function differing(base: SettingsValues, edits: SettingsEdits): SettingsEdits {
   const rows: NonNullable<SettingsEdits["rows"]> = {};
   for (const row of Object.keys(edits.rows ?? {}) as DefaultsRow[]) {
-    const sides = Object.fromEntries(SIDES.flatMap(side => { const edit = edits.rows![row]![side]; return edit && !sameChoice(edit, base.rows[row][side]) ? [[side, copy(edit)]] : []; })) as { first?: FamilyChoice; fallback?: FamilyChoice };
+    const given = edits.rows![row]!;
+    const sides: RowChange = {};
+    if (given.first && !sameChoice(given.first, base.rows[row].first)) sides.first = copy(given.first);
+    if (given.fallbacks && !sameFallbacks(given.fallbacks, base.rows[row].fallbacks)) sides.fallbacks = given.fallbacks.map(copy);
+    if (given.fallback && (!base.rows[row].fallbacks[0] || !sameChoice(given.fallback, base.rows[row].fallbacks[0]))) sides.fallback = copy(given.fallback);
     if (Object.keys(sides).length) rows[row] = sides;
   }
   const use = edits.fallback?.use; const threshold = edits.fallback?.threshold;

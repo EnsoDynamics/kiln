@@ -7,6 +7,7 @@ import type { SaveTarget, SettingsEdits } from "../../../src/models/settings-cha
 
 class ModelDefaultsDraft {
   /** The person's edits, over what was last read, or over Kiln's choices while Restore is pending. */
+  revision = $state<string | undefined>(undefined);
   edits = $state<SettingsEdits>({});
   /** Restore Kiln's defaults is pending. */
   restore = $state(false);
@@ -15,7 +16,7 @@ class ModelDefaultsDraft {
   /** Whether Save would send anything, as the page last worked it out; the browser's leave-page prompt reads it from any screen. */
   pending = $state(false);
 
-  discard(): void { this.edits = {}; this.restore = false; this.pending = false; }
+  discard(): void { this.revision = undefined; this.edits = {}; this.restore = false; this.pending = false; }
 }
 
 /** One page is one PRD's view, so it has one draft. */
