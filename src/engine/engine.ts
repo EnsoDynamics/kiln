@@ -178,7 +178,7 @@ type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][numbe
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
 import { observeGitPlan, remoteBase } from "./completed-plan-sources.js";
-import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
+import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
 import { judgedPhase, nextLeaf, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
@@ -11621,15 +11621,17 @@ export class Engine {
       if (!previous) for (const [key, facts] of Object.entries(this.record.phases)) {
         if (!facts.doneAt || !facts.sessionIds.length || activityKeyKind(key) !== "phase") continue;
         const recorded = judgedPhase(this.record.plan ?? [], key);
-        const current = recorded && active.plan.phases.find(p => p.id === recorded.id);
-        if (!recorded || !current || !current.closed && !this.waiverClosed(current.id) || current.splitInto) throw new Error(`baseline_unavailable: Phase ${recorded?.id ?? key} was previously completed but is now removed, reopened or split. Reconcile that historical completion before returning control.`);
+        if (!recorded) throw new Error(`baseline_unavailable: Phase ${key} has no saved phase document. Restore its historical completion record before returning control.`);
+        const current = active.plan.phases.find(p => p.id === recorded.id);
+        const problem = completedLeafProblem(recorded.id, recorded.file, current, this.waiverClosed(recorded.id));
+        if (problem) throw new Error(`baseline_unavailable: ${problem} Restore its accepted scope and record follow-up work in an open phase. Then retry.`);
       }
       if (previous) {
         // A carried-finished phase is never compared: it stays finished whatever its document says (AC-BACK-01).
         const carried = this.carriedFinished();
         const completed = new Set([...Object.keys(previous.completions), ...Object.entries(this.record.phases).filter(([, f]) => f.doneAt).map(([key]) => this.judgedId(key))].filter(id => !carried.has(id)));
         const problems = completedScopeProblems({ ...previous.active, plan: { ...previous.active.plan, phases: previous.active.plan.phases.map(p => ({ ...p, closed: p.closed && completed.has(p.id) })) } }, active, previous.completions);
-        if (problems.length) throw new Error(problems.join(" ") + " Reconcile earlier completed work before returning control.");
+        if (problems.length) throw new Error(problems.join(" ") + " Restore the completed phases to their accepted scope and record follow-up work in an open phase. Then retry.");
       }
       const completions = { ...previous?.completions };
       let closedAtStart: Set<string> | undefined;

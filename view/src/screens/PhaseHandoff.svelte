@@ -106,6 +106,7 @@
     const state = page;
     state.pending = action;
     state.feedback = undefined;
+    state.feedbackControl = action === "reply" || action === "resume" ? action : undefined;
     if (action === "reply" || action === "resume") lastAction = action;
     if (action === "verify") { state.markChanges = undefined; state.markError = undefined; }
     const answer = action === "reply" || action === "resume"
@@ -256,6 +257,7 @@
           <textarea id="phase-reply" bind:this={replyField} bind:value={page.draft} rows="4" maxlength="4000" placeholder="Your answer or instructions for the remaining work"></textarea>
           {#if page.unsent && page.draft}<p class="warning">Your reply has not been sent.</p>{/if}
           <button class="button solid" class:busy={page.pending === "reply"} aria-busy={page.pending === "reply"} disabled={resumeBlocked || !page.draft.trim()} onclick={() => act("reply")}>Send reply &amp; resume {inSentence}</button>
+          {#if page.feedbackControl === "reply"}{@render actionFeedback()}{/if}
           {#if page.pending === "reply"}<BusyStatus text={`Checking the work, then reopening the ${agent} conversation.`} />{/if}
           <p class="hint">Kiln handles the remaining work, then follows the plan. Routine work continues unattended; an explicit hold or material decision can return control to you.</p>
         {:else}
@@ -274,10 +276,11 @@
           <pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" />
         {/if}
         <details><summary>{stop.resumeCommand ? "Session cannot be opened? Use a fresh session" : "Fresh-session recovery prompt"}</summary><pre>{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>
-        <p class="hint"><strong>Changed the plan?</strong> Ask {agent} to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+        <p class="hint"><strong>Changed the plan?</strong> Ask {agent} to record those decisions in the requirements before you exit. Put follow-up work in an open phase and keep completed phase documents as accepted. No special handoff phrase is needed.</p>
         {#if stop.resumeOffered}
           <p>Got it back on track? Exit {agent}, then:</p>
           <button bind:this={resumeButton} class="button solid" class:busy={page.pending === "resume"} aria-busy={page.pending === "resume"} disabled={resumeBlocked} onclick={() => act("resume")}>Have Kiln resume {inSentence}</button>
+          {#if page.feedbackControl === "resume"}{@render actionFeedback()}{/if}
           {#if page.pending === "resume"}<BusyStatus text={`Checking the work, then reopening the ${agent} conversation.`} />{/if}
           <p class="hint">Kiln picks up the same conversation, including your terminal discussion, and finishes {inSentence}.</p>
         {:else}<p>Resume is unavailable. Use the terminal recovery instructions to finish {inSentence}, then check it again below.</p>{/if}
@@ -320,7 +323,12 @@
       {/each}
     </ul>
   {/snippet}
-  {#if page.feedback && !stop.carryOn && !stop.startAgain}<p class="warning" role="status">{page.feedback}</p>{/if}
+  {#snippet actionFeedback()}
+    {#if page.feedback}<p class="warning" role="status">{page.feedback}</p>{/if}
+  {/snippet}
+  {#if !stop.carryOn && !stop.startAgain && (!page.feedbackControl || !stop.resumeOffered || page.choice || pendingTakeover)}
+    {@render actionFeedback()}
+  {/if}
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <BillingPanels {snapshot} {connected} />
   <DevelopmentDelivery {snapshot} {config} {connected} />

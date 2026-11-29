@@ -35,6 +35,9 @@ section to the new version.
 
 ### Fixed
 
+- A failed phase resume now shows the reason beside the button you pressed. When a closed
+  phase has changed, Kiln names the change and explains where to record follow-up work.
+  After correcting it, you can retry with the same reply.
 - A live session no longer gets stuck with "Kiln checkpoint unavailable: Admission lock is
   unresolved" after a checkpoint hook is killed partway through, as happens when a workflow's
   subagents are stopped. A session already stuck this way recovers the next time Kiln checks

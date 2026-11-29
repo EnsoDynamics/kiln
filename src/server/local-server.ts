@@ -463,6 +463,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const saved = engine.commands.lookup(id); const op = saved.operation as Receipt;
       const bound = JSON.parse(op.target) as unknown; const responseTarget = validRecoveryTarget(bound) ? bound : undefined;
       if (op.outcome === "dispatch_not_started" && responseTarget) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
+      // A settled pre-dispatch failure can be evaluated again after the user repairs the plan.
+      if (op.state === "failed" && op.outcome === "check_unavailable" && op.effects.session === "not_started" && op.effects.plan === "not_advanced" && (op.effects.reply === "not_sent" || op.effects.reply === "not_applicable")) {
+        return c.json({ ok: false, code: op.outcome, reason: op.reason, retryWithNewCommand: true, controlToken: engine.controlView().token }, 503);
+      }
       if (op.state === "failed" || op.state === "indeterminate") return c.json({ ok: false, code: op.outcome === "state_write_failed" ? "state_write_failed" : op.outcome ?? "operation_indeterminate", reason: op.reason }, op.outcome === "state_write_failed" ? 500 : op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
       const outcome = op.outcome === "phase_already_complete" ? "already_complete" : op.outcome === "completion_checks_failed" ? "still_stopped" : op.outcome === "session_resumed" ? "resume_requested" : op.outcome;
       return c.json({ ok: true, ...(action === "settings" ? { settings: snapshot().settings } : {}), ...(responseTarget && ["resume", "reply", "verify-and-advance"].includes(action) ? { outcome, target: responseTarget } : {}), ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
