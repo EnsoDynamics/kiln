@@ -2,6 +2,7 @@ import type { PhaseRecoveryTarget } from "../../../src/engine/phase-recovery.js"
 // How the view talks to Kiln: the token the server wrote into the page, sent with every API
 // request (technical design, "Local security"), and the engine's commands as plain requests.
 
+import type { StartPause } from "../../../src/engine/start-from.js";
 import type { OutputLine } from "../../../src/session/session-output.js";
 import type { Settings } from "../../../src/state/records.js";
 
@@ -17,7 +18,10 @@ export function pageConfig(document: Document): PageConfig {
   return { token: meta("kiln-token"), base: meta("kiln-base") };
 }
 
-export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; reason: string; uncertain?: boolean; fieldErrors?: Record<string, string> };
+export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; reason: string; uncertain?: boolean; fieldErrors?: Record<string, string>;
+  /** The refusal's code, when it has one. */ code?: string;
+  /** A paused Start: what changed and when it is safe to go on (run restart AC-FROM-06). */ paused?: StartPause;
+  /** The request never reached Kiln. */ unreachable?: true };
 
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string }>>();
 const actionQueues = new WeakMap<PageConfig, Promise<void>>();
@@ -44,14 +48,14 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
     const answer = (await response.json()) as Record<string, unknown>;
     if (response.ok && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
     if (response.status < 500) instructions.delete(key);
-    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(response.status >= 500 ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}) };
+    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(response.status >= 500 ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
   } catch (error) {
-    return { ok: false, uncertain: true, reason: `${(error as Error).message}${instruction ? ` Instruction ${instruction.id} may have been accepted; repeating this action will inspect or replay the same instruction.` : ""}` };
+    return { ok: false, uncertain: true, unreachable: true, reason: `${(error as Error).message}${instruction ? ` Instruction ${instruction.id} may have been accepted; repeating this action will inspect or replay the same instruction.` : ""}` };
   }
 }
 
 export const changeSettings = (config: PageConfig, change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean } }) => send(config, "POST", "/api/settings", change);
-/** Start submits the preview the page showed; a preview that changed is refused `start_changed` (run restart "Start"). */
+/** Start submits the preview the page showed; `start_changed` with `paused` when the chosen branch may be in use (run restart "Start", AC-FROM-06). */
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */
 export const locateRepository = (config: PageConfig, repository: string, folder: string) => send(config, "POST", "/api/repository-location", { repository, folder });
 export const changeRepositoryLocation = (config: PageConfig, repository: string) => send(config, "POST", "/api/repository-location/change", { repository });
@@ -75,19 +79,29 @@ export const changeFolderPanel = (config: PageConfig, change: { start: "base" | 
 export const startFolderSetup = (config: PageConfig, body: { commandId: string; factsId: string; previewId: string; start: "base" | "branch"; fields: Record<string, unknown> }) => folderSetup(config, "/api/folder-setup/start", body);
 export const refreshMetadata = (config: PageConfig) => send(config, "POST", "/api/metadata/refresh");
 /** One phase's model, or this PRD's Audits choice; "default" returns it to Model defaults (Kiln Phase Model Tiers AC-PICK-03, AC-OTHER-01). */
-export const changeModel = (config: PageConfig, target: { phase: string } | { stage: string } | "audits", choice: { agentId: string; model: string; effort?: string } | "default", remember = false) => send(config, "POST", "/api/model", { target, choice, ...(remember ? { remember: true } : {}) });
+export const changeModel = (config: PageConfig, target: { phase: string } | { stage: string } | "audits" | "preflight_pr", choice: { agentId: string; model: string; effort?: string } | "default", remember = false) => send(config, "POST", "/api/model", { target, choice, ...(remember ? { remember: true } : {}) });
 /** Read again (Kiln Requirements Stages AC-PLAN-03). */
 export const readPlanAgain = (config: PageConfig) => send(config, "POST", "/api/requirements-plan/read");
-/** Model defaults as the file says now, or why it can't be read (AC-DEFAULT-02). */
-export async function modelDefaults(config: PageConfig): Promise<{ ok: true; view: import("../../../src/models/model-defaults-edit.js").ModelDefaultsView } | { ok: false; reason: string; canRestore: boolean }> {
+type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;
+/** The settings in force for this PRD, or why they can't be read: which file, and whether its one write is allowed (Kiln Model Modes, "HTTP"). */
+export type ModelDefaultsAnswer = { ok: true; view: ModelDefaultsView; notice?: string } | { ok: false; reason: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean };
+
+async function modelDefaultsRequest(config: PageConfig, body?: unknown): Promise<ModelDefaultsAnswer> {
   try {
-    const response = await fetch("/api/model-defaults", { headers: { "X-Kiln-Token": config.token } });
-    const body = await response.json() as Record<string, unknown>;
-    return response.ok ? { ok: true, view: body as never } : { ok: false, reason: String(body.reason ?? response.statusText), canRestore: body.canRestore === true };
-  } catch (error) { return { ok: false, reason: (error as Error).message, canRestore: false }; }
+    const response = await fetch("/api/model-defaults", { ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }), headers: { "X-Kiln-Token": config.token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    const answer = await response.json() as Record<string, unknown>;
+    if (response.ok) return { ok: true, view: answer as never, ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}) };
+    return { ok: false, reason: String(answer.reason ?? response.statusText), ...(answer.source === "defaults" || answer.source === "prd" ? { source: answer.source } : {}), canRestore: answer.canRestore === true, unreadable: response.status === 409 };
+  } catch (error) { return { ok: false, reason: (error as Error).message, canRestore: false, unreadable: false }; }
 }
-/** One change to Model defaults: a row's sides, Restore, or the fallback switch and threshold. */
-export const changeModelDefaults = (config: PageConfig, change: import("../../../src/models/model-defaults-edit.js").DefaultsChange) => send(config, "POST", "/api/model-defaults", change);
+/** The settings in force as the files say now (AC-SAVE-05). */
+export const modelDefaults = (config: PageConfig) => modelDefaultsRequest(config);
+/** Saves the page's changes for every PRD on this computer or for this PRD only (AC-SAVE-01, AC-SAVE-03, AC-SAVE-04). */
+export const saveModelDefaults = (config: PageConfig, target: import("../../../src/models/settings-change.js").SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange) => modelDefaultsRequest(config, { save: { target, changes } });
+/** A choice in the Models block, applied to this PRD alone at once (AC-PRD-02): the mode, the one model, or both. */
+export const chooseModels = (config: PageConfig, choose: import("../../../src/models/model-defaults-edit.js").ModelsBlockChoice) => modelDefaultsRequest(config, { choose });
+/** Use my defaults here: removes this PRD's own settings (AC-SAVE-05). */
+export const useModelDefaults = (config: PageConfig) => modelDefaultsRequest(config, { useDefaults: true });
 /** Resume at Needs you, with the person's note when they wrote one (usage-limit recovery AC-RESUME-02, 03). */
 export const resume = (config: PageConfig, note: string, bringUpToDate = false) => send(config, "POST", "/api/resume", { ...(note.trim() === "" ? {} : { note }), bringUpToDate });
 /** Resume now, during a wait; it takes no note (usage-limit recovery AC-LIMIT-02). */

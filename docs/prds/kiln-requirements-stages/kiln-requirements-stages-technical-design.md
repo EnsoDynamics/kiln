@@ -286,10 +286,11 @@ The screen's count of unconfirmed assumptions is today's count (AC-FINAL-04), wh
 Kiln Phase Model Tiers' resolver gains one step and two rows. For a requirements activity that hasn't started, first match wins:
 
 1. Its own entry for this PRD, marked **Changed by you**. Entries are kept by stage key (§Data Models), so each row has its own.
-2. The remembered choice for the skill it is expected to run, marked **Saved for every PRD** (AC-MODEL-03).
-3. Its Model defaults row: **Refining the design** while the record's span is open (`designSpan`), otherwise **Requirements stages**.
+2. The one model when One model for this PRD is in force. Remembered choices remain saved for Recommended mode.
+3. The remembered choice for the skill it is expected to run, marked **Saved for every PRD** (AC-MODEL-03).
+4. Its default row: **Refining the design** while the record's span is open (`designSpan`), otherwise **Requirements stages**.
 
-The **span** opens when Kiln launches a stage expected to reach `design_ready` and closes when a report includes `design_ready`. A planned row shows the Refining the design choice when its entry reaches `design_ready`. Plan reads and feedback sessions resolve on Requirements stages. The `kiln:next` row has no expected skill: it resolves at step 1, otherwise at step 3; no remembered choice applies to it, it opens no span, and an unknown standing leaves an open span open. A choice on the `kiln:next` row is removed when a report sets the standing, so it never applies to a later unknown standing. A started activity keeps what it started on, as Tiers has it, so a session that runs a different stage than expected is not relaunched.
+The **span** opens when Kiln launches a stage expected to reach `design_ready` and closes when a report includes `design_ready`. A planned row shows the Refining the design choice when its entry reaches `design_ready`. Plan reads and feedback sessions resolve on Requirements stages. The `kiln:next` row has no expected skill: it resolves at step 1, otherwise on the one model or its default row; no remembered choice applies to it, it opens no span, and an unknown standing leaves an open span open. A choice on the `kiln:next` row is removed when a report sets the standing, so it never applies to a later unknown standing. A started activity keeps what it started on, as Tiers has it, so a session that runs a different stage than expected is not relaunched.
 
 The two rows ship as AC-MODEL-02's table gives and behave as Tiers' rows do: families, a fallback column, the same-agent refusal, and Restore. Everything else follows from a requirements session being an activity: the launch decision and the usage fallback, the `selection` stop for a choice that can't be used, needed agents, and billing per agent (AC-MODEL-06).
 
@@ -432,7 +433,7 @@ kiln model-defaults forget --skill <name>
 
 ## Data Models
 
-**PRD record**, the next schema version after Kiln Phase Model Tiers' migration. `prdDirectory` becomes optional. New fields, all absent on a run with no requirements side, so the migration adds nothing to existing records:
+**PRD record**, schema 29, following the Model Modes schema 28 migration. `prdDirectory` becomes optional. New fields, all absent on a run with no requirements side, so the migration adds nothing to existing records:
 
 ```
 origin?:        { kind: "brief" | "intake" | "planned_prd" | "prd", path, initiative?: { path, row },    path: the start path
@@ -469,7 +470,7 @@ Plans are kept by fingerprint so two copies of the method, one installed for a s
 
 A plan-read session's output is kept under `<state root>/requirements-plan/<session id>/`, in the files every session keeps.
 
-**Model defaults file** gains the rows `requirements` and `refining_design` and `skills: { [skillName]: FamilyChoice | ModelChoice }`. Restore clears the six rows and leaves `skills`, each of which is forgotten on its own. Its schema version stays 1 when this ships with Tiers' first release of the file, and becomes 2 otherwise, since an older Kiln must refuse a file it would half-read.
+**Model defaults file** gains the rows `requirements` and `refining_design` and `skills: { [skillName]: FamilyChoice | ModelChoice }`. Restore resets all seven rows and preserves remembered skills. Forget removes an individual skill choice. New writes use schema 3 so older Kiln versions refuse files with the combined settings. Reads accept the earlier schemas.
 
 **Home state**, `<state root>/home/<8-character hash of the scope's path>/`: the instance lock and the token. Nothing else is saved; the list is always scanned.
 

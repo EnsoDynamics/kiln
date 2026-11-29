@@ -84,7 +84,7 @@
         <li data-stage="preflight" data-state="planned">
           <span class="circle" aria-hidden="true">PF</span>
           <span class="names"><strong class="title quiet">Preflight</strong><span class="small">Runs at Start the build: checks access and stops, then goes straight on</span>
-            {#if snapshot.preflight.planned.model}<RowModel model={snapshot.preflight.planned.model} {underway} agents={snapshot.agents} {connected} label="Preflight model" />{/if}</span>
+            {#if snapshot.preflight.planned.model}<RowModel model={snapshot.preflight.planned.model} target="preflight_pr" {underway} agents={snapshot.agents} {connected} label="Preflight model" />{/if}</span>
           <span class="state">Planned</span>
         </li>
       {/if}

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { repositoriesStatement } from "../../../src/engine/authority-statement.js";
   // The PRD's settings while Kiln works, is paused or is disconnected (PRD AC-WATCH-07,
-  // AC-VIEW-08): the model lines, models chosen for each phase with the Model defaults link, the
-  // Audits choice and the fallback (Kiln Phase Model Tiers AC-KEEP-01, AC-DEFAULT-02, AC-OTHER-01,
-  // AC-FALLBACK-01; the plan's rows show each phase's); keep-awake, which
+  // AC-VIEW-08): the Models block, with the two ways to pick models for this PRD and the Audits
+  // choice (Kiln Model Modes AC-PRD-01, AC-PRD-02; Kiln Phase Model Tiers AC-OTHER-01; the plan's
+  // rows show each phase's); keep-awake, which
   // applies at once (AC-KEEP-07: closing the lid can still sleep); and the worktree, feature
   // branch and one pull request, fixed for the PRD. Without a live Kiln, Change and the checkbox
   // are disabled in place (technical design, "Connection"). A multi-repository PRD lists the
@@ -21,7 +21,7 @@
   import { viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import AuditLoopSettings from "./AuditLoopSettings.svelte";
-  import ModelLines from "./ModelLines.svelte";
+  import ModelsBlock from "./ModelsBlock.svelte";
   import { shownLoopSettings } from "../lib/audit-loops.js";
 
   let { snapshot, connected }: { snapshot: Snapshot; connected: boolean } = $props();
@@ -43,7 +43,7 @@
 <section class="card" aria-labelledby="set-h">
   <div class="intro"><h2 id="set-h" class="eyebrow">Settings for this PRD</h2><span class="note">{note}</span></div>
   <dl>
-    <div class="setting"><ModelLines {snapshot} {connected} settings /></div>
+    <div class="setting"><ModelsBlock {snapshot} {connected} controls settings /></div>
     <div class="setting">
       <div class="words">
         <dt>Keep awake</dt><dd class="value">While a session works or Kiln waits</dd><dd class="help">Closing the lid can still put the computer to sleep.</dd>
@@ -103,6 +103,8 @@
         <dd>{#if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if} Each phase builds on the one before, so they can’t change.</dd>
       </div>
     {/if}
+    <!-- The commit Kiln started from, and what changed since Documents found was drawn (run restart AC-FROM-06). -->
+    {#if settings.startedFrom}<div class="more"><dt>Starting point</dt><dd class="started-from">{settings.startedFrom}</dd></div>{/if}
   </dl>
   <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected} short />
 </section>
@@ -124,6 +126,7 @@
   .fixed { display: flex; flex-direction: column; gap: 3px; padding-top: 14px; border-top: 1px solid var(--line); }
   .fixed dd, .more dd { font-size: 13.5px; color: var(--muted); line-height: 1.55; }
   .more { display: flex; flex-direction: column; gap: 3px; }
+  .started-from { overflow-wrap: anywhere; }
   .fixed dd.value, .more dd.value { color: var(--text); }
   .path { font-size: 13px; overflow-wrap: anywhere; }
   .fixed dd.count { font-size: 13px; }

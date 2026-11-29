@@ -6,6 +6,7 @@
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import RequirementsPlan from "../components/RequirementsPlan.svelte";
   import RowModel from "../components/RowModel.svelte";
+  import ModelsBlock from "../components/ModelsBlock.svelte";
   import TierTag from "../components/TierTag.svelte";
   import { withPlannedPreflight } from "../lib/progress.js";
   import { changeSettings, continueReview, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
@@ -70,6 +71,7 @@
       <label>Feature branch <input value={settings.featureBranch} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }))} /></label>
     {/if}
     {#if settings.waitAtEarlyReview}<label><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={!connected || busy} onchange={e => act(() => changeSettings(config, { waitAtEarlyReview: e.currentTarget.checked }))} /> Wait for me at the early review. You can change this until the refinement finishes.</label>{/if}
+    <ModelsBlock {snapshot} {connected} controls />
     <BillingPanels {snapshot} {connected} />
   {/if}
   {#if final}
@@ -80,7 +82,7 @@
         <span>{phase.title}</span>
         {#if phase.tier}<TierTag tier={phase.tier} />{/if}
         {#if phase.file}<span class="mono">{phase.file}</span>{/if}
-        {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? undefined : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}
+        {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? "preflight_pr" : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}
       </li>
     {/each}</ol>
   {:else}

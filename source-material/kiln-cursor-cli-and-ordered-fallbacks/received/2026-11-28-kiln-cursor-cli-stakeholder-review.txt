@@ -1,0 +1,36 @@
+REFERENCE ONLY. Provided by the business (Kiln stakeholder review), received 2026-11-28.
+Kept as received apart from this note. Not vetted, not a requirement and not part of the
+application: do not implement from it or change it.
+What was decided from it: source-material/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-requirements-intake.md
+---
+
+Kiln Cursor CLI review — stakeholder messages, November 28, 2026
+Doug's product messages appear below in the order he sent them.
+
+1 · Doug
+We're working on Kiln, Currently, it supports Claude Code and Codex. I would like to add the Cursor CLI as an option to it and be able to select any of the models that the Cursor CLI supports. I want you to thoroughly look into all of this, and I'm sure there will be a UI component to it. I want to see mockups of any UI that has changed. When I say mockups, I don't mean images. I mean an HTML prototype, similar to if we were using Claude.
+
+I would normally say that you would use it on Claude Design, but you could just do an HTML mockup showing any page that has UI that has to change. Obviously, it should match the existing UI as much as possible.
+
+I'm sure we're going to have to change the "where you select the models." The easy path is just to use one model for everything, where you could edit in there. The more complicated place to edit in would be "which model we can use for each phase" or the model defaults, because right now that supports a primary and a fallback.
+
+Now maybe actually it's fine to leave it like that, where the fallback, though, you could just select that it's either Codex or Cursor CLI. I don't think we have to have two levels of fallbacks. And then, of course, we have to make sure that we have all the proper tests in place so that it fully supports all the functions that we need of the Cursor CLI and whatever ways Cursor is different from Claude Code or Codex.
+
+The first thing I want to do is come up with a plan. I want to review any UI that's going to change, and I want to come up with a plan. Ultimately, we're going to use a change PRD with the Enso method to design this work. By the time we get to modifying any files in the repo, you're going to want to make a fresh work tree and feature branch off the develop branch to do the work in. We're going to start with the mockups and the plan before we do anything else.
+
+2 · Doug
+Can you give me the full URLs or links to the prototype, the design, and the test plan, because the links that you tried to give me, when I click on them, they don't work?
+
+3 · Doug
+Now that I think of it, I think we actually do want the ability to have a second fallback, so we have to reconfigure things both in the mockup and the design for that.
+
+4 · Doug
+Okay, well, why is fallback 2 markers optional but not fallback 1? Shouldn't they both be optional? What is this swap fallbacks thing? I'm not sure that I really like that.
+
+5 · Doug
+Okay, well, in the used fallback section, the radio button that's called when the first choice's usage reaches 95% of a limit or whatever, don't we have to word that slightly differently now? And also, you're saying that cursor usage percentage is unavailable. Why? I'm pretty sure the cursor agent has a /usage option. Can you look into that in detail, please?
+
+6 · Doug
+Okay, the mockup looks fine now, so I guess we should start on the requirements. I know you drafted something already. Ultimately, we want to use the Enso method, and we want to write up a change PRD for this.
+
+I'm not sure if you've already used the PRD writing standard skill to do that or if you wrote up something different. Typically, I would ask you to write up the first draft of the change PRD for it. Then just give me the highlights from that about what I need to review before we go on to the next step, which would be doing the PRD refinement.

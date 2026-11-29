@@ -1,0 +1,10 @@
+Stakeholder feedback on the draft Cursor CLI assumptions, November 28, 2026.
+Reference only. The change PRD records the resulting product requirements.
+
+For these decisions that you put here, the Cursor CLI should be supported in as similar a way as possible to how we already support Claude Code and Codex. Please research that in detail, and it should only differ from there if absolutely necessary because something about the Cursor CLI works differently.
+
+For example, I think it's pretty important that the subscription pricing be handled similarly. With Claude Code, for example, if you exhaust your subscription, it just stops there. It doesn't just immediately continue on to API pricing because API pricing is a lot more expensive.
+
+I realize with Cursor, it's not exactly the same, although once your subscription runs out, the pricing is, I think, still ultimately more expensive because your subscription includes some kind of a discount. It might not be as dramatic of a difference as with Claude Code, but still, I don't think it should just continue on unless the user explicitly okayed the spend beyond the subscription.
+
+I think we do something similar already for Claude Code, so it should be handled basically in the same way. I would never want somebody to accidentally find out that Kiln has been running for 20 hours and spent hundreds of dollars in overages, where the user didn't even know that. That should never occur. It should always be very explicit if it goes over the subscription.  And Cursor Auto should never be a thing. We should never ever use auto mode. It should always have you select a specific model. And so, if you're on a machine that only has the Cursor CLI, I don't see what difference that makes. And as for which live controls must ship, why wouldn't that be everything? We need the Cursor CLI to support every control that we have within Kiln now, the same as it does for Claude Code and Codex. So it has to have full support of all the existing functionality. If those were assumptions that you wrote up, you can use the assumptions document feedback skill to record my feedback to those. And update the PRD appropriately.
