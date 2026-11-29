@@ -402,7 +402,7 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
-  review?: { kind: "early" | "final"; file: string; readySince: string; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
+  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
   build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {

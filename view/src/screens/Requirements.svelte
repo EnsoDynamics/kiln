@@ -45,7 +45,7 @@
       <p>{review.openAssumptions} unconfirmed assumptions. The build can proceed with these assumptions.</p>
       {#if requirements.build?.noPhasePlan}<p>The requirements finished without a phase plan. Kiln builds from phase documents. Write and commit the phase plan in your own session, then press Resume.</p>{/if}
     {/if}
-    <details><summary>Use a session of your own</summary><pre>{review.resumeCommand ?? review.freshSessionCommand}</pre><p>Commit your changes, then resume Kiln.</p><button disabled={!connected || busy} onclick={() => act(() => resumeNow(config))}>Resume</button></details>
+    <details><summary>Use a session of your own</summary><pre>{review.resumeCommand ?? review.freshSessionCommand}</pre><p>Commit your changes, then resume Kiln.</p><button disabled={!connected || busy || review.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Resume</button></details>
   {:else}
     <h2>What Kiln found</h2>
     {#if requirements.standsAt}

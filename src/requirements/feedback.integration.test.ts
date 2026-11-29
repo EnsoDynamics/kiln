@@ -749,7 +749,8 @@ it("resumes the person's committed edits at both reviews and opens the current r
     commitPrd();
     if (!await page.evaluate<boolean>('document.querySelector("main.requirements details").open')) await page.click(ownSession + " summary");
     await page.click(ownSession + " button");
-    await waitFor(() => opened.length === 3, 20_000);
+    await waitFor(async () => opened.length === 3 || !!await page.evaluate('document.querySelector("main.requirements [role=alert]")?.textContent'), 20_000);
+    expect(await page.evaluate('document.querySelector("main.requirements [role=alert]")?.textContent')).toBeUndefined();
     await page.waitFor(finalReviewReady);
     expect(opened).toEqual(["early", "final", "final"]);
     expect(h.claudeCalls()).toHaveLength(5);

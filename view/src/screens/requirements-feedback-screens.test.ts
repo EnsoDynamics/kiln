@@ -61,6 +61,12 @@ it("shows the draft's key statements as waiting for nothing, and each message as
   expect(feedbackBox(withRequirements(requirements()))).not.toContain("From the PRD draft");
 });
 
+it.each([false, true])("uses the controller's Resume availability at the final review (%s)", resumeAvailable => {
+  const snapshot = withRequirements(requirements({ review: { ...review("final"), resumeAvailable } }));
+  const markup = render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body;
+  expect(markup).toMatch(resumeAvailable ? /<button(?![^>]*disabled)[^>]*>Resume<\/button>/ : /<button[^>]*disabled[^>]*>Resume<\/button>/);
+});
+
 it("offers Stop here again at the early review only, with what the feedback changed", () => {
   const early = feedbackBox(withRequirements(requirements({ review: { ...review("early"), refreshedAt: "2026-11-27T15:52:00Z", whatChanged: { items: ["Counts are whole boxes."], commit: "5c7d2e0bbbbbbbb" } } })));
   expect(early).toContain("Stop here again once my feedback is in.");

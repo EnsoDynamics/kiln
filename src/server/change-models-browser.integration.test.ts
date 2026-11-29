@@ -104,6 +104,7 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   expect(saved()).toEqual({ schemaVersion: 3 });
 
   // The threshold setting, for every PRD, saved with the threshold the page shows.
+  await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
   await page.evaluate(`document.querySelector('input[name="fallback"][value="threshold"]').click()`);
   await page.waitFor(hasButton("[data-save-bar]", "Save"));
   await press(page, "[data-save-bar]", "Save");

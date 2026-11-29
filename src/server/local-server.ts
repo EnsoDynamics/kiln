@@ -111,7 +111,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const allowedHosts = new Set(port === 0 ? [] : [`127.0.0.1:${port}`, `localhost:${port}`]);
   const streams = new Set<SSEStreamingApi>();
   let closing = false;
-  const snapshot = (): Snapshot => ({ ...buildSnapshot(engine, documents ?? engine.resetDocuments()), controlToken: engine.controlView().token, unsentReplies: engine.commands.unsent(engine.controlView().target).map(r => ({ id: r.id, text: r.reply_text! })) });
+  const snapshot = (): Snapshot => {
+    const view = buildSnapshot(engine, documents ?? engine.resetDocuments());
+    const controls = engine.controlView();
+    if (view.requirements?.review) view.requirements.review.resumeAvailable = controls.controls.some(action => action.name === "resume" && action.available);
+    return { ...view, controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })) };
+  };
 
   bindLegacySessions(engine);
   let inspectionCacheError: string | undefined;
