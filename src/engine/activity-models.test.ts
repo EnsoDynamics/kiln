@@ -27,6 +27,21 @@ const writeOwn = (value: unknown) => { mkdirSync(join(dir, "prd-state"), { recur
 /** Every kind of activity that isn't a phase or an audit: the preflight, planned and allocated, the pull request session, the merge and a plan push. */
 const PREFLIGHT_PR_KEYS = ["preflight-planned", "preflight-7f3a", "pr", "merge", "plan-push-op-1"];
 
+it("uses the PRD's one model ahead of a remembered skill, then uses the skill again in Recommended mode", () => {
+  const key = "req-row:review-technical-design#1";
+  const run = context({ phases: {} }, { stageInfo: () => ({ skill: "review-technical-design" }) });
+  const skills = { "review-technical-design": { agentId: "claude_code", family: "sonnet", effort: "high" } };
+  const oneModel = { agentId: "codex", family: "sol", effort: "high" };
+  writeDefaults({ schemaVersion: 2, skills });
+  writeOwn({ schemaVersion: 2, mode: "one_model", oneModel });
+  expect(notStartedChoice(run, key)).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", from: "one_model" });
+  writeOwn({ schemaVersion: 2, mode: "recommended" });
+  expect(notStartedChoice(run, key)).toMatchObject({ agentId: "claude_code", model: "sonnet", from: "saved" });
+  rmSync(run.settingsPath!);
+  writeDefaults({ schemaVersion: 2, mode: "one_model", oneModel, skills });
+  expect(notStartedChoice(run, key)).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", from: "one_model" });
+});
+
 describe("Model defaults that can't be read", () => {
   it("make every choice unusable with the file's reason, a choice of the PRD's own included, which keeps its mark", () => {
     writeFileSync(join(dir, "model-defaults.json"), "{ broken");
@@ -203,6 +218,12 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
   });
 });
 
+it("names a requirements stage's changed and fallback choices at a stop (AC-MODEL-06)", () => {
+  expect(launchSource("req-abc", { from: "changed" }, "requirements")).toBe("A change for this PRD. Change it on its row in the requirements plan.");
+  expect(launchSource("req-abc", { from: "model_defaults", fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }, "requirements"))
+    .toBe("The fallback, from the Requirements stages row's Fallback column in Model defaults. Change it in Model defaults.");
+});
+
 describe("a stop's words for a choice that can't be used", () => {
   it("name the choice, where it came from and where to change it, for a phase and for the audits", () => {
     expect(choiceStopFact({ agentId: "claude_code", model: "claude-opus-4-1", modelName: "claude-opus-4-1", effort: "high", from: "changed", problem: "Claude Code doesn't offer claude-opus-4-1 on this account." }, "3"))
@@ -222,6 +243,11 @@ describe("a stop's words for a choice that can't be used", () => {
       .toBe("The merge session runs on Codex · GPT Sol · medium from Model defaults (Preflight and pull request row): Codex is not signed in. Change the Preflight and pull request row in Model defaults.");
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "changed", problem: "Codex is not signed in." }, "plan-push-op-1"))
       .toBe("The push session runs on Codex · GPT Sol · medium from a change for this PRD: Codex is not signed in. It can't be changed once the run is complete.");
+    // A requirements stage is named by its row and points to the requirements plan and its own Model defaults row (Kiln Requirements Stages AC-MODEL-06).
+    expect(choiceStopFact({ agentId: "claude_code", modelName: "Fable", effort: "high", from: "model_defaults", row: "requirements", problem: "Claude Code doesn't offer Fable on this account." }, "req-abc", "Write the PRD"))
+      .toBe("Write the PRD runs on Claude Code · Fable · high from Model defaults (Requirements stages row): Claude Code doesn't offer Fable on this account. Change the Requirements stages row in Model defaults, or this stage on its row in the requirements plan.");
+    expect(choiceStopFact({ agentId: "claude_code", modelName: "Sonnet", effort: "low", from: "saved", problem: "Claude Code doesn't offer Sonnet on this account." }, "req-row:review-technical-design#1", "Design review"))
+      .toBe("Design review runs on Claude Code · Sonnet · low from a choice saved for every PRD for this stage's skill: Claude Code doesn't offer Sonnet on this account. Change it on its row in the requirements plan.");
   });
 
   it("name the one model, and the row's fallback while it is used for everything, as where the choice came from", () => {
@@ -229,5 +255,14 @@ describe("a stop's words for a choice that can't be used", () => {
       .toBe("Phase 2 runs on Claude Code · Opus · high from the one model in Model defaults: Claude Code doesn't offer Opus on this account. Change the one model in Model defaults, or on its row in the phase plan.");
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Astra", effort: "high", from: "changed", row: "demanding", ownSettings: true, everything: { first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } }, problem: "Codex is not on PATH." }, "2"))
       .toBe("Phase 2 runs on Codex · GPT Astra · high from the Demanding row's Fallback column in this PRD's own settings, used for everything: Codex is not on PATH. Change that row's fallback, or the fallback setting, in Model defaults, opened from this PRD's page.");
+  });
+});
+
+
+describe("the Model defaults row a requirements stage uses", () => {
+  it("puts the Next stage row on Refining the design while the design span is open, as its launch is (Kiln Requirements Stages AC-MODEL-01)", () => {
+    const record = (designSpan: boolean) => ({ requirements: { designSpan, stages: [] } }) as unknown as PrdRecord;
+    expect(rowOfActivity([], "req-next", record(false))).toBe("requirements");
+    expect(rowOfActivity([], "req-next", record(true))).toBe("refining_design");
   });
 });

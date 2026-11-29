@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Requirements from "./screens/Requirements.svelte";
+  import RequirementsFeedback from "./components/RequirementsFeedback.svelte";
   // The browser view: the shared frame, and the screen for where the feature stands, rendered
   // from the snapshot the event stream carries (technical design, "Snapshot"), at the route the
   // address names ("HTTP API", the phase route). Once the view loses Kiln, every screen keeps
@@ -128,8 +130,13 @@
       {#key phaseScreen}<PhaseDetail {snapshot} phaseId={phaseScreen} {connected} {now} {lastSeenAt} />{/key}
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} {now} {lastSeenAt} />
+    {:else if snapshot.requirements && ["not_started", "early_review", "final_review"].includes(snapshot.feature.state)}
+      <Requirements {snapshot} {config} {connected} {now} />
     {:else if snapshot.feature.state === "not_started" && snapshot.documents}
       <DocumentsFound {snapshot} {config} {connected} {lastSeenAt} {now} />
+    {:else if snapshot.requirements?.beforePrd}
+      <main class="page-main"><h1>{snapshot.feature.name}</h1><h2>{snapshot.requirements.beforePrd.title}</h2>
+        <p>Run <code>{snapshot.requirements.beforePrd.skill}</code> in your own session, then reset Kiln for this PRD.</p></main>
     {:else if snapshot.feature.state === "needs_you" && connected}
       <!-- A held Pause now gets its own screen until Resume finds the work complete, when the recovery page's advance flow takes over (Kiln Pause Now, "The Paused Page"). -->
       {#if snapshot.needsYou?.phaseRecovery && snapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold {snapshot} {now} page={recoveryPage} />
@@ -142,6 +149,10 @@
       <Complete {snapshot} {connected} {now} {lastSeenAt} {config} />
     {:else}
       <Running {snapshot} {connected} {now} {lastSeenAt} />
+    {/if}
+    <!-- Feedback is taken at Needs you, during a usage wait and while paused too (Kiln Requirements Stages AC-TALK-02). -->
+    {#if snapshot.requirements && !snapshot.requirements.beforePrd && phaseScreen === undefined && router.route.screen !== "model-defaults" && ["needs_you", "waiting", "paused"].includes(snapshot.feature.state)}
+      <div class="page-main"><RequirementsFeedback {snapshot} {connected} /></div>
     {/if}
     {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}
     <!-- The reset line comes after everything else on the page, Earlier deliveries included (run restart AC-RESET-01). -->

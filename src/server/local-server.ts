@@ -1,5 +1,7 @@
+import { reviewFile } from "../requirements/git.js";
+import { feedbackProblem, FEEDBACK_LIMIT_BYTES } from "../requirements/stages.js";
 import { type AuditLoopSettings } from "../state/audit-loops.js";
-import { validLiveTarget, sameLiveTarget, canonicalLiveTarget, messageProblem } from "../live/target.js";
+import { validLiveTarget, sameLiveTarget, canonicalLiveTarget, messageInputProblem } from "../live/target.js";
 import { readBaseline } from "../engine/plan-reconciliation.js";
 import { judgedPhase } from "../engine/plan-reading.js";
 import { executionDeliveries } from "../engine/continuation-state.js";
@@ -31,7 +33,7 @@ import { readOutputLines } from "../session/claude-session.js";
 import { NewerSchemaError, type AgentId, type Settings } from "../state/records.js";
 import { DEFAULTS_ROWS, type DefaultsRow, type FamilyChoice, type ModelChoice } from "../models/model-defaults.js";
 import type { ModelTarget } from "../engine/engine.js";
-import { chooseForPrd, saveSettings, settingsView, useDefaults, type ModelsBlockChoice, type Refusal } from "../models/model-defaults-edit.js";
+import { editSkillChoice, type SkillChange, chooseForPrd, saveSettings, settingsView, useDefaults, type ModelsBlockChoice, type Refusal } from "../models/model-defaults-edit.js";
 import type { SaveTarget, SettingsChange } from "../models/settings-change.js";
 import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
@@ -109,7 +111,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const allowedHosts = new Set(port === 0 ? [] : [`127.0.0.1:${port}`, `localhost:${port}`]);
   const streams = new Set<SSEStreamingApi>();
   let closing = false;
-  const snapshot = (): Snapshot => ({ ...buildSnapshot(engine, documents ?? engine.resetDocuments()), controlToken: engine.controlView().token, unsentReplies: engine.commands.unsent(engine.controlView().target).map(r => ({ id: r.id, text: r.reply_text! })) });
+  const snapshot = (): Snapshot => {
+    const view = buildSnapshot(engine, documents ?? engine.resetDocuments());
+    const controls = engine.controlView();
+    if (view.requirements?.review) view.requirements.review.resumeAvailable = controls.controls.some(action => action.name === "resume" && action.available);
+    return { ...view, controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })) };
+  };
 
   bindLegacySessions(engine);
   let inspectionCacheError: string | undefined;
@@ -145,6 +152,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
+    if (c.req.path === `/${folderName}/stakeholder-review`) c.res.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   });
 
   // While a folder is missing, only Check again and reads act (missing worktree recovery, "Interfaces").
@@ -354,8 +362,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   app.post("/api/live/message", async c => {
     const body = await liveBody(c);
-    const problem = messageProblem(body?.text);
-    if (!body || Object.keys(body).sort().join() !== "instructionId,target,text" || typeof body.instructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.instructionId) || !validLiveTarget(body.target) || problem) return c.json({ ok: false, code: typeof body?.text === "string" && body.text.length > 4000 ? "input_too_large" : "invalid_request", reason: problem ?? "Supply instructionId, exact target and plain text.", observedAt: new Date().toISOString(), remedy: "Revise the message or refresh the session." }, typeof body?.text === "string" && body.text.length > 4000 ? 413 : 400);
+    // Aimed at a requirements session, a message is feedback, up to 32 KiB: one too long to deliver live is applied by a fresh session (AC-TALK-01).
+    const problem = messageInputProblem(body?.text, engine.requirementsOpen);
+    const tooLarge = typeof body?.text === "string" && (engine.requirementsOpen ? Buffer.byteLength(body.text, "utf8") > FEEDBACK_LIMIT_BYTES : body.text.length > 4000);
+    if (!body || Object.keys(body).sort().join() !== "instructionId,target,text" || typeof body.instructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.instructionId) || !validLiveTarget(body.target) || problem) return c.json({ ok: false, code: tooLarge ? "input_too_large" : "invalid_request", reason: problem ?? "Supply instructionId, exact target and plain text.", observedAt: new Date().toISOString(), remedy: "Revise the message or refresh the session." }, tooLarge ? 413 : 400);
+    // Message Claude aimed at a requirements session joins the feedback list: it never takes a delivery hold (Kiln Requirements Stages, "Feedback").
+    if (engine.requirementsOpen) return feedbackControl(c, body.instructionId, { text: body.text });
     try {
       const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "message", inputs: { target: body.target, text: body.text } });
       const receipt = answer.operation as Receipt | undefined;
@@ -481,7 +493,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       if (Object.keys(fieldErrors).length) return c.json({ ok: false, status: 422, reason: "The audit loop settings don't pass their checks.", fieldErrors }, 422);
     }
     // During a run they change through the settings control, as keep-awake does; before Start they are a draft field.
-    if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops)) return legacyControl(c, "settings", { ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
+    if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
     return result.ok ? c.json({ settings: snapshot().settings }) : commandRefused(c, result);
@@ -500,17 +512,35 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (request === undefined || typeof request === "string") return refuse(c, 400, request ?? "The body must be a JSON object.");
     const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists)
       : "choose" in request ? chooseForPrd(engine.settingsPaths, request.choose, engine.modelContext.lists, engine.claudeCodeInstalled)
-      : useDefaults(engine.settingsPaths);
+      : "useDefaults" in request ? useDefaults(engine.settingsPaths)
+      : editSkillChoice(engine.modelDefaultsFile, request, engine.modelContext.lists);
     if (!answer.ok) return c.json({ ok: false, ...(answer.status === 409 ? unread(answer) : { reason: answer.reason }) }, answer.status);
     engine.modelChoicesChanged();
     const view = defaultsBody();
     return view.ok ? c.json({ ...view.view, ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}) }) : c.json(unread(view), 409);
+  });
+  // Read again (Kiln Requirements Stages AC-PLAN-03): starts a plan read; 409 while one runs, or while billing approval is needed and not given.
+  app.post("/api/requirements-plan/read", async (c) => {
+    const result = await engine.readPlanAgain();
+    return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
   });
   // One phase's model, this PRD's Audits choice, or its Preflight and pull request choice (AC-PICK-03, AC-OTHER-01, AC-ROW-01): applied directly before Start, through the instruction journal in a run.
   app.post("/api/model", async (c) => {
     const body = await jsonBody(c);
     const change = body === undefined ? undefined : modelChange(body);
     if (change === undefined || typeof change === "string") return refuse(c, 400, change ?? "The body must be a JSON object.");
+    if ("stage" in change) {
+      // A requirements stage's row (Kiln Requirements Stages AC-MODEL-01, AC-MODEL-03): applied directly before Start, through the instruction journal in a run.
+      const checked = engine.checkStageModelChange(change.stage, change.choice, change.remember);
+      if (!checked.ok) return commandRefused(c, checked);
+      if (engine.record.startedAt === undefined) {
+        if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
+        const result = await engine.changeStageModel(change.stage, change.choice, change.remember);
+        return result.ok ? c.json({ ok: true, settings: snapshot().settings }) : commandRefused(c, result);
+      }
+      const choice = change.choice;
+      return legacyControl(c, "model", { stage: change.stage, ...(change.remember ? { remember: true } : {}), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
+    }
     const checked = engine.checkModelChange(change.target, change.choice);
     if (!checked.ok) return commandRefused(c, checked);
     if (engine.record.startedAt === undefined) {
@@ -542,6 +572,44 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
   });
 
+  // Feedback (Kiln Requirements Stages, "Feedback"): the feedback box, Send feedback at either review, and Message Claude to a requirements session.
+  const feedbackControl = async (c: Context, id: string, inputs: Record<string, unknown>) => {
+    try {
+      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: engine.controlView().token, action: "feedback", inputs });
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]!.code, reason: answer.errors[0]!.message }, answer.errors[0]!.code === "invalid_input" ? 400 : 409);
+      await engine.commands.settled();
+      const op = engine.commands.lookup(id).operation as Receipt;
+      if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "not_applied", reason: op.reason }, 409);
+      return c.json({ ok: true, outcome: op.outcome, receipt: op, controlToken: engine.controlView().token }, 202);
+    } catch (error) {
+      const conflict = error instanceof ControlFailure && error.code === "command_id_conflict";
+      return c.json({ ok: false, code: conflict ? "instruction_conflict" : error instanceof ControlFailure ? error.code : "state_unavailable", reason: (error as Error).message }, conflict ? 409 : error instanceof ControlFailure && error.code === "invalid_input" ? 400 : 503);
+    }
+  };
+  app.post("/api/feedback", async c => {
+    const body = await jsonBody(c);
+    if (!body || Object.keys(body).some(key => !["text", "stopAgain"].includes(key)) || body.stopAgain !== undefined && typeof body.stopAgain !== "boolean") return refuse(c, 400, "Send { text, stopAgain? }.");
+    if (typeof body.text === "string" && Buffer.byteLength(body.text, "utf8") > FEEDBACK_LIMIT_BYTES) return refuse(c, 413, feedbackProblem(body.text)!);
+    const problem = feedbackProblem(body.text);
+    if (problem) return refuse(c, 400, problem);
+    if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
+    if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
+    if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
+    return feedbackControl(c, c.req.header("X-Kiln-Command-Id") ?? randomUUID(), { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}) });
+  });
+  app.post("/api/review/continue", c => engine.reviewStop === "early" ? legacyControl(c, "continue") : refuse(c, 409, "Continue is available only at the early review."));
+  app.post("/api/build/start", async c => {
+    const body = await jsonBody(c);
+    if (!body || Object.keys(body).some(key => key !== "refinementConfirmed") || body.refinementConfirmed !== undefined && typeof body.refinementConfirmed !== "boolean") return refuse(c, 400, "Use the refinement confirmation shown on the final review.");
+    if (!engine.commands.has(c.req.header("X-Kiln-Command-Id") ?? "")) {
+      if (engine.reviewStop !== "final") return refuse(c, 409, "Start the build is available only at the final review.");
+      const plan = engine.requirementsBuildPlan;
+      if (!plan?.ok) return refuse(c, 409, plan && !plan.ok ? plan.problem : "No phase documents. Kiln builds from phase documents.");
+      if (engine.needsRefinementConfirmation && !body.refinementConfirmed) return refuse(c, 400, "Confirm the documents have been through requirements refinement first.");
+    }
+    if (!c.req.header("X-Kiln-Status") || !c.req.header("X-Kiln-Command-Id")) return refuse(c, 400, "Use the final review's status token and command ID.");
+    return legacyControl(c, "start-build", body.refinementConfirmed ? { refinement_confirmed: true } : {});
+  });
   app.post("/api/start", async (c) => {
     const body = (await jsonBody(c)) ?? {};
     if (engine.record.pause.activeSince || engine.restartReview) return legacyControl(c, "continue");
@@ -793,6 +861,13 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   // name is compared as text, never read as a route pattern.
   const root = `/${folderName}`;
   app.get("*", (c) => {
+    if (c.req.path === `${root}/stakeholder-review`) {
+      const dir = engine.record.prdDirectory;
+      if (!dir || !engine.record.requirements?.review) return c.notFound();
+      const file = join(engine.worktreePath, reviewFile(dir));
+      if (!existsSync(file) || realpathSync(file) !== join(realpathSync(engine.worktreePath), reviewFile(dir)) || !statSync(file).isFile()) return c.notFound();
+      return c.html(readFileSync(file, "utf8"));
+    }
     if (c.req.path === `${root}/`) return c.redirect(root, 308);
     if (c.req.path !== root && !c.req.path.startsWith(`${root}/`)) return c.text("Not found", 404);
     const index = join(viewRoot, "index.html");
@@ -854,7 +929,7 @@ function tokenMatches(given: string | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function refuse(c: Context, status: 400 | 403 | 404 | 409, reason: string) {
+function refuse(c: Context, status: 400 | 403 | 404 | 409 | 413, reason: string) {
   const response = c.json(c.req.path.startsWith("/api/control/") ? controlResult({}, [errorFact(status === 403 ? "ownership_mismatch" : "invalid_input", reason)]) : { ok: false, reason }, status);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
   return response;
@@ -920,7 +995,7 @@ function settingsChange(body: Record<string, unknown>): Partial<Settings> | stri
     for (const key of ["deliveryLimit", "testLimit"]) if (loops[key] !== undefined && typeof loops[key] !== "number") return `auditLoops.${key} must be a number.`;
     change.auditLoops = loops as Partial<AuditLoopSettings> as AuditLoopSettings;
   }
-  for (const field of ["keepAwake", "resumeAfterUsageLimit"] as const) {
+  for (const field of ["keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview"] as const) {
     const value = body[field];
     if (value === undefined) continue;
     if (typeof value !== "boolean") return `${field} must be true or false.`;
@@ -937,15 +1012,27 @@ function settingsChange(body: Record<string, unknown>): Partial<Settings> | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "keepAwake", "resumeAfterUsageLimit", "auditLoops", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }
 
-/** `POST /api/model`'s body: `{ target: { phase } | "audits" | "preflight_pr", choice: ModelChoice | "default" }`; a string is why it was refused. */
-function modelChange(body: Record<string, unknown>): { target: ModelTarget; choice: ModelChoice | "default" } | string {
-  if (Object.keys(body).some(key => key !== "target" && key !== "choice")) return "The body takes target and choice.";
+/**
+ * `POST /api/model`'s body: `{ target: { phase } | { stage } | "audits", choice: ModelChoice | "default", remember? }`;
+ * `remember` only with a stage (Kiln Requirements Stages AC-MODEL-03). A string is why it was refused.
+ */
+function modelChange(body: Record<string, unknown>): { target: ModelTarget; choice: ModelChoice | "default" } | { stage: string; choice: ModelChoice | "default"; remember: boolean } | string {
+  if (Object.keys(body).some(key => key !== "target" && key !== "choice" && key !== "remember")) return "The body takes target, choice and remember.";
   const target = body.target as Record<string, unknown> | string | undefined;
+  if (target && typeof target === "object" && !Array.isArray(target) && Object.keys(target).join() === "stage") {
+    if (typeof target.stage !== "string" || target.stage === "") return "target is { stage: \"<row key or id>\" }.";
+    if (body.remember !== undefined && body.remember !== true) return "remember is true.";
+    const remember = body.remember === true;
+    if (body.choice === "default") return remember ? "Choose a model to save for every PRD." : { stage: target.stage, choice: "default", remember };
+    const choice = modelChoiceOf(body.choice, "model");
+    return typeof choice === "string" ? choice : { stage: target.stage, remember, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
+  }
+  if (body.remember !== undefined) return "remember goes with a stage.";
   const parsedTarget: ModelTarget | undefined = target === "audits" || target === "preflight_pr" ? target : target && typeof target === "object" && !Array.isArray(target) && Object.keys(target).join() === "phase" && typeof target.phase === "string" && target.phase !== "" ? { phase: target.phase } : undefined;
   if (!parsedTarget) return "target is { phase: \"<id>\" }, \"audits\" or \"preflight_pr\".";
   if (body.choice === "default") return { target: parsedTarget, choice: "default" };
@@ -972,8 +1059,22 @@ function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: Agent
  *   settingsRequest({ choose: { mode: "one_model" } })
  *   settingsRequest({ useDefaults: true })
  */
-function settingsRequest(body: Record<string, unknown>): { save: { target: SaveTarget; changes: SettingsChange } } | { choose: ModelsBlockChoice } | { useDefaults: true } | string {
+function settingsRequest(body: Record<string, unknown>): { save: { target: SaveTarget; changes: SettingsChange } } | { choose: ModelsBlockChoice } | { useDefaults: true } | SkillChange | string {
   if (Object.keys(body).length !== 1) return "Send one of save, choose or useDefaults.";
+  if (body.forget !== undefined) {
+    const forget = body.forget as Record<string, unknown> | null;
+    return forget && typeof forget === "object" && !Array.isArray(forget) && Object.keys(forget).join() === "skill" && typeof forget.skill === "string" && forget.skill !== "" ? { forget: { skill: forget.skill } } : "forget is { skill }.";
+  }
+  if (body.remember !== undefined) {
+    const remember = body.remember as Record<string, unknown> | null;
+    if (!remember || typeof remember !== "object" || Array.isArray(remember) || Object.keys(remember).some(key => key !== "skill" && key !== "choice") || typeof remember.skill !== "string" || remember.skill === "") return "remember is { skill, choice }.";
+    const raw = remember.choice as Record<string, unknown> | undefined;
+    const family = !!raw && typeof raw === "object" && "family" in raw;
+    const choice = modelChoiceOf(raw, family ? "family" : "model");
+    if (typeof choice === "string") return choice;
+    const effort = choice.effort === undefined ? {} : { effort: choice.effort };
+    return { remember: { skill: remember.skill, choice: family ? { agentId: choice.agentId, family: choice.value, ...effort } : { agentId: choice.agentId, model: choice.value, ...effort } } };
+  }
   if (body.useDefaults !== undefined) return body.useDefaults === true ? { useDefaults: true } : "useDefaults is true.";
   if (body.choose !== undefined) {
     const choose = body.choose;
@@ -1004,7 +1105,7 @@ function settingsChangeOf(value: unknown): SettingsChange | string {
     if (!isRecord(value.rows) || !Object.keys(value.rows).length) return "rows names at least one row.";
     change.rows = {};
     for (const [row, given] of Object.entries(value.rows)) {
-      if (!DEFAULTS_ROWS.includes(row as DefaultsRow)) return "A row is demanding, standard, mechanical, audits or preflight_pr.";
+      if (!DEFAULTS_ROWS.includes(row as DefaultsRow)) return "A row is demanding, standard, mechanical, audits, preflight_pr, requirements or refining_design.";
       if (!isRecord(given) || !Object.keys(given).length || Object.keys(given).some(key => key !== "first" && key !== "fallback")) return "A row changes first, fallback or both.";
       const sides: { first?: FamilyChoice; fallback?: FamilyChoice } = {};
       for (const side of ["first", "fallback"] as const) {

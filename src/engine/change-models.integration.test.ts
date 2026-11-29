@@ -342,7 +342,7 @@ describe("Model defaults for every PRD (AC-DEFAULT-02, AC-DEFAULT-03, AC-FALLBAC
     expect(await save({ rows: { audits: { first: { agentId: "claude_code", family: "gemini", effort: "high" } } } })).toEqual({ status: 422, body: { ok: false, reason: "Claude Code doesn't offer Gemini on this account." } });
     expect(await save({ fallback: { threshold: 0 } })).toEqual({ status: 422, body: { ok: false, reason: "The threshold is a whole-number percent from 1 to 100." } });
     expect(await save({ fallback: { threshold: 90.5 } })).toEqual({ status: 422, body: { ok: false, reason: "The threshold is a whole-number percent from 1 to 100." } });
-    expect(await save({ rows: { tiny: { first: { agentId: "claude_code", family: "opus", effort: "high" } } } })).toEqual({ status: 400, body: { ok: false, reason: "A row is demanding, standard, mechanical, audits or preflight_pr." } });
+    expect(await save({ rows: { tiny: { first: { agentId: "claude_code", family: "opus", effort: "high" } } } })).toEqual({ status: 400, body: { ok: false, reason: "A row is demanding, standard, mechanical, audits, preflight_pr, requirements or refining_design." } });
     // The fifth row is changed like the others (Kiln Model Modes AC-ROW-01).
     expect(read.body).toMatchObject({ rows: { preflight_pr: { first: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "medium", set: false }, fallback: { agent: "Codex", familyName: "GPT Sol", effort: "medium", set: false } } } });
     expect(await save({ rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } })).toMatchObject({ status: 200, body: { rows: { preflight_pr: { first: { familyName: "Sonnet", effort: "low", set: true } } } } });
@@ -368,7 +368,7 @@ describe("Model defaults for every PRD (AC-DEFAULT-02, AC-DEFAULT-03, AC-FALLBAC
     expect(await get("/api/model-defaults")).toMatchObject({ status: 409, body: { source: "defaults", reason: expect.stringContaining("isn't valid JSON"), canRestore: true } });
     expect(await save({ fallback: { use: "threshold" } })).toMatchObject({ status: 409, body: { source: "defaults", reason: expect.stringContaining("isn't valid JSON") } });
     expect(await save({ restore: true })).toMatchObject({ status: 200, body: { notice: "Kiln's defaults are restored, and the fallback is now off.", fallback: { use: "never", enabled: false, threshold: 95 } } });
-    writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: 3 }));
+    writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: 4 }));
     expect(await save({ restore: true })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("written by a newer Kiln; update Kiln"), canRestore: false } });
   });
 });

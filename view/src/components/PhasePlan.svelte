@@ -19,6 +19,7 @@
   import Pill, { type PillTone } from "./Pill.svelte";
   import TierTag from "./TierTag.svelte";
   import RowModel from "./RowModel.svelte";
+  import RequirementsPlan from "./RequirementsPlan.svelte";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const opened = $derived(openedLabel(snapshot));
@@ -44,6 +45,9 @@
   };
 </script>
 
+{#if snapshot.requirements}
+<RequirementsPlan {snapshot} {connected} {now} />
+{:else}
 <section class="plan" class:restart-review={!!snapshot.restartReview} aria-labelledby="plan-h">
   <div class="head"><h2 id="plan-h" class="eyebrow">Phase plan</h2><span class="count">{snapshot.feature.phasesDone} of {snapshot.feature.phasesTotal} done</span></div>
   <ol>
@@ -73,6 +77,7 @@
     {/each}
   </ol>
 </section>
+{/if}
 
 <style>
   .plan { display: flex; flex-direction: column; gap: 6px; }

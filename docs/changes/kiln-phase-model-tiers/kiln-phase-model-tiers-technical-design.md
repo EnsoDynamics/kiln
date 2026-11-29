@@ -80,6 +80,8 @@ The recorded plan keeps the field for each phase (AC-TIER-01). Like the Attended
 
 ## Resolving a Choice (AC-PICK-01, AC-PICK-03, AC-PICK-04, AC-DEFAULT-01, AC-DEFAULT-03, AC-DEFAULT-04, AC-OTHER-01, AC-KEEP-02)
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, requirements and design-stage choices, and the remembered choice for a stage's skill).
+
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Resolving a Choice (step 4 reads the settings in force and the mode; step 5; every activity that isn't a phase or an audit, the merge and the plan push included, has its own row and entry; no fallback under one model).
 
 ```
@@ -238,6 +240,8 @@ Every installed agent's model list is read when Kiln starts and at each refresh,
 
 ### Model defaults file
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Data Models, the requirements rows and skill choices).
+
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Settings files (schema 2; a second file of the same schema for one PRD's own settings; the mode, the one model, a fifth row, and a three-way fallback setting in place of the switch).
 
 `<state root>/model-defaults.json`:
@@ -257,6 +261,8 @@ Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical
 Every write re-reads the file, applies one change and replaces it atomically. A save sets one or both sides of one row. It is refused when, with the saved sides in place, the row's first choice and fallback would be on the same agent; the reason names the agent and says to change both sides in one save. It is also refused when a given side's family or effort isn't in that agent's current model list (an omitted effort: §Command line) or its model can't run in auto mode, when that list can't be read, or when the threshold isn't a whole number from 1 to 100. A file that doesn't parse, including one whose rows, agents or threshold don't fit schema 1, or that has a newer schema version, is an error wherever a choice is resolved, with the file's path. Kiln never falls back to its shipped defaults over it. `GET /api/model-defaults` answers 409 with `{ reason, path, canRestore }`. The page shows that reason in place of the table. `kiln model-defaults` prints it and exits 4 with `state_unavailable`. Every save is refused. Restore is the one write allowed over a file that doesn't parse: it writes a new file with every row at its default and the fallback off at 95, and the page and command say the fallback is now off. Over a newer schema version, Restore is refused too, with "written by a newer Kiln; update Kiln", and `canRestore` is false.
 
 ### HTTP (same-origin, token, as today)
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, the two additional default rows; Interfaces, `{ stage }` targets with `remember`, and `skills` with remember and forget).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §HTTP (`POST /api/model` also takes the `"preflight_pr"` target; `GET /api/model-defaults` answers the settings in force for the PRD, its own or Model defaults, with their source; `POST /api/model-defaults` takes a save of the page's changes for every PRD or for this PRD only, or `useDefaults`, in place of `set`, `restore` and `fallback`, because the page saves on Save, not on Done; the Models block's `choose` body is built with its own phase).
 
@@ -325,6 +331,8 @@ Start unknown adds no state: `model.state` is `will_run_on` and `change` is `{ a
 `settings.models.audits.change` isn't limited by any activity's state. A Delivery audit or Test audit row's `model.change` follows that row's own state, as a phase's does; the change it makes is the PRD's Audits entry.
 
 ### Command line
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, selecting the two requirements defaults; Interfaces, `kiln model --stage [--remember]` and `kiln model-defaults remember` and `forget`).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Command line (`kiln model --preflight-pr`, and `preflight-pr` as a `--row`; `kiln model-defaults mode` and `use-defaults`; `--never`, `--at-threshold` and `--for-everything` on `fallback`, with `--on` and `--off` kept; `--prd <PRD-path>` on every command; `restore` also resets the mode and the fallback setting; the printed text says how models are picked and which fallback setting is in force).
 

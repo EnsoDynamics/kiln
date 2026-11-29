@@ -14,12 +14,12 @@ import { stateRoot } from "../state/state-files.js";
 export const MODEL_DEFAULTS_FILE = "model-defaults.json";
 /** A PRD's own settings, in that PRD's state directory (Kiln Model Modes, "Storage"). */
 export const MODEL_SETTINGS_FILE = "model-settings.json";
-export const MODEL_DEFAULTS_SCHEMA = 2;
+export const MODEL_DEFAULTS_SCHEMA = 3;
 
-export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight_pr";
-export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight_pr"];
+export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight_pr" | "requirements" | "refining_design";
+export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight_pr", "requirements", "refining_design"];
 /** The rows as the page, the stops and the refusals name them. */
-export const ROW_NAMES: Record<DefaultsRow, string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", audits: "Audits", preflight_pr: "Preflight and pull request" };
+export const ROW_NAMES: Record<DefaultsRow, string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", audits: "Audits", preflight_pr: "Preflight and pull request", requirements: "Requirements stages", refining_design: "Refining the design" };
 
 /** The two ways of picking models (AC-MODE-01). */
 export type ModelMode = "recommended" | "one_model";
@@ -36,6 +36,8 @@ export const SHIPPED_DEFAULTS: Record<DefaultsRow, { first: FamilyChoice; fallba
   demanding: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
   standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
   mechanical: { first: { agentId: "claude_code", family: "sonnet", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
+  requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
+  refining_design: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
   audits: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
   preflight_pr: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
 };
@@ -57,6 +59,7 @@ export interface ModelDefaults {
   mode: ModelMode; modeSet: boolean;
   /** The one model the file holds; absent until the person picks one, when `oneModelOf` decides it. */
   oneModel?: FamilyChoice;
+  skills: Record<string, FamilyChoice | ModelChoice>;
   rows: Record<DefaultsRow, DefaultsRowView>;
   fallback: { use: FallbackUse; threshold: number; useSet: boolean; thresholdSet: boolean };
 }
@@ -75,7 +78,7 @@ export function prdSettingsPath(stateDirectory: string): string {
 /** Kiln's shipped choices, as a missing file reads. */
 export function shippedDefaults(): ModelDefaults {
   const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => [row, { first: { ...SHIPPED_DEFAULTS[row].first }, fallback: { ...SHIPPED_DEFAULTS[row].fallback }, firstSet: false, fallbackSet: false }])) as Record<DefaultsRow, DefaultsRowView>;
-  return { mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholdSet: false } };
+  return { skills: Object.create(null), mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholdSet: false } };
 }
 
 /** The one model in force: the one the file holds, else Kiln's for this computer. */
@@ -177,9 +180,12 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   }
   if (!isObject(raw)) return unreadable("isn't a settings object");
   if (typeof raw.schemaVersion === "number" && raw.schemaVersion > MODEL_DEFAULTS_SCHEMA) return refuse(`${noun} at ${path} was written by a newer Kiln; update Kiln.`, false);
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== MODEL_DEFAULTS_SCHEMA) return unreadable("has no schema version Kiln reads");
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2 && raw.schemaVersion !== MODEL_DEFAULTS_SCHEMA) return unreadable("has no schema version Kiln reads");
   const legacy = raw.schemaVersion === 1;
-  const unknownKey = Object.keys(raw).find(one => !(legacy ? ["schemaVersion", "rows", "fallback"] : ["schemaVersion", "mode", "oneModel", "rows", "fallback"]).includes(one));
+  const fields = ["schemaVersion", "rows", "fallback"];
+  if (!legacy) fields.push("mode", "oneModel");
+  if (kind === "defaults") fields.push("skills");
+  const unknownKey = Object.keys(raw).find(one => !fields.includes(one));
   if (unknownKey) return unreadable(`has a field Kiln doesn't read: ${unknownKey}`);
   const defaults = shippedDefaults();
   if (raw.mode !== undefined) {
@@ -190,6 +196,14 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
     const choice = familyChoice(raw.oneModel);
     if (!choice) return unreadable("has a one model Kiln can't read");
     defaults.oneModel = choice;
+  }
+  if (raw.skills !== undefined) {
+    if (!isObject(raw.skills)) return unreadable(`has skill choices Kiln can't read.`);
+    for (const [name, value] of Object.entries(raw.skills)) {
+      const choice = familyChoice(value) ?? exactChoice(value);
+      if (!name.trim() || !choice) return unreadable(`has a skill choice Kiln can't read: ${name}.`);
+      defaults.skills[name] = choice;
+    }
   }
   if (raw.rows !== undefined) {
     if (!isObject(raw.rows)) return unreadable("has rows Kiln can't read");
@@ -211,7 +225,7 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   if (raw.fallback !== undefined) {
     const fallback = raw.fallback;
     const thresholdOk = (value: unknown) => value === undefined || Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100;
-    if (legacy) {
+    if (legacy || raw.schemaVersion === 2 && kind === "defaults" && isObject(fallback) && "enabled" in fallback) {
       if (!isObject(fallback) || Object.keys(fallback).some(one => one !== "enabled" && one !== "threshold") || fallback.enabled !== undefined && typeof fallback.enabled !== "boolean" || !thresholdOk(fallback.threshold)) return unreadable("has a fallback switch or threshold Kiln can't read");
       // AC-CARRY-01: the switch on is the threshold setting with its threshold; off, or never set, is Never.
       if (typeof fallback.enabled === "boolean") { defaults.fallback.use = fallback.enabled ? "threshold" : "never"; defaults.fallback.useSet = true; }
@@ -242,6 +256,13 @@ function familyChoice(value: unknown): FamilyChoice | undefined {
   if (typeof value.family !== "string" || value.family.trim() === "") return undefined;
   if (value.effort !== undefined && (typeof value.effort !== "string" || value.effort === "")) return undefined;
   return { agentId: value.agentId, family: value.family, ...(value.effort === undefined ? {} : { effort: value.effort as string }) };
+}
+
+function exactChoice(value: unknown): ModelChoice | undefined {
+  if (!isObject(value) || "family" in value || !("model" in value)) return undefined;
+  const { model, ...rest } = value;
+  const parsed = familyChoice({ ...rest, family: model });
+  return parsed && { agentId: parsed.agentId, model: parsed.family, ...(parsed.effort ? { effort: parsed.effort } : {}) };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

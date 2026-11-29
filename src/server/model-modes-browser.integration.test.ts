@@ -35,7 +35,7 @@ it("marks the First choice column as skipped and the Fallback column as in use w
   const { h, page } = await opened();
   // Before the setting: plain column headings, and each phase on its first choice.
   await page.evaluate(openModelDefaults);
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 5`);
+  await page.waitFor(`document.querySelectorAll("[data-row]").length === 7`);
   expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice", "Fallback"]);
   const fallbackSetting = () => page.evaluate<string>(`document.querySelector('input[name="fallback"]:checked').value`);
   expect(await fallbackSetting()).toBe("never");
@@ -119,7 +119,7 @@ it("saves Restore Kiln's defaults for every PRD from a PRD whose own settings ho
   // An own copy left holding nothing, as Restore for this PRD only leaves it, and nothing in Model defaults.
   const own = writePrdSettings(h.stateDirectory, {});
   await page.evaluate(openModelDefaults);
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 5 && document.querySelector('input[name="scope"]:checked').value === "this_prd"`);
+  await page.waitFor(`document.querySelectorAll("[data-row]").length === 7 && document.querySelector('input[name="scope"]:checked').value === "this_prd"`);
   const button = (name: string) => `[...document.querySelectorAll("button")].find(b => b.textContent.trim() === ${JSON.stringify(name)})`;
   const saveDisabled = () => page.evaluate<boolean>(`${button("Save")}.disabled`);
   await page.evaluate(`${button("Restore Kiln's defaults")}.click()`);

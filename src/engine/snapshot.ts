@@ -1,3 +1,6 @@
+import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
+import { plannedRows as planRows } from "../requirements/rows.js";
+import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
@@ -16,7 +19,7 @@ import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
 import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
+import { readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord } from "../state/records.js";
@@ -25,7 +28,7 @@ import type { ChoiceView, FallbackView, ModelView, TierView } from "./activity-m
 // engine's record, the plan as last read, what the engine is doing, and the account and model
 // list once they have arrived.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countAssumptions, countDesignCitations, countPrdCriteria } from "../plan/document-counts.js";
 import { leavesOf, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
@@ -55,13 +58,13 @@ import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
-import { isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
-import { fallbackView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, sessionChoice, tierView } from "./activity-models.js";
+import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
+import { fallbackView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
 export const PR_TITLE = "Final pull request";
 
-export type FeatureState = "not_started" | "implementing" | "paused" | "needs_you" | "waiting" | "complete" | "folder_missing";
+export type FeatureState = "early_review" | "final_review" | "not_started" | "implementing" | "paused" | "needs_you" | "waiting" | "complete" | "folder_missing";
 
 /** The Folder missing page's facts (missing worktree recovery, "Interfaces"); the setup panel joins it in Phase 2. */
 export type FolderMissingSnapshot = Omit<import("./folder-facts.js").FolderMissingView, "existingBranch" | "reads"> & {
@@ -364,7 +367,46 @@ export interface MergeView {
   folder: string;
 }
 
+export interface RequirementsRow {
+  key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
+  startedAt?: string; pushedSha?: string; model?: ModelView;
+  /** When a done row's activity finished, for how long it took (AC-STAGE-03). */
+  finishedAt?: string;
+  addedByKiln?: "early" | "final"; noSession?: true; reaches?: string[];
+  /** The stop this row is followed by (AC-PLAN-01). */
+  stop?: "early" | "final";
+  /** A choice saved for every PRD whose skill no stage in the plan runs, on a row the latest plan change brought in (AC-MODEL-04). */
+  savedChoiceUnmatched?: { skill: string };
+  /** Feedback applied after this row, with the commit that applied it (AC-TALK-04). */
+  feedback?: { sentAt: string; appliedAt: string; commit: string }[];
+}
+/** One message of feedback as the screen shows it: waiting, sent, read or applied (AC-TALK-02). */
+export interface FeedbackView { id: string; text: string; at: string; state: FeedbackMessage["state"]; readAt?: string; appliedAt?: string; appliedCommit?: string }
+/** The plan read's state (AC-PLAN-03 to 05). */
+export type RequirementsPlanView = ReturnType<Engine["planView"]>;
+export interface RequirementsView {
+  origin: RequirementsOrigin;
+  /** Where a PRD started by hand stands, until its first report (AC-BEGIN-04). */
+  standsAt?: string;
+  /** Start from, for a PRD whose documents may be on a branch of its own (AC-BEGIN-08). */
+  start?: { from: "new" | "existing"; branches: { name: string; available: boolean }[]; previewId: string; holds?: string; problem?: string };
+  plan: RequirementsPlanView;
+  /** What a plan change, or a report that moved past the plan, changed (AC-PLAN-06, AC-PLAN-07). */
+  notice?: { at: string; methodUpdatedAt?: string; changes: string[] };
+  beforePrd?: { skill: string; title: string };
+  rows: RequirementsRow[];
+  feedback: FeedbackView[];
+  /** The draft's key statements, shown until the early review is ready (AC-NOTE-01, AC-NOTE-02). */
+  draftNote?: { statements: string[]; leftOut: string[] };
+  /** Whether Send feedback goes to a session as it runs, or waits for a fresh one. */
+  feedbackTo?: "running_session" | "next_session";
+  /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
+  whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
+  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
+  build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
+}
 export interface Snapshot {
+  requirements?: RequirementsView;
   /** Set exactly when `feature.state` is `folder_missing` (AC-GONE-02). */
   folderMissing?: FolderMissingSnapshot;
   /** The record's compatibility notices, one line each, shown on every screen (AC-AGENT-04). */
@@ -407,6 +449,12 @@ export interface Snapshot {
     /** More than one repository (multi-repo AC-SPACE-03): the screens then show them. */
     multiRepository: boolean;
     prdFolder: string;
+    /**
+     * What the header names until the PRD's folder exists (technical design, "Location label";
+     * AC-BEGIN-07): the source material folder, or the initiative and planned PRD. Absent once
+     * `prdDirectory` is set, when the header names `prdFolder`.
+     */
+    location?: { kind: "source_material"; folder: string } | { kind: "planned_prd"; initiative: string; prd: string };
     state: FeatureState;
     currentPhaseId?: string;
     phasesDone: number;
@@ -453,6 +501,8 @@ export interface Snapshot {
     keepAwakeError?: string;
     /** Usage-limit recovery AC-AUTO-04. */
     resumeAfterUsageLimit: boolean;
+    /** Wait for me at the early review (AC-EARLY-05), for a run with a requirements side. */
+    waitAtEarlyReview?: { value: boolean; canChange: boolean };
     /** Shown under `~/`; only a multi-repository PRD's screens show it. */
     workspaceFolder: string;
     worktreePath: string;
@@ -648,10 +698,130 @@ function auditCheckTitle(key: string, check: CheckResult): CheckResult {
   return key.startsWith("audit-") && REFUSAL_CODES.has(check.name) ? { ...check, name: RESULT_CHECK } : check;
 }
 
+export function requirementsView(engine: Engine): RequirementsView {
+  const state = engine.record.requirements!;
+  // A finished feedback session is no row of its own: what it applied is listed on the row before it (AC-TALK-04).
+  const shownStage = (stage: (typeof state.stages)[number]) => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
+  const plan = engine.requirementsPlan;
+  // Remembered skills no stage in the plan runs: a row the latest plan change brought in that runs on its default says so (AC-MODEL-04).
+  const defaults = plan ? readModelDefaults(engine.modelDefaultsFile) : undefined;
+  const unmatched = plan && defaults?.ok ? Object.keys(defaults.defaults.skills).filter(skill => skill !== plan.reviewSkill.skill && !plan.stages.some(stage => stage.skill === skill)) : [];
+  const unmatchedOn = (stageKey: string, model: ModelView) => unmatched.length && (state.notice?.added ?? state.firstPlanAdded)?.includes(stageKey) && model.from === "model_defaults" ? { savedChoiceUnmatched: { skill: unmatched.join(", ") } } : {};
+  const rows: RequirementsRow[] = state.stages.filter(shownStage).map(stage => {
+    const key = `req-${stage.activityId}`;
+    const facts = engine.record.phases[key];
+    // A review stage names the plan's review skill until it runs, so its Change offers to remember it (AC-MODEL-03).
+    const ran = stage.ran[0] ?? stage.expected;
+    const skill = ran ?? (stage.task === "review" && plan ? plan.reviewSkill : undefined);
+    const current = engine.current?.phaseKey === key;
+    const model = engine.activityModel(key, { finished: !!stage.pushedSha, liveSession: current ? engine.current!.session : undefined, current });
+    const title = ran?.title ?? (stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review" : stage.task === "feedback" ? "Applying your feedback" : "Next stage");
+    return { key: stage.key, activityId: stage.activityId, title, ...(stage.ran.length > 1 ? { otherSkills: stage.ran.slice(1).map(skill => skill.title) } : {}), ...(skill ? { skill: skill.skill } : {}),
+      reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
+      ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
+      state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
+      startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
+      ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model };
+  });
+  for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));
+  const active = rows.find(row => row.state === "running" || row.state === "waiting" || row.state === "needs_you");
+  // Before Start, a record naming a PRD directory will stand unknown: the plan is headed by where it stands, every entry from the first (technical design, "Rows").
+  const willBeUnknown = engine.record.startedAt === undefined && !!engine.record.prdDirectory;
+  if (engine.reviewStop !== "final") {
+    const unknown = !!state.standing && "unknown" in state.standing || !!state.cursorLost || willBeUnknown;
+    const nextRow = (key: string, title: string, skill: string | undefined, modelKey: string): RequirementsRow => {
+      const model = engine.activityModel(modelKey, { finished: false });
+      return { key, title, ...(skill ? { skill } : {}), state: "next", model: { ...model, ...engine.modelControls(modelKey, title, model) } };
+    };
+    if (plan) {
+      // The plan's entries from the cursor, with Kiln's review rows (technical design, "Rows").
+      if (!active && unknown) rows.push(nextRow("kiln:next", "Next stage", undefined, "req-next"));
+      const currentKey = active && state.stages.find(stage => stage.activityId === active.activityId)?.key;
+      // The current row is the one a stop follows when its plan entry is the first to reach it.
+      const entryKeys = planKeys(plan.stages);
+      if (active && currentKey) for (const [kind, milestone] of [["early", "prd_refined"], ["final", "requirements_finished"]] as const) {
+        const first = plan.stages.findIndex(stage => stage.reaches.includes(milestone));
+        if (first >= 0 && entryKeys[first] === currentKey && !(kind === "early" && state.earlyReviewHeld)) active.stop = kind;
+      }
+      for (const row of planRows(plan, state, { ...(currentKey ? { currentKey } : {}), next: !active && !unknown, ...(willBeUnknown ? { fromStart: true } : {}) })) {
+        const modelKey = `req-row:${row.key}`;
+        const model = engine.activityModel(modelKey, { finished: false });
+        rows.push({ key: row.key, title: row.title, skill: row.skill, reaches: row.reaches, state: row.state, ...(row.addedByKiln ? { addedByKiln: row.addedByKiln } : {}), ...(row.stop ? { stop: row.stop } : {}),
+          ...unmatchedOn(row.key, model),
+          model: { ...model, ...engine.modelControls(modelKey, row.title, model) } });
+      }
+    } else if (!active) {
+      // A stop's review the driver runs next shows under the key its launch takes, with the skill the report put next (AC-MODEL-01, AC-MODEL-03).
+      const review = engine.noPlanReview();
+      if (review) rows.push(nextRow(review.key, review.title, review.skill, `${PLANNED_STAGE_PREFIX}${review.key}`));
+      else {
+        // The row the latest report names resolves under its own stage key, as its launch and its Change do (AC-MODEL-01).
+        const next = expectedStage(state);
+        const key = next ? nextStageKey(state, next.skill) : "kiln:next";
+        rows.push(nextRow(key, next?.title ?? "Next stage", next?.skill, next ? `${PLANNED_STAGE_PREFIX}${key}` : "req-next"));
+      }
+    }
+  }
+  // Each stop is marked on the row before its review row: Kiln's, or the method's own review entry that makes the stop's review (AC-PLAN-01).
+  const reviewKinds = new Map((["early", "final"] as const).map(kind => [engine.reviewRowKey(kind), kind]));
+  rows.forEach((row, i) => { const kind = row.addedByKiln ?? (row.key === "kiln:early" ? "early" : row.key === "kiln:final" ? "final" : reviewKinds.get(row.key)); if (kind && i > 0) rows[i - 1]!.stop ??= kind; });
+  // Feedback applied after a row is listed on that row, or on the latest done row when the session that applied it ran nothing (AC-TALK-04).
+  const shown = state.stages.filter(shownStage);
+  for (const message of state.feedback) {
+    if (message.state !== "applied" || !message.appliedAt || !message.appliedCommit) continue;
+    const by = state.stages.findIndex(stage => stage.activityId === message.appliedBy);
+    // Feedback applied before any shown row, such as feedback sent before the first stage launched, is listed on the first row after it.
+    const host = state.stages.slice(0, by < 0 ? state.stages.length : by + 1).findLast(stage => stage.pushedSha && shown.includes(stage)) ?? state.stages.slice(by + 1).find(stage => shown.includes(stage));
+    const row = host ? rows.find(one => one.activityId === host.activityId) : rows[0];
+    if (row) (row.feedback ??= []).push({ sentAt: message.at, appliedAt: message.appliedAt, commit: message.appliedCommit });
+  }
+  rows.push({ key: "build", title: "Build", state: "planned" });
+  const view: RequirementsView = { origin: engine.record.origin!, plan: engine.planView(), ...(state.notice ? { notice: { at: state.notice.at, ...(state.notice.methodUpdatedAt ? { methodUpdatedAt: state.notice.methodUpdatedAt } : {}), changes: state.notice.changes } } : {}), rows,
+    feedback: state.feedback.map(m => ({ id: m.id, text: m.text, at: m.at, state: m.state, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.appliedAt ? { appliedAt: m.appliedAt } : {}), ...(m.appliedCommit ? { appliedCommit: m.appliedCommit } : {}) })),
+    ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
+    ...(state.standsAt ? { standsAt: state.standsAt } : {}),
+    ...(willBeUnknown && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
+    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}) };
+  const last = state.stages.at(-1);
+  if (last?.report?.next?.kind === "before_prd" && engine.record.phases[`req-${last.activityId}`]?.stop) view.beforePrd = last.report.next;
+  const review = state.review;
+  if (review?.feedbackSentAt && !engine.reviewStop) {
+    // Only the round sent at the review: feedback sessions before the next stage session, not feedback sent later while the stages run.
+    const sent = review.feedbackSentAt;
+    const nextStage = state.stages.find(stage => stage.task !== "feedback" && stage.startedAt >= sent);
+    const applied = state.stages.filter(stage => stage.task === "feedback" && stage.pushedSha && stage.startedAt >= sent && (!nextStage || stage.startedAt <= nextStage.startedAt));
+    if (applied.length) view.whatChanged = { kind: review.kind, items: applied.flatMap(stage => stage.report?.changes ?? []), commit: applied.at(-1)!.pushedSha! };
+  }
+  if (review && engine.reviewStop) {
+    const dir = engine.record.prdDirectory!;
+    const file = ["assumptions.md", `${dir.split("/").at(-1)}-assumptions.md`].map(name => join(engine.worktreePath, dir, name)).find(file => existsSync(file));
+    const latest = state.stages.map(s => `req-${s.activityId}`).findLast(k => !!engine.latestSession(k)?.runs.length);
+    const session = latest && engine.latestSession(latest);
+    const codex = !!session && session.agentId === "codex";
+    const cwd = session && session.workingDirectory || engine.worktreePath;
+    view.review = { kind: review.kind, file: review.file, readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
+      freshSessionCommand: codex ? codexCommand(cwd) : claudeCommand(cwd),
+      ...(latest && session && engine.reopenCheck(latest).state === "available" ? { resumeCommand: codex ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId) } : {}) };
+    if (review.kind === "final") {
+      const plan = engine.requirementsBuildPlan;
+      const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+    }
+  }
+  return view;
+}
+
+/** Start from for a PRD started by hand: the branch list, and which branch holds its documents (AC-BEGIN-08). */
+function requirementsStart(engine: Engine, preview: StartPreview): NonNullable<RequirementsView["start"]> {
+  const holds = engine.record.requirements?.holdingBranch;
+  return { from: preview.from, previewId: preview.previewId, branches: (engine.branchChoices ?? []).map(({ name, available }) => ({ name, available })),
+    ...(holds ? { holds } : {}), ...(preview.fieldError ? { problem: preview.fieldError } : {}) };
+}
+
 export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads: SnapshotReads = {}): Snapshot {
   const includeTiming = reads.includeTiming !== false;
   const { record } = engine;
-  const plan = record.plan ?? [];
+  const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
   const leaves = recordedLeaves(plan);
   const stoppedKey = engine.stoppedPhaseKey();
   const waitingKey = engine.waitingPhaseKey();
@@ -671,7 +841,7 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
           ? "waiting"
           : record.pause.activeSince !== undefined
           ? "paused"
-          : "implementing";
+          : engine.reviewStop === "early" ? "early_review" : engine.reviewStop === "final" ? "final_review" : "implementing";
 
   // While a folder is missing no phase state is current: earlier results are history only (AC-GONE-02).
   const needsYou = stoppedKey === undefined || folderMissing ? undefined : needsYouView(engine, stoppedKey);
@@ -679,7 +849,7 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
   const current = state === "implementing" ? currentView(engine, reads) : undefined;
   const settings = record.settings;
 
-  const views = phaseViews(engine, state, includeTiming);
+  const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
   const snapshot: Snapshot = {
     ...(record.continuation || record.completedPlanCheck || record.planReconciliation?.handback || record.planReconciliation?.check?.status === "failed" ? { continuation: {
       ...(record.preparation ? { preparation: engine.preparationStatus(record.executionId, record.preparation.phaseId) } : {}),
@@ -693,7 +863,7 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
     mergeAgent: AGENT_NAMES[engine.agentOf(MERGE_KEY)],
     ...(engine.finished ? { exit: { ...engine.exitControl(), command: engine.reopenCommand } } : {}),
     activities: withPlannedRows(engine, state, activityViews(engine, state, views, includeTiming, reads.auditStore)),
-    ...preflightPlanned(engine, state, documents),
+    ...(engine.requirementsOpen ? { requirements: requirementsView(engine), ...requirementsPreflight(engine, leaves) } : preflightPlanned(engine, state, documents)),
     auditLoops: auditLoopsView(engine),
     ...personItemFields(engine, reads.auditStore),
     ...(record.completionAudits?.policy === "legacy_complete" ? { auditHistoryUnavailable: true } : {}),
@@ -703,6 +873,7 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
       repositoryLabel: engine.labelOf(engine.paths.repositoryName),
       multiRepository: engine.multiRepository,
       prdFolder: `${engine.paths.prdDirectoryFromRoot}/`,
+      ...optional("location", locationLabel(record)),
       state,
       phasesDone: deliveryEnabled(record) ? views.filter(phase => phase.id !== PR_PHASE_KEY && !isAfterDeliveryKey(phase.id) && phase.state === "done").length : leaves.filter((leaf) => effectiveRecordedClosed(record, leaf)).length,
       phasesTotal: leaves.length,
@@ -726,6 +897,7 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
       resumeAfterUsageLimit: settings.resumeAfterUsageLimit,
+      ...optional("waitAtEarlyReview", engine.waitAtEarlyReviewSetting()),
       workspaceFolder: displayPath(expandHome(settings.workspaceFolder)),
       worktreePath: displayPath(engine.worktreePath),
       featureBranch: settings.featureBranch,
@@ -756,6 +928,10 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
   };
+  if (state === "final_review" && engine.finalStartReport && record.prdDirectory) {
+    snapshot.documents = startCheckDocuments(join(engine.worktreePath, record.prdDirectory), engine.paths.folderName,
+      engine.finalStartReport, engine.labelOf(engine.paths.repositoryName), record.prdDirectory, false);
+  }
   if (state === "not_started" && documents) {
     const preview = engine.startPreview;
     // With an existing branch, What Kiln found is read from Git at the start commit (run restart AC-FROM-02).
@@ -787,7 +963,9 @@ function placeHeadsUp(engine: Engine, snapshot: Snapshot): void {
   if (!headsUp) return;
   const { key, forecast } = headsUp;
   if (key === PLANNED_PREFLIGHT_KEY) { if (snapshot.preflight?.planned?.model) snapshot.preflight.planned.model.forecast = forecast; return; }
-  const rows: { id: string; model?: ModelView; fixing?: PhaseView["fixing"]; plannedActivity?: true }[] = [...(snapshot.documents?.plan?.phases ?? []), ...snapshot.phases, ...(snapshot.activities ?? [])];
+  // A requirements row stands for the key its model resolves under (Kiln Requirements Stages AC-MODEL-06).
+  const stageRows = (snapshot.requirements?.rows ?? []).filter(row => row.key !== "build").map(row => ({ id: row.activityId ? `req-${row.activityId}` : row.key === "kiln:next" ? "req-next" : `${PLANNED_STAGE_PREFIX}${row.key}`, ...(row.model ? { model: row.model } : {}) }));
+  const rows: { id: string; model?: ModelView; fixing?: PhaseView["fixing"]; plannedActivity?: true }[] = [...(snapshot.documents?.plan?.phases ?? []), ...snapshot.phases, ...(snapshot.activities ?? []), ...stageRows];
   // A batch of test fixes that has not started stands for the audits too, where it takes the planned Test audit row's place.
   const firstBatch = rows.find(row => row.plannedActivity && row.fixing?.batch)?.id;
   const ids = key === PLANNED_AUDITS_KEY ? ["planned-delivery-audit", "planned-test-audit", ...(firstBatch ? [firstBatch] : [])] : key === PR_PHASE_KEY ? [PR_PHASE_KEY, "planned-pull-request"] : [key];
@@ -1061,7 +1239,10 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const folder = session ? engine.workingDirectoryOf(session) : engine.sessionFolder;
   const auditTask = engine.auditRecoveryTask(phaseKey, folder);
   const preflight = engine.preflightActivity(phaseKey);
+  // A requirements session's fresh session gets that stage, feedback or review session's own prompt (AC-STAGE-04).
+  const requirementsStage = engine.requirementsStageOf(phaseKey);
   const originalPrompts = (ran: boolean) =>
+      requirementsStage ? engine.requirementsStagePrompt(requirementsStage) :
       phaseKey === MERGE_KEY ? engine.mergePrompt(folder) :
       isPlanPushKey(phaseKey) ? engine.planPushPrompt(phaseKey) :
       preflight ? engine.preflightPrompt(preflight, folder) :
@@ -1233,7 +1414,8 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
   if (engine.stoppedPhase() !== phaseKey) return {};
-  const began = engine.conversationBegan(phaseKey);
+  const stoppedCase = engine.stoppedCase(phaseKey);
+  const began = stoppedCase !== "could_not_start";
   const latest = engine.latestSession(phaseKey);
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;
   const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.worktreePath, one => engine.outputLines(one)) : undefined;
@@ -1243,7 +1425,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const earlierRun = earlier && lastRecordedRun(earlier);
   const start = engine.startAgainControl();
   return {
-    case: engine.stoppedCase(phaseKey),
+    case: stoppedCase,
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
     ...optional("launchFailure", failure),
@@ -1422,7 +1604,7 @@ function prdTimingFields(total: ReturnType<typeof prdTiming>, startedAt?: string
 
 function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean): PhaseView[] {
   const { record } = engine;
-  const plan = record.plan ?? [];
+  const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
   // Kiln's facts are keyed by the leaf it launched; rows follow the plan as last read.
   const factsByRow = new Map<string, string>();
   for (const key of Object.keys(record.phases)) {
@@ -1908,6 +2090,7 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
   let ledger: ReturnType<typeof personItems> | undefined;
   try { ledger = personItems(engine.stateDirectory, record, Infinity, inspectionStore); } catch (error) { if (inspectionStore) throw error; }
   for (const activity of activityHistory(record, engine.stateDirectory)) {
+    if (activity.kind === "requirements") continue; // Presented in the requirements rows, including after a restart.
     if (activity.kind === "implementation" || activity.kind === "final_delivery" || activity.kind === "merge" || activity.kind === "plan_push") {
       const parent = phases.find(r => r.id === activity.key && r.state === "split");
       if (parent && !started.has(parent.id)) { rows.push(parent); started.add(parent.id); }
@@ -2095,6 +2278,21 @@ function preflightPlanned(engine: Engine, state: FeatureState, documents?: Docum
   return { preflight: { planned: { before: next.key ?? "end", model } } };
 }
 
+/**
+ * While the requirements run, the planned Preflight row sits just above the build: above the first
+ * phase at the final review, and above the Build row on the requirements plan (Kiln Requirements
+ * Stages AC-FINAL-04). It runs at Start the build, on the Preflight and pull request choice.
+ */
+function requirementsPreflight(engine: Engine, leaves: { id: string; closed?: boolean }[]): Pick<Snapshot, "preflight"> {
+  if (!engine.readers[engine.preflightPrAgent].state.optionalSkills?.buildPreflight) return {};
+  const first = leaves.find(leaf => !leaf.closed)?.id;
+  // At a final review with no phase documents there is no build to sit above (AC-FINAL-06).
+  if (engine.reviewStop === "final" && !first) return {};
+  const before = engine.reviewStop === "final" ? first! : "build";
+  const planned = engine.activityModel(PLANNED_PREFLIGHT_KEY, { finished: false });
+  return { preflight: { planned: { before, model: { ...planned, ...engine.preflightPrControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) } } } };
+}
+
 /** The loop an audit row is, with the limit in force (Kiln Deliver When Audit Loops Run Out AC-STOP-05); phase rows and sessions of test fixes carry none. */
 function loopFacts(engine: Engine, key: string): Pick<PhaseView, "loops"> {
   const loops = activityLoops(engine, key);
@@ -2105,6 +2303,8 @@ function loopFacts(engine: Engine, key: string): Pick<PhaseView, "loops"> {
 function activityName(engine: Engine, key: string): string {
   if (key === PR_PHASE_KEY) return "Final delivery";
   if (isPreflightKey(key)) return PREFLIGHT_TITLE;
+  // A requirements stage is named by its row title (Kiln Requirements Stages AC-MODEL-06).
+  if (activityKeyKind(key) === "requirements") return engine.titleOf(key);
   const audit = key.startsWith("audit-") ? engine.auditActivity(key) : undefined;
   if (audit) return recordedAuditName(engine.record, audit).title;
   return `Phase ${judgedKeyFor(engine.record.plan ?? [], key)}`;
@@ -2280,4 +2480,12 @@ function labelledPlanCheck(engine: Engine, check: NonNullable<PrdRecord["complet
     ...(result.proposal ? { proposal: { ...result.proposal, preparation: result.proposal.preparation.map((binding) => ({ ...binding, label: engine.labelOf(binding.repository) })) } } : {}),
   };
   return { ...check, ...(check.result ? { result: labelled(check.result)! } : {}), ...(check.earlierResult ? { earlierResult: labelled(check.earlierResult)! } : {}) };
+}
+
+/** The header's location until the PRD's folder exists (technical design, "Location label"). */
+function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"] {
+  const origin = record.origin;
+  if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
+  if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
+  return { kind: "source_material", folder: `${origin.path}/` };
 }

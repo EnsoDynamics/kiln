@@ -1,0 +1,50 @@
+{
+  "provenance": "Claude Code 2.1.332, authenticated requirements-feedback-proof.mjs run on 2026-11-27. Source brief at b7dcb74, live input m-1 from the session events, draft at df3ce3a before the separate feedback session. Machine-specific prompt fields are parameterized.",
+  "brief": "# Brief: Count cards\n\nA volunteer needs to record the number of cards in each box during a shift. On a single local page, they enter a box label and a positive whole count. Show the entries and their total. Keep them after a reload on this computer. No accounts, sharing, editing, or export.\n",
+  "prompt": "Use the installed using-the-enso-method skill at {entrySkill}. Determine where this work stands and run exactly its next requirements stage. Stop after that stage even if its skill normally hands off. If the next step precedes PRD drafting, is the build, or the work already stands at one of these holds, run nothing and report where it stands.\n\nWork: {work}\nWorktree: {worktree}\nFeature branch: feature/count-cards\nHolds: prd_refined without a technical design, and requirements_finished\n\nWork only here. You may commit the documents the stage produces on the named branch. Do not push, open a pull request, merge, build, open a browser, or change branches. Nobody can answer questions. A message that arrives during the session, opening with a line \"Kiln feedback <id>:\", is the person's feedback: work it into this stage as the installed method directs for feedback. If one arrives after your report, work it in and end that reply with the whole kiln-report again, since Kiln reads only your last message.\n\nEnd your final message with a fenced kiln-report block containing JSON. Include kilnReport (1), ran (an array of objects with skill and title), finished (true when this session completed its assigned stage, even when further requirements stages remain; false when this stage still needs work), next (kind, skill, title, reaches), milestones (an array of objects with name and by), prdDirectory (the repository-relative path once a PRD exists) and messages (one object per feedback message you read, with its id and outcome worked_in, or not_worked_in when you left it for another session). Use next.kind requirements, before_prd or build. Name each skill and title as the method names it. The four milestones are prd_refined, design_ready, review_made and requirements_finished. List the milestones the work now stands at, including ones already reached, with by this_session or earlier. Use reaches for the milestones the next stage is expected to reach. If you ran nothing, ran is empty. When this session first writes the PRD, also give draft with statements (three to six one-sentence outcomes from the PRD that would change it most if wrong) and leftOut (up to five short items from Out of Scope).\n\nIf a subprocess, test run or delegated reviewer is needed to finish this task, wait for its outcome and then continue the remaining work in this same session. Use your process or agent wait tools as needed. Saying that you are waiting is a progress update, not a final handoff to the person; do not end the task merely because required work is still running. Read the results and finish the assigned checks, review and authorized delivery before your final response.\n\nAn intentionally persistent development server is different: verify that it is ready and stop it when no longer needed, rather than waiting forever for it to exit. Genuine questions, missing authorization, usage limits, failed work and explicit stop requests retain their existing handling. This instruction grants no additional authority and does not authorize retrying an unknown side effect.",
+  "liveInput": "Kiln feedback m-1:\nThe page should also show how many boxes have been counted, beside the total.",
+  "prd": "# PRD: Count Cards\n\n## Summary\n\nA single page, opened on one computer, where a volunteer records how many cards are in each box during a shift. The volunteer types a box label and the number of cards in that box. The page lists every box recorded and shows two figures side by side: the total number of cards, and how many boxes have been counted.\n\nThe count stays on that computer and is still there after the page is reloaded, so a shift's work is not lost partway through. There are no accounts, and nothing is shared, edited or exported.\n\n## Acceptance Criteria\n\n### Record the Cards in a Box\n\nA volunteer records one box at a time by giving its label and how many cards it holds. The page refuses anything that would make the count wrong, and says why.\n\n- [ ] **AC-ENTRY-01 — A volunteer can record a box.** Entering a box label and a count of cards, then confirming, adds one entry holding that label and that count.\n- [ ] **AC-ENTRY-02 — Only a positive whole number is accepted as a count.** The count is accepted or refused as the table says.\n\n  | Entered as the count | Result |\n  |---|---|\n  | A whole number of 1 or more, such as 1, 24 or 500 | Accepted |\n  | 0 | Refused |\n  | A negative number, such as -3 | Refused |\n  | A number with a fraction, such as 2.5 | Refused |\n  | Nothing, or something that is not a number, such as \"twelve\" | Refused |\n\n- [ ] **AC-ENTRY-03 — Every entry has a box label.** A label that is empty, or made only of spaces, is refused.\n- [ ] **AC-ENTRY-04 — Each box is recorded once.** A label that matches a box already recorded is refused. Two labels match when they are the same after ignoring capital letters and any spaces before or after them, so \"Box 7\", \"box 7\" and \" Box 7 \" are one box. (Assumption ENTRY-001.)\n- [ ] **AC-ENTRY-05 — A refused entry changes nothing and says why.** When an entry is refused, no entry is added, the total and the number of boxes stay as they were, and the page tells the volunteer which rule the entry broke.\n\n### See the Count So Far\n\nThe volunteer can check at any moment what has been recorded: each box, the total number of cards, and how many boxes have been counted.\n\n- [ ] **AC-TALLY-01 — Every recorded box is listed.** The page lists each entry with its box label and its count.\n- [ ] **AC-TALLY-02 — The total number of cards is shown.** The page shows the sum of the counts of every entry.\n- [ ] **AC-TALLY-03 — The number of boxes counted is shown beside the total.** The page shows how many entries have been recorded, displayed next to the total number of cards.\n- [ ] **AC-TALLY-04 — Recording a box updates the page straight away.** As soon as an entry is accepted, the list, the total and the number of boxes include it, without reloading the page.\n- [ ] **AC-TALLY-05 — An empty count reads as empty.** Before any box is recorded, the list has no entries and both the total and the number of boxes show 0.\n\n### Keep the Count on This Computer\n\nA shift's count has to survive a reload, and it belongs to the computer it was entered on. Nobody signs in, and nothing leaves the computer.\n\n- [ ] **AC-KEEP-01 — The count is still there after a reload.** After the page is reloaded, or closed and opened again in the same browser on the same computer, it shows the same entries, the same total and the same number of boxes as before.\n- [ ] **AC-KEEP-02 — The count stays on this computer.** Entries are held only on the computer they were entered on. The page sends them nowhere, and the page opened on another computer shows none of them.\n- [ ] **AC-KEEP-03 — The page needs no sign-in and no internet connection.** A volunteer can open the page and do everything above without signing in and with the computer offline.\n\n## Out of Scope\n\n- Accounts or sign-in of any kind.\n- Sharing the count with another person or another computer.\n- Changing an entry after it is recorded.\n- Removing what has been recorded, whether one entry or the whole count to start again. (Assumption KEEP-001.)\n- Exporting the entries or the figures to a file or to another system.\n",
+  "report": {
+    "kilnReport": 1,
+    "ran": [
+      {
+        "skill": "prd-writing-standards",
+        "title": "PRD Writing Standards"
+      }
+    ],
+    "finished": true,
+    "next": {
+      "kind": "requirements",
+      "skill": "autonomous-prd-refinement",
+      "title": "Autonomous PRD Refinement",
+      "reaches": [
+        "prd_refined"
+      ]
+    },
+    "milestones": [],
+    "prdDirectory": "docs/prds/count-cards",
+    "messages": [
+      {
+        "id": "m-1",
+        "outcome": "worked_in"
+      }
+    ],
+    "draft": {
+      "statements": [
+        "A volunteer records a box by entering its label and a count of cards, and only a whole number of 1 or more is accepted as the count.",
+        "The page lists every recorded box and shows the total number of cards with the number of boxes counted beside it.",
+        "A box label that has already been recorded is refused, so each box is counted once (assumption ENTRY-001).",
+        "The count is still there after the page is reloaded or reopened in the same browser on the same computer.",
+        "The count stays on the computer it was entered on, and the page needs no sign-in and no internet connection.",
+        "Nothing recorded can be removed from the page, neither one entry nor the whole count to start again (assumption KEEP-001)."
+      ],
+      "leftOut": [
+        "Accounts or sign-in of any kind",
+        "Sharing the count with another person or computer",
+        "Changing an entry after it is recorded",
+        "Removing one entry or clearing the whole count to start again",
+        "Exporting the entries or figures to a file or another system"
+      ]
+    }
+  }
+}

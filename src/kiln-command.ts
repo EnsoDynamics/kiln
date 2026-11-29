@@ -1,8 +1,14 @@
+import { newRequirements } from "./requirements/stages.js";
+import { documentsStand, standsWithRound } from "./requirements/branches.js";
+import { runHome } from "./home/home.js";
+import { otherStartedBranches } from "./engine/start-from.js";
+import { expandHome } from "./engine/worktree-setup.js";
+import { startPath, writtenDirectory } from "./requirements/run-path.js";
 import { preflightKey } from "./state/activity-keys.js";
 import { PREFLIGHT_TITLE } from "./engine/preflight.js";
 import { runPreparation } from "./preparation-command.js";
 import { writeDurableMetadata } from "./control/durable-file.js";
-import { readWork, retainedAliases } from "./control/private-state.js";
+import { enumerateWork, readWork, retainedAliases } from "./control/private-state.js";
 import { runInspectionCommand } from "./control/client.js";
 import { runDelivery } from "./delivery-command.js";
 import { runAudit } from "./audit-command.js";
@@ -167,7 +173,9 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
     context.stdout.write(`${versionLine(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url)))}\n`);
     return 0;
   }
-  // Help, the no-argument answer and unknown commands are answered here from the command contracts.
+  // `kiln` with nothing named, or `kiln new`, opens the home screen (Kiln Requirements Stages AC-HOME-01).
+  if (args.length === 0 || args.length === 1 && args[0] === "new") return runHome(context);
+  // Help and unknown commands are answered here from the command contracts.
   const inspection = await runInspectionCommand(args, context);
   if (inspection !== undefined) return inspection;
   const [command, ...rest] = args;
@@ -175,12 +183,24 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   if (command === "delivery") return runDelivery(rest, context);
   if (command === "audit") return runAudit(rest, context);
   if (command === "add-repository") return runAddRepository(rest, context);
+  if (command === "new") { context.stderr.write("kiln: kiln new takes no arguments.\nUsage: kiln new\nUse kiln new --help for details.\n"); return EXIT_USAGE; }
   if (rest.length === 0) return usageError(context);
   const resumeImmediately = rest.includes("--resume");
-  const paths = rest.filter(arg => arg !== "--resume");
-  if (paths.length !== 1 || paths[0]!.startsWith("-") || rest.filter(arg => arg === "--resume").length > 1) return usageError(context, "kiln: kiln run takes one path and an optional --resume.");
+  let paths = rest.filter(arg => arg !== "--resume");
+  // --branch picks among the branches that hold a PRD directory (Kiln Requirements Stages, "What `kiln run` accepts").
+  const branchAt = paths.indexOf("--branch");
+  const branchName = branchAt >= 0 ? paths[branchAt + 1] : undefined;
+  if (branchAt >= 0) {
+    if (branchName === undefined || branchName.startsWith("-") || paths.lastIndexOf("--branch") !== branchAt) return usageError(context, "kiln: --branch takes one branch name.");
+    paths = paths.filter((_, index) => index !== branchAt && index !== branchAt + 1);
+  }
+  // A Kiln the home screen starts doesn't open its view at launch: the home page opens it (technical design, "Opening an item").
+  const noOpen = paths.includes("--no-open");
+  paths = paths.filter(arg => arg !== "--no-open");
+  const planned = paths.length === 3 && paths[1] === "--prd" && /^[^/\\]+$/.test(paths[2]!) && ![".", ".."].includes(paths[2]!);
+  if ((!planned && paths.length !== 1) || paths[0]!.startsWith("-") || rest.filter(arg => arg === "--resume").length > 1) return usageError(context, "kiln: kiln run takes one path and an optional --resume.");
 
-  const pathArgument = paths[0]!;
+  const pathArgument = planned ? join(paths[0]!, paths[2]!) : paths[0]!;
   const errColors = terminalColors(context.stderr, context.env);
   const git = findExecutable("git", context.env);
   if (!git) {
@@ -194,14 +214,28 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
     return EXIT_START_CHECKS_FAILED;
   }
 
-  const resolution = await resolvePrdPath(pathArgument, context.cwd, git, context.env);
+  let resolution = await resolvePrdPath(pathArgument, context.cwd, git, context.env);
+  if ("problem" in resolution) {
+    const target = resolve(context.cwd, pathArgument);
+    const matches = enumerateWork(context.env).work.filter(({ record }) => {
+      if (!record.origin || !record.prdDirectory) return false;
+      const dir = resolve(record.repository.mainCheckoutPath, record.prdDirectory);
+      return target === dir || target === join(dir, basename(dir) + "-prd.md");
+    });
+    if (matches.length > 1) return usageError(context, "More than one run matches this path.");
+    if (matches[0]) resolution = await resolvePrdPath(matches[0].canonical, context.cwd, git, context.env);
+  }
   if ("problem" in resolution) return usageError(context, `kiln: ${resolution.problem}`);
   const { location } = resolution;
   const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env) };
 
   // The first step after resolving the PRD: its instance lock, which settles its port (AC-MULTI-04).
   const root = stateRoot(context.env);
-  const stateDirectory = prdStateDirectory(root, location.mainCheckoutPath, location.repositoryName, location.prdDirectoryFromRoot);
+  const direct = prdStateDirectory(root, location.mainCheckoutPath, location.repositoryName, location.prdDirectoryFromRoot);
+  const matching = enumerateWork(context.env).work.filter(work => work.record.repository.mainCheckoutPath === location.mainCheckoutPath && work.record.origin && (work.record.origin.path === location.prdDirectoryFromRoot || work.record.prdDirectory === location.prdDirectoryFromRoot));
+  if (matching.length > 1) return usageError(context, "More than one run matches this path.");
+  const stateDirectory = matching[0]?.directory ?? direct;
+  if (matching[0]) await followWrittenPrd(location, matching[0].record, context.cwd, git, context.env);
   const range = portRange(context.env);
   if ("problem" in range) {
     context.stderr.write(`${range.problem}\n`);
@@ -220,7 +254,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   }
 
   const stop = new StopControl(context);
-  const run: KilnRun = { location, tools, context, stop, stateDirectory, port: lock.port, resumeImmediately, repositoryLinesSaid: new Set() };
+  const run: KilnRun = { location, tools, context, stop, stateDirectory, port: lock.port, resumeImmediately, repositoryLinesSaid: new Set(), ...(branchName !== undefined ? { branch: branchName } : {}), ...(noOpen ? { noOpen } : {}) };
   try {
     let record: PrdRecord | undefined;
     try {
@@ -249,6 +283,19 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   }
 }
 
+/**
+ * A run from source material reset after its draft starts as the PRD it wrote, on the branch that
+ * holds it (AC-BEGIN-08): the location moves to that PRD, keeping the run's folder name and title.
+ */
+async function followWrittenPrd(location: PrdLocation, saved: PrdRecord, cwd: string, git: string, env: NodeJS.ProcessEnv): Promise<void> {
+  if (saved.prdDirectory && saved.startedAt === undefined && saved.prdDirectory !== location.prdDirectoryFromRoot) {
+    const written = await resolvePrdPath(join(location.mainCheckoutPath, saved.prdDirectory), cwd, git, env);
+    if ("location" in written) Object.assign(location, written.location);
+  }
+  location.folderName = basename(startPath(saved));
+  location.featureName = saved.featureName;
+}
+
 interface KilnRun {
   resumeImmediately: boolean;
   location: PrdLocation;
@@ -259,6 +306,48 @@ interface KilnRun {
   port: number;
   /** What the search and the remembered answers said in this `kiln run`, each once (find repositories anywhere). */
   repositoryLinesSaid: Set<string>;
+  /** `--branch`: which of the branches holding the PRD directory is the start. */
+  branch?: string;
+  /** `--no-open`: started by the home screen, whose page opens the view. */
+  noOpen?: boolean;
+}
+
+/** What the start checks need beyond the location: the saved repositories, the lines said, and for a PRD started by hand the branches no candidate (AC-BEGIN-08). */
+function startContext(run: KilnRun, entries: PrdRecord["repositories"]) {
+  const main = run.location.mainCheckoutPath;
+  const exclude = new Set(otherStartedBranches(run.stateDirectory).filter(other => resolve(expandHome(other.mainCheckoutPath)) === resolve(main)).map(other => other.branch));
+  return { entries, said: run.repositoryLinesSaid, exclude, ...(run.branch !== undefined ? { branch: run.branch } : {}) };
+}
+
+/** A PRD started by hand: where its documents stand, and the branch that holds it selected under Start from (AC-BEGIN-04, AC-BEGIN-08). */
+function adoptStartedByHand(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
+  if (!report.startedByHand || !record.requirements) return;
+  const files = (report.origin?.files ?? []).map(file => basename(file));
+  const folder = basename(record.prdDirectory!);
+  // A committed round part-way through, which `kiln run` accepts, is named as the home screen names it (AC-BEGIN-04).
+  record.requirements.standsAt = standsWithRound(documentsStand(files, folder), file => files.includes(file), folder);
+  const branch = report.startedByHand.branch;
+  if (branch) record.requirements.holdingBranch = branch.name;
+  else delete record.requirements.holdingBranch;
+  if (branch && !record.start) {
+    record.start = { from: "existing", bringUpToDate: true };
+    record.settings.featureBranch = branch.name;
+  }
+}
+
+/**
+ * A PRD whose phase plan the start checks found: today's Documents found with no requirements side,
+ * even over a never-started record written before the plan existed, since a record never started
+ * is not a run (AC-BEGIN-05); the unmerged branch that holds the PRD is selected under Start from (AC-BEGIN-08).
+ */
+function adoptBuild(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
+  if (report.origin || !report.found.phaseDocCount || record.startedAt !== undefined) return;
+  delete record.requirements;
+  if (record.origin?.kind === "prd") delete record.origin;
+  if (report.holdingBranch && !record.start) {
+    record.start = { from: "existing", bringUpToDate: true };
+    record.settings.featureBranch = report.holdingBranch.name;
+  }
 }
 
 /** An engine over the PRD's record, with keep-awake for the sessions it runs. */
@@ -275,6 +364,11 @@ function makeEngine(
   const address = viewAddress(run.port, location.folderName);
   const keepAwake = new KeepAwake({ featureName: location.featureName, env: context.env, onError: (message) => write(`${colors.amber("✗")} ${message}`) });
   const engine: Engine = new Engine({
+    openStakeholderReview: async () => {
+      const url = `${address}/stakeholder-review`;
+      if (context.openBrowser) await context.openBrowser(url);
+      else if (context.env.KILN_NO_BROWSER !== "1") await openBrowser(url, context.env);
+    },
     paths: {
       mainCheckoutPath: location.mainCheckoutPath,
       suppliedCheckoutPath: location.checkoutRoot,
@@ -363,15 +457,27 @@ async function afterReset(run: KilnRun, receipt: Receipt): Promise<ResetOutcome>
 async function resetEngine(run: KilnRun): Promise<Engine> {
   const { location, tools, context } = run;
   const git = { git: tools.git, env: context.env };
+  const fresh = readPrdRecord(run.stateDirectory);
+  if (fresh) await followWrittenPrd(location, fresh, context.cwd, tools.git, context.env);
   const startChecks = async (): Promise<ResetStartChecks> => {
     // gh is looked up on the PATH again, so installing it clears "gh isn't on the PATH." on reload.
-    const report = await runStartChecks(location, { ...tools, gh: findExecutable("gh", context.env) }, context.env, undefined, { entries: readPrdRecord(run.stateDirectory)?.repositories ?? [], said: run.repositoryLinesSaid });
+    const report = await runStartChecks(location, { ...tools, gh: findExecutable("gh", context.env) }, context.env, undefined, startContext(run, readPrdRecord(run.stateDirectory)?.repositories ?? []));
     return { report, prdTree: await prdTreeAtHead(git, location.checkoutRoot, location.prdDirectoryFromRoot) };
   };
   const checks = await startChecks();
   const record = readPrdRecord(run.stateDirectory);
   if (!record) throw new Error("the fresh record is missing");
   if (checks.report.github) record.repository.github = checks.report.github;
+  if (record.origin && (!record.prdDirectory || checks.report.startedByHand)) {
+    // The source material keeps its origin once a PRD was written from it; a PRD started by hand takes the one Kiln read.
+    if (!record.prdDirectory || record.origin.kind === "prd") record.origin = checks.report.origin ?? record.origin;
+    if (!record.prdDirectory) record.featureName = record.origin.title;
+    record.requirements = newRequirements();
+    record.settings.waitAtEarlyReview = true;
+    record.settings.modelChoices.stages = {};
+    adoptStartedByHand(record, checks.report);
+  }
+  adoptBuild(record, checks.report);
   await fillNamedBases(git, record, checks.report.repositories);
   writePrdRecord(run.stateDirectory, record);
   const engine = makeEngine(run, record, terminalWriter(run), { prdTree: checks.prdTree, plan: checks.report.plan, repositories: checks.report.repositories, named: checks.report.named }, startChecks);
@@ -417,7 +523,7 @@ async function serveAndOpen(run: KilnRun, engine: Engine, documents?: Parameters
   });
   run.stop.server = server;
   run.context.onServing?.(server.address);
-  const open = run.context.openBrowser ?? ((address: string): Promise<BrowserOpening> => (run.context.env.KILN_NO_BROWSER === "1" ? Promise.resolve({ kind: "opened" }) : openBrowser(address, run.context.env)));
+  const open = run.noOpen ? async (): Promise<BrowserOpening> => ({ kind: "opened" }) : run.context.openBrowser ?? ((address: string): Promise<BrowserOpening> => (run.context.env.KILN_NO_BROWSER === "1" ? Promise.resolve({ kind: "opened" }) : openBrowser(address, run.context.env)));
   return { address: server.address, opening: await open(server.address) };
 }
 
@@ -430,7 +536,7 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   const { location, tools, context, stop } = run;
   const errColors = terminalColors(context.stderr, context.env);
   stop.status.show(STARTUP_STATUS);
-  const report = await runStartChecks(location, tools, context.env, undefined, { entries: record?.repositories ?? [], said: run.repositoryLinesSaid });
+  const report = await runStartChecks(location, tools, context.env, undefined, startContext(run, record?.repositories ?? []));
   // On Windows a Ctrl+C ends the checks' git and gh calls too, possibly before Kiln's handler
   // runs; a moment's wait lets the stop be seen before a failure is reported.
   if (!startChecksPassed(report) && process.platform === "win32") await new Promise((resolve) => setTimeout(resolve, WINDOWS_CTRL_C_GRACE_MS));
@@ -458,6 +564,20 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   } else {
     record.repository.github = report.github!;
   }
+  if (report.origin) {
+    // Source material keeps its origin once a PRD was written from it (technical design, "Run identity").
+    const written = record.origin && record.origin.kind !== "prd" && record.prdDirectory && report.startedByHand;
+    if (!written) {
+      record.origin = report.origin;
+      record.featureName = location.featureName = report.origin.title;
+    }
+    record.requirements ??= newRequirements();
+    record.settings.waitAtEarlyReview ??= true;
+    record.settings.modelChoices.stages ??= {};
+    if (report.origin.kind !== "prd" && record.prdDirectory === report.origin.path) delete record.prdDirectory;
+    adoptStartedByHand(record, report);
+  }
+  adoptBuild(record, report);
   await fillNamedBases(git, record, report.repositories);
   if (stop.stopping) return stop.done;
   writePrdRecord(run.stateDirectory, record);
@@ -466,11 +586,14 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   const engine = makeEngine(run, record, write, { prdTree, plan: report.plan, repositories: report.repositories, named: report.named });
   for (const text of run.repositoryLinesSaid) engine.repositoryLinesSaid.add(text);
   if (startError !== undefined) engine.startError = startError;
-  const documents = documentsFound(location.prdDirectory, location.folderName, report.plan!, { ...report.found, repositories: report.repositories, namedCount: report.named.length }, engine.labelOf(location.repositoryName));
+  const branchDocuments = report.branchDocuments;
+  const documents = report.plan && documentsFound(location.prdDirectory, location.folderName, report.plan, { ...report.found, repositories: report.repositories, namedCount: report.named.length }, engine.labelOf(location.repositoryName), ...(branchDocuments ? [(name: string) => branchDocuments[`${location.prdDirectoryFromRoot}/${name}`] ?? ""] : []));
   const outColors = terminalColors(context.stdout, context.env);
   for (const text of report.lines) write(formatRepositoryLine(new Date(), text, outColors));
   const locating = engine.locatingRepositories.map((row) => row.question!.repository);
-  write(formatDocumentsFound(location.featureName, report.found, outColors, engine.plannedRepositories.length + locating.length, locating.length));
+  if (report.startedByHand && record.requirements?.standsAt) write(`Found ${record.featureName}, started by hand: ${record.requirements.standsAt}${report.startedByHand.branch ? `, on ${report.startedByHand.branch.name}` : ""}. Waiting for Start.`);
+  else if (report.origin) write(`Found ${report.origin.title} at ${report.origin.commit.slice(0, 7)}. Waiting for Start.`);
+  else write(formatDocumentsFound(location.featureName, report.found, outColors, engine.plannedRepositories.length + locating.length, locating.length));
   const { address, opening } = await serveAndOpen(run, engine, documents);
   write(formatOpenedLine(address, opening, outColors, false, locating));
   // Kiln lives in its terminal until Ctrl+C or a closed terminal (AC-KEEP-01); Start comes from the view.
@@ -573,7 +696,7 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
   const columns = planColumns(record.plan ?? []);
   const where = viewAddress === undefined ? {} : { viewAddress };
   switch (event.kind) {
-    case "completed_plan_checked": return formatCompletedPlanCheck(event.check, record.prdDirectory);
+    case "completed_plan_checked": return formatCompletedPlanCheck(event.check, writtenDirectory(record));
     case "folder_missing": return formatFolderMissing(event.view, event.address, colors);
     case "plan_updated": return `${event.at.toLocaleTimeString()}  Added phases ${event.addedPhaseIds.join(", ")} · ${event.remainingCount} unfinished phases remain. Plan: ${event.source}`;
     case "audit":

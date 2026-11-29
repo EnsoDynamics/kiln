@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Engine } from "../engine/engine.js";
-import { modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelMode } from "../models/model-defaults.js";
+import { MODEL_DEFAULTS_SCHEMA, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelMode } from "../models/model-defaults.js";
 
 /** The Codex choice the Codex fixtures offer: the latest GPT Sol at high. */
 export const CODEX_CHOICE: ModelChoice = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" };
@@ -24,14 +24,14 @@ export async function runPrdOn(engine: Engine, choice: ModelChoice = CODEX_CHOIC
 }
 
 /** Writes Model defaults for every PRD on the test's computer: the rows given, the rest Kiln's own. */
-export function writeModelDefaults(env: NodeJS.ProcessEnv, rows: Partial<Record<"demanding" | "standard" | "mechanical" | "audits", { first?: FamilyChoice; fallback?: FamilyChoice }>>, fallback?: { enabled?: boolean; threshold?: number }): string {
+export function writeModelDefaults(env: NodeJS.ProcessEnv, rows: Partial<Record<"demanding" | "standard" | "mechanical" | "audits" | "requirements" | "refining_design", { first?: FamilyChoice; fallback?: FamilyChoice }>>, fallback?: { enabled?: boolean; threshold?: number }): string {
   const path = modelDefaultsPath(env);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({ schemaVersion: 1, rows, ...(fallback ? { fallback } : {}) }));
   return path;
 }
 
-/** What a schema 2 settings file holds: only the fields the person set (Kiln Model Modes, "Settings files"). */
+/** What a current settings file holds: only the fields the person set (Kiln Model Modes, "Settings files"). */
 export interface SavedSettings {
   mode?: ModelMode;
   oneModel?: FamilyChoice;
@@ -48,7 +48,7 @@ export interface SavedSettings {
 export function writeSettings(env: NodeJS.ProcessEnv, settings: SavedSettings): string {
   const path = modelDefaultsPath(env);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ schemaVersion: 2, ...settings }));
+  writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...settings }));
   return path;
 }
 
@@ -59,6 +59,6 @@ export function writeSettings(env: NodeJS.ProcessEnv, settings: SavedSettings): 
  */
 export function writePrdSettings(stateDirectory: string, settings: SavedSettings): string {
   const path = prdSettingsPath(stateDirectory);
-  writeFileSync(path, JSON.stringify({ schemaVersion: 2, ...settings }));
+  writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...settings }));
   return path;
 }

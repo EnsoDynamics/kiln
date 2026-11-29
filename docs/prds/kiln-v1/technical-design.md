@@ -81,6 +81,8 @@ Superseded in part by: docs/prds/kiln-codex-support/kiln-codex-support-technical
 
 ## Where a Feature Stands: what `kiln run` does
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Starting and Starting the Build, requirements before phase execution).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §The Folder Check and §Folder Missing (an unfinished run checks its folders before reading the plan and reports Folder missing, not progress).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented integrated-prerequisite continuation (Phase 3a), for explicitly accepted fresh executions, immutable prior history and restart recovery. Existing evidence and authority protections remain.
@@ -427,6 +429,8 @@ Kiln has no watchdog for a session that stops producing output without exiting; 
 
 ## The Done Check
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (How a stage ends, validating the stage report and pushing the feature branch).
+
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Completion Evidence and Errors (manual phase evaluation/acceptance and unavailable-check display).
 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §The Done Check (Committed and Pushed per repository; a fourth check, Stayed in the workspace), §The Pull Requests (the pull-request check per repository, with Stayed in the workspace)
@@ -449,6 +453,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 
 ## Worktree and Branch Setup
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Branch and worktree, cutting the feature branch from the local shared tip).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §Start (a later `kiln run` may create a second branch and worktree, or a new worktree on the run's existing branch and its local branch from origin).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented integrated-prerequisite continuation (Phase 3a), for explicitly accepted fresh executions, immutable prior history and restart recovery. Existing evidence and authority protections remain.
@@ -456,6 +462,8 @@ Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-ad
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Settings before Start, §Setup at Start, §The workspace kept (defaults, field checks, setup and a failed Start, per repository)
 
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Starting From a Branch and §Catching a Branch Up (a first Start may use an existing branch and adopt its worktree; Kiln may fast-forward and push a branch with no commits of its own).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (What `kiln run` accepts: a method run part-way through fails the start with its own line in place of the clean-checkout line).
 
 Done once, when Start is pressed on Documents found, and the only Git state Kiln ever changes (AC-GIT-01): the feature branch and its worktree. The base check's fetch adds objects but moves no ref. Kiln never resets, stashes, cleans, force-pushes or deletes (AC-GIT-02).
 
@@ -500,6 +508,10 @@ If the tool for the session is missing (`gnome-session-inhibit` in a GNOME sessi
 
 ### Ports and one Kiln per PRD
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Run identity and The Two Reviews, the stable start address and review opener).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Home Screen, Process: the home screen takes a port, and a Kiln the home screen starts doesn't open its view at launch).
+
 - **Port.** Each PRD gets a port from 4700 to 4799 (or the range below) the first time `kiln run` takes its instance lock: the lowest port neither assigned to another PRD nor in use. The assignment is kept only in the shared port registry, `ports.json`, updated under a lock and keyed by the PRD's state directory (repository directory and PRD key together, since two repositories can both have `docs/prds/customer-returns/`), with the time each PRD was last served. From then on the PRD keeps its address (AC-MULTI-02), unless the range fills (below). If its port is held by something other than Kiln, `kiln run` says what port and exits rather than move the address. When every port in the range is assigned, the PRD served least recently that isn't running gives up its port; a tab still open on that PRD from long ago no longer reconnects.
 - **Port range.** `KILN_PORT_RANGE=<first>-<last>` replaces 4700–4799 with another block, both ends included. It is for people who run Kiln on several machines and tunnel each machine's ports to one computer: each machine gets its own block, such as 4700-4799 on one and 4800-4899 on another, so no two views need the same local port. Tests use it to give each sandbox its own ports. A value that isn't two whole numbers from 1024 to 65535 joined by a hyphen, the first no greater than the last, stops `kiln run` before it takes the instance lock: it prints "kiln: KILN_PORT_RANGE is <value>; it must be <first>-<last>, two ports from 1024 to 65535 with the first no greater than the last, such as 4800-4899." and exits 1, rather than falling back to the default range and serving on a port the person didn't expect. An empty value counts as unset. A PRD already assigned a port outside a newly set block keeps it while the port is free, as the registry keeps any assignment.
 - **Opening the view.** Once the view is served, Kiln opens it with the platform's opener ([Dependencies](#dependencies)), unless `kiln run` is in an SSH login (`SSH_CONNECTION` or `SSH_TTY` set): a browser opened there, even if the remote machine has one, isn't on the person's screen. Over SSH, the line that would say "Opened" says where the view is and how to reach it, and an example follows in grey: "● Kiln’s view is at <address> on this remote machine. Open it from your own computer through an SSH tunnel to port <port>, then press Start." and "  For example: ssh -N -L <port>:127.0.0.1:<port> <this host>". The tunnel must forward the same port number on both ends, because the view accepts only a `Host` of its own port ([Local security](#local-security)). On a machine with no opener (Linux without `xdg-open`) the line reads "● Kiln’s view is at <address>. Open it in your browser and press Start." Neither is an error. Only an opener that runs and fails is an error: "● Kiln’s view is at <address>. Review it there and press Start." then an amber "✗ Couldn’t open the browser: <reason>. Open <address> yourself." For a feature underway, whenever the view wasn't opened, the decision's ● line drops "Opened <address>" and is followed by the SSH or no-opener lines without "press Start", or by the ✗ line alone (UI-012).
@@ -508,6 +520,8 @@ If the tool for the session is missing (`gnome-session-inhibit` in a GNOME sessi
 - **Process start time.** On Linux, field 22 of `/proc/<pid>/stat`, counted after the last `)` (the command name can contain spaces and parentheses); on Windows, `(Get-Process -Id <pid>).StartTime.ToUniversalTime().Ticks` through PowerShell; on macOS, the trimmed output of `ps -o lstart= -p <pid>` run with `TZ=UTC LC_ALL=C`, since that output otherwise follows the time zone and locale. A missing file, or `ps` exiting 1, means the process is gone. Kiln records its own value and its children's through the same reader, so values compare like for like.
 
 ### Local security
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Two Reviews, the separate sandbox policy for stakeholder HTML).
 
 - The server binds `127.0.0.1` only (AC-VIEW-01).
 - Every request must carry a `Host` of `127.0.0.1:<port>` or `localhost:<port>`, which defeats DNS rebinding.
@@ -520,6 +534,8 @@ If the tool for the session is missing (`gnome-session-inhibit` in a GNOME sessi
 
 ### Command line (AC-CLI-01, AC-CLI-02, AC-START-09)
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Starting, source material and planned PRD paths).
+
 Superseded in part by: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Durable Controls and Retries and §Durable Data and Evolution (existing-run CLI mutations, shared admission, schema-10 operation references and private durable receipts).
 
 Superseded in part by: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §CLI and Help Contracts and §Local API and Integration Points (documented read-only inspection/help and additive private inspection metadata; existing mutation routes and local protections remain).
@@ -531,6 +547,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 Superseded in part by: `docs/changes/kiln-usage-limit-recovery/technical-design.md`, §Command line (the wait's lines)
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`kiln merge` and `kiln exit`).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Home Screen and Starting: `kiln` alone opens the home screen; `kiln run` accepts a PRD with no phase documents and `--branch`).
 
 `kiln run <PRD directory or PRD file>` is the only command. Kiln resolves the path from the current directory and finds the checkout the path is in with `git -C <the path's directory> rev-parse --show-toplevel`. The PRD directory is the path itself, or its parent when the path is a file, and must sit directly under `docs/prds/` or `docs/changes/` at that checkout's root. Run from inside Kiln's worktree, that root is the worktree folder, so Kiln finds the main checkout separately: the first `worktree` entry of `git -C <the path's directory> worktree list --porcelain`, then `git -C <that entry> rev-parse --show-toplevel`. In an ordinary repository the entry is the main working tree; in a submodule it is the submodule's git directory, `<superproject>/.git/modules/<name>` (found on Git 2.50.1 while building Phase 1), and the second call turns it into the submodule's working tree. The parent of `git rev-parse --git-common-dir` isn't used for the same reason. The repository name (AC-LOOK-05), the state directory's key and the PRD key come from the main checkout, whichever checkout the path is in, so the main checkout and the worktree reach the same record ([Kiln's state on disk](#kilns-state-on-disk)). A file path must be that directory's `<folder name>-prd.md`, whether or not the file exists. The PRD is always `<folder name>-prd.md`; any other `*-prd.md` there is ignored, and when it is absent the start checks list it among what is missing, as the terminal mockup draws. Any other path prints one line naming the problem, then usage, and exits non-zero: no path, a path that doesn't exist (other than a missing `<folder name>-prd.md` in an existing PRD directory), a path outside a Git repository, any other folder (including `docs/prds/` itself, the "several PRDs" case of AC-START-01) and any other file. Start-check failures print what is missing or failed and where Kiln looked, one line per problem in the terminal mockup's frame (missing documents as drawn, every other problem as UI-010 gives), and exit non-zero. Phase event lines are `<local time> <phase id> <title> <started | done · pushed <sha> | stopped | interrupted | resumed | opened #<n>>`, as in the terminal mockup; after a session splits its leaf, all but the started line name its judged leaf ([Snapshot](#snapshot)). Kiln needs `claude`, `git` and `gh` on the PATH, `gh` signed in, and `origin` on GitHub; a missing one is reported among the start checks. "`gh` signed in" means `gh auth status --hostname github.com` exits 0. "`origin` on GitHub" means `git remote get-url origin` parses as `https://[user@]github.com/<owner>/<name>[.git]`, `git@github.com:<owner>/<name>[.git]` or `ssh://git@github.com[:port]/<owner>/<name>[.git]`, host matched case-insensitively; anything else, GitHub Enterprise hosts and SSH host aliases included, fails with "origin isn't on GitHub: <url>", since the PRD covers GitHub-hosted repositories only. Kiln records `<owner>/<name>` as the record's `repository.github`, which every `gh` call passes ([Dependencies](#dependencies)). It never runs `gh repo set-default`, which writes Git config (AC-GIT-01).
 
@@ -584,6 +602,8 @@ While disconnected, every screen renders from that last snapshot by the rules th
 
 ### Snapshot
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, the source identity before a PRD exists).
+
 Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-technical-design.md`, §Interfaces (the snapshot gains `auditLoops`).
 
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Snapshot and browser (the view no longer derives interruption from transport loss).
@@ -598,7 +618,10 @@ Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-tec
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Snapshot (settings and each phase's model).
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Home Screen: the home screen's header names its scope).
+
 **Running and waiting time (AC-WATCH-01, 02, 06).** Derive timing from saved runs across all sessions belonging to a phase; no schema migration. Count the union of run intervals, capped at interruption or exit, as running. For an unended run not currently executing, use its last recorded output as the known boundary. Everything else from the original start through Done (or now while unfinished) is waiting, including Needs you and usage limits. Feature totals use all runs, from feature start to completion, including pauses between phases. Snapshots carry running/waiting milliseconds, the calculation time and which clock advances; the view ticks only that clock and freezes on disconnect. A running process includes tests and tool waits; this does not claim model compute time.
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Snapshot, PRD totals: the totals count requirements sessions from Start and both review stops as waiting; a plan read counts toward no PRD).
 
 Superseded in part by: docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md, §Local API and snapshot changes (selected agent, catalogue, readiness and selection generation).
 
@@ -707,6 +730,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 - **Effort (AC-START-06):** defaults to `high`. Claude Code never refuses an `--effort` the model can't honor: max or xhigh on a model without them quietly runs at high, and a model whose `supportsEffort` is false gets no effort at all. Kiln matches the setting to the chosen model so its records say what actually ran. Effort always shows all five buttons, as drawn; levels missing from the chosen entry's `supportedEffortLevels` are disabled (UI-011). For a model that takes effort, when the model list loads or the model changes and the saved effort isn't supported, Kiln saves the highest supported level below it, or the lowest supported level when none is below. If `supportsEffort` is false, all five are disabled, Kiln passes no `--effort`, and the model is shown without an effort wherever model and effort appear (UI-011); the saved effort is kept for the next model that takes one. A session records the effort Kiln passed, none when it passed none.
 
 ## Kiln's State on Disk
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Run identity, the start path and optional written PRD directory).
 
 Superseded in part by: [Kiln Continue Added Phases — preparation verification](../../changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md#verification-of-the-prepared-work), Phase 3b (private schema 18 adds pending continuation authority, prepared checkpoints and engine-owned check attempts).
 

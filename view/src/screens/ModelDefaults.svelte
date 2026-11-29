@@ -31,6 +31,8 @@
     { row: "mechanical", name: "Mechanical", help: "Repeats something already built, with nothing left to decide." },
     { row: "audits", name: "Audits", help: "The delivery audit and the test audit. Not a tier: they check the whole PRD." },
     { row: "preflight_pr", name: "Preflight and pull request", help: "The check before the first phase, the pull request session at the end, and the merge and push sessions after it." },
+    { row: "requirements", name: "Requirements stages", help: "Requirements sessions, including stakeholder reviews." },
+    { row: "refining_design", name: "Refining the design", help: "From the stage expected to make the design ready until it is ready." },
   ];
   const TARGETS: { target: SaveTarget; name: string; saved: string }[] = [
     { target: "every_prd", name: "Every PRD on this computer", saved: "Saved for every PRD on this computer." },

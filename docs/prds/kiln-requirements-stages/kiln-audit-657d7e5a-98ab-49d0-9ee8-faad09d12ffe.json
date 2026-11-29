@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d2e263a0-337b-4f25-9a3d-7533ede707f0",
+  "kind": "test_audit",
+  "activityId": "657d7e5a-98ab-49d0-9ee8-faad09d12ffe",
+  "outcome": "continue_test",
+  "summary": "All seven review criteria rose to Adequate. The shared feedback tests also closed the cross-document criterion, and the branch-adoption criterion moved to Weak because no test follows the same hand-started branch through its first build commit. Seventeen deliberate regressions were caught twice. The one integration timeout passed on isolated rerun. Across the 59 criteria, 37 are Adequate and 22 remain Weak in three batches.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "Earlier audits lost assessors when checkpoint admission timed out. One gate file reached 16.7 MB. The current code still reads and rewrites the entire file under a five-second admission deadline.",
+      "action": "Investigate gate file growth and the five-second admission deadline in src/live/gate.ts."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": [
+    "AC-FINAL-02",
+    "AC-EARLY-02",
+    "AC-EARLY-03",
+    "AC-FINAL-03",
+    "AC-FINAL-05",
+    "AC-EARLY-04",
+    "AC-EARLY-05",
+    "AC-TALK-04"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-BEGIN-06",
+        "AC-BEGIN-01",
+        "AC-BEGIN-03",
+        "AC-BEGIN-02",
+        "AC-BEGIN-08",
+        "AC-PLAN-01",
+        "AC-PLAN-06",
+        "AC-PLAN-07"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-STAGE-05",
+        "AC-STAGE-03",
+        "AC-TALK-01",
+        "AC-STAGE-01",
+        "AC-NOTE-01"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-HOME-02",
+        "AC-HOME-06",
+        "AC-HOME-13",
+        "AC-HOME-11",
+        "AC-HOME-04",
+        "AC-HOME-12",
+        "AC-HOME-09",
+        "AC-HOME-07",
+        "AC-HOME-10"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "After the audits close and the pull request merges, add the Unreleased changelog entries for source-material starts, requirements stages, both reviews, feedback, and Home opening by default. Release Kiln as a minor version."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d2e263a0-337b-4f25-9a3d-7533ede707f0",
+  "activityId": "c9648d0e-5d12-4b00-9112-33b320ac97ab",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "All five stage-control and feedback criteria rose to Adequate. The audit fixed a draft note that could come from a later feedback or refinement session and verified the fix against Git. Across the 59 criteria, 49 are Adequate and 10 remain Weak. Nine Home screen criteria are in the final batch. The source-started pull request still needs a real GitHub test or explicit acceptance.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "Earlier audits lost assessors when checkpoint admission timed out. One gate file reached 16.7 MB. The current code still reads and rewrites the entire file under a five-second admission deadline.",
+      "action": "Investigate gate file growth and the five-second admission deadline in src/live/gate.ts."
+    },
+    {
+      "id": "item-14",
+      "problem": "The normal suite follows a source-started run through real Git commits but simulates the single closing pull request on GitHub. The opt-in GitHub proof starts with a preplanned PRD.",
+      "action": "Authorize a disposable GitHub repository for a repeatable source-to-pull-request test, or explicitly accept this criterion at Weak.",
+      "criterion": "AC-BEGIN-06"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": true,
+  "raised": [
+    "AC-STAGE-05",
+    "AC-STAGE-03",
+    "AC-TALK-01",
+    "AC-STAGE-01",
+    "AC-NOTE-01"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-HOME-02",
+        "AC-HOME-06",
+        "AC-HOME-13",
+        "AC-HOME-11",
+        "AC-HOME-04",
+        "AC-HOME-12",
+        "AC-HOME-09",
+        "AC-HOME-07",
+        "AC-HOME-10"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "After the audits close and the pull request merges, add the Unreleased changelog entries for source-material starts, requirements stages, both reviews, feedback, and Home opening by default. Release Kiln as a minor version."
+  ]
+}

@@ -23,7 +23,7 @@ export interface ResolvedChoice {
 }
 
 /** Where steps 2 to 4 took a choice from: a row of the settings in force, a change for this PRD, or the one model. */
-export type ChoiceSource = "model_defaults" | "changed" | "one_model";
+export type ChoiceSource = "model_defaults" | "changed" | "one_model" | "saved";
 
 /** What an activity runs on before it starts, and where that came from. */
 export interface ActivityChoice extends ResolvedChoice {
@@ -133,6 +133,8 @@ export interface ResolveInputs {
   /** The activity's own entry: a phase's, the PRD's Audits entry, or its Preflight and pull request entry. */
   entry?: ModelChoice | "default" | undefined;
   kept?: ModelChoice | undefined;
+  /** The choice remembered for the skill a requirements stage is expected to run (Kiln Requirements Stages, "Models", step 2). */
+  saved?: FamilyChoice | ModelChoice | undefined;
   row: DefaultsRow;
   claudeCodeInstalled: boolean;
   lists: Partial<Record<AgentId, ModelList>>;
@@ -171,6 +173,10 @@ function ownChoice(inputs: ResolveInputs): ActivityChoice {
   if (inputs.defaults.mode === "one_model") {
     const one = oneModelOf(inputs.defaults, inputs.claudeCodeInstalled);
     return { ...resolveFamily(one, list(one.agentId)), from: "one_model" };
+  }
+  if (inputs.entry === undefined && inputs.saved) {
+    const saved = inputs.saved;
+    return { ...("family" in saved ? resolveFamily(saved, list(saved.agentId)) : resolveModel(saved, list(saved.agentId))), from: "saved", row: inputs.row };
   }
   const row = inputs.defaults.rows[inputs.row];
   if (row.first.agentId === "claude_code" && !inputs.claudeCodeInstalled) {

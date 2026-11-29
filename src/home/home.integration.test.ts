@@ -1,0 +1,471 @@
+// The home screen (Kiln Requirements Stages AC-HOME-01 to 13): `kiln` with nothing named lists
+// what Kiln found by file names and Git, keeps the list current, opens each item in a Kiln of its
+// own, and across a folder of repositories shows one list.
+
+import { EventEmitter } from "node:events";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { runKilnCommand } from "../kiln-command.js";
+import { waitFor } from "../test-support/engine-harness.js";
+import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { reservePortRange } from "../test-support/os-ports.js";
+import { runHome, type HomeList } from "./home.js";
+import { methodOf, updatePlanFile } from "../requirements/plan.js";
+import { modelDefaultsPath } from "../models/model-defaults.js";
+import { newPrdRecord } from "../state/new-record.js";
+import { writePrdRecord, type PrdRecord } from "../state/records.js";
+import { defaultSettings } from "../engine/worktree-setup.js";
+import { prdStateDirectory, stateRoot, readJsonLines } from "../state/state-files.js";
+import type { Snapshot } from "../engine/snapshot.js";
+import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+
+let sandbox: Sandbox | undefined;
+let chrome: HeadlessChrome | undefined;
+let ports = "";
+beforeEach(async () => { ports = await reservePortRange(); });
+afterEach(async () => { await chrome?.close(); chrome = undefined; await sandbox?.cleanup(); sandbox = undefined; });
+
+const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+const closed = (markdown: string) => markdown.replace(/^(# .+)$/m, "$1\n\n**Closed:** 2026-11-01");
+
+function repository(name: string) {
+  const origin = createGithubOrigin(sandbox!, "acme", name);
+  const path = createRepository(sandbox!, name, origin.url);
+  git(sandbox!, path, "push", "-qu", "origin", "develop");
+  return { path, bare: origin.bare };
+}
+
+function saveRun(checkout: string, folder: string, title: string, configure: (record: PrdRecord) => void) {
+  const directory = `docs/prds/${folder}`;
+  const settings = defaultSettings({ mainCheckoutPath: checkout, repositoryName: "acme-shop", folderName: folder, prdDirectoryFromRoot: directory }, undefined);
+  const record = newPrdRecord({ mainCheckoutPath: checkout, repositoryName: "acme-shop", github: "acme/acme-shop", prdDirectoryFromRoot: directory, featureName: title, settings });
+  record.startedAt = "2026-11-01T10:00:00Z";
+  configure(record);
+  writePrdRecord(prdStateDirectory(stateRoot(sandbox!.env), checkout, "acme-shop", directory), record);
+}
+
+function env(): NodeJS.ProcessEnv {
+  const bin = join(sandbox!.root, "bin");
+  installStandIns(bin);
+  const scenario = join(sandbox!.root, "home-sessions.json");
+  writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ result: "Need a person to continue this PRD." }, { exit: 0 }] }] }));
+  // Home scans during this test's commits. Keep its background Git reads from refreshing the fixture index.
+  return { ...sandbox!.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, PATH: [bin, sandbox!.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: ports };
+}
+
+/** `kiln` in `cwd` until `whileRunning` is done with its page, then Ctrl+C. */
+async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = []) {
+  let out = "";
+  let address = "";
+  const signals = new EventEmitter();
+  const context = { cwd, env: env(), signals, stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) }, openBrowser: async (url: string) => { address = url; return { kind: "opened" as const }; } };
+  const childPorts = await reservePortRange();
+  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts } });
+  let code: number | undefined;
+  void done.then(c => (code = c));
+  try {
+    await waitFor(() => !!address || code !== undefined, 30_000);
+    expect(address, out).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/home$/);
+    const origin = new URL(address).origin;
+    const html = await (await fetch(address)).text();
+    const token = /name="kiln-token" content="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect(token).not.toBe("");
+    const streams: AbortController[] = [];
+    try { await whileRunning({
+      address,
+      // The page's event stream, as the browser holds it: every list the server sends, as text.
+      events: () => {
+        let received = "";
+        const stream = new AbortController();
+        streams.push(stream);
+        void fetch(`${origin}/api/home/events?token=${token}`, { signal: stream.signal }).then(async response => {
+          const reader = response.body!.getReader();
+          for (;;) { const { done, value } = await reader.read(); if (done) break; received += Buffer.from(value).toString("utf8"); }
+        }).catch(() => undefined);
+        return () => received;
+      },
+      list: async () => (await (await fetch(`${origin}/api/home/list`, { headers: { "X-Kiln-Token": token } })).json()) as HomeList,
+      open: async (id) => {
+        const response = await fetch(`${origin}/api/home/open`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ item: id }) });
+        return { status: response.status, body: await response.json() as { ok: boolean; address?: string; reason?: string } };
+      },
+    }, () => out); } finally { for (const stream of streams) stream.abort(); }
+  } finally {
+    if (code === undefined) signals.emit("SIGINT");
+    code = await done;
+  }
+  return { code, out };
+}
+
+/** The per-PRD page gives the test the same token the browser uses. */
+async function openedRun(address: string) {
+  const html = await (await fetch(address)).text();
+  const token = /name="kiln-token" content="([^"]+)"/.exec(html)?.[1];
+  expect(token).toBeTruthy();
+  const origin = new URL(address).origin;
+  const headers = { Origin: origin, "X-Kiln-Token": token!, "Content-Type": "application/json" };
+  return {
+    snapshot: async () => await (await fetch(`${origin}/api/snapshot`, { headers })).json() as Snapshot,
+    status: async () => await (await fetch(`${origin}/api/control/v1/status`, { headers })).json() as { controls: { name: string; available: boolean }[]; status_token: string },
+    startBuild: (controlToken: string) => fetch(`${origin}/api/build/start`, { method: "POST", headers: { ...headers, "X-Kiln-Status": controlToken, "X-Kiln-Command-Id": "home-planned-build" }, body: JSON.stringify({ refinementConfirmed: true }) }),
+    start: async (previewId: string | undefined) => await fetch(`${origin}/api/start`, { method: "POST", headers, body: JSON.stringify({ previewId }) }),
+  };
+}
+
+async function openFromHome(homeAddress: string, itemId: string, action: string, options: { folded?: boolean; details?: string[] } = {}) {
+  chrome ??= await launchChrome();
+  const page = await chrome.open(homeAddress);
+  const selector = `li[data-item=${JSON.stringify(itemId)}] button`;
+  const button = `document.querySelector(${JSON.stringify(selector)})`;
+  await page.waitFor(`${button}?.textContent.trim() === ${JSON.stringify(action)} && !${button}.disabled`);
+  if (options.folded) {
+    await page.waitFor('document.querySelector("details.folded")');
+    expect(await page.evaluate("document.querySelector('details.folded').open")).toBe(false);
+    await page.click("details.folded summary");
+    expect(await page.evaluate(`${button}.checkVisibility()`)).toBe(true);
+  }
+  for (const detail of options.details ?? []) expect(await page.evaluate(`${button}.closest("li").innerText`)).toContain(detail);
+  await page.click(selector);
+  await waitFor(async () => (await page.popupUrls()).some(url => url.startsWith("http:"))).catch(async error => {
+    throw new Error(`${action} did not open a run for ${itemId}. The Home page reads: ${await page.evaluate("document.body.innerText")}`, { cause: error });
+  });
+  const [opened] = (await page.popupUrls()).filter(url => url.startsWith("http:"));
+  expect(opened).toBeTruthy();
+  expect(await page.evaluate("location.href")).toBe(homeAddress);
+  await page.close();
+  return opened!;
+}
+
+it("lists each item in one place by file names and Git, keeps the list current, and opens an item in a Kiln of its own (AC-HOME-01 to 08, 12, 13)", async () => {
+  sandbox = createSandbox();
+  const skill = join(sandbox.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const shop = repository("acme-shop");
+  const repo = shop.path;
+  // Ready to start: a brief, an intake record and two planned PRDs, one of which waits for the other's build.
+  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n\nText.\n" });
+  commitFiles(sandbox, repo, "source-material/wholesale-price-lists", { "wholesale-price-lists-requirements-intake.md": "# Requirements intake: Wholesale price lists\n" });
+  commitFiles(sandbox, repo, "docs/initiatives/loyalty-program", {
+    "loyalty-program-initiative-prds.md": "# Loyalty program Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Points earning](loyalty-program-prd-contracts.md#points-earning) | None | planned |\n| 2 | [Redemption](loyalty-program-prd-contracts.md#redemption) | Points earning | planned |\n",
+    "loyalty-program-prd-contracts.md": "## Points earning\n\n**PRD directory, when written:** `docs/prds/points-earning`\n\n## Redemption\n\n**PRD directory, when written:** `docs/prds/redemption`\n",
+  });
+  // Not listed: material a PRD was written from, and a folder with neither a brief nor an intake record (HOME-004).
+  commitFiles(sandbox, repo, "source-material/saved-addresses", { "saved-addresses-brief.md": "# Brief: Saved addresses\n" });
+  commitFiles(sandbox, repo, "source-material/stakeholder-feedback", { "notes.md": "Notes\n" });
+  // Folded: a PRD with requirements but no phase plan. Not listed: a PRD with every phase built.
+  commitFiles(sandbox, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
+  commitFiles(sandbox, repo, "docs/prds/customer-returns", { "customer-returns-prd.md": PRD, "technical-design.md": DESIGN, ...Object.fromEntries(Object.entries(PHASES).map(([file, text]) => [file, closed(text)])) });
+  // Under way: a PRD with a phase not yet built, and one started by hand on a branch that hasn't merged.
+  commitFiles(sandbox, repo, "docs/prds/order-export", { "order-export-prd.md": "# PRD: Order export\n", "technical-design.md": DESIGN, ...PHASES });
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  git(sandbox, repo, "switch", "-q", "-c", "prd/return-labels");
+  commitFiles(sandbox, repo, "docs/changes/return-labels", { "return-labels-prd.md": "# PRD: Return labels\n" });
+  git(sandbox, repo, "push", "-q", "-u", "origin", "prd/return-labels");
+  // Under way too: a PRD with every phase built, still on its unmerged branch; Under way's row comes before Not listed.
+  git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer", "develop");
+  commitFiles(sandbox, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "technical-design.md": DESIGN, ...Object.fromEntries(Object.entries(PHASES).map(([file, text]) => [file, closed(text)])) });
+  // Not ready yet: a brief committed only on a branch of its own, not on the shared branch.
+  git(sandbox, repo, "switch", "-q", "-c", "feature/promo-codes", "develop");
+  commitFiles(sandbox, repo, "source-material/promo-codes", { "promo-codes-brief.md": "# Brief: Promo codes\n" });
+  git(sandbox, repo, "switch", "-q", "develop");
+  // Not ready yet: a brief not committed, and an intake not finished.
+  mkdirSync(join(repo, "source-material/email-digest"), { recursive: true });
+  writeFileSync(join(repo, "source-material/email-digest/email-digest-brief.md"), "# Brief: Email digest\n");
+  mkdirSync(join(repo, "source-material/store-locator/received"), { recursive: true });
+  writeFileSync(join(repo, "source-material/store-locator/received/call.txt"), "transcript\n");
+
+  const calls = () => readJsonLines<{ prompt: string }>(join(sandbox!.root, "home-sessions.json.calls.jsonl"))
+    .filter(call => !call.prompt.startsWith("Read the installed Enso Method's requirements plan"));
+  let stoppedId = "";
+  // Run from a folder deep inside the repository: the whole repository is covered (AC-HOME-08).
+  const { code, out } = await home(join(repo, "docs/prds"), async (page, output) => {
+    const list = await page.list();
+    expect(list.scope).toMatchObject({ kind: "repository", name: "acme-shop", sharedBranch: "develop" });
+    const titles = (items: HomeList["ready"]) => items.map(item => item.title);
+    expect(titles(list.ready).sort()).toEqual(["Gift card balance lookup", "Loyalty program: Points earning", "Loyalty program: Redemption", "Wholesale price lists"]);
+    expect(list.ready.find(item => item.title === "Gift card balance lookup")).toMatchObject({ kind: "brief", path: "source-material/gift-card-balance", where: "source-material/gift-card-balance/gift-card-balance-brief.md" });
+    expect(list.ready.find(item => item.title === "Loyalty program: Redemption")).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/loyalty-program/redemption", buildWaitsFor: ["Points earning"], line: "Its build waits for Points earning." });
+    expect(list.notReady.map(item => [item.title, item.line])).toEqual(expect.arrayContaining([
+      ["Email digest", "A brief not yet committed on develop. Commit it there and it moves up."],
+      ["Store locator", "Material brought in under received/, and its intake record isn't written yet. When it is, this moves up."],
+    ]));
+    expect(list.notReady.find(item => item.title === "Promo codes")?.line).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
+    expect(list.notReady).toHaveLength(3);
+    expect(titles(list.underWay).sort()).toEqual(["Data viewer", "Order export", "Return labels"]);
+    expect(list.underWay.find(item => item.title === "Data viewer")?.line).toBe("Started by hand, on the branch prd/data-viewer, not merged yet. Phase plan of 4, 4 built.");
+    expect(list.underWay.find(item => item.title === "Return labels")).toMatchObject({ startedByHand: true, branch: "prd/return-labels", state: "not_running", line: "Started by hand, on the branch prd/return-labels, not merged yet. PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined." });
+    expect(list.folded.map(item => item.title)).toEqual(["Saved addresses"]);
+    expect(list.folded[0]!.line).toMatch(/^PRD written, no technical design yet\. Last changed /);
+
+    // Source material committed while the page is open appears under Ready to start, pushed to the open page (AC-HOME-07).
+    const pushed = page.events();
+    await waitFor(() => pushed().includes("event: home"));
+    writeFileSync(join(repo, "source-material/store-locator/store-locator-requirements-intake.md"), "# Requirements intake: Store locator\n");
+    // Its whole folder is committed: a folder with uncommitted changes stays Not ready yet (AC-HOME-03).
+    git(sandbox!, repo, "add", "source-material/store-locator");
+    git(sandbox!, repo, "commit", "-qm", "intake record");
+    await waitFor(() => pushed().split("event: home").some(event => event.includes("\"title\":\"Store locator\"") && event.split("\"notReady\"")[0]!.includes("\"title\":\"Store locator\"")), 20_000);
+    expect((await page.list()).ready.some(item => item.title === "Store locator")).toBe(true);
+    expect((await page.list()).notReady.map(item => item.title).sort()).toEqual(["Email digest", "Promo codes"]);
+
+    // kiln run needs a clean checkout: the material still uncommitted goes.
+    rmSync(join(repo, "source-material/email-digest"), { recursive: true });
+    // Review and start opens the item in a Kiln of its own, at its own address, and the home starts nothing itself (AC-HOME-05).
+    const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;
+    const opened = await openFromHome(page.address, gift.id, "Review and start");
+    expect(opened).toMatch(/\/gift-card-balance$/);
+    expect((await fetch(opened)).status).toBe(200);
+    expect(output()).toContain("Gift card balance lookup · ");
+    // Opened again, it goes to the same Kiln rather than starting a second.
+    expect((await page.open(gift.id)).body.address).toBe(opened);
+    expect((await openedRun(opened).then(run => run.snapshot())).feature.state).toBe("not_started");
+    expect((await page.list()).ready.some(item => item.id === gift.id)).toBe(true);
+    expect(calls()).toEqual([]);
+  });
+  expect(code).toBe(130);
+  expect(out).toContain("Kiln's home screen stopped.");
+  // Ctrl+C stopped the Kiln it started too.
+  expect(out).toContain("Gift card balance lookup · Kiln stopped.");
+
+  // Review and continue opens the hand-authored PRD in its own Kiln on its existing branch.
+  await home(repo, async page => {
+    const labels = (await page.list()).underWay.find(item => item.title === "Return labels")!;
+    const continued = await openFromHome(page.address, labels.id, "Review and continue");
+    expect(continued).toMatch(/\/return-labels$/);
+    const labelsRun = await openedRun(continued);
+    expect(await labelsRun.snapshot()).toMatchObject({ feature: { state: "not_started" }, settings: { featureBranch: "prd/return-labels" } });
+    expect(calls()).toEqual([]);
+    // Only an explicit Start on that PRD's page begins work.
+    await waitFor(async () => {
+      const { settings, requirements } = await labelsRun.snapshot();
+      return settings.baseCheck === "ok" && !settings.models.problem && !!requirements?.start?.previewId;
+    });
+    const started = await labelsRun.start((await labelsRun.snapshot()).requirements!.start!.previewId);
+    expect(started.status, await started.text()).toBe(200);
+    await waitFor(async () => (await labelsRun.snapshot()).feature.state === "needs_you");
+    await waitFor(async () => (await page.list()).underWay.some(item => item.title === "Return labels" && !item.startedByHand && item.state === "waiting_for_you"));
+    stoppedId = (await page.list()).underWay.find(item => item.title === "Return labels")!.id;
+    expect((await page.open(stoppedId)).body.address).toBe(continued);
+    expect(calls()).toHaveLength(1);
+  });
+
+  // Open also restores a saved run whose Kiln is no longer live, without resuming it.
+  await home(repo, async page => {
+    const labels = (await page.list()).underWay.find(item => item.id === stoppedId)!;
+    expect(labels).toMatchObject({ title: "Return labels", state: "not_running" });
+    expect(labels.startedByHand).toBeUndefined();
+    const again = await openFromHome(page.address, labels.id, "Open");
+    expect(again).toMatch(/\/return-labels$/);
+    expect((await openedRun(again).then(run => run.snapshot())).feature.state).toBe("needs_you");
+    expect(calls()).toHaveLength(1);
+  });
+
+  // An item whose Kiln can't start says why: here a PRD refinement part-way through (AC-BEGIN-04).
+  // The refinement runs in the branch's own worktree, where its state file sits beside the PRD.
+  const refining = join(sandbox.root, "invoice-export-worktree");
+  git(sandbox, repo, "worktree", "add", "-q", "-b", "prd/invoice-export", refining, "develop");
+  commitFiles(sandbox, refining, "docs/changes/invoice-export", { "invoice-export-prd.md": "# PRD: Invoice export\n" });
+  writeFileSync(join(refining, "docs/changes/invoice-export/invoice-export-prd-refinement-state.md"), "round 1\n");
+  await home(repo, async (page) => {
+    const invoice = (await page.list()).underWay.find(item => item.title === "Invoice export")!;
+    const refused = await page.open(invoice.id);
+    expect(refused.status).toBe(502);
+    expect(refused.body.reason).toContain(`The PRD refinement is part-way through in ${refining}`);
+  });
+});
+
+it("opens a folded PRD in its own Kiln after expanding the group (AC-HOME-12)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-18T12:00:00Z";
+  commitFiles(sandbox, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses" });
+  await home(repo, async page => {
+    const [saved] = (await page.list()).folded;
+    expect(saved?.title).toBe("Saved addresses");
+    const opened = await openFromHome(page.address, saved!.id, "Open", { folded: true, details: ["PRD written, no technical design yet. Last changed Nov 18."] });
+    expect(new URL(opened).pathname).toBe("/saved-addresses");
+    expect((await (await openedRun(opened)).snapshot()).feature.state).toBe("not_started");
+  });
+});
+
+it("opens an intake record from its source heading, file and kind on Home (AC-HOME-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  const folder = "source-material/wholesale-price-lists";
+  const file = "wholesale-price-lists-requirements-intake.md";
+  commitFiles(sandbox, repo, folder, { [file]: "# Requirements intake: Dealer pricing" });
+  await home(repo, async page => {
+    const [intake] = (await page.list()).ready;
+    expect(intake).toMatchObject({ title: "Dealer pricing", kind: "intake", where: folder + "/" + file });
+    const opened = await openFromHome(page.address, intake!.id, "Review and start", { details: ["Dealer pricing", "Intake record", folder + "/" + file] });
+    const snapshot = await (await openedRun(opened)).snapshot();
+    expect(snapshot.feature.state).toBe("not_started");
+    expect(snapshot.requirements?.origin).toMatchObject({ kind: "intake", path: folder });
+  });
+});
+
+it("starts a planned PRD and its first build phase while its built dependency is still outside production (AC-BEGIN-01, AC-HOME-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  const method = join(sandbox.env.CLAUDE_CONFIG_DIR!, "skills/using-the-enso-method");
+  mkdirSync(method, { recursive: true });
+  writeFileSync(join(method, "SKILL.md"), "# Test method");
+  const initiative = "docs/initiatives/shifts";
+  const listFile = "shifts-initiative-prds.md";
+  commitFiles(sandbox, repo, initiative, {
+    [listFile]: "# Shifts Initiative PRDs\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Scanner](../../prds/scanner/scanner-prd.md) | none | built |\n| 2 | [Warehouse counts](contracts.md#counts) | Scanner | planned |\n| 3 | [Rotas](contracts.md#rotas) | None | planned |",
+    "contracts.md": "## Counts\n**PRD directory, when written:** `docs/prds/box-count`\n\n## Rotas\n**PRD directory, when written:** `docs/prds/rotas`",
+  });
+  commitFiles(sandbox, repo, "docs/prds/scanner", { "scanner-prd.md": "# PRD: Scanner", "phase-1-scanner.md": closed("# Phase 1: Scanner") });
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  saveRun(repo, "scanner", "Scanner", record => { record.completedAt = "2026-11-02T10:00:00Z"; });
+  await home(repo, async page => {
+    const dir = "docs/prds/box-count";
+    const { ready } = await page.list();
+    const independent = ready.find(item => item.path === initiative + "/rotas");
+    expect(independent).toMatchObject({ title: "Shifts: Rotas", line: "" });
+    expect(independent).not.toHaveProperty("buildWaitsFor");
+    const planned = ready.find(item => item.path === initiative + "/box-count")!;
+    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, line: "Its build waits for Scanner." });
+    const address = await openFromHome(page.address, planned.id, "Review and start", { details: ["Shifts: Warehouse counts", "Planned PRD", initiative + "/" + listFile, "Its build waits for Scanner."] });
+    expect(new URL(address).pathname).toBe("/box-count");
+    const run = await openedRun(address);
+    const snapshot = await run.snapshot();
+    expect(snapshot.feature.state).toBe("not_started");
+    expect(snapshot.requirements?.origin).toMatchObject({ kind: "planned_prd", path: initiative + "/box-count" });
+    expect(snapshot.settings.featureBranch).toBe("feature/box-count");
+    const report = (skill: string) => ({ result: "```kiln-report\n" + JSON.stringify({
+      kilnReport: 1, finished: true, ran: [{ skill, title: skill }], prdDirectory: dir,
+      milestones: [{ name: "requirements_finished", by: "this_session" }], next: { kind: "build", title: "Build", skill: "implement-from-requirements", reaches: [] },
+    }) + "\n```" });
+    writeFileSync(join(sandbox!.root, "home-sessions.json"), JSON.stringify({ sessions: [
+      { actions: [{ write: { path: dir + "/box-count-prd.md", content: PRD } }, { write: { path: dir + "/technical-design.md", content: DESIGN } },
+        { write: { path: dir + "/phase-1-count.md", content: "# Phase 1: Count boxes\n\n## Acceptance criteria covered\nAC-RET-01\n" } }, { commit: "Plan counts" }, report("phase-split"), { exit: 0 }] },
+      { actions: [{ write: { path: dir + "/box-count-stakeholder-review.html", content: "<h1>Count boxes</h1>" } }, { commit: "Review counts" }, report("stakeholder-review-package"), { exit: 0 }] },
+      { actions: [{ result: "Need sample counts." }, { exit: 0 }] },
+    ] }));
+    const startPage = await chrome!.open(address);
+    await startPage.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
+    await startPage.click("main.requirements > button");
+    await waitFor(async () => {
+      const current = await run.snapshot();
+      if (current.feature.state === "needs_you") throw new Error(JSON.stringify(current.needsYou));
+      return current.requirements?.review?.kind === "final";
+    });
+    await startPage.close();
+    await waitFor(async () => (await run.status()).controls.some(control => control.name === "start-build" && control.available));
+    const build = await run.startBuild((await run.status()).status_token);
+    expect(build.status, await build.text()).toBe(200);
+    await waitFor(async () => (await run.snapshot()).needsYou?.phaseId === "1");
+    expect(readJsonLines<{ prompt: string }>(join(sandbox!.root, "home-sessions.json.calls.jsonl")).at(-1)?.prompt).toContain("phase-1-count.md");
+  });
+});
+
+it("covers each repository directly inside a folder in one list, naming its repository and those with nothing found (AC-HOME-09, AC-HOME-10, AC-HOME-11)", async () => {
+  sandbox = createSandbox();
+  const folder = join(sandbox.root, "acme");
+  mkdirSync(folder);
+  const make = (name: string) => {
+    const origin = createGithubOrigin(sandbox!, "acme", name);
+    const path = createRepository(sandbox!, join("acme", name), origin.url);
+    git(sandbox!, path, "push", "-qu", "origin", "develop");
+    return path;
+  };
+  const shop = make("acme-shop");
+  const docs = make("acme-docs");
+  const admin = make("acme-admin");
+  const ops = make("acme-ops");
+  commitFiles(sandbox, docs, "source-material/feedback", { "notes.md": "Loose feedback only." });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-22T12:00:00Z";
+  commitFiles(sandbox, ops, "docs/prds/restock", { "restock-prd.md": "# PRD: Restock", "phase-1-stock.md": "# Phase 1: Restock\n\n## Acceptance criteria covered\nAC-1" });
+  commitFiles(sandbox, ops, "source-material/stock", { "stock-brief.md": "# Brief: Stock counts" });
+  const nested = createRepository(sandbox, "acme/archive/older", createGithubOrigin(sandbox, "acme", "older").url);
+  commitFiles(sandbox, nested, "source-material/hidden", { "hidden-brief.md": "# Brief: Nested item" });
+  mkdirSync(join(folder, "plain-folder"));
+  commitFiles(sandbox, shop, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-01T12:00:00Z";
+  // A PRD that changes several repositories is listed once, under the one holding its documents.
+  commitFiles(sandbox, shop, "docs/prds/customer-returns", { "customer-returns-prd.md": PRD, "technical-design.md": DESIGN, "phase-1-intake.md": "# Phase 1: Intake\n\n**Repositories:** acme-shop, acme-admin\n\n## Acceptance criteria covered\nAC-1\n" });
+  saveRun(shop, "customer-returns", "Customer returns", record => {
+    const at = "2026-11-01T10:30:00Z";
+    record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [] } };
+    record.repositories.push({ name: "acme-admin", kind: "named", github: "acme/acme-admin", mainCheckoutPath: admin, baseBranch: "develop", worktreePath: join(sandbox!.root, "worktrees/acme-admin") });
+  });
+  // A linked worktree inside the folder counts as its main checkout's repository, never as a second one.
+  git(sandbox, shop, "worktree", "add", "-q", "-b", "feature/side", join(folder, "acme-shop-side"));
+  await home(folder, async (page) => {
+    // A second kiln for the same scope opens the first one's address and exits (AC-HOME-01).
+    let second = "";
+    let opened = "";
+    const code = await runKilnCommand([], { cwd: folder, env: env(), stdout: { write: (text: string) => (second += text) }, stderr: { write: (text: string) => (second += text) }, openBrowser: async (url: string) => { opened = url; return { kind: "opened" as const }; } });
+    expect(code).toBe(0);
+    expect(second).toMatch(/^Kiln's home screen for acme is already running at http:\/\/127\.0\.0\.1:\d+\/home\n$/);
+    expect(second).toContain(opened);
+    let refused = "";
+    expect(await runKilnCommand(["new", "docs/prds/x"], { cwd: folder, env: env(), stdout: { write: () => undefined }, stderr: { write: (text: string) => (refused += text) } })).toBe(2);
+    expect(refused).toBe("kiln: kiln new takes no arguments.\nUsage: kiln new\nUse kiln new --help for details.\n");
+    const list = await page.list();
+    expect(list.scope).toMatchObject({ kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-ops", "acme-shop"], nothingFound: ["acme-admin", "acme-docs"] });
+    expect(list.ready.map(item => [item.repository, item.title])).toEqual([["acme-ops", "Stock counts"], ["acme-shop", "Gift card balance lookup"]]);
+    expect(list.underWay.map(item => [item.repository, item.title, item.alsoChanges])).toEqual([["acme-shop", "Customer returns", ["acme-admin"]], ["acme-ops", "Restock", []]]);
+    chrome = await launchChrome();
+    const browser = await chrome.open(page.address);
+    const titles = "Array.from(document.querySelectorAll('li[data-item] strong'), el => el.textContent).sort()";
+    await browser.waitFor("document.querySelectorAll('li[data-item]').length === 4");
+    expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup", "Restock", "Stock counts"]);
+    const filter = "nav.filters button";
+    const shopIndex = await browser.evaluate<number>(`Array.from(document.querySelectorAll('${filter}')).findIndex(el => el.textContent.includes('acme-shop'))`);
+    expect(shopIndex).toBeGreaterThan(0);
+    await browser.click(`${filter}:nth-child(${shopIndex + 1})`);
+    expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup"]);
+    await browser.click(`${filter}:first-child`);
+    expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup", "Restock", "Stock counts"]);
+    await browser.close();
+  });
+  // With nothing found, the screen leads with bringing source material in (AC-HOME-11): the list is empty.
+  await home(join(folder, "acme-docs"), async (page) => {
+    const list = await page.list();
+    expect([list.underWay, list.ready, list.notReady, list.folded].every(items => items.length === 0)).toBe(true);
+    expect(list.scope.nothingFound).toEqual(["acme-docs"]);
+  }, ["new"]);
+});
+
+it("copies the intake prompt and shows a newly committed brief on the open Home page (AC-HOME-06, AC-HOME-07)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  await home(repo, async homePage => {
+    chrome = await launchChrome();
+    const page = await chrome.open(homePage.address);
+    await page.waitFor("document.querySelector('section.panel pre.prompt')");
+    expect(await page.evaluate("document.querySelector('section.panel .eyebrow').textContent")).toBe("Start here");
+    // Capture the browser clipboard write without replacing the person's clipboard.
+    await page.evaluate("navigator.clipboard.writeText = async text => { window.copiedPrompt = text; }; window.sameDocument = true");
+    await page.click("section.panel button");
+    expect(await page.evaluate("window.copiedPrompt")).toBe("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on.");
+    commitFiles(sandbox!, repo, "source-material/parcel", { "parcel-brief.md": "# Brief: Track a parcel" });
+    const readyTitle = `document.querySelector('section[aria-label="Ready to start"] li strong')?.textContent`;
+    await page.waitFor(readyTitle, 20_000);
+    expect(await page.evaluate(readyTitle)).toBe("Track a parcel");
+    expect(await page.evaluate("window.sameDocument")).toBe(true);
+    await page.close();
+  });
+});
+
+it("shows the reason the plan read it just made failed, never an older method's (AC-PLAN-05)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const runEnv = env();
+  const { fingerprint } = methodOf(join(skill, "SKILL.md"), runEnv);
+  updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => { file.failures.claude_code = { "an-earlier-method": { reason: "The earlier method's read failed.", at: "2026-11-01T00:00:00Z" }, [fingerprint]: { reason: "This method's read failed.", at: "2026-11-27T00:00:00Z" } }; });
+  await home(repo.path, async (page) => {
+    await waitFor(async () => (await page.list()).plan.status === "failed", 20_000);
+    expect((await page.list()).plan).toEqual({ status: "failed", failure: "This method's read failed." });
+  });
+});
