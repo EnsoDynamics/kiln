@@ -49,8 +49,27 @@ function installMethod(harness: Harness): void {
   writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
 }
 
+interface RunPage {
+  address: string;
+  snapshot(): Promise<Snapshot>;
+  post(path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
+}
+
+/** Submit the preview once the requirements screen would enable Start. */
+async function startRequirements(page: RunPage) {
+  let previewId: string | undefined;
+  await waitFor(async () => {
+    const { requirements, settings } = await page.snapshot();
+    previewId = requirements?.start?.previewId;
+    return !!previewId && settings.baseCheck === "ok" && !settings.models.problem &&
+      !settings.startBlockedBy && !Object.values(settings.fieldErrors).some(Boolean);
+  });
+  const result = await page.post("/api/start", { previewId });
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+}
+
 /** `kiln run <args>` until `until` holds for its output, then `whileRunning` against its page, then Ctrl+C. */
-async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: { address: string; snapshot(): Promise<Snapshot>; post(path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> }) => Promise<void>) {
+async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: RunPage) => Promise<void>) {
   let out = "";
   let address = "";
   const opened: string[] = [];
@@ -73,7 +92,9 @@ async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: {
       const token = JSON.parse(await (await import("node:fs/promises")).readFile(join(prdStateDirectory(stateRoot(harness.env), harness.repository, "acme-shop", args[0]!), "prd.json"), "utf8")).token as string;
       // An open page: its event stream runs the field checks and reads Start from, as the browser's does.
       const stream = new AbortController();
-      void fetch(`${origin}/api/events?token=${token}`, { signal: stream.signal }).then(response => response.body?.cancel()).catch(() => undefined);
+      const events = await fetch(`${origin}/api/events?token=${token}`, { signal: stream.signal });
+      expect(events.status).toBe(200);
+      expect((await events.body!.getReader().read()).done).toBe(false);
       try { await whileRunning({
         address,
         snapshot: async () => (await (await fetch(`${origin}/api/snapshot`, { headers: { "X-Kiln-Token": token } })).json()) as Snapshot,
@@ -113,9 +134,7 @@ it("opens the early review for a PRD already refined by hand before any more wor
   installMethod(h);
   hostOnGithub(h);
   const run = await kilnRun(h, [dir], async page => {
-    await waitFor(async () => (await page.snapshot()).requirements?.start !== undefined);
-    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
-    expect((await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).status).toBe(200);
+    await startRequirements(page);
     await waitFor(async () => (await page.snapshot()).feature.state === "early_review");
     expect(h!.claudeCalls()).toHaveLength(2);
     const [first, second] = h!.claudeCalls();
@@ -153,8 +172,7 @@ it("replays a recorded first-stage request and refinement from a hand-drafted PR
       { result: '```kiln-report\n{"kilnReport":1,"ran":[{"skill":"stakeholder-review-package","title":"Review"}],"finished":true}\n```' }, { exit: 0 }] },
   ] }));
   await kilnRun(h, [directory], async page => {
-    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
-    expect((await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).status).toBe(200);
+    await startRequirements(page);
     await waitFor(() => h!.claudeCalls().length === 1);
     const [first] = h!.claudeCalls();
     // Only replay the provider's response for the actual prompt, documents and branch it saw.
@@ -181,9 +199,7 @@ it("goes directly to the next stage when design work already began (AC-PLAN-08)"
   installMethod(h);
   hostOnGithub(h);
   const run = await kilnRun(h, [dir], async page => {
-    await waitFor(async () => (await page.snapshot()).requirements?.start !== undefined);
-    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
-    expect((await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).status).toBe(200);
+    await startRequirements(page);
     await waitFor(() => h!.claudeCalls().length === 2);
     expect(h!.claudeCalls()[1]!.prompt).toContain("run exactly its next requirements stage");
     const snapshot = await page.snapshot();
@@ -205,9 +221,7 @@ it("reopens the same running requirements stage after Ctrl+C (AC-STAGE-04)", asy
     { actions: [{ result: "Resumed the refinement." }, { exit: 0 }] },
   ] }));
   await kilnRun(h, [dir], async page => {
-    await waitFor(async () => (await page.snapshot()).requirements?.start !== undefined);
-    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
-    expect((await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId })).status).toBe(200);
+    await startRequirements(page);
     await waitFor(() => existsSync(running));
   });
   const first = h.claudeCalls()[0]!;

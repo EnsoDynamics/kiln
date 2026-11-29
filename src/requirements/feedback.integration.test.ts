@@ -739,7 +739,8 @@ it("resumes the person's committed edits at both reviews and opens the current r
     await page.click(ownSession + " button");
     await waitFor(() => opened.length === 2 || !!h.engine.stoppedPhaseKey(), 20_000);
     expect(h.engine.stoppedPhaseKey(), JSON.stringify(h.engine.record.phases)).toBeUndefined();
-    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    const finalReviewReady = 'document.querySelector("main.requirements > h2")?.textContent === "Final stakeholder review" && document.querySelector("main.requirements details button")?.disabled === false';
+    await page.waitFor(finalReviewReady);
     expect(opened).toEqual(["early", "final"]);
     expect(h.claudeCalls()[2]!.prompt).toContain("Make or refresh the stakeholder review");
     expect(git(h.sandbox, h.engine.worktreePath, "log", "-2", "--format=%s").trim().split("\n")).toEqual(["design and plan", "review"]);
@@ -749,7 +750,7 @@ it("resumes the person's committed edits at both reviews and opens the current r
     if (!await page.evaluate<boolean>('document.querySelector("main.requirements details").open')) await page.click(ownSession + " summary");
     await page.click(ownSession + " button");
     await waitFor(() => opened.length === 3, 20_000);
-    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    await page.waitFor(finalReviewReady);
     expect(opened).toEqual(["early", "final", "final"]);
     expect(h.claudeCalls()).toHaveLength(5);
     expect(h.claudeCalls()[4]!.prompt).toContain("Make or refresh the stakeholder review");
