@@ -7,7 +7,7 @@
 **Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance.
 
 ## Summary
-Cursor runs the exact selected model through Kiln's build — on a mixed or Cursor-only installation, from preflight to the pull request, including delegated work — and keeps that model and conversation across resume and mid-work quota recovery. Kiln shows real progress, explains launch refusals, and stops when evidence is incomplete or prior work has not settled.
+Cursor runs the exact selected model through Kiln's build — on a mixed or Cursor-only installation, from preflight to the pull request, with ordinary agent-managed subagents — and keeps the parent session’s model and conversation across resume and mid-work quota recovery. Kiln shows real progress, explains launch refusals, and stops when evidence is incomplete or prior work has not settled.
 
 ## Acceptance criteria covered
 AC-MODEL-02, AC-MODEL-08, AC-USAGE-03, AC-RUN-01, AC-RUN-02, AC-SPEND-04 (also applies to this phase's work), AC-MODEL-06 (also applies to this phase's work)

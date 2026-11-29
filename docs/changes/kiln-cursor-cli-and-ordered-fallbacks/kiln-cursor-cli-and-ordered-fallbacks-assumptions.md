@@ -19,7 +19,7 @@
      when assumptions are validated and moved. NEVER close gaps. -->
 
 **Last Updated**: 2026-11-29
-**Status**: Proceeding with one provisional release-scope assumption. The named-child and hand-back qualification is blocked before implementation.
+**Status**: Proceeding with one provisional release-scope assumption.
 
 ## Release scope
 
@@ -39,24 +39,6 @@
 
 **Confidence**: 80% | **Impact**: 🔴 HIGH
 
-## Technical Assumptions
-
-### CONTROL-002. Can one owner account for a named child through hand-back?
-
-**Assumption**: A supported interface can enforce one writer on the retained conversation, establish the effective model of each named child and observe its exit before ownership transfers. Until demonstrated, hold takeover and hand-back.
-
-**Evidence**: An independent native terminal reached pre-submit while a named child was active. Only the test workspace hook vetoed it. The child's transcript recorded the end of its turn, but its saved model name indicated Fast despite its explicit standard selection. The SDK could not reopen the native chat by ID. See [the live qualification](kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#qualification-and-decisions-before-implementation).
-
-**Blocked by**: The tested native interface exposes no confirmed effective child parameters at admission, and the private-profile hook did not cover the ordinary terminal. The SDK's default local store did not recognize the native history.
-
-**Would settle it**: Demonstrate the child's effective preset before inference, a gate outside the project that covers the competing native terminal, and a transfer of that same chat after all admitted work ends. The full-control ruling in CONTROL-001 applies until then.
-
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — the observed behavior is: _______________
-
-**Confidence**: 25% | **Impact**: 🔴 HIGH
-
 ## Validated Assumptions
 
 | ID | Decision | Validated | Where it applies |
@@ -65,3 +47,4 @@
 | USAGE-001 | Use the selected model’s applicable allowance for routing. Review spending up front for Claude Code, Codex and Cursor CLI. When Kiln cannot enforce a subscription limit, a user can acknowledge the account-managed risk after seeing setup instructions. Known paid use requires separate permission. | 2026-11-28 | AC-USAGE-01, AC-SPEND-01 to AC-SPEND-04 and AC-RUN-07. Doug: “it should make sure that the user has checked off some sort of warning up front on that” and “This should be the case, really, with all three.” |
 | CONTROL-001 | Full existing control coverage is a release requirement. A demonstrated Cursor limitation comes back for a product decision. | 2026-11-28 | AC-RUN-03 and AC-RUN-05 to AC-RUN-07. Stakeholder: “it has to have full support of all the existing functionality.” |
 | MODEL-001 | The two native Opus 4.8 parent presets passed the guarded launch, allocated-window and same-chat resume tests on CLI `2026.11.22-e9042b2`. The guard vetoed a mismatched context. | 2026-11-29 | [Qualification and decisions before implementation](kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#qualification-and-decisions-before-implementation). Other configurations require their own evidence. |
+| CONTROL-002 | Pin the model of the session Kiln starts or resumes. Each agent manages its own subagent models. Ask the person to exit Cursor before Resume, wait for known owners, and accept that an independent terminal can escape detection. | 2026-11-29 | AC-MODEL-02 and AC-RUN-06. Doug: “There's no need to have some stricter view of subagents for the Cursor CLI.” |
