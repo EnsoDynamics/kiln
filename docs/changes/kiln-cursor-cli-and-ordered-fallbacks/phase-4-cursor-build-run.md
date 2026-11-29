@@ -22,8 +22,14 @@ Use the recorded ordered decision when attaching the Cursor adapter. Replace the
 
 ## Carried forward from stakeholder feedback, 2026-11-29
 
-The native resume investigation is recorded in the technical design under “Phase 4 native resume qualification”. Doug resolved the product decision. Resume this open phase in the assigned worktree, where the partial adapter is still uncommitted.
+The native resume investigation is recorded in the technical design under “Phase 4 native resume qualification”. Doug resolved the product decision. The adapter and the shared spending changes are in progress in the assigned worktree.
 
 - Implement the revised AC-MODEL-02 on native resume. Pass the saved chat ID and full named configuration, with no user-installed hook or required pre-submit model confirmation. Demonstrate one continuation of the original conversation, genuine provider errors and ownership checks.
 - Correct the shared Phase 2 spending behavior and its Phase 3 routing callers for all three agents (AC-SPEND-01 to AC-SPEND-04, AC-ROUTE-05). A supplied or switched subscription runs under account settings. A missing optional identity or meter alone cannot block subscription resume. Preserve the distinct threshold rules for unknown usage.
 - Retain the initial warning and run-scoped choice only for separate API or cloud billing. Remove the subscription acknowledgment, Withdraw button, later uncheck and clearing operations across interfaces. Exercise historical decisions, restart, fallbacks and hand-back against the revised contract before closing this phase.
+
+## Project tests during a build
+
+Under AC-RUN-01 the selected agent runs the project's tests, including any tests the phase calls for after integrating earlier work. This applies to Claude Code, Codex and Cursor. The model tier is a recommendation. A preparation instruction does not require a particular agent or model.
+
+Remove Kiln's separate project-test runner and the Cursor-specific preparation refusal. Keep the shared Git checks for the assigned worktree, branch and integration of the expected commit. Cover all three agents with a preparation case where the agent runs the requested test, handles a failure and reports the passing result before dependent work proceeds. Verify that Kiln never launches the test itself.
