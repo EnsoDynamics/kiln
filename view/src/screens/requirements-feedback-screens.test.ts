@@ -32,6 +32,20 @@ const withRequirements = (view: RequirementsView, settings: Partial<Snapshot["se
 const feedbackBox = (snapshot: Snapshot) => text(render(RequirementsFeedback, { props: { snapshot, connected: true } }).body);
 const review = (kind: "early" | "final") => ({ kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" });
 
+it("enables requirements Start only after the needed agent's billing check allows a launch", () => {
+  const snapshot = withRequirements(requirements(), { baseCheck: "ok" });
+  const agent = snapshot.agents.find(agent => agent.agentId === "claude_code")!;
+  const billing = { executionId: "requirements", pending: true, canLaunch: false };
+  agent.billing = billing;
+  const page = () => render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body;
+  expect(page()).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/);
+  expect(text(page())).toContain("Checking Claude settings");
+  billing.pending = false;
+  expect(page()).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/);
+  billing.canLaunch = true;
+  expect(page()).toMatch(/<button(?![^>]*disabled)[^>]*>Start<\/button>/);
+});
+
 it("shows the draft's key statements as waiting for nothing, and each message as waiting, sent, read or applied", () => {
   const page = feedbackBox(withRequirements(requirements({ draftNote: { statements: ["A volunteer records each box's count."], leftOut: ["Accounts"] }, feedbackTo: "running_session" })));
   expect(page).toContain("From the PRD draft · Nothing is waiting on this");

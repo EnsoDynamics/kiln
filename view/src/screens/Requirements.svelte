@@ -8,6 +8,7 @@
   import RowModel from "../components/RowModel.svelte";
   import ModelsBlock from "../components/ModelsBlock.svelte";
   import TierTag from "../components/TierTag.svelte";
+  import { agentsHoldStart } from "../lib/documents-found.js";
   import { withPlannedPreflight } from "../lib/progress.js";
   import { changeSettings, continueReview, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
 
@@ -23,7 +24,7 @@
   let confirmed = $state(false);
   let reason = $state("");
   let busy = $state(false);
-  const blocked = $derived(settings.models.problem || settings.startBlockedBy || Object.values(settings.fieldErrors)[0]);
+  const blocked = $derived(agentsHoldStart(snapshot) || settings.startBlockedBy || Object.values(settings.fieldErrors)[0]);
   async function act(action: () => Promise<CommandAnswer>) {
     if (busy) return;
     busy = true;

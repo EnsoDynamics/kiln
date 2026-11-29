@@ -6,6 +6,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { agentsHoldStart } from "../../view/src/lib/documents-found.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { runKilnCommand } from "../kiln-command.js";
 import type { Snapshot } from "../engine/snapshot.js";
@@ -59,9 +60,10 @@ interface RunPage {
 async function startRequirements(page: RunPage) {
   let previewId: string | undefined;
   await waitFor(async () => {
-    const { requirements, settings } = await page.snapshot();
+    const snapshot = await page.snapshot();
+    const { requirements, settings } = snapshot;
     previewId = requirements?.start?.previewId;
-    return !!previewId && settings.baseCheck === "ok" && !settings.models.problem &&
+    return !!previewId && settings.baseCheck === "ok" && !agentsHoldStart(snapshot) &&
       !settings.startBlockedBy && !Object.values(settings.fieldErrors).some(Boolean);
   });
   const result = await page.post("/api/start", { previewId });
