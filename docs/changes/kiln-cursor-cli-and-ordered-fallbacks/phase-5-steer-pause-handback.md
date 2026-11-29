@@ -16,4 +16,4 @@ AC-RUN-03, AC-RUN-05, AC-RUN-06, AC-SPEND-04 (also applies to this phase's work)
 The published record of a real run (Phase 6).
 
 ## Phase dependencies
-2 (the spending check hand-back and resume must pass); 4 (a running Cursor attempt and its saved conversation)
+4 (a running Cursor attempt, saved chat and revised subscription and metered billing behavior). Hand-back requests the saved named configuration. A subscription switch, missing optional account reading or absent model hook signal alone never blocks Resume. On that same resumed chat, with no user-installed hook, exercise a live instruction, Pause now, cancellation and hand-back. Verify the receipt and tool settlement. Record any demonstrated provider limitation under CONTROL-001.

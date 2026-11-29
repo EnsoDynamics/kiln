@@ -18,4 +18,6 @@ AC-RUN-04, AC-RUN-07
 Live-account threshold crossings, building Requirements Stages itself, adding another provider, and publishing a Kiln release.
 
 ## Phase dependencies
-1 (the two-scope save the release record recovers); 2 (the billing routes and grants the record distinguishes); 3 (ordered choices below, at and above the threshold); 4 (a Cursor build that reaches the pull request); 5 (steering, pause, takeover and named-model resume)
+1 (the two-scope save the release record recovers); 2 and its Phase 4 correction (subscription switching without approval, and the upfront warning for separate metered routes); 3 (ordered choices below, at and above the threshold); 4 (a Cursor build that reaches the pull request); 5 (steering, pause, takeover and named-model resume)
+
+Exercise packaged same-chat resume without a user-installed hook and record the requested model separately from provider-confirmed evidence. Include the revised subscription and API billing cases in the provider comparison test plan.

@@ -44,7 +44,7 @@ No new service, store, timer or background watcher. The foreground engine and it
 
 ## After-Delivery Activities (AC-MERGE-05, AC-MERGE-06)
 
-Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for execution-bound warnings and paid permissions, including recovery and work after delivery.
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 Both sessions are activities of the finished execution, keyed and typed so nothing takes them for a plan phase, an audit or the pull request session.
 

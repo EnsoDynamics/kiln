@@ -218,7 +218,7 @@ While the activity hasn't started, that rule's record is the activity's own. Eve
 
 ## Agents (AC-AGENTS-01 to 04, AC-KEEP-01)
 
-Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for execution-bound warnings and paid permissions, including recovery and work after delivery.
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Launching, "Agents" (an agent is needed for a fallback only while the threshold setting is in force).
 

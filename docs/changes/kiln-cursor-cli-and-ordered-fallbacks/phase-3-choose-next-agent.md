@@ -8,7 +8,9 @@
 
 **Cursor CLI account:** The Phase 2 account and usage checks submitted no model turns. No incremental charge has been observed against the PRD’s [$20 Cursor authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization).
 
-## Summary
+**Subsequent correction (2026-11-29):** This closed phase records the original delivery. [Phase 4](phase-4-cursor-build-run.md#carried-forward-from-stakeholder-feedback-2026-11-29) owns the correction to subscription use, metered warnings and removal of withdrawal. The amended parent criteria govern the build.
+
+## Summary as built
 Kiln reads each account's applicable usage without starting a model turn, decides which saved agent and model starts each activity from the person's policy, and explains a refusal or an earlier choice that was passed over. A repeated or overlapping start does not run the work twice.
 
 ## Acceptance criteria covered

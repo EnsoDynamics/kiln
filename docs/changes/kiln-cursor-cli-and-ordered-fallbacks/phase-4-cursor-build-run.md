@@ -7,10 +7,10 @@
 **Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance. Phase 3’s account check submitted no Cursor turn.
 
 ## Summary
-Cursor runs the exact selected model through Kiln's build — on a mixed or Cursor-only installation, from preflight to the pull request, with ordinary agent-managed subagents — and keeps the parent session’s model and conversation across resume and mid-work quota recovery. Kiln shows real progress, explains launch refusals, and stops when evidence is incomplete or prior work has not settled.
+Cursor runs the exact selected model through Kiln's build — on a mixed or Cursor-only installation, from preflight to the pull request, with ordinary agent-managed subagents — and keeps the parent session’s model and conversation across resume and mid-work quota recovery. Kiln shows real progress, explains launch refusals, and stops when required work evidence is incomplete or prior work has not settled.
 
 ## Acceptance criteria covered
-AC-MODEL-02, AC-MODEL-08, AC-USAGE-03, AC-RUN-01, AC-RUN-02, AC-SPEND-04 (also applies to this phase's work), AC-MODEL-06 (also applies to this phase's work)
+AC-MODEL-02, AC-MODEL-08, AC-USAGE-03, AC-RUN-01, AC-RUN-02, AC-SPEND-01 through AC-SPEND-04 and AC-ROUTE-05 (feedback correction), AC-MODEL-06 (also applies to this phase's work)
 
 ## Out of scope for this phase
 Sending an instruction, pausing, and handing the terminal back (Phase 5). The published record of a real run (Phase 6).
@@ -19,3 +19,11 @@ Sending an instruction, pausing, and handing the terminal back (Phase 5). The pu
 1 (the exact saved model configuration); 2 (the spending check on a Cursor launch); 3 (the router's recorded dispatch decision and Cursor account and usage checks)
 
 Use the recorded ordered decision when attaching the Cursor adapter. Replace the temporary Cursor execution-readiness block only once the adapter can qualify, dispatch and recover the exact configuration. The passive meter evidence and refusal classification are recorded under “Phase 3 usage qualification” in the technical design.
+
+## Carried forward from stakeholder feedback, 2026-11-29
+
+The native resume investigation is recorded in the technical design under “Phase 4 native resume qualification”. Doug resolved the product decision. Resume this open phase in the assigned worktree, where the partial adapter is still uncommitted.
+
+- Implement the revised AC-MODEL-02 on native resume. Pass the saved chat ID and full named configuration, with no user-installed hook or required pre-submit model confirmation. Demonstrate one continuation of the original conversation, genuine provider errors and ownership checks.
+- Correct the shared Phase 2 spending behavior and its Phase 3 routing callers for all three agents (AC-SPEND-01 to AC-SPEND-04, AC-ROUTE-05). A supplied or switched subscription runs under account settings. A missing optional identity or meter alone cannot block subscription resume. Preserve the distinct threshold rules for unknown usage.
+- Retain the initial warning and run-scoped choice only for separate API or cloud billing. Remove the subscription acknowledgment, Withdraw button, later uncheck and clearing operations across interfaces. Exercise historical decisions, restart, fallbacks and hand-back against the revised contract before closing this phase.

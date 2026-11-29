@@ -8,7 +8,9 @@
 
 **Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance.
 
-## Summary
+**Subsequent correction (2026-11-29):** This closed phase records the original delivery. [Phase 4](phase-4-cursor-build-run.md#carried-forward-from-stakeholder-feedback-2026-11-29) owns the correction to subscription use, metered warnings and removal of withdrawal. The amended parent criteria govern the build.
+
+## Summary as built
 Before Kiln starts, it shows who pays for each agent and model the run can reach, and whether that route is ready, needs a warning, needs permission before a charge, or cannot be used. The same decision covers matching terms for the rest of that run; when it no longer applies, Kiln stops using it and keeps any conversation already started.
 
 ## Acceptance criteria covered

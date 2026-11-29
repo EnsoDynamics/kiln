@@ -95,7 +95,7 @@ Bracket the usage read with account identities. Attach overflow to a billing sum
 
 ## Codex Account and Credit Contract
 
-Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for execution-bound warnings and paid permissions, including recovery and work after delivery.
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 Continue the existing 30-second metadata call, before/after account reads, configuration checks and launch-time validation. Extend the account result with optional credit observations from `account/rateLimits/read`, without adding an RPC method or changing dispatch permission.
 
@@ -109,7 +109,7 @@ Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-des
 
 ## Approval and Dispatch
 
-Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for execution-bound warnings and paid permissions, including recovery and work after delivery.
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 ### Context identity and invalidation
 
@@ -149,7 +149,7 @@ Replaces in part: `docs/changes/kiln-usage-limit-recovery/technical-design.md`, 
 
 ## Local Interfaces
 
-Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for execution-bound warnings and paid permissions, including recovery and work after delivery.
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Agents (billing per needed agent, Codex's summary presentation only; `lastLaunch` kept per agent; no invalidation by an agent switch).
 
@@ -171,7 +171,7 @@ Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §HTTP API and §Snap
 
 ## Persistent Data and Upgrade
 
-Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for execution-bound warnings and paid permissions, including recovery and work after delivery.
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 Use the next supported record schema, **8 against the current schema 7 baseline**. Reconcile that number with the integration branch before implementation if another feature has advanced it; do not overwrite a migration.
 
