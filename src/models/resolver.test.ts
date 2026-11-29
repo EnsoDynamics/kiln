@@ -161,10 +161,10 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
     expect(choice).toEqual({ agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "low", from: "changed", noFallback: true });
   });
 
-  it("keeps the Codex choice of a row on a computer without Claude Code, which has no fallback", () => {
+  it("uses the saved Codex fallback under Always when Claude Code is absent", () => {
     const choice = resolveNotStarted({ ...base, claudeCodeInstalled: false });
-    expect(choice).toMatchObject({ agentId: "codex", model: "gpt-6-astra", from: "model_defaults", claudeCodeMissing: true, noFallback: true });
-    expect(choice.everything).toBeUndefined();
+    expect(choice).toMatchObject({ agentId: "codex", model: "gpt-6-astra", from: "model_defaults", everything: { first: { agentId: "claude_code" } } });
+    expect(choice.claudeCodeMissing).toBeUndefined();
   });
 
   it("never yields to the first choice when the fallback can't be used: the fallback, with its problem, is the choice", () => {

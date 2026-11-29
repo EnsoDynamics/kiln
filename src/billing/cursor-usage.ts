@@ -6,8 +6,20 @@ import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { findExecutable, runHelper } from "../platform/helper-process.js";
 
+/** Current Pro plans separate first-party and third-party pools. Legacy Auto/API labels
+ * do not positively identify either percentage for a named model. */
+export function cursorModelMeter(panel: string, model: string) {
+  const label = /^composer-2\.5(?:-fast)?$/.test(model) ? "Cursor Models"
+    : /^claude-opus-4[-.]8(?:-thinking)?$/.test(model) ? "Other Models" : undefined;
+  if (!label) return;
+  const rows = [...panel.matchAll(new RegExp("^\\s*" + label + "[ \\t]+(\\d+(?:\\.\\d+)?)% used\\b", "gmi"))];
+  if (rows.length !== 1) return;
+  const percent = Number(rows[0]![1]);
+  return percent <= 100 ? { label, percent } : undefined;
+}
+
 export function legacyCursorUsage(panel: string) {
-  if (!/Monthly plan and on-demand usage/i.test(panel) || !["Included", "Auto", "API"].every(label => new RegExp("^\\s*" + label + "\\s+\\d+% used", "mi").test(panel))) return;
+  if (!/Monthly plan and on-demand usage/i.test(panel) || ![["Included", "Auto", "API"], ["Cursor Models", "Other Models"]].some(labels => labels.every(label => new RegExp("^\\s*" + label + "\\s+\\d+(?:\\.\\d+)?% used", "mi").test(panel)))) return;
   const row = panel.match(/^\s*On-Demand[ \t]+([^\r\n]+)/im)?.[1]?.trim();
   if (row?.startsWith("Disabled") || /On-demand usage is off/i.test(panel)) return { status: "overflow-off" as const };
   const cap = row?.match(/^\$[\d,.]+\s*\/\s*\$([\d,]+(?:\.\d{2})?)\b/);
@@ -17,7 +29,7 @@ export function legacyCursorUsage(panel: string) {
   return { status: "overflow-unknown" as const };
 }
 
-export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: (env: NodeJS.ProcessEnv) => Promise<boolean>) {
+export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: (env: NodeJS.ProcessEnv) => Promise<boolean>, model: string) {
   const tmux = findExecutable("tmux", env);
   if (!tmux) return;
   const directory = await mkdtemp(join(tmpdir(), "kiln-cursor-usage-"));
@@ -46,7 +58,9 @@ export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv
     if (!await screen(s => /plan and on-demand usage/i.test(s) && /\/usage/.test(s), 3_000)) return;
     if ((await call(["send-keys", "-t", "usage", "Enter"])).exitCode !== 0) return;
     const panel = await screen(s => legacyCursorUsage(s) !== undefined, 8_000);
-    return panel && await sameAccount(isolated) ? legacyCursorUsage(panel) : undefined;
+    if (!panel || !await sameAccount(isolated)) return;
+    const spending = legacyCursorUsage(panel);
+    return spending && { ...spending, meter: cursorModelMeter(panel, model), observedAt: new Date().toISOString() };
   } finally {
     await runHelper(tmux, ["-L", socket, "kill-server"], { cwd: directory, env, timeoutMs: 3_000 });
     await rm(directory, { recursive: true, force: true });

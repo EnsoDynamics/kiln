@@ -52,6 +52,7 @@ The fallback was a switch with a threshold. It becomes three settings in one pla
 
 - [ ] **AC-WHEN-01 — The fallback has three settings.** Under the tier table, **Use the fallback** offers **Never**, **When the first choice's usage reaches** a threshold, and **For everything, until you change this**. Never is selected until the person saves another. Never and the threshold setting behave as the switch's off and on do today, and the threshold keeps the limits AC-FALLBACK-01 gives it.
   - Replaces in part: AC-FALLBACK-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (three settings in place of a switch, shown inside the recommended choice; the rest remains).
+  - Superseded in part by: AC-ROUTE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (ordered fallback routing).
 
 - [ ] **AC-WHEN-02 — For everything launches each activity on its fallback.** While that setting is in force, Kiln launches each activity that hasn't started as the table says, without reading usage first, and never on the first choice because the fallback can't be used. An activity's fallback is the one AC-FALLBACK-02 gives it.
 
@@ -62,9 +63,11 @@ The fallback was a switch with a threshold. It becomes three settings in one pla
   - Replaces in part: AC-FALLBACK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (with For everything in force, a launch goes to the fallback whatever usage reads, and a fallback that can't be used makes the run wait or stop, or keeps Start unavailable, where the threshold setting launches on the first choice; the rest remains).
   - Replaces in part: AC-AGENTS-01 and AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (with For everything in force, the agent an activity will run on is its fallback's, its first choice's agent isn't needed for it, and no limit is marked as above the threshold; the rest remains).
   - Replaces in part: AC-COMPAT-01 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (with For everything in force, a PRD saved before agent selection launches on its Codex fallbacks and needs Codex ready; the rest remains).
+  - Superseded in part by: AC-ROUTE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (ordered fallback routing).
 
 - [ ] **AC-WHEN-03 — Every place that shows a model shows the fallback while it is used for everything.** Wherever Kiln shows the plan, an activity that hasn't started and will launch on its fallback shows that fallback as its model choice, with a **Fallback** tag, and AC-FALLBACK-04's warning line isn't shown. On Model defaults, the First choice column is marked as skipped and the Fallback column as in use. An activity that started this way shows what AC-FALLBACK-03 says, and its card gives the reason as the fallback being used for everything, in place of a limit reading.
   - Replaces in part: AC-PICK-02, AC-FALLBACK-03 and AC-FALLBACK-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (with For everything in force, a row that hasn't started shows its fallback, the started activity's card gives that setting as its reason, and the warning line isn't shown; the rest remains).
+  - Superseded in part by: AC-ROUTE-04 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (ordered fallback routing).
 
 ### Give the preflight and the pull request session their own model
 

@@ -50,12 +50,18 @@ export interface MetadataState {
    * launch directory (build preflight "Interfaces"). Absent until a read finished.
    */
   optionalSkills?: { buildPreflight: boolean };
+  auditSkills?: { delivery_audit: boolean; test_audit: boolean };
 }
 
 /** Whether one enabled skill of that name is listed, as `<name>` or `enso-method:<name>`. */
 export function listsOneSkill(names: readonly string[], name: string): boolean {
   return names.filter(one => one === name || one === `enso-method:${name}`).length === 1;
 }
+function auditSkills(lists: string[][]) {
+  const available = (name: string) => lists.length > 0 && lists.every(list => listsOneSkill(list, name));
+  return { delivery_audit: available("delivery-audit"), test_audit: available("test-audit") };
+}
+
 function sameAccountContext(previous: AgentAccount, current: AgentAccount): boolean {
   if (previous.agentId === "claude_code" && current.agentId === "claude_code") {
     return !!(current.email || current.orgId) && previous.email === current.email && previous.orgId === current.orgId && previous.plan === current.plan;
@@ -141,6 +147,7 @@ export class AgentInfo {
     const state = this.state;
     const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all(this.contexts.map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
     if (state !== this.state || this.abort.signal.aborted) return;
+    state.auditSkills = auditSkills(skills.map(result => result.ok ? result.skills : []));
     state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(result => result.ok && listsOneSkill(result.skills, "build-preflight")) };
     this.changed();
   }
@@ -184,6 +191,7 @@ export class AgentInfo {
         state.models = result.models; state.modelListError = result.modelListError;
         state.blockers = result.blockers;
         state.account = result.account;
+        state.auditSkills = auditSkills(result.skills.map(one => one.entries.filter(entry => entry.enabled).map(entry => entry.name)));
         state.optionalSkills = { buildPreflight: result.skills.length > 0 && result.skills.every(one => one.entries.some(entry => entry.enabled && (entry.name === "build-preflight" || entry.name === "enso-method:build-preflight"))) };
       } else {
         const [, , versionBlocker] = await Promise.all([this.claude.refreshAccount(), this.claude.refreshModels?.(), claudeVersionBlocker(this.options.executable.claude, this.options.cwd, this.options.env, this.abort.signal)]);
@@ -192,6 +200,7 @@ export class AgentInfo {
         this.updateClaude();
         const skills = await Promise.all(cwds.map(async cwd => ({ cwd, result: await readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal }) })));
         if (this.state !== state || this.abort.signal.aborted) return;
+        state.auditSkills = auditSkills(skills.map(({ result }) => result.ok ? result.skills : []));
         state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(({ result }) => result.ok && listsOneSkill(result.skills, "build-preflight")) };
         for (const { cwd, result } of skills) {
           if (!result.ok) {

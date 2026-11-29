@@ -77,6 +77,7 @@ it("requires the changed payer’s warning and resumes the same conversation wit
   await refresh({ accountId: "second-account", ordinaryUsageAllowed: true, usageRefusal: false });
   await waitFor(() => !!h.engine.record.billing?.hold);
   expect(dispatches()).toHaveLength(1);
+  await waitFor(() => h.engine.billing.forTarget(h.engine.billingTarget("codex", "")).next?.canApprove === true);
   const charge = h.engine.record.billing!.hold!.observed.spending!.charges[0]!;
   await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: charge.readingId, kind: "warning", approved: true });
   expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });

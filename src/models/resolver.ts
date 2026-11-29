@@ -22,7 +22,7 @@ export interface ResolvedChoice {
   launchSpec?: string;
   effort?: string;
   /** Why this choice can't be used, known before launch (AC-PICK-06). */
-  problem?: string;
+  problem?: string | undefined;
 }
 
 /** Where steps 2 to 4 took a choice from: a row of the settings in force, a change for this PRD, or the one model. */
@@ -32,6 +32,8 @@ export type ChoiceSource = "model_defaults" | "changed" | "one_model";
 export interface ActivityChoice extends ResolvedChoice {
   from: ChoiceSource;
   claudeCodeMissing?: true;
+  substituteSlot?: number;
+  savedPrimary?: FamilyChoice;
   /** The row its choice came from, when it came from a row: its first choice, or its fallback used for everything. */
   row?: DefaultsRow;
   /** The settings in force were the PRD's own, not Model defaults. */
@@ -194,8 +196,8 @@ function ownChoice(inputs: ResolveInputs): ActivityChoice {
   }
   const row = inputs.defaults.rows[inputs.row];
   const substitute = row.fallbacks.find(choice => choice.agentId === "codex");
-  if (row.first.agentId === "claude_code" && !inputs.claudeCodeInstalled && substitute) {
-    return { ...resolveFamily(substitute, list(substitute.agentId)), from: "model_defaults", row: inputs.row, claudeCodeMissing: true };
+  if (fallbackInForce(inputs.defaults) !== "everything" && row.first.agentId === "claude_code" && !inputs.claudeCodeInstalled && substitute) {
+    return { ...resolveFamily(substitute, list(substitute.agentId)), from: "model_defaults", row: inputs.row, savedPrimary: row.first, substituteSlot: row.fallbacks.indexOf(substitute) + 1, claudeCodeMissing: true };
   }
   return { ...resolveFamily(row.first, list(row.first.agentId)), from: "model_defaults", row: inputs.row };
 }

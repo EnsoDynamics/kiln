@@ -47,6 +47,13 @@
 <section class="card spending" aria-label="Spending review">
   <h2>Spending for this execution</h2>
   {#if !connected}<p>Disconnected. Showing the last spending check.</p>{/if}
+  {#each rows.filter(row => row.slot !== undefined) as row}
+    <p>{row.activity} · {row.slot ? `Fallback ${row.slot}` : "First choice"} · {row.agent} · {row.model} · {row.skipped ? `Skipped: ${row.skipped}` : row.required ? "Required" : "Alternative"}
+      {#if row.agent === "Cursor CLI"}
+        · {row.meter ? `${row.meter.label}: ${row.meter.percent}% at ${row.meter.observedAt}` : "Applicable usage unknown"}
+      {/if}
+    </p>
+  {/each}
   {#each payers as payer}
     <h3>{payer}</h3>
     {#each forPayer(payer) as group (group.charge.readingId)}

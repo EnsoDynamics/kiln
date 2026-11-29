@@ -1,3 +1,4 @@
+import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { CLAUDE_MODEL_KEYS } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { preparationPermissions } from "./preparation-permissions.js";
@@ -84,9 +85,10 @@ import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, s
 import { checkModelChoice } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
 import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, type FallbackView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
-import { firstResponseInSavedEvents } from "../models/start-line.js";
+import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { choiceWords, decideLaunch, firstOverThreshold, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
+import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
+import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
 import { executableAvailable } from "../platform/helper-process.js";
 // The engine: works out where a feature stands, picks the next phase, runs its session, runs
@@ -112,6 +114,7 @@ import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive } from "../platform/process-start-time.js";
 import { platformSleepReader, type SleepReader } from "../platform/sleep-readings.js";
 import {
+  claudeAttemptSettled,
   sessionFiles,
   launchArguments,
   eventsOfRun,
@@ -275,6 +278,7 @@ export type CommandResult =
 export type WaiveAnswer = { ok: boolean; outcome?: MarkCompleteOutcome | string; reason?: string; code?: string; status?: number; waiver_id?: string; changes?: ItemChange[] };
 /** A launch's decision, saved on the session before its process starts (Kiln Phase Model Tiers, "The launch decision"). */
 interface LaunchDecision {
+  problem?: string;
   choice: DecisionChoice;
   launch: NonNullable<SessionRecord["launch"]>;
   /** Both agents' usage was read for this launch, so the launch checks don't read the decided agent again. */
@@ -1655,18 +1659,26 @@ export class Engine {
   spendingTargets() {
     const context = this.modelContext;
     const settings = settingsNow(context);
-    const policy = "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
-    const targets: { agentId: AgentId; model: string; activity: string; required: boolean }[] = [];
+    const targets: { agentId: AgentId; model: string; activity: string; required: boolean; slot?: number; skipped?: string }[] = [];
     for (const { key, row } of this.unfinishedActivityKeys()) {
       const started = startedSession(context, key);
       if (started) {
         targets.push({ agentId: started.agentId ?? "claude_code", model: started.model, activity: row, required: true });
         continue;
       }
-      const choice = notStartedChoice(context, key, settings);
-      const alternatives = "defaults" in settings && policy !== "never" ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key) }, choice.everything?.first ?? choice) : [];
-      const positions = policy === "everything" && alternatives.length ? alternatives : [choice, ...alternatives];
-      for (const [i, position] of positions.entries()) targets.push({ agentId: position.agentId, model: position.launchSpec ?? position.model ?? position.modelName, activity: row, required: i === 0 && policy !== "everything" || positions.length === 1 });
+      const plan = this.routesFor(key, context, settings);
+      const kind = key === PLANNED_AUDITS_KEY ? (row === "the delivery audit" ? "delivery_audit" : "test_audit") : undefined;
+      const primary = this.routeCandidate(key, plan.first, this.latestUsage(plan.first), false, kind);
+      const alternatives = plan.alternatives.map(position => this.routeCandidate(key, position, this.latestUsage(position), false, kind));
+      const choice = chooseRoute(plan.policy, plan.threshold, primary, alternatives);
+      const always = plan.policy === "everything" && alternatives.length > 0;
+      for (const candidate of always ? alternatives : [primary, ...alternatives]) {
+        const required = always ? alternatives.length === 1 : candidate === primary && !choice.fallback?.used;
+        const skipped = candidate.problem ?? (candidate !== primary && plan.policy === "threshold"
+          ? fallbackReason({ threshold: plan.threshold, fallbackUsage: candidate.usage }) : undefined);
+        targets.push({ agentId: candidate.agentId, model: candidate.launchSpec ?? candidate.model, activity: row, slot: candidate.slot, required,
+          ...(skipped ? { skipped } : {}) });
+      }
     }
     return targets;
   }
@@ -1773,7 +1785,14 @@ export class Engine {
       const saved = decided.launch.fallback;
       return { state: "will_run_on", choice: choiceView(decided.choice), ...launchMarks(decided.launch, true), ...(saved && (saved.used || state.current) ? { fallback: fallbackView(saved, decided.launch.from) } : {}) };
     }
-    return modelView(this.modelContext, key, state);
+    const retained = !state.finished && !state.liveSession && state.current && !this.startedSessionOf(key) ? this.recoveringAttempt(key) : undefined;
+    const view = modelView(this.modelContext, key, retained ? { ...state, liveSession: retained } : state);
+    if (view.state === "will_run_on" && view.fallback?.forEverything && !state.liveSession && !retained) {
+      const forecast = this.previewRoute(key);
+      if (forecast.fallback?.used) { delete view.problem; return { ...view, forecastAt: this.billing.forTarget(this.billingTarget(forecast.choice.agentId, forecast.choice.launchSpec ?? forecast.choice.model)).next?.observedAt, choice: choiceView(forecast.choice), fallback: fallbackView(forecast.fallback, view.from) }; }
+      if (forecast.problem) return { ...view, problem: forecast.problem };
+    }
+    return view;
   }
 
   /** What a choice that hasn't launched says of the fallback used for everything (AC-WHEN-03), as its row says it. */
@@ -1842,20 +1861,30 @@ export class Engine {
     return keys;
   }
 
-  /** The agent an activity runs on: what it started on, else its current choice's. */
+  /** A dispatched attempt retains recovery ownership even when no assistant response was recorded. */
+  private recoveringAttempt(key: string): SessionRecord | undefined {
+    const session = this.latestSession(key);
+    return retainsAttempt(session) ? session : undefined;
+  }
+
+  /** The agent an activity runs on: a saved attempt takes precedence over a new forecast. */
   agentOf(key: string): AgentId {
-    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.notStartedChoice(key).agentId;
+    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.notStartedChoice(key).agentId;
   }
 
   /** The agent of the Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01); their skill is looked up for it. */
-  get auditsAgent(): AgentId { return this.notStartedChoice(PLANNED_AUDITS_KEY).agentId; }
+  forecastAgent(key: string): AgentId {
+    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.previewRoute(key).choice.agentId;
+  }
+
+  get auditsAgent(): AgentId { return this.previewRoute(PLANNED_AUDITS_KEY).choice.agentId; }
 
   /**
    * The agent of the Preflight and pull request choice (AC-ROW-01; Kiln Model Modes, "Skills and
    * checks on an agent"): the preflight's skill and the check for a planned preflight follow it,
    * and so do the reads that name no activity, which follow the pull request session's choice.
    */
-  get preflightPrAgent(): AgentId { return this.notStartedChoice(PR_PHASE_KEY).agentId; }
+  get preflightPrAgent(): AgentId { return this.previewRoute(PR_PHASE_KEY).choice.agentId; }
 
   /**
    * What an activity's next session launches on (AC-PICK-01, AC-PICK-04): a started activity's
@@ -1879,36 +1908,128 @@ export class Engine {
   /** Each activity's launch decision, from its launch checks until its launch ends. */
   private readonly decisions = new Map<string, LaunchDecision>();
 
-  /**
-   * The launch decision (Kiln Phase Model Tiers AC-FALLBACK-02, "The launch decision"), for an
-   * activity that hasn't started, run immediately before the existing launch checks. Undefined
-   * when the first choice can't be used, known before launch: the `selection` stop that follows
-   * applies, and the fallback never replaces it. Unless the fallback setting is in force as the
-   * threshold setting, or with no fallback, the resolver's choice: under For everything that is
-   * already the fallback, so no usage is read, and the decision records that the setting, not a
-   * limit, sent the launch there (Kiln Model Modes, "Launching"). Otherwise both agents' usage is
-   * read for this launch, and the fallback's launch checks run only when a counted limit on the
-   * first choice's account reads at or above the threshold.
-   * `endsWait`: an automatic launch ending a wait, bounded by the activity's one-attempt record.
+  /** Resolve the effective primary and the remaining candidates in their original saved slots. */
+  private routesFor(key: string, context = this.modelContext, settings = settingsNow(context)) {
+    const resolved = notStartedChoice(context, key, settings);
+    const first = resolved.everything?.first ?? resolved;
+    const policy = "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
+    const threshold = "defaults" in settings ? settings.defaults.fallback.threshold : 95;
+    const alternatives = policy !== "never" && "defaults" in settings
+      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key) }, first) : [];
+    return { resolved, policy, threshold, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
+  }
+
+  cursorUsage(model: string) {
+    const meter = this.billing?.forTarget(this.billingTarget("cursor", model)).next?.meter;
+    if (!meter) return;
+    const age = Date.now() - Date.parse(meter.observedAt);
+    return age >= 0 && age <= ACCOUNT_REFRESH_MS ? meter : undefined;
+  }
+
+  private latestUsage(choice: ResolvedChoice): AgentAccount | undefined {
+    if (!this.installed(choice.agentId)) return;
+    const payer = this.billing?.forTarget(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? "")).next;
+    if (choice.agentId === "cursor") return this.cursorAccount(payer);
+    const account = choice.agentId === "codex" ? this.readers.codex.state.account
+      : this.claude?.account && { ...this.claude.account, agentId: "claude_code" as const };
+    return this.usageForPayer(account, payer);
+  }
+
+  private usageForPayer(account: AgentAccount | undefined, payer: BillingSummary | undefined): AgentAccount | undefined {
+    if (payer && account && (payer.orgId && payer.orgId !== account.orgId ||
+      payer.accountId && payer.accountId !== (account.routingAccountId ?? account.accountId) ||
+      payer.email && payer.email !== account.email)) return undefined;
+    return account;
+  }
+
+  private cursorAccount(summary: BillingSummary | undefined): AgentAccount | undefined {
+    if (!summary?.meter || !summary.accountId) return;
+    const { label, percent, observedAt } = summary.meter;
+    const age = Date.now() - Date.parse(observedAt);
+    if (!(age >= 0 && age <= ACCOUNT_REFRESH_MS)) return;
+    return { agentId: "cursor", accountId: summary.accountId, ...(summary.email ? { email: summary.email } : {}),
+      ...(summary.plan ? { plan: summary.plan } : {}), startedAt: observedAt, updatedAt: observedAt, limitsObservedAt: observedAt,
+      limits: [{ kind: "allowance", label, shortLabel: label, percent, nearLimit: percent >= 95 }] };
+  }
+
+  private routeCandidate(key: string, choice: ResolvedChoice & { slot: number }, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind): RouteCandidate {
+    const configuration = toDecisionChoice(choice);
+    return { ...configuration, slot: choice.slot, usage: this.usageSide(key, configuration, choice.problem ? undefined : account, endsWait),
+      problem: this.fallbackReadyProblem(key, choice, account, endsWait, kind) };
+  }
+
+  private previewRoute(key: string, endsWait = false, kind?: AuditKind) {
+    const plan = this.routesFor(key);
+    const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, this.latestUsage(choice), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
+    return chooseRoute(plan.policy, plan.threshold, candidate(plan.first), plan.alternatives.map(candidate));
+  }
+
+  /** Re-read the candidate catalogs, applicable metering and payer terms before authorizing a position.
+   * A settled pre-work refusal carries its decision forward only across remaining slots.
    */
-  private async decideLaunch(key: string, endsWait: boolean): Promise<LaunchDecision | undefined> {
-    const first = this.notStartedChoice(key);
-    if (!first.model || first.problem) return undefined;
-    const firstChoice = toDecisionChoice(first);
-    const base = launchRecord(first);
-    const threshold = this.fallbackThreshold;
-    const fallback = this.fallbackOf(key);
-    if (threshold === undefined || !fallback) return { choice: firstChoice, launch: base, read: false };
-    const [firstAccount, fallbackAccount] = await Promise.all([this.readUsageForLaunch(first.agentId), this.readUsageForLaunch(fallback.agentId)]);
-    const fallbackChoice = toDecisionChoice(fallback);
-    const firstUsage = this.usageSide(key, firstChoice, firstAccount, endsWait);
-    const fallbackUsage = this.usageSide(key, fallbackChoice, fallbackAccount, endsWait);
-    let checks: { problem?: string; skill?: LaunchDecision["skill"] } = {};
-    if (firstOverThreshold(firstUsage, threshold)) checks = await this.fallbackLaunchChecks(key, fallback, fallbackAccount, endsWait);
-    const result = decideLaunch({ threshold, first: firstChoice, fallback: fallbackChoice, firstUsage, fallbackUsage, fallbackProblem: checks.problem });
-    const launch = { ...base, ...(result.fallback ? { fallback: result.fallback } : {}) };
-    if (result.on === "fallback") return { choice: fallbackChoice, launch, read: true, ...(checks.skill ? { skill: checks.skill } : {}) };
-    return { choice: firstChoice, launch, read: true };
+  private async decideLaunch(key: string, endsWait: boolean, previous?: SessionRecord, kind?: AuditKind): Promise<LaunchDecision> {
+    const revision = settingsRevision(this.settingsPaths);
+    const initial = this.routesFor(key);
+    const initialPositions = [initial.first, ...initial.alternatives];
+    const read = initial.policy === "threshold" && initial.alternatives.length > 0;
+    const accounts = new Map<AgentId, AgentAccount | undefined>();
+    const eligible = initial.policy === "everything" && initial.alternatives.length ? initial.alternatives : initialPositions;
+    await Promise.all([...new Set(eligible.map(position => position.agentId))].map(async agentId => {
+      if (!this.installed(agentId)) return;
+      const reader = this.readers[agentId];
+      if (read && agentId !== "cursor") accounts.set(agentId, await this.readUsageForLaunch(agentId));
+      else if (!reader.state.models || reader.state.pending || initial.policy === "everything" && agentId === "claude_code") {
+        if (agentId === "claude_code") await reader.refreshClaudeModels();
+        else await reader.refreshModels();
+      }
+    }));
+    // The fresh catalog can withdraw a family member or change its supported effort.
+    const plan = this.routesFor(key);
+    const positions = [plan.first, ...plan.alternatives];
+    const [first, ...alternatives] = await Promise.all(positions.map(async position => {
+      const target = this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? "");
+      const inspection = this.installed(position.agentId) && (read || plan.policy === "everything" && position.slot > 0)
+        ? await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true, target) : undefined;
+      const account = position.agentId === "cursor" ? this.cursorAccount(inspection?.summary) : accounts.get(position.agentId);
+      return this.routeCandidate(key, position, this.usageForPayer(account, inspection?.summary), endsWait, kind);
+    }));
+    let skill: LaunchDecision["skill"];
+    const refused = new Map<number, string>();
+    const prior = previous?.launch;
+    const positionsNow = positions.map(p => ({ ...toDecisionChoice(p), slot: p.slot }));
+    if (previous && prior) {
+      const refusal = previous.runs.at(-1)?.preWorkRefusal;
+      const slot = prior.fallback?.slot ?? prior.substituteSlot ?? 0;
+      if (!refusal || plan.policy === "never" || !alternatives.length || revision !== prior.settingsRevision ||
+          JSON.stringify(positionsNow) !== JSON.stringify(prior.candidates) || slot === first!.slot && refusal.kind !== "quota")
+        return { choice: toDecisionChoice(first!), launch: prior, read, problem: refusal?.reason ?? "The prior attempt requires recovery." };
+      for (const earlier of prior.attemptedSlots ?? []) refused.set(earlier, "The provider already refused this choice.");
+      refused.set(slot, refusal.reason);
+      // A skipped or refused earlier alternative is never revisited within this dispatch.
+      if (slot !== first!.slot) for (const alternative of alternatives.filter(c => c.slot < slot)) refused.set(alternative.slot, prior.fallback?.skipped?.find(reason => reason.startsWith(`Fallback ${alternative.slot} (`)) ?? "Passed over before the previous attempt.");
+      if (plan.policy === "threshold" && !refused.has(first!.slot)) refused.set(first!.slot, prior.fallback?.limit ? limitWords(prior.fallback.limit) : "The first choice gave way before this attempt.");
+    }
+    let result = chooseRoute(plan.policy, plan.threshold, first!, alternatives, refused);
+    while (result.fallback?.used) {
+      const picked = result.choice;
+      const checks = await this.fallbackLaunchChecks(key, picked, picked.usage.account, endsWait, kind);
+      if (!checks.problem) { skill = checks.skill; break; }
+      picked.problem = checks.problem;
+      result = chooseRoute(plan.policy, plan.threshold, first!, alternatives, refused);
+    }
+    const choice = toDecisionChoice(result.choice);
+    const reviewed = this.billing.forTarget(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model)).next?.spending;
+    const launch = { ...launchRecord(plan.resolved), ...(this.record.executionId ? { executionId: this.record.executionId } : {}),
+      ...(reviewed ? { reviewedTerms: reviewed.charges.map(charge => charge.termsId) } : {}), decisionId: prior?.decisionId ?? randomUUID(), settingsRevision: revision,
+      candidates: positionsNow, attemptedSlots: [...(prior?.attemptedSlots ?? []), result.choice.slot] };
+    delete launch.fallback;
+    if (result.fallback) launch.fallback = result.fallback;
+    if (settingsRevision(this.settingsPaths) !== revision) return { choice, launch, read, problem: "Model settings changed during the launch checks. Review the new route and retry." };
+    // Primary spending is checked again at the existing pre-spawn billing hold.
+    const problem = !result.fallback?.used && (previous || plan.policy === "everything" && alternatives.length)
+      ? result.problem : undefined;
+    if (!result.fallback?.used && plan.first.problem && plan.policy !== "everything") return { choice, launch, read, problem: choiceStopFact(plan.resolved, key) };
+    return { choice, launch, read, ...(skill ? { skill } : {}), ...(problem ? { problem } : {}) };
   }
 
   /**
@@ -1919,16 +2040,21 @@ export class Engine {
    * Preflight again. False when the activity stopped or Kiln is stopping.
    */
   private async ensureDecision(key: string, endsWait: boolean): Promise<boolean> {
-    if (this.decisions.has(key) || !this.choiceActivity(key) || this.startedSessionOf(key)) return !this.stopping;
+    if (this.decisions.has(key) || this.startedSessionOf(key)) return !this.stopping;
     if (this.record.phases[key]?.sessionIds.length) {
       const start = await this.readStart(key);
       if (this.stopping) return false;
       if (start === "unknown") { this.stopOnUnknownStart(key); return false; }
       if (start === "started") return true;
     }
-    const decided = await this.decideLaunch(key, endsWait);
+    const prior = this.recoveringAttempt(key);
+    const decided: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait);
     if (this.stopping) return false;
-    if (!decided) return true;
+    if (decided.problem) {
+      this.current = undefined;
+      this.recordStop(key, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [decided.problem] }]);
+      return false;
+    }
     this.decisions.set(key, decided);
     this.changed();
     return this.skillForDecision(key, decided);
@@ -1936,7 +2062,7 @@ export class Engine {
 
   /** One agent's usage, read for this launch and awaited up to the existing reading limit; an earlier reading is never used. */
   private async readUsageForLaunch(agentId: AgentId): Promise<AgentAccount | undefined> {
-    if (!this.installed(agentId)) return undefined;
+    if (!this.installed(agentId) || agentId === "cursor") return undefined;
     if (agentId === "codex") {
       const read = await raceTimeout(this.readers.codex.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]), RESUME_READING_MS);
       return read && !this.readers.codex.state.pending ? this.readers.codex.state.account : undefined;
@@ -1970,15 +2096,15 @@ export class Engine {
    * fails is the reason the fallback wasn't used. `forecast`: the heads-up's run, which reads
    * nothing and leaves out the checks that need a launch.
    */
-  private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean): Promise<{ problem?: string; skill?: LaunchDecision["skill"] }> {
-    const quick = this.fallbackReadyProblem(key, fallback, account, endsWait);
+  private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind): Promise<{ problem?: string; skill?: LaunchDecision["skill"] }> {
+    const quick = this.fallbackReadyProblem(key, fallback, account, endsWait, kind);
     if (quick !== undefined) return { problem: quick };
     const choice = toDecisionChoice(fallback);
     let skill: LaunchDecision["skill"];
     const skillOptions = { agent: fallback.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal };
-    const audit = this.auditActivity(key);
-    if (audit) {
-      try { skill = await resolveAuditSkill({ ...skillOptions, kind: audit.kind }); }
+    const auditKind = kind ?? this.auditActivity(key)?.kind;
+    if (auditKind) {
+      try { skill = await resolveAuditSkill({ ...skillOptions, kind: auditKind }); }
       catch (error) { return { problem: (error as Error).message }; }
     } else if (isPreflightKey(key)) {
       const resolved = await resolveSkill({ ...skillOptions, name: PREFLIGHT_SKILL });
@@ -1996,8 +2122,8 @@ export class Engine {
     return skill ? { skill } : {};
   }
 
-  /** The fallback's checks that need no launch: readiness, the model list, Claude Code's billing approval, and in a wait a Codex reading naming a stable account. */
-  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean): string | undefined {
+  /** Passive readiness for a candidate, including its activity's skill, spending decision and wait identity. */
+  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind): string | undefined {
     const agent = this.agentProblem(fallback.agentId);
     if (agent) return agent;
     if (fallback.problem) return fallback.problem;
@@ -2005,10 +2131,12 @@ export class Engine {
     if (listError) return listError;
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
     const spending = this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model));
-    if (!spending?.next || spending.pending) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
+    if (!spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
     if (!spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
     // No attempt could be saved for a Codex fallback whose reading names no stable account (Kiln Phase Model Tiers, "A Wait Before the Start").
     if (endsWait && fallback.agentId === "codex" && !account?.accountId?.trim()) return "Codex's reading names no stable account, so no automatic attempt could be saved for it.";
+    const kind = auditKind ?? this.auditActivity(key)?.kind;
+    if (kind && this.readers[fallback.agentId].state.auditSkills?.[kind] === false) return `Enable exactly one ${kind.replace("_", "-")} skill for ${AGENT_NAMES[fallback.agentId]}.`;
     if (isPreflightKey(key) && !this.readers[fallback.agentId].state.optionalSkills?.buildPreflight && this.readers[fallback.agentId].state.optionalSkills) return `Enable exactly one ${PREFLIGHT_SKILL} skill for ${AGENT_NAMES[fallback.agentId]}.`;
     return undefined;
   }
@@ -2020,24 +2148,8 @@ export class Engine {
    * preparation-permissions read, which need a launch.
    */
   private forecastDecision(key: string, endsWait: boolean): { choice: DecisionChoice; fallback: LaunchFallback } | undefined {
-    const threshold = this.fallbackThreshold;
-    if (threshold === undefined) return undefined;
-    const first = this.notStartedChoice(key);
-    if (!first.model || first.problem) return undefined;
-    const fallback = this.fallbackOf(key);
-    if (!fallback) return undefined;
-    const latest = (agentId: AgentId): AgentAccount | undefined => {
-      if (!this.installed(agentId)) return undefined;
-      if (agentId === "codex") return this.readers.codex.state.account;
-      return this.claude?.account ? { ...this.claude.account, agentId: "claude_code" } : undefined;
-    };
-    const firstChoice = toDecisionChoice(first);
-    const fallbackChoice = toDecisionChoice(fallback);
-    const firstUsage = this.usageSide(key, firstChoice, latest(first.agentId), endsWait);
-    const fallbackUsage = this.usageSide(key, fallbackChoice, latest(fallback.agentId), endsWait);
-    if (!firstOverThreshold(firstUsage, threshold)) return undefined;
-    const result = decideLaunch({ threshold, first: firstChoice, fallback: fallbackChoice, firstUsage, fallbackUsage, fallbackProblem: this.fallbackReadyProblem(key, fallback, fallbackUsage.account, endsWait) });
-    return result.on === "fallback" && result.fallback ? { choice: fallbackChoice, fallback: result.fallback } : undefined;
+    const result = this.previewRoute(key, endsWait);
+    return result.fallback?.used && !result.problem ? { choice: toDecisionChoice(result.choice), fallback: result.fallback } : undefined;
   }
 
   /**
@@ -2057,10 +2169,14 @@ export class Engine {
     for (const key of keys.slice(from)) {
       if (this.unknownStarts.has(key)) return undefined;
       if (this.startedSessionOf(key) || this.sessionBusy(key)) continue;
+      if (this.recoveringAttempt(key)) return undefined;
       const forecast = this.forecastDecision(key, this.record.phases[key]?.wait !== undefined);
       // A decision on usage always records the limit it read and the threshold it read it against.
       if (!forecast?.fallback.limit || forecast.fallback.threshold === undefined) return undefined;
-      return { key, forecast: { choice: choiceView(forecast.choice), limit: limitView(forecast.fallback.limit), threshold: forecast.fallback.threshold } };
+      const first = this.routesFor(key).first;
+      const account = this.latestUsage(first);
+      const observedAt = account?.limitsObservedAt ?? account?.updatedAt;
+      return { key, forecast: { ...(observedAt ? { observedAt } : {}), choice: choiceView(forecast.choice), ...(forecast.fallback.slot ? { slot: forecast.fallback.slot } : {}), ...(forecast.fallback.skipped ? { skipped: forecast.fallback.skipped } : {}), limit: limitView(forecast.fallback.limit), threshold: forecast.fallback.threshold } };
     }
     return undefined;
   }
@@ -2164,7 +2280,7 @@ export class Engine {
     const finished = (key: string) => !!this.record.phases[key]?.doneAt;
     const preflight = latestPreflight(this.record);
     if (preflight && !finished(preflightKeyOf(preflight))) rows.push({ key: preflightKeyOf(preflight), row: "the preflight" });
-    else if (!this.record.completedAt && this.readers[this.preflightPrAgent].state.optionalSkills?.buildPreflight && (!this.isUnderway || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
+    else if (!this.record.completedAt && this.readers[this.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight && (!this.isUnderway || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
     for (const phase of this.shownPlan) {
       if (phase.splitInto !== undefined) continue;
       const key = this.factsKeyOf(phase.id);
@@ -2403,7 +2519,7 @@ export class Engine {
   /**
    * Why Start is unavailable for the models (AC-AGENTS-01, AC-PICK-06): an agent an activity will
    * run on isn't ready, naming the agent, what to do and the activities that need it; or an
-   * activity's choice can't be used. An agent only a fallback names never blocks Start.
+   * activity's choice can't be used. Alternatives only hold Start when the activity has no permitted route.
    */
   get modelsProblem(): string | undefined {
     for (const [agentId, need] of Object.entries(this.neededBy()) as [AgentId, AgentNeed][]) {
@@ -2414,6 +2530,12 @@ export class Engine {
     for (const { key } of this.unfinishedActivityKeys()) {
       if (this.startedSessionOf(key)) continue;
       const choice = this.notStartedChoice(key);
+      const preview = this.previewRoute(key);
+      if (preview.fallback?.used) continue;
+      if (choice.everything && preview.problem) {
+        if (choice.problem && this.routesFor(key).alternatives.length === 1) return choiceStopFact(choice, key);
+        if (this.routesFor(key).alternatives.every(c => !!(c.problem || this.agentProblem(c.agentId)))) return `${this.activityName(key)}: ${preview.problem}`;
+      }
       if (choice.problem) return choiceStopFact(choice, key);
     }
     return undefined;
@@ -2446,10 +2568,16 @@ export class Engine {
    */
   private selectionIssue(key: string | undefined, ignorePending = false): string | undefined {
     const target = key ?? this.current?.phaseKey ?? this.unfinishedActivityKeys()[0]?.key;
+    if (target !== undefined && !this.decisions.has(target) && !this.startedSessionOf(target)) {
+      const preview = this.previewRoute(target);
+      if (preview.fallback?.used) return preview.problem;
+    }
     const agentId = target === undefined ? (this.claudeCodeInstalled ? "claude_code" : "codex") : this.agentOf(target);
     const problem = this.agentProblem(agentId, ignorePending);
     if (problem) return problem;
     if (target === undefined || this.startedSessionOf(target)) return undefined;
+    const decided = this.decisions.get(target);
+    if (decided?.launch.fallback?.used) return decided.problem;
     const choice = this.notStartedChoice(target);
     return choice.problem === undefined ? undefined : choiceStopFact(choice, target);
   }
@@ -2711,8 +2839,10 @@ export class Engine {
       for (const activity of new Set(reachable.map(t => t.activity))) {
         const choices = reachable.filter(t => t.activity === activity);
         const required = choices.filter(t => t.required);
-        const allowed = (t: typeof choices[number]) => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
+        const allowed = (t: typeof choices[number]) => !t.skipped && this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
         if (required.length ? !required.every(allowed) : !choices.some(allowed)) {
+          const blocked = choices.filter(t => t.skipped && this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch);
+          if (blocked.length) return refuse(`${activity}: ${blocked.map(t => t.skipped).join(" ")}`);
           return refuse(`Review spending for ${activity}. ${choices.map(t => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).next?.readinessError ?? `Choose the spending terms for ${AGENT_NAMES[t.agentId]}.`).join(" ")}`);
         }
       }
@@ -4714,7 +4844,7 @@ export class Engine {
    * activity exists for this execution. Its reasons never carry a reading's failure text or time,
    * so the status token stays still between readings.
    */
-  mergeControl(): { offered: boolean; available: boolean; reason?: string } {
+  mergeControl(): { offered: boolean; available: boolean; reason?: string; noEligibleRoute?: boolean } {
     const record = this.record;
     if (!this.finished) return { offered: false, available: false, reason: "Merge with the agent is offered once every phase is done and its pull requests are open." };
     if (record.afterDelivery?.merge) return { offered: false, available: false, reason: "A merge session was already started for this delivery." };
@@ -4724,6 +4854,11 @@ export class Engine {
     if (offer.kind === "closed") return { offered: false, available: false, reason: "A pull request of this delivery was closed on GitHub without merging." };
     if (offer.kind === "unreadable") return { offered: false, available: false, reason: "GitHub could not be read for this delivery's pull requests." };
     if (this.mergeBusy(false)) return { offered: true, available: false, reason: MERGE_BUSY };
+    const plan = this.routesFor(MERGE_KEY);
+    if (plan.policy === "everything" && plan.alternatives.length) {
+      const reason = this.previewRoute(MERGE_KEY).problem;
+      if (reason) return { offered: true, available: false, reason, noEligibleRoute: true };
+    }
     return { offered: true, available: true };
   }
 
@@ -6224,6 +6359,7 @@ export class Engine {
     if (started) return `${message} It started on ${named(started)}, which it finishes on.`;
     if (launched?.launch) return `${message} This launch was on ${named({ agentId: launched.agentId, modelDisplayName: launched.modelDisplayName, effort: launched.effort })}. Chosen from: ${this.launchSourceOf(key, launched.launch)}`;
     const decided = this.decisions.get(key);
+    if (decided && this.notStartedChoice(key).problem && !decided.launch.fallback?.used) return message;
     if (decided) return `${message} This launch was on ${named(decided.choice)}. Chosen from: ${this.launchSourceOf(key, decided.launch)}`;
     // At Check again no launch has decided yet: its next launch starts from its current choice.
     const choice = this.notStartedChoice(key);
@@ -6302,7 +6438,7 @@ export class Engine {
 
   preflightActivity(key: string): PreflightActivity | undefined { return preflightActivity(this.record, key); }
 
-  private resolvePreflightSkill(agent: AgentId = this.preflightPrAgent): Promise<SkillResolution> {
+  private resolvePreflightSkill(agent: AgentId = this.forecastAgent(PLANNED_PREFLIGHT_KEY)): Promise<SkillResolution> {
     return resolveSkill({ name: PREFLIGHT_SKILL, agent, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal });
   }
 
@@ -6698,7 +6834,11 @@ export class Engine {
 
   /** The audit skill on the Audits choice's agent; one that doesn't resolve throws an `AuditSkillUnresolved`. */
   private async auditsSkill(kind: AuditKind): Promise<NonNullable<AuditActivity["skill"]>> {
-    try { return await resolveAuditSkill({ kind, agent: this.auditsAgent, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
+    try {
+      const choice = await this.decideLaunch(PLANNED_AUDITS_KEY, false, undefined, kind);
+      if (choice.problem) throw new Error(choice.problem);
+      if (choice.skill) return choice.skill;
+      return await resolveAuditSkill({ kind, agent: choice.choice.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
     catch (error) { throw new AuditSkillUnresolved((error as Error).message); }
   }
 
@@ -7156,8 +7296,29 @@ export class Engine {
    */
   private async launchSession(phaseKey: string, kind: SessionRecord["kind"], prompt: string, options: { started?: () => boolean; startedAs?: "carry_on"; deliveryBlock?: string; relaunchOf?: SessionRecord["relaunchOf"] } = {}): Promise<void> {
     // Change is unavailable from the launch's decision until the launch ends (Kiln Phase Model Tiers, "Change while a launch of the activity is under way").
+    if (this.launching.has(phaseKey)) throw new Error("A launch for this activity is already in progress.");
     this.launching.add(phaseKey);
-    try { await this.launchSessionNow(phaseKey, kind, prompt, options); }
+    try {
+      for (;;) {
+        const priorSession = this.latestSession(phaseKey);
+        const priorRuns = priorSession?.runs.length;
+        await this.launchSessionNow(phaseKey, kind, prompt, options);
+        const previous = this.latestSession(phaseKey);
+        const run = previous?.runs.at(-1);
+        if (previous && previous.sessionId === priorSession?.sessionId && priorRuns === previous.runs.length) break;
+        if (!previous?.launch?.decisionId || !run?.preWorkRefusal || !run.endedAt || run.interruptedBy || this.stopping || this.record.liveControl || this.record.billing?.hold || this.commands.blocked || this.startedSessionOf(phaseKey)) break;
+        const next = await this.decideLaunch(phaseKey, false, previous);
+        if (next.problem || !next.launch.fallback?.used || this.stopping) break;
+        this.decisions.set(phaseKey, next);
+        if (!await this.skillForDecision(phaseKey, next)) break;
+        const audit = this.auditActivity(phaseKey);
+        const preflight = this.preflightActivity(phaseKey);
+        if (audit) prompt = this.auditPrompt(audit);
+        if (preflight) prompt = this.preflightPrompt(preflight);
+        options = { ...options, relaunchOf: { sessionId: previous.sessionId, run: previous.runs.length - 1, reason: "next_slot" } };
+        delete options.started;
+      }
+    }
     finally { this.launching.delete(phaseKey); this.decisions.delete(phaseKey); this.changed(); }
   }
 
@@ -7239,7 +7400,7 @@ export class Engine {
   choiceActivity(key: string): boolean { return !isAfterDeliveryKey(key); }
 
   /** Whether the next session of an activity is a new one: it hasn't started, so nothing is reopened (AC-PICK-07). */
-  launchesNewSession(key: string): boolean { return this.choiceActivity(key) && !this.startedSessionOf(key) && (this.record.phases[key]?.sessionIds.length ?? 0) > 0; }
+  launchesNewSession(key: string): boolean { return this.choiceActivity(key) && !this.startedSessionOf(key) && !this.recoveringAttempt(key) && (this.record.phases[key]?.sessionIds.length ?? 0) > 0; }
 
   /** Why an activity's start is unknown: a session's history exists but couldn't be read (Kiln Phase Model Tiers, "When an Activity Starts"). */
   readonly unknownStarts = new Map<string, string>();
@@ -7258,14 +7419,24 @@ export class Engine {
     let unreadable: string | undefined;
     for (const id of facts.sessionIds) {
       const session = this.sessionRecord(key, id);
+      if (this.current?.phaseKey === key && this.current.processRunning) continue;
+      const unfinished = session?.launch?.decisionId ? session.runs.find(run => !run.endedAt) : undefined;
+      if (unfinished && (session?.agentId !== "claude_code" || !claudeAttemptSettled(unfinished))) {
+        unreadable ??= "A provider attempt was recorded but has not settled. Reconcile its process and conversation before retrying.";
+        continue;
+      }
       // A session no run of which was dispatched has no history to read.
       if (!session || session.firstResponseAt || !session.runs.some(run => run.pid !== undefined && !codexNotDispatched(run))) continue;
-      if (this.current?.phaseKey === key && this.current.processRunning) continue;
       const found = session.agentId === "codex"
         ? await codexHistoryStart({ executable: this.options.tools.codex, cwd: this.workingDirectoryOf(session), env: this.options.env, session, signal: this.abort.signal })
         : claudeHistoryStart(claudeConfigFolder(this.options.env), session.sessionId);
       if (found.state === "unreadable") { unreadable ??= found.reason; continue; }
+      if (unfinished && found.state !== "responded") {
+        unreadable ??= "The provider process ended, but its history cannot establish what happened. Inspect the conversation and worktree before starting again.";
+        continue;
+      }
       if (found.state === "responded") {
+        if (unfinished) unfinished.endedAt = this.now().toISOString();
         session.firstResponseAt = found.at;
         writeSessionRecord(this.options.stateDirectory, session);
         this.noteStart(key, session);
@@ -7368,7 +7539,7 @@ export class Engine {
    * the command for a fresh session on its current choice's agent.
    */
   reopenMatchesChoice(key: string, session: SessionRecord): boolean {
-    if (!this.choiceActivity(key) || this.startedSessionOf(key)) return true;
+    if (!this.choiceActivity(key) || this.startedSessionOf(key) || this.recoveringAttempt(key)?.sessionId === session.sessionId) return true;
     const choice = this.notStartedChoice(key);
     return choice.agentId === (session.agentId ?? "claude_code") && choice.model === session.model && (choice.effort ?? undefined) === (session.effort ?? undefined);
   }
@@ -7378,7 +7549,7 @@ export class Engine {
    * refused session's; for one that hasn't started, the agent of the choice its next launch runs on.
    */
   waitAgent(key: string): AgentId {
-    if (!this.choiceActivity(key) || this.startedSessionOf(key)) return this.refusedRun(key)?.session.agentId ?? "claude_code";
+    if (!this.choiceActivity(key) || this.startedSessionOf(key) || this.recoveringAttempt(key)) return this.refusedRun(key)?.session.agentId ?? "claude_code";
     return this.agentOf(key);
   }
 
@@ -7408,7 +7579,7 @@ export class Engine {
       const start = await this.readStart(phaseKey);
       if (this.stopping) return;
       if (start === "unknown") { this.stopOnUnknownStart(phaseKey); return; }
-      if (start === "not_started") { await this.launchFresh(phaseKey, request); return; }
+      if (start === "not_started" && !this.recoveringAttempt(phaseKey)) { await this.launchFresh(phaseKey, request); return; }
     }
     const priorInspectionOwner = this.inspectionResumingSession;
     this.inspectionResumingSession = session.sessionId;
@@ -7827,7 +7998,9 @@ export class Engine {
    */
   private automaticAttempt(key: string, session: SessionRecord, cause: SessionRun["cause"]): { automaticAttempt?: { recovery: CodexUsageRecovery; refusalAt: string; save: () => void } } {
     if (cause !== "launch" || !session.relaunchOf || session.runs.length || this.startedSessionOf(key)) return {};
-    const refused = this.sessionRecord(key, session.relaunchOf.sessionId)?.runs[session.relaunchOf.run]?.limitRefusal;
+    const predecessor = this.sessionRecord(key, session.relaunchOf.sessionId);
+    if (session.relaunchOf.reason === "next_slot") return {};
+    const refused = predecessor?.runs[session.relaunchOf.run]?.limitRefusal;
     const facts = this.record.phases[key];
     if (!refused || !facts) return {};
     return { automaticAttempt: { recovery: facts.codexUsageRecovery ??= { generation: 0 }, refusalAt: refused.at, save: () => this.save() } };
@@ -9303,7 +9476,7 @@ export class Engine {
   private fallbackEndsWait(key: string, readingStartedAt: string): boolean {
     if (this.record.phases[key]?.wait === undefined || this.waitWatch?.phaseKey !== key || !this.waitsBeforeStart(key)) return false;
     const refused = this.refusedRun(key);
-    if (!refused || Date.parse(readingStartedAt) < Date.parse(refused.refusal.at)) return false;
+    if (this.recoveringAttempt(key) || !refused || Date.parse(readingStartedAt) < Date.parse(refused.refusal.at)) return false;
     if (!this.forecastDecision(key, true)) return false;
     this.waitWatch.readings++;
     // The launch-only checks run before the wait ends, so a launch that ends it isn't reversed onto the refused choice.
@@ -9319,11 +9492,12 @@ export class Engine {
 
   /** A wait on an activity that hasn't started (Kiln Phase Model Tiers, "A Wait Before the Start"). */
   private waitsBeforeStart(key: string): boolean {
-    return this.choiceActivity(key) && !this.startedSessionOf(key) && this.record.phases[key]?.wait !== undefined;
+    return this.choiceActivity(key) && !this.startedSessionOf(key) && !this.recoveringAttempt(key) && this.record.phases[key]?.wait !== undefined;
   }
 
   /** Whether the activity's current choice is the agent, model and effort the refused session ran on. */
   private sameAsRefused(key: string, session: SessionRecord): boolean {
+    if (this.recoveringAttempt(key)?.sessionId === session.sessionId) return true;
     const choice = this.notStartedChoice(key);
     return choice.agentId === (session.agentId ?? "claude_code") && choice.model === session.model && (choice.effort ?? undefined) === (session.effort ?? undefined);
   }
@@ -10922,14 +11096,12 @@ export type ModelTarget = { phase: string } | "audits" | "preflight_pr";
 function launchRecord(choice: ActivityChoice): NonNullable<SessionRecord["launch"]> {
   return {
     from: choice.from,
+    ...(choice.substituteSlot ? { substituteSlot: choice.substituteSlot } : {}),
+    ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}),
     ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
     ...(choice.ownSettings ? { ownSettings: true as const } : {}),
     ...(choice.everything ? { fallback: { used: true, forEverything: true as const, first: toDecisionChoice(choice.everything.first) } } : {}),
   };
-}
-
-function codexNotDispatched(run: SessionRun): boolean {
-  return !!run.endedAt && !!run.codex && !run.codex.dispatch && run.codex.reconciliation !== "ambiguous" && run.codex.cleanup === "tracked_processes_stopped";
 }
 
 function codexSessionNotDispatched(session: SessionRecord | undefined): boolean {
@@ -10970,11 +11142,6 @@ function refuse(reason: string): CommandResult {
   return { ok: false, status: 409, reason };
 }
 
-/** A resolved choice as the launch decision takes it. */
-function toDecisionChoice(choice: ResolvedChoice): DecisionChoice {
-  return { agentId: choice.agentId, model: choice.model ?? "", modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
-}
-
 /**
  * The terminal's line when an activity starts on the fallback (AC-FALLBACK-03).
  *
@@ -10986,7 +11153,7 @@ export function fallbackStartLine(name: string, session: SessionRecord, fallback
   const ran = { agentId: session.agentId ?? "claude_code", modelName: session.modelDisplayName, ...(session.effort ? { effort: session.effort } : {}) };
   // With the fallback used for everything, the setting is the reason, in place of a limit reading (AC-WHEN-03).
   const limit = !fallback.limit ? "the fallback is used for everything" : fallback.limit.percent === undefined ? limitWords(fallback.limit) : `${limitWords(fallback.limit)}, at or above the ${fallback.threshold}% threshold`;
-  return `${name} started on the fallback, ${choiceWords(ran)}: ${limit}${fallback.first ? `, so it didn't start on ${choiceWords(fallback.first)}` : ""}. It finishes on ${AGENT_NAMES[ran.agentId]}.`;
+  return `${name} started on the fallback${fallback.slot ? ` (Fallback ${fallback.slot})` : ""}, ${choiceWords(ran)}: ${limit}${fallback.first ? `, so it didn't start on ${choiceWords(fallback.first)}` : ""}. It finishes on ${AGENT_NAMES[ran.agentId]}.${fallback.skipped?.length ? " " + fallback.skipped.join(" ") : ""}`;
 }
 
 /** True when `promise` settles within `ms`; false on the timeout or when `skip` resolves first. */

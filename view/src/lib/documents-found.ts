@@ -198,7 +198,7 @@ export function agentsHoldStart(snapshot: Snapshot): string | undefined {
   for (const activity of new Set(routes.map(r => r.activity))) {
     const choices = routes.filter(r => r.activity === activity);
     const required = choices.filter(r => r.required);
-    if (required.length ? !required.every(r => r.billing.canLaunch) : !choices.some(r => r.billing.canLaunch)) return `Review spending for ${activity}.`;
+    if (required.length ? !required.every(r => !r.skipped && r.billing.canLaunch) : !choices.some(r => !r.skipped && r.billing.canLaunch)) return `Review spending and readiness for ${activity}. ${choices.flatMap(r => r.skipped ? [r.skipped] : []).join(" ")}`.trim();
   }
   if (routes.length) return snapshot.settings.models.problem;
   const claude = agents.find((agent) => agent.agentId === "claude_code" && !agent.neededBy.fallbackOnly);

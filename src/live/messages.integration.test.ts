@@ -122,12 +122,13 @@ it.skipIf(process.platform !== "darwin")("asks a session's recorded request on t
   expect(buildSnapshot(h.engine).needsYou!.locate).toMatchObject([{ repository: "acme-labs/ledger", label: "ledger" }]);
 });
 it.skipIf(process.platform !== "darwin")("serializes takeover against message delivery and refuses messages after takeover", async () => {
-  const target = await setup([{ sleepFor: 1500 }, { result: "Ended under hold." }]);
+  const target = await setup([{ waitForFile: "release" }, { result: "Ended under hold." }]);
   const [message, takeover] = await Promise.all([post("live/message", { instructionId: "race-message", target, text: "Never send to another owner" }), post("live/take-over", { instructionId: "race-takeover", target })]);
   expect([202, 409]).toContain(message.status); expect([202, 409]).toContain(takeover.status);
   await h.engine.commands.settled();
   if (!h.engine.record.liveControl) expect((await post("live/take-over", { instructionId: "takeover-after-write", target })).status).toBe(202);
   expect((await post("live/message", { instructionId: "after-hold", target, text: "Not sent" })).status).toBe(409);
+  writeFileSync(join(h.sandbox.root, "release"), "");
   await h.engine.settled(); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   const session = h.engine.latestSession("1")!; expect(readGate(session.runs[0]!.live!.gateDirectory).held).toBeDefined();
 });

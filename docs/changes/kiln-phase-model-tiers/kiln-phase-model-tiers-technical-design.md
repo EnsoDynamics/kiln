@@ -147,6 +147,8 @@ A phase the person completes after its only launch failed before any response th
 
 ## Launching (AC-PICK-06, AC-PICK-07, AC-FALLBACK-02 to 04)
 
+Superseded in part by: “Forecast, dispatch and recovery” in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`.
+
 ### The launch decision
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Launching (the decision runs its usage reading only while the threshold setting is in force; a launch on a fallback used for everything records the setting, not a limit; the heads-up is given only while the threshold setting is in force).

@@ -37,7 +37,7 @@
     { target: "every_prd", name: "Every PRD on this computer", saved: "Saved for every PRD on this computer." },
     { target: "this_prd", name: "This PRD only", saved: "Saved for this PRD only." },
   ];
-  const USES: { use: FallbackUse; name: string }[] = [{ use: "never", name: "Never" }, { use: "threshold", name: "When the first choice's usage reaches" }, { use: "everything", name: "For everything, until you change this" }];
+  const USES: { use: FallbackUse; name: string }[] = [{ use: "never", name: "Never" }, { use: "threshold", name: "When a choice reaches" }, { use: "everything", name: "Always use configured fallbacks" }];
 
   let view = $state<ModelDefaultsView | undefined>(undefined);
   let unreadable = $state<{ revision?: string; reason: string; source?: "defaults" | "prd"; canRestore: boolean } | undefined>(undefined);

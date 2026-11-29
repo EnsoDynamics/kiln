@@ -489,6 +489,7 @@ export interface SessionRun {
   cause: "launch" | "resume" | "person_resume" | "limit_resume";
   /** Set at the run's end when a usage limit refused it (AC-AUTO-01). */
   limitRefusal?: LimitRefusal;
+  preWorkRefusal?: { kind: "quota" | "selection"; reason: string };
   /** The account the reading just before a resume found signed in. */
   account?: AccountIdentity;
   /** The note the person sent with Resume, trimmed, as the session got it (AC-RESUME-03). */
@@ -591,7 +592,7 @@ export interface SessionRecord {
   /** When the session got its first response from the model (Kiln Phase Model Tiers, "When an Activity Starts"). */
   firstResponseAt?: string;
   /** The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before the Start"). */
-  relaunchOf?: { sessionId: string; run: number };
+  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" };
   /**
    * The launch decision this session was launched on (Kiln Phase Model Tiers, "The launch
    * decision"; Kiln Model Modes, "Data Models"), saved before its process starts: where the choice
@@ -603,7 +604,15 @@ export interface SessionRecord {
     from: "model_defaults" | "changed" | "one_model";
     claudeCodeMissing?: true;
     ownSettings?: true;
-    fallback?: { used: boolean; forEverything?: true; limit?: { agentId: AgentId; label: string; percent?: number }; threshold?: number; first?: { agentId: AgentId; model: string; modelName: string; effort?: string }; reason?: string };
+    decisionId?: string;
+    executionId?: string;
+    reviewedTerms?: string[];
+    attemptedSlots?: number[];
+    settingsRevision?: string;
+    candidates?: (import("../models/launch-decision.js").DecisionChoice & { slot: number })[];
+    substituteSlot?: number;
+    savedPrimary?: import("../models/model-defaults.js").FamilyChoice;
+    fallback?: { slot?: number; skipped?: string[]; used: boolean; forEverything?: true; limit?: { agentId: AgentId; label: string; percent?: number }; threshold?: number; first?: { agentId: AgentId; model: string; modelName: string; effort?: string }; reason?: string };
   };
   modelDisplayName: string;
   /** The --effort Kiln passed; absent when it passed none. */

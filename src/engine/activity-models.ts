@@ -44,6 +44,9 @@ export interface ModelView {
   fallbacks?: { slot: number; choice: ChoiceView }[];
   from?: ChoiceSource;
   claudeCodeMissing?: true;
+  substituteSlot?: number;
+  savedPrimary?: import("../models/model-defaults.js").FamilyChoice;
+  forecastAt?: string | undefined;
   /** A choice that can't be used, known before launch (AC-PICK-06). */
   problem?: string;
   /** Where Change is offered (AC-PICK-03, AC-OTHER-01): whether it is available now, and why not. */
@@ -59,14 +62,14 @@ export interface ModelView {
   /** The fallback is used for everything and the activity has none, so it runs on its own choice (AC-WHEN-02). */
   noFallback?: true;
   /** The heads-up (AC-FALLBACK-04): the next activity would launch on this fallback on the latest readings. */
-  forecast?: { choice: ChoiceView; limit: LimitView; threshold: number };
+  forecast?: { observedAt?: string; slot?: number | undefined; skipped?: string[] | undefined; choice: ChoiceView; limit: LimitView; threshold: number };
 }
 
 /** A decision's recorded limit as a row shows it: the agent's name, the window or block, its percent. */
 export interface LimitView { agent: string; label: string; percent?: number }
 
 /** `model.fallback` (technical design, "Snapshot"): `limit` and `threshold` are absent when `forEverything` is set. */
-export interface FallbackView { used: boolean; forEverything?: true; limit?: LimitView; threshold?: number; first?: ChoiceView; reason?: string; /** Where the first choice came from: the settings in force, the one model, or a change for this PRD. */ from?: ChoiceSource }
+export interface FallbackView { slot?: number; skipped?: string[]; used: boolean; forEverything?: true; limit?: LimitView; threshold?: number; first?: ChoiceView; reason?: string; /** Where the first choice came from: the settings in force, the one model, or a change for this PRD. */ from?: ChoiceSource }
 
 type SavedFallback = NonNullable<NonNullable<SessionRecord["launch"]>["fallback"]>;
 
@@ -80,6 +83,8 @@ export function fallbackView(saved: SavedFallback, from?: ChoiceSource): Fallbac
   return {
     ...(from ? { from } : {}),
     used: saved.used,
+    ...(saved.slot ? { slot: saved.slot } : {}),
+    ...(saved.skipped?.length ? { skipped: saved.skipped } : {}),
     ...(saved.forEverything ? { forEverything: true as const } : {}),
     ...(saved.limit ? { limit: limitView(saved.limit) } : {}),
     ...(saved.threshold === undefined ? {} : { threshold: saved.threshold }),
@@ -210,7 +215,8 @@ const PREFLIGHT_PR_ROWS = "the Preflight row or the pull request row in the phas
  *   launchSource("2", { from: "model_defaults", fallback: { used: true, … } }, "demanding")
  *   // "The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults."
  */
-export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings">, row: DefaultsRow): string {
+export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary">, row: DefaultsRow): string {
+  if (launch.claudeCodeMissing && launch.substituteSlot) return `Claude Code${launch.savedPrimary?.agentId === "claude_code" ? " (" + launch.savedPrimary.family + ")" : ""} isn't installed. The Codex choice in Fallback ${launch.substituteSlot} became the first choice for this activity.`;
   const fallback = launch.fallback?.used ? launch.fallback.forEverything ? "everything" as const : "threshold" as const : undefined;
   const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback });
   // A Model defaults choice keeps the words it had before a PRD could hold its own settings.
@@ -333,7 +339,7 @@ export function modelView(context: ModelContext, key: string, state: RowState): 
   return {
     fallbacks,
     state: "will_run_on", ...(view ? { choice: view } : {}), from: choice.from,
-    ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
+    ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const, ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}), ...(choice.substituteSlot ? { substituteSlot: choice.substituteSlot } : {}) } : {}),
     ...(choice.problem ? { problem: choice.problem } : {}),
     ...notStartedFallback(choice),
   };
@@ -356,9 +362,9 @@ export function notStartedFallback(choice: ActivityChoice): Pick<ModelView, "fal
  * PRD's own (AC-PICK-03, AC-KEEP-02), from the launch until the row reads Ran on; and, while the
  * launch is under way, the note that Claude Code isn't installed (AC-DEFAULT-04).
  */
-export function launchMarks(launch: SessionRecord["launch"], launching: boolean): Pick<ModelView, "from" | "claudeCodeMissing"> {
+export function launchMarks(launch: SessionRecord["launch"], launching: boolean): Pick<ModelView, "from" | "claudeCodeMissing" | "savedPrimary" | "substituteSlot"> {
   if (!launch) return {};
-  return { from: launch.from, ...(launching && launch.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}) };
+  return { from: launch.from, ...(launch.savedPrimary ? { savedPrimary: launch.savedPrimary } : {}), ...(launch.substituteSlot ? { substituteSlot: launch.substituteSlot, claudeCodeMissing: true as const } : {}), ...(launching && launch.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}) };
 }
 
 /**

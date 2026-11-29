@@ -15,6 +15,7 @@ export interface WorkspaceCredits {
 export interface BillingSummary {
   agentId: "claude_code" | "codex" | "cursor";
   routedAccount?: boolean;
+  meter?: { label: string; percent: number; observedAt: string };
   fastMode?: boolean;
   firstUseModels?: string[];
   spending?: import("./spending.js").SpendingReview;

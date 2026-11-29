@@ -56,7 +56,13 @@ createInterface({ input: process.stdin }).on('line', async line => {
       result = fixture.usage ?? { accountId: fixture.accountId ?? 'proof-account', ordinaryUsageAllowed: fixture.ordinaryUsageAllowed ?? null, rateLimits: {}, rateLimitsByLimitId: {} }; break;
     case 'configRequirements/read': result = { requirements: fixture.requirements ?? null }; break;
     case 'config/read': if (fixture.configError) break; result = { config: { model_provider: fixture.provider ?? null, hooks: null } }; break;
-    case 'skills/list': result = { data: params.cwds.map(cwd => ({ cwd, skills: ['implement-from-requirements','deliverable-review','test-hardening','refactor-pass','implementation-lifecycle','engineering-principles','pre-commit-validation','continuation-prompt','phase-split', ...(fixture.additionalSkills ?? [])].map(name => ({ name: 'enso-method:' + name, path: fixture.skill, enabled: true })) })) }; break;
+    case 'skills/list': {
+      const additional = fixture.additionalSkills ?? [];
+      const audits = ['delivery-audit', 'test-audit'].filter(name => !additional.includes(name) && !fixture.missingSkills?.includes(name));
+      const names = ['implement-from-requirements','deliverable-review','test-hardening','refactor-pass','implementation-lifecycle','engineering-principles','pre-commit-validation','continuation-prompt','phase-split', ...audits, ...additional];
+      result = { data: params.cwds.map(cwd => ({ cwd, skills: names.map(name => ({ name: 'enso-method:' + name, path: fixture.skill, enabled: true })) })) };
+      break;
+    }
     case 'windowsSandbox/readiness': result = { status: fixture.windowsReadiness ?? 'ready' }; break;
     case 'thread/start': case 'thread/resume': {
       if (fixture.missingThread && message.method === 'thread/resume') break;

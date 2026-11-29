@@ -228,7 +228,7 @@ export function fallbackNotUsedNote(fallback: FallbackView | undefined): string 
 export function forecastLine(forecast: ModelView["forecast"]): string | undefined {
   if (!forecast) return undefined;
   const still = forecast.limit.percent === undefined ? `${forecast.limit.agent} still reports ${forecast.limit.label}` : `${forecast.limit.agent} is still at or above ${forecast.threshold}%`;
-  return `Or on ${choiceLine(forecast.choice)}, if ${still} when it launches.`;
+  return `Or on ${choiceLine(forecast.choice)}${forecast.slot ? ` (forecast: Fallback ${forecast.slot})` : ""}, if ${still} when it launches.${forecast.observedAt ? " Usage observed " + forecast.observedAt + "." : ""}${forecast.skipped?.length ? " " + forecast.skipped.join(" ") : ""}`;
 }
 
 /**
@@ -246,11 +246,13 @@ export function forecastLine(forecast: ModelView["forecast"]): string | undefine
  */
 export function fallbackStory(fallback: FallbackView | undefined, noun: string, agent: string | undefined): { heading: string; body: string } | undefined {
   if (!fallback?.used) return undefined;
+  const position = fallback.slot ? ` (Fallback ${fallback.slot})` : "";
+  const earlier = fallback.skipped?.length ? " " + fallback.skipped.join(" ") : "";
   const first = fallback.first ? ` The first choice was ${choiceLine(fallback.first)}${fallback.from === "changed" ? ", which you chose" : ""}.` : "";
   const finishes = agent ? ` The ${noun} finishes on ${agent}.` : "";
-  if (!fallback.limit) return { heading: `This ${noun} started on the fallback`, body: `The fallback is set to be used for everything, so the ${noun} began on it without reading usage.${first}${finishes}` };
+  if (!fallback.limit) return { heading: `This ${noun} started on the fallback${position}`, body: `The fallback is set to be used for everything, so the ${noun} began on it without reading usage.${first}${finishes}${earlier}` };
   const limit = fallback.limit.percent === undefined ? `${limitPhrase(fallback.limit)} when the ${noun} began` : `${limitPhrase(fallback.limit)} when the ${noun} began, at or above your ${fallback.threshold}% threshold`;
-  return { heading: `This ${noun} started on the fallback`, body: `${limit}.${first}${finishes}` };
+  return { heading: `This ${noun} started on the fallback${position}`, body: `${limit}.${first}${finishes}${earlier}` };
 }
 
 /** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */

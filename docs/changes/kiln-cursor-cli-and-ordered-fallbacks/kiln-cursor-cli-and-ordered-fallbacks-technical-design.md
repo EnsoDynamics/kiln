@@ -132,6 +132,12 @@ The passive observations qualify no managed seat. Under BILLING-001, for each ma
 
 Claude fast mode uses credits from the first request. Fable on Pro can do the same when invoked by a delegate, even if the parent model is included. Extended-context Sonnet 4.6 also uses first-request credits, as does extended-context Opus 4.6 on Pro. Disclose the applicable model trigger separately from ordinary allowance overflow. [Fast mode](https://code.claude.com/docs/en/fast-mode) · [Fable by plan](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan) · [Extended context](https://code.claude.com/docs/en/model-config#extended-context)
 
+### Phase 3 usage qualification
+
+The passive CLI check on 2026-11-29 confirmed the personal Pro account and disabled on-demand usage. Its Included, Auto and API percentages did not identify the allowance for the selected Opus configuration. Kiln therefore showed unknown. On the qualified Pro route the native report must explicitly identify the applicable pool before Kiln records a percentage and observation time. This check submitted no model turn.
+
+A Codex work server that returns a different model before turn submission can reject a fallback selection without starting work. A terminal quota error after submission follows conversation recovery. The ordinary-usage account flag is a routing observation. Claude's correlated zero-token rejection also requires verified process settlement. On Windows the current Claude adapter retains the attempt for recovery because it cannot verify process-group exit.
+
 ## Delivery and evidence
 
 **AC-RUN-04 and AC-RUN-07.** Complete the provider qualifications below before implementation. At integration, check whether Requirements Stages has landed. On this base it has design documents only. If present at release, extend the same contracts to its stage defaults, remembered per-skill choices, plan reader and feedback sessions. Authorize the plan reader **before its first model request**, including when it runs before build Start. Carry matching decisions forward only within the same execution and review those screen states. [Requirements Stages design](../../prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md)

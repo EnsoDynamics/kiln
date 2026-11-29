@@ -26,6 +26,7 @@ import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessi
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
 import { writeJsonAtomically } from "../state/state-files.js";
+import { retainsAttempt } from "../models/start-line.js";
 import type { BillingView } from "../billing/authority.js";
 import { publicProvenance, publicUsage, publicBillingSummary, publicCredits, fieldAvailability } from "./public-facts.js";
 import { ownResult } from "./spool.js";
@@ -192,6 +193,9 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
     const next = account && (account.agentId !== "codex" || account.email || account.accountId || account.routingAccountId) ? publicAccount(account, !reachable || !!account.stale) : null;
     const usageAt = account?.limitsObservedAt ?? null;
     return {
+      ...(entry.agentId === "cursor" ? { model_usage: [...new Map(entry.spendingRoutes?.map(route => [route.model, route])).values()].map(route => ({
+        model: route.model, usage: observed(route.meter ? { label: route.meter.label, percent: route.meter.percent } : null, route.meter?.observedAt ?? null, route.meter ? null : "Applicable usage unknown.", !reachable),
+      })) } : {}),
       next_attempt: observed(next, account?.updatedAt ?? null, account?.error ?? entry.readinessErrors?.join(" ") ?? (!next ? "Current provider identity is unavailable." : null), account?.stale || !!account?.error),
       usage: observed(usageAt ? account?.limits.map(limit => ({ ...(publicUsage(limit) as object), ...(thresholdInForce ? { over_threshold: (limit as { overThreshold?: true }).overThreshold === true } : {}) })) : null, usageAt, account?.limitsError ?? account?.limitsUnavailable ?? (!usageAt ? "Dated usage for this account is unavailable." : account?.limitsStale ? "Usage was retained without a fresh usage read." : null), account?.limitsStale || account?.stale || !!account?.limitsError),
       recovery: observed(account?.codexUsageObservedAt ? account.codexUsage : null, account?.codexUsageObservedAt ?? null, account?.error ?? (account?.codexUsage ? null : "No provider recovery permission was observed."), account?.codexUsageStale ?? account?.stale),
@@ -576,7 +580,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
  *   cachedChoiceMove(work, view, "2", codexSession, env)  // "claude_code", after Phase 2 was changed to Claude Code
  */
 function cachedChoiceMove(work: SavedWork, view: Snapshot | undefined, key: string, session: SessionRecord, env: NodeJS.ProcessEnv): AgentId | undefined {
-  if (!view) return undefined;
+  if (!view || retainsAttempt(session)) return undefined;
   const model = notStartedRow(work, view, key);
   if (!model) return undefined;
   const sessionAgent = session.agentId ?? "claude_code";

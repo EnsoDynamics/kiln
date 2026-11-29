@@ -126,7 +126,7 @@ describe("one model runs everything that hasn't started (AC-MODE-02)", () => {
     // The demanding phase, the untiered ones and the pull request session all launched on the one model, not on their rows.
     expect(launches(h)).toEqual([["opus", "high"], ["opus", "high"], ["opus", "high"], ["opus", "high"]]);
     // Each launch saved where its choice came from.
-    for (const key of ["1", "2b", "3", "pr"]) expect(h.engine.latestSession(key)?.launch, key).toEqual({ from: "one_model" });
+    for (const key of ["1", "2b", "3", "pr"]) expect(h.engine.latestSession(key)?.launch, key).toMatchObject({ from: "one_model" });
   });
 
   it("leaves a phase the person changed on its change, and Use the default returns it to the one model", async () => {
@@ -142,7 +142,7 @@ describe("one model runs everything that hasn't started (AC-MODE-02)", () => {
     expect(await h.engine.changeModel({ phase: "2b" }, { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(launches(h)).toEqual([["sonnet", "low"], ["haiku", "low"]]);
-    expect(h.engine.latestSession("2b")?.launch).toEqual({ from: "changed" });
+    expect(h.engine.latestSession("2b")?.launch).toMatchObject({ from: "changed" });
   });
 
   it("is Codex · GPT Sol · high on a computer where Claude Code isn't installed, for every activity", async () => {
@@ -285,18 +285,18 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
     const first = h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!;
     // Claude Code read 5%: the launch went to Codex anyway, and the decision records the setting, with the first choice and no limit or threshold.
     expect(first).toMatchObject({ agentId: "codex", model: "gpt-6.1-sol", effort: "high" });
-    expect(first.launch).toEqual({ from: "model_defaults", fallback: { used: true, forEverything: true, first: { agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "medium" } } });
+    expect(first.launch).toMatchObject({ from: "model_defaults", fallback: { slot: 1, used: true, forEverything: true, first: { agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "medium" } } });
     expect(h.engine.startedSessionOf("1")?.sessionId).toBe(first.sessionId);
     expect(claude.asked).toBe(asked);
     expect(h.claudeCalls().filter(call => call.args.includes("--model"))).toEqual([]);
     // The terminal's line gives the setting as the reason, in place of a limit reading.
-    expect(h.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback"))).toEqual([{ kind: "message", text: "Phase 1 started on the fallback, Codex · GPT-6.1-Sol · high: the fallback is used for everything, so it didn't start on Claude Code · Opus 5.5 · medium. It finishes on Codex." }]);
+    expect(h.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback"))).toEqual([{ kind: "message", text: "Phase 1 started on the fallback (Fallback 1), Codex · GPT-6.1-Sol · high: the fallback is used for everything, so it didn't start on Claude Code · Opus 5.5 · medium. It finishes on Codex." }]);
     // Its row, its card and its phase detail show what AC-FALLBACK-03 says, from the saved decision.
     const started = row(h.engine, "1");
     expect(started.model).toMatchObject({ choice: { agent: "Codex", model: "gpt-6.1-sol", effort: "high" }, fallback: { used: true, forEverything: true, first: { agent: "Claude Code", modelName: "Opus 5.5", effort: "medium" }, from: "model_defaults" } });
     expect(["running_on", "ran_on"]).toContain(started.model?.state);
     expect(started.model?.fallback).not.toHaveProperty("limit");
-    expect(started.details?.fallback).toEqual({ from: "model_defaults", used: true, forEverything: true, first: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } });
+    expect(started.details?.fallback).toEqual({ slot: 1, from: "model_defaults", used: true, forEverything: true, first: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } });
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(buildSnapshot(h.engine).needsYou?.choiceSource).toBe("Started on Codex · GPT-6.1-Sol · high, which it finishes on.");
@@ -320,7 +320,7 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
     await waitFor(() => h.engine.startedSessionOf("1") !== undefined);
     const current = buildSnapshot(h.engine).current!;
     expect(current).toMatchObject({ phaseId: "1", choice: { agent: "Codex", modelName: "GPT-6.1-Sol", effort: "high" } });
-    expect(current.fallback).toEqual({ from: "model_defaults", used: true, forEverything: true, first: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } });
+    expect(current.fallback).toEqual({ slot: 1, from: "model_defaults", used: true, forEverything: true, first: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } });
     expect(row(h.engine, "1").model).toMatchObject({ state: "running_on", choice: { agent: "Codex" }, fallback: { used: true, forEverything: true } });
     await h.engine.stop("sigint"); await starting.catch(() => undefined); await h.engine.settled();
   });
@@ -429,14 +429,18 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
     await claude.refreshAccount(); await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("1");
     expect(h.claudeCalls()).toEqual([]);
-    // Codex's usage allowed again ends it: one new session, on Codex again, recording the setting again.
+    // A terminal quota error cannot establish zero inference. Resume that same Codex conversation once.
     set({ ordinaryUsageAllowed: true });
     await h.engine.refreshAgents(); await h.engine.refreshAgents(); await h.engine.settled();
-    await waitFor(() => h.engine.latestSession("1")?.sessionId !== refused.sessionId && h.engine.latestSession("1")!.runs[0]?.endedAt !== undefined);
+    await waitFor(() => h.engine.latestSession("1")?.runs[1]?.endedAt !== undefined);
     await h.engine.refreshAgents(); await h.engine.settled();
-    const fresh = h.engine.latestSession("1")!;
-    expect(fresh).toMatchObject({ agentId: "codex", relaunchOf: { sessionId: refused.sessionId, run: 0 }, launch: { from: "model_defaults", fallback: { used: true, forEverything: true, first: { agentId: "claude_code", model: "opus" } } } });
-    expect(threads()).toHaveLength(2);
+    const resumed = h.engine.latestSession("1")!;
+    expect(resumed.sessionId).toBe(refused.sessionId);
+    expect(resumed.runs).toHaveLength(2);
+    expect(resumed.runs[1]).toMatchObject({ cause: "limit_resume" });
+    expect(resumed.launch?.fallback).toMatchObject({ used: true, forEverything: true, first: { agentId: "claude_code", model: "opus" } });
+    expect(threads()).toHaveLength(1);
+    expect(codex!.calls().filter(call => call.method === "thread/resume")).toHaveLength(1);
     expect(h.claudeCalls()).toEqual([]);
   }, 60_000);
 });
@@ -560,7 +564,7 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.engine.isPhaseDone("1"));
     // The launch saved that the settings in force were the PRD's own.
-    expect(h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!.launch).toEqual({ from: "one_model", ownSettings: true });
+    expect(h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!.launch).toMatchObject({ from: "one_model", ownSettings: true });
     expect(launches(h)[0]).toEqual(["haiku", "low"]);
     await h.engine.settled();
 

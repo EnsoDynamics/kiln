@@ -1,6 +1,6 @@
 // Model defaults' fallback setting in real Chrome against a real engine (Kiln Model Modes
 // AC-WHEN-01; Kiln Phase Model Tiers AC-FALLBACK-01; mockup 1): under the tier table, Use the
-// fallback offers Never, the threshold setting and For everything, with Never selected on a
+// fallback offers Never, the threshold setting and Always, with Never selected on a
 // computer where nobody has saved another, and the threshold at 95, a whole-number percent from 1
 // to 100, until the person changes it. The page loads its settings after it mounts, so a server
 // render never shows them; real Chrome does.
@@ -17,7 +17,7 @@ let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
 afterEach(async () => { await chrome?.close(); await server?.close(); await h?.cleanup(); chrome = undefined; server = undefined; h = undefined; });
 
-it("offers Never, the threshold setting and For everything under the tier table, with Never selected and the threshold at 95 until the person saves another (AC-WHEN-01)", async () => {
+it("offers Never, the threshold setting and Always under the tier table, with Never selected and the threshold at 95 until the person saves another (AC-WHEN-01)", async () => {
   h = await createHarness({ sessions: [] });
   await h.engine.refreshAgents();
   server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
@@ -30,7 +30,7 @@ it("offers Never, the threshold setting and For everything under the tier table,
   // The three settings, by the PRD's wording, in one group named Use the fallback, after the table.
   const group = `document.querySelector('[role="radiogroup"][aria-labelledby="fallback-l"]')`;
   expect(await page.evaluate<string>(`document.getElementById("fallback-l").textContent.trim()`)).toBe("Use the fallback");
-  expect(await page.evaluate<string[]>(`[...${group}.querySelectorAll("label")].map(label => label.innerText.replace(/\\s+/g, " ").trim())`)).toEqual(["Never", "When the first choice's usage reaches % of a limit", "For everything, until you change this"]);
+  expect(await page.evaluate<string[]>(`[...${group}.querySelectorAll("label")].map(label => label.innerText.replace(/\\s+/g, " ").trim())`)).toEqual(["Never", "When a choice reaches % of a limit", "Always use configured fallbacks"]);
   expect(await page.evaluate<boolean>(`!!(document.querySelector(".table").compareDocumentPosition(${group}) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
   const selected = () => page.evaluate<string>(`document.querySelector('input[name="fallback"]:checked').value`);
   expect(await selected()).toBe("never");

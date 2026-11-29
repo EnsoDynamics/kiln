@@ -1,5 +1,7 @@
 # Phase 3: Choose the next agent
 
+**Closed:** 2026-11-29
+
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Forecast, dispatch and recovery", "Account evidence and its limits"
 **Model tier:** demanding — AC-ROUTE-03 requires one start when Start is retried or two starts arrive together (repeated work; lost records)

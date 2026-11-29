@@ -111,6 +111,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const active = new Map<string, string>();
   let parentId = record.conversation?.threadId;
   let initializedWork = false;
+  let admissionRefusal: SessionRun["preWorkRefusal"];
   let changed!: () => void;
   let revision = 0;
   const wake = () => { revision++; changed?.(); };
@@ -212,7 +213,14 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     facts.instructionSources = result.instructionSources ?? [];
     save();
     try { assertCodexEffective(result, prepared); }
-    catch (error) { facts.verificationFailure = (error as Error).message; throw error; }
+    catch (error) {
+      facts.verificationFailure = (error as Error).message;
+      if (options.cause === "launch" && result.thread.id && result.modelProvider === "openai" &&
+          typeof result.model === "string" && result.model !== prepared.choice.model) {
+        admissionRefusal = { kind: "selection", reason: `Codex returned ${result.model} for the requested ${prepared.choice.model}. No turn was submitted.` };
+      }
+      throw error;
+    }
     // A freshly created persistent thread is not materialized until its first user input.
     const prior = options.cause === "launch" ? [] : await turns(rpc, parentId);
     if (prior.length) options.onHistory?.(parentId, prior);
@@ -305,6 +313,9 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     clearTimeout(stopTimer);
     await options.beforeEnd?.();
     run.endedAt = now();
+    if (admissionRefusal && !facts.dispatch && !run.interruptedBy && !stopping && !cleanupError) {
+      run.preWorkRefusal = admissionRefusal;
+    }
     recordCodexUsageProgress(record, run);
     const refusal = codexUsageRefusal(run, record.model);
     if (refusal) run.limitRefusal = refusal;

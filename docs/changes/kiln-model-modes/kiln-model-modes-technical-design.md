@@ -110,6 +110,8 @@ Wherever Kiln explains the Audits row, in the Models block and on Model defaults
 
 ## Launching (AC-MODE-03, AC-WHEN-02, AC-WHEN-03, AC-ROW-01)
 
+Superseded in part by: “Forecast, dispatch and recovery” in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`.
+
 The launch decision changes in one line and one record:
 
 ```

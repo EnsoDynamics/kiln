@@ -339,7 +339,7 @@ it("follows a phase's own split through fresh Codex conversations and the final 
 });
 
 // AC-MODEL-01/03: schema-valid provider refusal, not an actual entitlement/quota proof.
-it("shows model access refusal without substituting a model, and launches the reply in a new session on the changed choice", async () => {
+it("keeps a submitted turn's conversation and model for a reply after an access refusal", async () => {
   const error = { message: "The requested model is unavailable on this account.", codexErrorInfo: "unauthorized", additionalDetails: null };
   await setup({ terminalError: error }); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   const original = h.engine.latestSession("1")!;
@@ -348,17 +348,17 @@ it("shows model access refusal without substituting a model, and launches the re
   expect(h.engine.outputLines(original).some(line => line.source === "exit" && line.text.includes(error.message))).toBe(true);
   await runPrdOn(h.engine, { ...CODEX_CHOICE, effort: "low" }); writePrdRecord(h.stateDirectory, h.engine.record);
   h.reopenFromDisk(); await h.engine.refreshAgents();
-  // Refused before any response, the phase hasn't started: Resume with a reply launches a new
-  // session on its current choice and gives it the reply (Kiln Phase Model Tiers AC-PICK-07).
+  // The server accepted turn/start. Its later authorization error does not establish zero work.
   expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "Keep the original requested model." })).toMatchObject({ ok: true }); await h.engine.settled();
   const relaunched = h.engine.latestSession("1")!;
   expect(buildSnapshot(h.engine).feature.state).toBe("needs_you");
-  expect(relaunched.sessionId).not.toBe(original.sessionId);
-  expect(relaunched.conversation?.threadId).not.toBe(original.conversation?.threadId);
-  expect(relaunched.runs[0]).toMatchObject({ cause: "launch", codex: { terminal: { status: "failed", error } } });
-  expect([original, relaunched].map(one => one.runs[0]?.codex?.requested)).toEqual([{ model: "gpt-6.1-sol", effort: "high" }, { model: "gpt-6.1-sol", effort: "low" }]);
-  expect(f.calls().filter(call => call.method === "thread/start")).toHaveLength(2);
-  expect(f.calls().filter(call => call.method === "turn/start").map(call => [call.params?.model, call.params?.effort])).toEqual([["gpt-6.1-sol", "high"], ["gpt-6.1-sol", "low"]]);
+  expect(relaunched.sessionId).toBe(original.sessionId);
+  expect(relaunched.conversation?.threadId).toBe(original.conversation?.threadId);
+  expect(relaunched.runs).toHaveLength(2);
+  expect(relaunched.runs[1]).toMatchObject({ cause: "person_resume", codex: { terminal: { status: "failed", error } } });
+  expect(f.calls().filter(call => call.method === "thread/start")).toHaveLength(1);
+  expect(f.calls().filter(call => call.method === "thread/resume")).toHaveLength(1);
+  expect(f.calls().filter(call => call.method === "turn/start").map(call => [call.params?.model, call.params?.effort])).toEqual([["gpt-6.1-sol", "high"], ["gpt-6.1-sol", "high"]]);
   expect(JSON.stringify(f.calls().filter(call => call.method === "turn/start").at(-1)?.params)).toContain("Keep the original requested model.");
   expect(h.claudeCalls()).toEqual([]);
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });

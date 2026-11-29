@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
-import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
+import { CODEX_CHOICE, reviewCodexFixtureWarning, runPrdOn } from "../test-support/model-choices.js";
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -144,10 +144,10 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(mergeCalls(), h!.engine.record.billing?.hold?.reason).toHaveLength(1);
     const launch = mergeCalls()[0]!.args;
     expect(launch.slice(launch.indexOf("--model"), launch.indexOf("--model") + 4)).toEqual(["--model", "opus", "--effort", "low"]);
-    // It takes no launch decision, yet saves the same record: the setting, the first choice, and no limit or threshold.
+    // Its launch decision records the setting, the first choice, and no limit or threshold.
     expect(h!.engine.latestSession(MERGE_KEY)).toMatchObject({ kind: "merge", agentId: "claude_code", model: "opus", effort: "low" });
-    expect(h!.engine.latestSession(MERGE_KEY)!.launch).toEqual({ from: "model_defaults", fallback: { used: true, forEverything: true, first: { agentId: "codex", model: "", modelName: "GPT Sol", effort: "high" } } });
-    expect(h!.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback")).map(event => (event as { text: string }).text)).toEqual([expect.stringMatching(/^The merge session started on the fallback, Claude Code · Opus[^·]* · low: the fallback is used for everything, so it didn't start on Codex · GPT Sol · high\. It finishes on Claude Code\.$/)]);
+    expect(h!.engine.latestSession(MERGE_KEY)!.launch).toMatchObject({ from: "model_defaults", fallback: { slot: 1, used: true, forEverything: true, first: { agentId: "codex", model: "", modelName: "GPT Sol", effort: "high" } } });
+    expect(h!.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback")).map(event => (event as { text: string }).text)).toEqual([expect.stringMatching(/^The merge session started on the fallback \(Fallback 1\), Claude Code · Opus[^·]* · low: the fallback is used for everything, so it didn't start on Codex · GPT Sol · high\. It finishes on Claude Code\.$/)]);
     // The phase detail keeps the same facts.
     const row = buildSnapshot(h!.engine).phases.find(one => one.id === MERGE_KEY) ?? (buildSnapshot(h!.engine).activities ?? []).find(one => one.id === MERGE_KEY);
     expect(row?.details?.fallback).toMatchObject({ used: true, forEverything: true, first: { agent: "Codex" } });
@@ -380,7 +380,14 @@ describe("the press from the page (AC-MERGE-02)", () => {
       // For everything puts the merge on its row's fallback.
       writeSettings(h!.env, { fallback: { use: "everything" } });
       h!.engine.modelChoicesChanged();
-      expect(named()).toEqual(["Codex", "Merge with Codex"]);
+      expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ available: false, reason: expect.stringContaining("doesn't offer medium effort") });
+      writeSettings(h!.env, { fallback: { use: "everything" }, rows: { preflight_pr: {
+        first: { agentId: "claude_code", family: "opus", effort: "high" },
+        fallback: { agentId: "codex", family: "sol", effort: "high" },
+      } } });
+      h!.engine.modelChoicesChanged();
+      await reviewCodexFixtureWarning(h!.engine, h!.env);
+      expect(named(), h!.engine.mergeControl().reason).toEqual(["Codex", "Merge with Codex"]);
       // One model on Codex, over Kiln's Claude Code row.
       writeSettings(h!.env, { mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "high" } });
       h!.engine.modelChoicesChanged();

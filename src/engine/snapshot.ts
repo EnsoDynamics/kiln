@@ -697,7 +697,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...(record.planReconciliation?.check?.status === "failed" && !record.completedAt ? { planCheck: { status: "failed" as const, attemptedAt: record.planReconciliation.check.attemptedAt, problem: record.planReconciliation.check.problem! } } : {}),
     } } : {}),
     ...(record.completedAt && record.afterDelivery ? { afterDelivery: afterDeliveryView(engine) } : {}),
-    mergeAgent: AGENT_NAMES[engine.agentOf(MERGE_KEY)],
+    mergeAgent: AGENT_NAMES[engine.forecastAgent(MERGE_KEY)],
     ...(engine.finished ? { exit: { ...engine.exitControl(), command: engine.reopenCommand } } : {}),
     activities: withPlannedRows(engine, state, activityViews(engine, state, views, includeTiming, reads.auditStore)),
     ...preflightPlanned(engine, state, documents),
@@ -1647,12 +1647,12 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
   const offer = mergeOffer(record);
   const control = engine.mergeControl();
   const multi = (record.pullRequests ?? []).length > 1;
-  const agent = AGENT_NAMES[engine.agentOf(MERGE_KEY)];
+  const agent = AGENT_NAMES[engine.forecastAgent(MERGE_KEY)];
   const base = (row: { repository: string; number: number }) => record.pullRequests?.find(pull => pull.repository === row.repository && pull.number === row.number)?.base ?? "";
   const merge = mergeState(engine);
   const offerView: AfterDeliveryView["offer"] = {
     kind: offer.kind, available: control.available, ...optional("reason", control.available ? undefined : control.reason),
-    ...(offer.kind === "offered" && control.offered ? { note: mergeNote({ agent, multi, toMerge: offer.toMerge.map(row => ({ repository: row.repository, number: row.number, base: base(row), ordered: !!row.order })), merged: offer.merged }) } : {}),
+    ...(offer.kind === "offered" && control.offered && !control.noEligibleRoute ? { note: mergeNote({ agent, multi, toMerge: offer.toMerge.map(row => ({ repository: row.repository, number: row.number, base: base(row), ordered: !!row.order })), merged: offer.merged }) } : {}),
     // The closed line shows only while no merge activity exists (Display Contract).
     ...(offer.kind === "closed" && !merge ? { line: closedOfferLine({ multi, ...offer }) } : offer.kind === "unreadable" && !merge ? { line: unreadableLine(offer.problem) } : {}),
   };
@@ -2092,7 +2092,7 @@ function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): Ph
  */
 function preflightPlanned(engine: Engine, state: FeatureState, documents?: DocumentsFound): Pick<Snapshot, "preflight"> {
   const { record } = engine;
-  if (!engine.readers[engine.preflightPrAgent].state.optionalSkills?.buildPreflight) return {};
+  if (!engine.readers[engine.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight) return {};
   const unallocated = !record.preflight?.activities.some(activity => !record.phases[preflightKeyOf(activity)]?.doneAt);
   const due = !!record.preflight?.due && unallocated;
   const nextStart = state === "not_started"
@@ -2204,7 +2204,7 @@ export interface AgentView {
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above the fallback's threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
   billing?: BillingView;
-  spendingRoutes?: { model: string; activity: string; required: boolean; billing: BillingView }[];
+  spendingRoutes?: { meter?: { label: string; percent: number; observedAt: string } | undefined; slot?: number; skipped?: string; model: string; activity: string; required: boolean; billing: BillingView }[];
 }
 
 /**
@@ -2281,7 +2281,7 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
 
     }
     if (routes.length || saved || launched) {
-      view.spendingRoutes = routes.map(t => ({ ...t, billing: engine.billing.forTarget(engine.billingTarget(agentId, t.model)) }));
+      view.spendingRoutes = routes.map(t => ({ ...t, ...(agentId === "cursor" ? { meter: engine.cursorUsage(t.model) } : {}), billing: engine.billing.forTarget(engine.billingTarget(agentId, t.model)) }));
       view.billing = view.spendingRoutes[0]?.billing ?? engine.billing.forTarget({ agentId, model: "" });
     }
     views.push(view);

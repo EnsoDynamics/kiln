@@ -54,8 +54,8 @@
 {#if line || model.problem || offered || headsUp}
   <span class="model-line">
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
-    {#if model.fallback?.used}<span class="tag" data-fallback>Fallback</span>{/if}
-    {#if model.claudeCodeMissing && !noFallback}<span class="note">{CLAUDE_CODE_MISSING_NOTE}</span>{/if}
+    {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}
+    {#if model.claudeCodeMissing && !noFallback}<span class="note">{CLAUDE_CODE_MISSING_NOTE}{model.substituteSlot ? ` Codex is saved in Fallback ${model.substituteSlot}.${model.savedPrimary?.agentId === "claude_code" ? " The saved first choice is Claude Code · " + model.savedPrimary.family + "." : ""}` : ""}</span>{/if}
     {#if model.from === "changed"}<span class="changed">Changed by you{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
     {#if offered && !open}<button type="button" class="link" disabled={!connected || busy || !model.change!.available} onclick={start}>Change</button>{/if}
     {#if offered && open}<button type="button" class="link" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button><button type="button" class="link quiet" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>{/if}
@@ -63,6 +63,9 @@
     {#if model.problem}<span class="problem">{model.problem}</span>{/if}
     {#if noFallback}<span class="full note" data-no-fallback>{noFallback}</span>{/if}
     {#if notUsed}<span class="full note" data-fallback-not-used>{notUsed}</span>{/if}
+    {#if model.forecastAt && model.fallback?.first}
+      <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {model.fallback.skipped?.join(" ") ?? ""}</span>
+    {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
     {#if open}<span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} disabled={!connected || busy} onchange={(choice) => (draft = choice)} /></span>{/if}
     {#if reason}<span class="problem">{reason}</span>{/if}

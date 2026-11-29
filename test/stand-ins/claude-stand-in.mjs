@@ -474,7 +474,9 @@ for (const action of session.actions) {
     const info = Object.fromEntries(Object.entries({ status: "rejected", ...action.refuse }).filter(([, value]) => value !== null));
     emit({ type: "rate_limit_event", rate_limit_info: info });
     emit({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } });
-    emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit" });
+    const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit",
+      ...(action.zeroUsage ? { usage, total_cost_usd: 0 } : {}) });
     resultSent = true;
   } else if (action.liveMessages) {
     // Each live input now includes its own provider account and spending check.
