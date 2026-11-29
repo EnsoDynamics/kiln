@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { writeModelDefaults, writePrdSettings, writeSettings, type SavedSettings } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, writeModelDefaults, writePrdSettings, writeSettings, type SavedSettings } from "../test-support/model-choices.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
 import type { AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
@@ -81,6 +81,7 @@ async function fixture(sessions: ScenarioSession[], options: { claude?: ClaudeIn
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
   await waitFor(() => !h.engine.readers.claude_code.state.pending && (!options.withCodex || !h.engine.readers.codex.state.pending));
+  if (options.withCodex) await reviewCodexFixtureWarning(h.engine, h.env);
   return h;
 }
 
@@ -179,6 +180,7 @@ describe("one model has no fallback (AC-MODE-03)", () => {
     const h = await fixture([landingSession("src/one.txt"), { actions: [{ result: "I think this is done." }] }], { claude, withCodex: true });
     // The same rows and threshold, without one model: Phase 1 would launch on Codex, and Codex is needed for it.
     saved(h, { fallback: { use: "threshold", threshold: 95 } });
+    await h.engine.refreshBilling();
     expect(h.engine.headsUp()).toMatchObject({ key: "1", forecast: { choice: { agentId: "codex" } } });
     expect(h.engine.neededBy().codex).toEqual({ activities: [], fallbackOnly: true });
     expect(h.engine.fallbackThreshold).toBe(95);
@@ -213,8 +215,7 @@ describe("one model has no fallback (AC-MODE-03)", () => {
   it("waits at a usage limit and picks up again, as with the fallback set to Never", async () => {
     let clock = Date.parse("2026-11-27T12:00:00.000Z");
     const now = () => new Date(clock);
-    const claude = new ScriptedClaude(now);
-    claude.queue(signedIn([usageRow("session", 97)]), signedIn([usageRow("session", 97)]));
+    const claude = new SetClaude(signedIn([usageRow("session", 100)]));
     const reset = Math.floor(now().getTime() / 1000) + 3_600;
     const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] };
     const h = await fixture([refused, landingSession("src/one.txt"), { actions: [{ result: "I think this is done." }] }], { claude, withCodex: true, engineOptions: { now } });
@@ -227,8 +228,8 @@ describe("one model has no fallback (AC-MODE-03)", () => {
     expect(codexStarts()).toBe(0);
     // A reading with usage left ends the wait, and the phase launches again on the one model.
     clock += 60_000;
-    claude.queue(...Array.from({ length: 12 }, () => signedIn([usageRow("session", 2)])));
-    void claude.refreshAccount();
+    claude.reading = signedIn([usageRow("session", 2)]);
+    await claude.refreshAccount();
     await waitFor(() => h.engine.isPhaseDone("1"), 30_000);
     await h.engine.settled();
     expect(launches(h).slice(0, 2)).toEqual([["opus", "high"], ["opus", "high"]]);
@@ -242,6 +243,7 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
     const h = await fixture([], { claude, withCodex: true });
     // Under the threshold setting, Claude Code at 97% would send Phase 1 to Codex: its row warns.
     saved(h, { ...EVERYTHING, fallback: { use: "threshold", threshold: 95 } });
+    await h.engine.refreshBilling();
     expect(h.engine.headsUp()).toMatchObject({ key: "1", forecast: { choice: { agentId: "codex" }, limit: { percent: 97 }, threshold: 95 } });
     expect(row(h.engine, "1").model?.forecast).toBeDefined();
     // For everything, with the same readings: no row carries the warning line.

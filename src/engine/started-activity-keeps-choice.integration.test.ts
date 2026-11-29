@@ -15,7 +15,7 @@ import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { writeModelDefaults } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, writeModelDefaults } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
 import { Engine, type EngineOptions } from "./engine.js";
@@ -61,6 +61,7 @@ async function fixture(sessions: ScenarioSession[], options: { files?: Record<st
   h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  if (options.withCodex) await reviewCodexFixtureWarning(h.engine, h.env);
   if (options.withCodex) await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.readers.codex.state.pending);
   return h;
 }
@@ -99,10 +100,11 @@ describe("a resume runs on what the activity started on, whatever Model defaults
     // Phase 1 is unrated, so it launches on the Standard row: Claude Code · Opus 5.5 · medium.
     const clock = (() => { let offset = 0; return { now: () => new Date(Date.now() + offset), advance: (ms: number) => void (offset += ms) }; })();
     const claude = new ScriptedClaude(clock.now);
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    const initial = signedIn([usageRow("session", 40)]);
+    claude.queue(initial, initial, initial);
     const reset = Math.floor(clock.now().getTime() / 1000) + 3_600;
     const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { write: { path: "src/partial.txt", content: "half done\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] };
-    // The harness as usage-limit recovery's tests make it: no extra agent refresh, so the queued readings meet the launch.
+    // Startup, the fixture's metadata refresh, and phase launch each read the account.
     const h = harness = await createHarness({ sessions: [refused, landingSession("src/intake.txt")], engineOptions: { claude, now: clock.now } });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -229,6 +231,7 @@ describe("the fallback switch doesn't change a started activity (AC-PICK-04, AC-
     const h = await fixture([], { files: prdDirectoryFiles(), withCodex: true, engineOptions: { claude } });
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling();
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
@@ -241,6 +244,7 @@ describe("the fallback switch doesn't change a started activity (AC-PICK-04, AC-
     claude.reading = weekly(20);
     await claude.refreshAccount();
     h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling();
     expect(shown(row(h.engine, "1"))).toEqual(["running_on", "Codex", "gpt-6.1-sol", "GPT-6.1-Sol", "high"]);
     expect(row(h.engine, "1").model?.fallback?.used).toBe(true);
     expect(row(h.engine, "1").model?.change).toBeUndefined();
@@ -260,7 +264,7 @@ describe("the fallback switch doesn't change a started activity (AC-PICK-04, AC-
   it("keeps a phase started on Claude Code on it after the fallback is switched on with Claude Code over the threshold", async () => {
     const claude = new SetClaude(weekly(20));
     const h = await fixture([{ actions: [{ result: "I think this is done." }] }, landingSession("src/one.txt")], { files: prdDirectoryFiles(), withCodex: true, engineOptions: { claude } });
-    await h.engine.start({ refinementConfirmed: true });
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(launches(h)).toEqual([["opus", "medium"]]);
@@ -269,6 +273,7 @@ describe("the fallback switch doesn't change a started activity (AC-PICK-04, AC-
     claude.reading = weekly(98);
     await claude.refreshAccount();
     h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling();
     expect(shown(row(h.engine, "1"))).toEqual(["running_on", "Claude Code", "claude-opus-5-5", "Opus 5.5", "medium"]);
     expect(row(h.engine, "1").model?.fallback?.used).not.toBe(true);
     // A phase that hasn't started would now launch on its fallback.

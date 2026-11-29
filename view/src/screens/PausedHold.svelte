@@ -105,7 +105,7 @@
     <p>Exit {agent} first if it is open on this conversation. While it is, or while work the paused session started is still running, neither choice below is available, and Kiln says why.</p>
     <div class="peer-choices">
       <CarryOnCard {agent} activity={cardName} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
-      <FreshTerminalCard agent={nextAgent.agent} activity={cardName} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={live.takeover?.carryOnObstacle} />
+      {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={cardName} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={live.takeover?.carryOnObstacle} />{/if}
     </div>
   {:else}
     <section class="card paused-card" aria-label="Paused partway">
@@ -152,7 +152,7 @@
       {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
       <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
       <p class="hint">Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
-      <details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>
+      {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>{/if}
     </section>
   </div>
 {/snippet}

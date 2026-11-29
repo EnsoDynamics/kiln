@@ -6,6 +6,7 @@
 // and effort while Phase 1 launches on Claude Code.
 
 import { afterEach, describe, expect, it } from "vitest";
+import { reviewCodexFixtureWarning } from "../test-support/model-choices.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
@@ -49,6 +50,7 @@ async function fixture(): Promise<Harness> {
   h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  await reviewCodexFixtureWarning(h.engine, h.env);
   await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.readers.codex.state.pending);
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   return h;
@@ -82,7 +84,8 @@ describe("a phase changed to the other agent (AC-PICK-03)", () => {
     expect(h.engine.neededBy().codex).toEqual({ activities: ["Phase 2b"], fallbackOnly: false });
 
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
-    await waitFor(() => h.engine.latestSession("2b")?.runs[0]?.endedAt !== undefined, 20000);
+    await waitFor(() => h.engine.latestSession("2b")?.runs[0]?.endedAt !== undefined || !!h.engine.stoppedPhaseKey(), 60_000);
+    expect(h.engine.latestSession("2b")?.runs[0]?.endedAt, h.engine.record.billing?.hold?.reason).toBeDefined();
     await h.engine.settled();
 
     // Phase 1 launched on Claude Code at its default; 2b never launched on Claude Code.

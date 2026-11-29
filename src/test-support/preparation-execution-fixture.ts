@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "./continuation-execution-fixture.js";
 /**
  * The prepared Comet Library continuation the preparation-execution integration files share:
  * Phase 9 must merge Phase 8's pinned work and pass the project's own `./validate` before it is
@@ -70,6 +71,7 @@ export async function fixture(command = "exit 0", destination = "this phase's br
     const check = await h.engine.checkCompletedPlan();
     const body = { proposalId: check.result!.proposal!.id, executionId: h.engine.record.executionId!, commandId: "accept-preparation", statusToken: h.engine.controlView().token };
     const answer = await h.engine.continuationCommand("accept", body); expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    await reviewContinuationSpending(h.engine, false);
     await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
     return body;
   };

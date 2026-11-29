@@ -99,6 +99,8 @@ export interface SessionProcessOptions {
   onLiveArgumentRejected?: (argument: string) => void;
   onLiveEvent?: (event: StreamEvent, at: string) => void | Promise<void>;
   onLiveExit?: () => void;
+  onSubmitted?: () => void;
+  checkSpending?: () => void;
   beforePrompt?: (identity: { pid: number; startTime: string }) => Promise<void>;
   control?: NonNullable<SessionRun["control"]>;
   billing?: BillingSummary;
@@ -224,7 +226,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
 
   const startedAt = now().toISOString();
   const run: SessionRun = { ...(options.live ? { live: options.live } : {}), startedAt, cause: options.cause, ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
-    ...(options.billing ? { billing: options.billing } : {}), ...(options.note === undefined ? {} : { note: options.note }), ...(options.account === undefined ? {} : { account: options.account }) };
+    ...(options.note === undefined ? {} : { note: options.note }), ...(options.account === undefined ? {} : { account: options.account }) };
   // Persist the correlated attempt before spawn or stdin can have an effect.
   record.runs.push(run); saveRecord();
   // A quiet parent can still own an actively working reviewer. Claude's default
@@ -415,14 +417,17 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
       if (!startTime) throw new Error("New dispatch PID/start identity cannot be established.");
       await options.beforePrompt({ pid, startTime });
     }
+  options.checkSpending?.();
   child.stdin!.write(`${JSON.stringify({ type: "user", message: { role: "user", content: prompt } })}\n`);
   openingSubmitted = true;
-  if (run.control) {
-    run.control.submitted = true;
+  if (options.billing) run.billing = options.billing;
+  if (run.control || options.billing) {
+    if (run.control) run.control.submitted = true;
     try { saveRecord(); } catch (error) { if (options.live) child.stdin!.end(); else endProcessTree(pid, "SIGKILL"); await closed; throw error; }
   }
+  options.onSubmitted?.();
   } catch (error) {
-    // No prompt/effect was supplied to this new process; drain its empty input.
+    // Close input and settle the process even if persisting the submitted turn failed.
     child.stdin!.end(); const [code] = await closed; await owned?.close(); clearInterval(drainTimer);
     run.endedAt = now().toISOString(); if (code !== null) run.exitCode = code; saveRecord(); throw error;
   }

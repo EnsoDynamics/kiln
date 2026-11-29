@@ -72,14 +72,19 @@ it("waits on explicit blocked permission, resumes once with the original pair, p
   expect(h.claudeCalls()).toEqual([]);
 });
 
-it("allows a fresh changed stable account while preserving original and attempt account provenance", async () => {
+it("requires the changed payer’s warning and resumes the same conversation with separate account provenance", async () => {
   await setup(); const original = h.engine.latestSession("1")!;
   await refresh({ accountId: "second-account", ordinaryUsageAllowed: true, usageRefusal: false });
+  await waitFor(() => !!h.engine.record.billing?.hold);
+  expect(dispatches()).toHaveLength(1);
+  const charge = h.engine.record.billing!.hold!.observed.spending!.charges[0]!;
+  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: charge.readingId, kind: "warning", approved: true });
+  expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
   await waitFor(() => h.engine.latestSession("1")?.runs[1]?.endedAt !== undefined); await h.engine.settled();
   const session = h.engine.latestSession("1")!;
   expect(session.codex?.originalAccount.accountId).toBe("proof-account");
   expect(session.runs[1]?.codex?.account.accountId).toBe("second-account");
-  expect(session.runs[1]?.codex?.automaticUsageEvidence?.accountId).toBe("second-account");
+  expect(session.runs[1]?.billing?.accountId).toBe("second-account");
   expect(session.conversation?.threadId).toBe(original.conversation?.threadId);
 });
 
@@ -138,7 +143,8 @@ it.each([
   { usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: { spendControlReached: true } } },
   { usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: { rateLimitReachedType: "workspace_owner_credits_depleted" } } },
 ])("goes to Needs you without inventing a reset or retry for unknown/admin evidence %j", async value => {
-  await setup(value);
+  await setup();
+  await refresh(value);
   const snapshot = buildSnapshot(h.engine);
   expect(snapshot.feature.state).toBe("needs_you"); expect(snapshot.needsYou?.limit?.agentId).toBe("codex");
   expect(snapshot.needsYou?.limit?.resetsAt).toBeUndefined(); expect(snapshot.needsYou?.resumeOffered).toBe(true);

@@ -10,7 +10,7 @@ import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
-import { runPrdOn, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, runPrdOn, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
 let f: ReturnType<typeof codexWorkFixture> | undefined;
@@ -85,6 +85,7 @@ async function mixedRun(phases: "claude_code" | "codex", skillIn: "claude_code" 
   if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  await reviewCodexFixtureWarning(h.engine, h.env);
   expect(h.engine.selectionError).toBeUndefined();
   return { h, f };
 }
@@ -140,6 +141,7 @@ async function rowsRun(audits: "claude_code" | "codex", preflightPr: "claude_cod
   if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  await reviewCodexFixtureWarning(h.engine, h.env);
   expect(h.engine.selectionError).toBeUndefined();
   expect([h.engine.auditsAgent, h.engine.preflightPrAgent]).toEqual([audits, preflightPr]);
   return { h, f };

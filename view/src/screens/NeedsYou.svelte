@@ -211,7 +211,7 @@
     {:else if stop.carryOn && stop.reopen}
       <div class="peer-choices">
         <CarryOnCard agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
-        <FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />
+        {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
       </div>
     {/if}
     {#if stop.nothingToCheck}
@@ -406,6 +406,7 @@
                 {#if step === "first" && copy.firstStep === "resume" && stop.resumeCommand}
                   <span class="step-title">Open the same {ranOn} session in a terminal</span>
                   <div class="block"><pre>{stop.resumeCommand}</pre><div class="actions"><CopyButton text={stop.resumeCommand} /><span class="hint">Full history, right where it stopped. Kiln stays out of it.</span></div></div>
+                {:else if step === "first" && stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>
                 {:else if step === "first"}
                   <span class="step-title">Start a fresh {next.agent} session in the {snapshot.feature.multiRepository ? "workspace" : "worktree"}</span>
                   {#if stop.limit}<p>{stop.limit.agentId === "codex" ? "Check usage in Codex before starting, or switch accounts." : "Start it after the reset, or after switching accounts."}</p><SwitchAccountCommand agentId={next.agentId} />{/if}

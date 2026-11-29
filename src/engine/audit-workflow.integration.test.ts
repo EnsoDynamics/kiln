@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // Automatic routing with real Git, packaged CLI/HTTP, persisted state and scripted provider
 // transcripts. Both actual providers are separately exercised by the installed-package proof.
@@ -20,7 +21,7 @@ import { AuditRefusal, type AuditResult } from "../audit/contracts.js";
 import { auditKey } from "../audit/workflow.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { EngineOptions } from "./engine.js";
-import { runPrdOn } from "../test-support/model-choices.js";
+import { reviewSwitchedClaudeAccount, runPrdOn } from "../test-support/model-choices.js";
 
 let h: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
 afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await h?.cleanup(); h = undefined; });
@@ -310,11 +311,11 @@ describe("automatic completion activities", () => {
     const h = await fixture();
     // AC-BILL-05 covers actual audit routing as well as implementation phases.
     // The synthetic model process is paired with the real passive SDK/auth proof.
-    h.env.ANTHROPIC_API_KEY = "synthetic-audit-billing-canary";
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_API_KEY = "synthetic-audit-billing-canary";
     await h.engine.refreshBilling(); await waitFor(() => !h.engine.readers.claude_code.state.pending);
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
     expect(h.claudeCalls()).toHaveLength(0);
-    await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, approved: true });
+    await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     expect(h.claudeCalls()).toHaveLength(0);
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled();
     expect(h.engine.record.completedAt, JSON.stringify(h.engine.record.phases)).toBeTruthy();
@@ -340,9 +341,9 @@ describe("automatic completion activities", () => {
     expect(h.claudeCalls()).toHaveLength(3);
   });
   it("reinspects changed billing between delivery audit, test audit and final delivery", async () => {
-    const current = await fixture(); current.env.ANTHROPIC_API_KEY = "initial-audit-context";
+    const current = await fixture(); current.env.KILN_STANDIN_API_ORG = "fixture-api-org"; current.env.ANTHROPIC_API_KEY = "initial-audit-context";
     await current.engine.refreshBilling(); await waitFor(() => !current.engine.readers.claude_code.state.pending);
-    const approve = () => current.engine.billingCommand("approval", { executionId: current.engine.record.executionId, readingId: current.engine.billing.view.next!.readingId, approved: true });
+    const approve = () => current.engine.billingCommand("approval", { executionId: current.engine.record.executionId, readingId: current.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await approve(); let accepted = 0;
     const off = current.engine.onChange(() => {
       const count = current.engine.record.completionAudits?.activities.filter(activity => activity.acceptedResult && current.engine.record.phases[auditKey(activity)]?.doneAt).length ?? 0;
@@ -602,6 +603,7 @@ describe("automatic completion activities", () => {
     server=await startLocalServer({engine:unfinished,port,folderName:"proof",featureName:"Audit value",token:unfinished.record.token});
     expect(unfinished.record.completionAudits!.policy).toBe("required");
     expect((await unfinished.decide()).kind).toBe("start_audit"); await unfinished.continue();
+    await reviewContinuationSpending(unfinished);
     expect(unfinished.record.completedAt).toBeTruthy();
     expect(unfinished.record.completionAudits!.activities.map(a=>a.kind)).toEqual(["delivery_audit","test_audit"]);
   });
@@ -650,6 +652,7 @@ describe("automatic completion activities", () => {
     const context: DeliveryContext = { record: again.record, stateDirectory: h.stateDirectory, prdWorktree: again.worktreePath, prdDirectory: directory, git: { git: h.tools.git, env: h.env }, gh: h.tools.gh, env: h.env, phaseId: "1", now: () => new Date().toISOString(), commands: async () => [] };
     expect(await again.deliveryCommand("assessment", { executionId: again.record.executionId, revision: again.record.developmentDelivery!.revision, phaseId: "1", ...ownerDocuments(context, { kind: "phase", phaseId: "1" }), required: false, criteria: ["AC-PROOF-01"], reason: "The fixture's original phase needs no development deployment.", checkpoints: [] })).toMatchObject({ ok: true });
     await again.checkAgain(recoveryRequest(again, "verify")); await again.settled();
+    await reviewContinuationSpending(again);
     expect(again.record.completionAudits!.activities.map(activity => activity.kind), JSON.stringify(buildSnapshot(again).needsYou?.checks)).toEqual(["delivery_audit"]);
     const audit = again.record.completionAudits!.activities[0]!;
     expect(again.stoppedPhaseKey()).toBe(auditKey(audit));
@@ -678,7 +681,7 @@ describe("automatic completion activities", () => {
     const now = () => new Date(Date.parse("2026-10-26T09:30:00Z") + Date.now() - started);
     const claude = new ScriptedClaude(now);
     const full = signedIn([usageRow("weekly_all", 100, "2026-10-28T12:00:00Z")]);
-    claude.queue(full, full);
+    claude.queue(full, full, full);
     const h = await fixture([{ actions: [{ skill: "delivery-audit" }, { replay: "usage-limit/weekly-refusal-with-subagents.jsonl" }, { exit: 1 }] }, auditSession(), auditSession()], [pullRequestSession()], files, { claude, now });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const original = h.engine.record.completionAudits!.activities[0]!;
@@ -702,9 +705,14 @@ describe("automatic completion activities", () => {
         mkdirSync(process.env.KILN_SCREENSHOTS, { recursive: true });
         writeFileSync(join(process.env.KILN_SCREENSHOTS, `weekly-limit-${mode === "automatic" ? "automatic" : "manual"}.png`), await page.screenshot());
       }
+      await reviewSwitchedClaudeAccount(h.engine, h.env, fresh);
       claude.queue(...Array.from({ length: 8 }, () => fresh));
       if (mode === "automatic") await claude.refreshAccount();
-      else await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Resume now')).click()`);
+      else {
+        const resumeButton = `[...document.querySelectorAll('button')].find(b => b.textContent.includes('Resume now') && !b.disabled)`;
+        await page.waitFor(`Boolean(${resumeButton})`);
+        await page.evaluate(`${resumeButton}.click()`);
+      }
       // Recovery still completes the remaining audits and final pull request.
       await waitFor(() => !!h.engine.record.completedAt, 60_000); await h.engine.settled();
       const calls = h.claudeCalls();
@@ -858,7 +866,9 @@ describe("automatic completion activities", () => {
     const port=Number(new URL(server!.address).port);await server!.close();const again=h.reopenFromDisk();await again.refreshAgents();
     server=await startLocalServer({engine:again,port,folderName:"proof",featureName:"Audit value",token:again.record.token});
     expect(await again.decide()).toMatchObject({kind:"resume",phaseKey:"1",sessionId:original.sessionId});
-    expect(again.record.completionAudits!.activities).toEqual([]);await again.continue();
+    expect(again.record.completionAudits!.activities).toEqual([]);
+    await again.billingCommand("approval", { executionId: again.record.executionId, readingId: again.billing.view.next!.readingId, kind: "warning", approved: true });
+    await again.continue();
     expect(again.record.completedAt,JSON.stringify(again.record.phases)).toBeTruthy();
     expect(again.record.phases["1"]!.sessionIds).toEqual([original.sessionId]);
     expect(again.latestSession("1")!.model).toBe(original.model);

@@ -27,6 +27,15 @@ let server: LocalServer | undefined;
 let port: number;
 afterEach(async () => { vi.restoreAllMocks(); await server?.close(); server = undefined; await h?.cleanup(); await peer?.sandbox.cleanup(); peer = undefined; });
 
+async function reviewPayer(agent: "claude_code" | "codex") {
+  await h.engine.refreshAgents();
+  const billing = h.engine.billing.forTarget({agentId: agent, model: ""});
+  const charges = billing.next?.spending?.charges ?? [];
+  expect(charges.length).toBeGreaterThan(0);
+  for (const charge of charges) {
+    await h.engine.billingCommand("approval", { executionId: billing.executionId, readingId: charge.readingId, kind: charge.required, approved: true });
+  }
+}
 async function serve() {
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: FOLDER, featureName: "Customer returns", token: h.engine.record.token });
   port = boundPort(server.address);
@@ -157,8 +166,8 @@ it("never substitutes older output for an unreadable active conversation", async
 it("keeps Claude launch and resume account/plan/time after a later changed-account dispatch checkpoint fails", async () => {
   h = await createHarness({ sessions: [{ actions: [{ result: "First stop" }] }, { actions: [{ result: "Second stop" }] }] });
   const auth = join(h.sandbox.root, "auth.json"); h.env.KILN_STANDIN_ACCOUNT = auth;
-  const signIn = (email: string, subscriptionType: string) => writeFileSync(auth, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email, subscriptionType }));
-  signIn("first@example.invalid", "max");
+  const signIn = (email: string, subscriptionType: string) => writeFileSync(auth, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: email, email, subscriptionType }));
+  signIn("first@example.invalid", "max"); await reviewPayer("claude_code");
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled(); await serve();
   const inventory = await cli(["status", "--json"]);
   expect(inventory.code).toBe(0); expect(inventory.body.counts.live_controllers).toBe(1);
@@ -166,7 +175,7 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   expect(launched.runs[0]!.account).toBeUndefined();
   const firstAt = launched.runs[0]!.billing!.observedAt;
   await account({ value: { email: "first@example.invalid", plan: "Max plan" }, observed_at: firstAt, state: "current" });
-  signIn("resumed@example.invalid", "pro");
+  signIn("resumed@example.invalid", "pro"); await reviewPayer("claude_code");
   await resume("resume-second-account");
   const resumed = h.engine.latestSession("1")!;
   expect(resumed.runs).toHaveLength(2);
@@ -175,11 +184,11 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   const expected = { value: { email: "resumed@example.invalid", plan: "Pro plan" }, observed_at: secondAt, state: "current" };
   await account(expected);
 
-  signIn("next@example.invalid", "team");
+  signIn("next@example.invalid", "max"); await reviewPayer("claude_code");
   const refreshed = await cli(["account", target(), "--refresh", "--json"]);
   expect(refreshed.code, refreshed.stdout).toBe(0);
   expect(refreshed.body.data.last_attempt).toMatchObject(expected);
-  expect(refreshed.body.data.next_attempt).toMatchObject({ value: { email: "next@example.invalid", plan: "Team plan" } });
+  expect(refreshed.body.data.next_attempt).toMatchObject({ value: { email: "next@example.invalid", plan: "Max plan" } });
   const invalid = await fetch(`http://127.0.0.1:${port}/api/control/v1/account/refresh`, { method: "POST", headers: { Origin: `http://127.0.0.1:${port}`, "X-Kiln-Token": h.engine.record.token }, body: "{}" });
   expect(invalid.status).toBe(400); expect(h.claudeCalls()).toHaveLength(2);
   const write = durable.writeDurableMetadata;
@@ -191,13 +200,13 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   await resume("predispatch-failure"); failure.mockRestore();
   expect(h.engine.commands.blocked).toBe(true);
   expect(h.engine.commands.lookup("predispatch-failure").operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
-  expect(h.engine.record.billing!.lastLaunch?.claude_code).toMatchObject({ email: "next@example.invalid", plan: "Team plan" });
-  expect(h.engine.record.billing!.lastLaunch!.claude_code!.observedAt).not.toBe(secondAt);
+  expect(h.engine.record.billing!.lastLaunch?.claude_code).toMatchObject({ email: "resumed@example.invalid", plan: "Pro plan" });
+  expect(h.engine.record.billing!.lastLaunch!.claude_code!.observedAt).toBe(secondAt);
   const saved = readSessionRecord(h.stateDirectory, "1", resumed.sessionId)!;
   expect(saved.runs).toHaveLength(2); expect(saved.runs[1]).toEqual(resumed.runs[1]);
   expect(h.claudeCalls()).toHaveLength(2);
   const facts = await account(expected);
-  expect(facts.next_attempt).toMatchObject({ value: { email: "next@example.invalid", plan: "Team plan" }, observed_at: h.engine.readers.claude_code.state.account!.updatedAt });
+  expect(facts.next_attempt).toMatchObject({ value: { email: "next@example.invalid", plan: "Max plan" }, observed_at: h.engine.readers.claude_code.state.account!.updatedAt });
   // Phase 6: this later auth-only predispatch read did not refresh usage.
   expect(facts.usage).toMatchObject({ observed_at: h.engine.readers.claude_code.state.account!.limitsObservedAt, state: "stale" });
   expect(facts.usage.observed_at).not.toBe(h.engine.readers.claude_code.state.account!.updatedAt);
@@ -226,7 +235,7 @@ it("keeps Claude usage dated and account-bound through auth-only readiness, fail
   h = await createHarness({ sessions: [{ actions: [{ result: "Stopped" }] }] });
   const auth = join(h.sandbox.root, "auth.json"); h.env.KILN_STANDIN_ACCOUNT = auth;
   const signIn = (email = "first@example.invalid", orgId = "first-org") => writeFileSync(auth, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email, orgId, subscriptionType: "max" }));
-  signIn();
+  signIn(); await reviewPayer("claude_code");
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled(); await h.engine.refreshAgents(); await serve();
   const attempt = h.engine.latestSession("1")!.runs.at(-1)!;
   const expected = { value: { email: "first@example.invalid", plan: "Max plan" }, observed_at: attempt.billing!.observedAt };
@@ -356,6 +365,7 @@ it("retains Codex original and resumed provenance separately from current accoun
   expect(original).toMatchObject({ email: "first-codex@example.invalid", accountId: "first-workspace", plan: "pro" });
   await account({ value: first.runs[0]!.codex!.account, observed_at: first.runs[0]!.codex!.account.at });
   set({ email: "resumed-codex@example.invalid", accountId: "resumed-workspace" });
+  await reviewPayer("codex");
   await resume("codex-second-account");
   const resumed = h.engine.latestSession("1")!; expect(resumed.runs).toHaveLength(2);
   const provenance = structuredClone(resumed.runs[1]!.codex!.account);

@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 // Billing contract qualification is passive and never consumes a scenario.
-if (args[0] === "--version") { while (process.env.KILN_STANDIN_VERSION_WAIT && !existsSync(process.env.KILN_STANDIN_VERSION_WAIT)) await new Promise(resolve => setTimeout(resolve, 25)); if (process.env.KILN_STANDIN_VERSION_FAILS) { process.stderr.write("version unavailable\n"); process.exit(1); } process.stdout.write(`${process.env.KILN_STANDIN_VERSION ?? "stand-in"}\n`); process.exit(0); }
+if (args[0] === "--version") { while (process.env.KILN_STANDIN_VERSION_WAIT && !existsSync(process.env.KILN_STANDIN_VERSION_WAIT)) await new Promise(resolve => setTimeout(resolve, 25)); if (process.env.KILN_STANDIN_VERSION_FAILS) { process.stderr.write("version unavailable\n"); process.exit(1); } process.stdout.write(`${process.env.KILN_STANDIN_VERSION ?? "2.1.332 (Claude Code)"}\n`); process.exit(0); }
 const scenarioPath = process.env.KILN_STANDIN_SCENARIO;
 // A waiting stand-in gives up once the test's sandbox is gone, or once the Kiln that launched
 // it is: a test run killed before its cleanup leaves the sandbox behind, and would otherwise
@@ -91,7 +91,8 @@ if (args[0] === "auth" && args[1] === "status") {
   while (authWait && !existsSync(authWait)) await new Promise(resolve => setTimeout(resolve, 25));
   if (process.env.KILN_STANDIN_AUTH_OBSERVED) writeFileSync(process.env.KILN_STANDIN_AUTH_OBSERVED, new Date().toISOString());
   const account = process.env.KILN_STANDIN_ACCOUNT;
-  process.stdout.write(account ? readFileSync(account, "utf8") : JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "alex@acme-shop.dev", subscriptionType: "max" }));
+  const api = process.env.KILN_STANDIN_API_ORG && (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  process.stdout.write(account ? readFileSync(account, "utf8") : api ? JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: process.env.KILN_STANDIN_API_ORG }) : JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "org-alex", email: "alex@acme-shop.dev", subscriptionType: "max" }));
   process.stdout.write("", () => process.exit(0));
   await new Promise(() => {});
 }
@@ -125,7 +126,7 @@ if (!isSession && args.includes("--input-format")) {
       if (message?.type === "control_request" && message.request?.subtype === "initialize") {
         const supplied = process.env.KILN_STANDIN_COMMANDS ? JSON.parse(readFileSync(process.env.KILN_STANDIN_COMMANDS, "utf8")) : undefined;
         const names = supplied ? (Array.isArray(supplied) ? supplied : supplied[process.cwd()] ?? []) : readdirSync(join(process.env.CLAUDE_CONFIG_DIR, "skills"));
-        const response = { commands: names.map(name => ({ name, description: "Kiln test skill", argumentHint: "" })), agents: [], output_style: "default", available_output_styles: ["default"], models: answer.models, account: {} };
+        const response = { commands: names.map(name => ({ name, description: "Kiln test skill", argumentHint: "" })), agents: answer.agents ?? [], output_style: "default", available_output_styles: ["default"], models: answer.models, account: {} };
         process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })}\n`);
       }
     }
@@ -257,6 +258,8 @@ process.on("SIGINT", () => interrupt("sigint"));
 
 const inputLine = await firstLine;
 if (!inputLine) process.exit(0); // Empty-stdin pre-dispatch refusal has no model turn.
+// A supported installation has a session registry that Kiln can inspect after the process exits.
+if (process.env.CLAUDE_CONFIG_DIR) mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, "sessions"), { recursive: true });
 const message = JSON.parse(inputLine);
 const prompt = message?.message?.content ?? "";
 const isAudit = /^Run (Delivery audit|Test audit) on the whole governing PRD/.test(prompt) || /Carry on with the assigned (Delivery audit|Test audit),/.test(prompt);
@@ -297,7 +300,7 @@ function currentBranch() {
 
 // An alias resolves to its concrete model, as in proof gate 1's model list.
 const concrete = { opus: "claude-opus-5-5", fable: "claude-fable-5-1", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
-emit({ type: "system", subtype: "init", model: concrete[model] ?? model, permissionMode: "auto", claude_code_version: process.env.KILN_STANDIN_VERSION ?? "stand-in" });
+emit({ type: "system", subtype: "init", model: concrete[model] ?? model, permissionMode: "auto", claude_code_version: process.env.KILN_STANDIN_VERSION ?? "2.1.332 (Claude Code)" });
 // Claude Code records the prompt as the session's first record, so every session that started has a transcript.
 keepRecord("user", { role: "user", content: prompt });
 
@@ -474,7 +477,8 @@ for (const action of session.actions) {
     emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit" });
     resultSent = true;
   } else if (action.liveMessages) {
-    const until = Date.now() + 15000;
+    // Each live input now includes its own provider account and spending check.
+    const until = Date.now() + 15000 + action.liveMessages * 1500;
     while (liveInputs.length < action.liveMessages && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
     if (liveInputs.length < action.liveMessages) throw new Error("Live fixture did not receive its expected inputs.");
     const inputs = liveInputs.splice(0, action.liveMessages);

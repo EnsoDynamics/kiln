@@ -1,3 +1,4 @@
+import { acceptFixtureSpending } from './continuation-spending.mjs';
 // Intentional controller-death proof. Targets, commands and origins are disposable.
 import process from 'node:process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,7 @@ await engine.refreshAgents();
 const check = await engine.checkCompletedPlan(); if (check.status !== 'available') throw Error(JSON.stringify(check));
 const body = { proposalId: check.result.proposal.id, executionId: engine.record.executionId, commandId: `preparation-crash-${boundary}`, statusToken: engine.controlView().token };
 const answer = await engine.continuationCommand('accept', body); if (!answer.ok) throw Error(JSON.stringify(answer));
+await acceptFixtureSpending(engine);
 while (!engine.latestSession('9')?.runs.at(-1)?.pid) await delay(20);
 const state = engine.record.preparation;
 for (const binding of state.bindings) {

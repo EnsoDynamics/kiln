@@ -5,7 +5,7 @@
 import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
 import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { ROW_NAMES, settingsInForce, type DefaultsRow, type ModelDefaults } from "../models/model-defaults.js";
+import { ROW_NAMES, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
 import { isAfterDeliveryKey, isAuditKey, isPhaseKey } from "../state/activity-keys.js";
 import { startingSession } from "../models/start-line.js";
@@ -113,6 +113,7 @@ export interface ModelContext {
   defaultsPath: string;
   /** Where this PRD's own settings are kept, in its state directory; the PRD has them while the file exists. */
   settingsPath?: string | undefined;
+  snapshotSettings?: SettingsInForce;
   claudeCodeInstalled: boolean;
   lists: Partial<Record<AgentId, ModelList>>;
   session(key: string, id: string): SessionRecord | undefined;
@@ -250,8 +251,8 @@ export function startedSession(context: Pick<ModelContext, "record" | "session" 
 }
 
 /** The settings in force as the files say now, with their source; a file that can't be read gives its reason in place of a choice. */
-export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settingsPath">): { defaults: ModelDefaults; source: "defaults" | "prd" } | { problem: string; source: "defaults" | "prd" } {
-  const inForce = settingsInForce(context);
+export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settingsPath" | "snapshotSettings">): { defaults: ModelDefaults; source: "defaults" | "prd" } | { problem: string; source: "defaults" | "prd" } {
+  const inForce = context.snapshotSettings ?? settingsInForce(context);
   return inForce.read.ok ? { defaults: inForce.read.defaults, source: inForce.source } : { problem: inForce.read.reason, source: inForce.source };
 }
 
@@ -263,9 +264,8 @@ export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settin
  * may say the fallback is used for everything, which wins over it (Kiln Model Modes, "Settings in
  * Force").
  */
-export function notStartedChoice(context: ModelContext, key: string): ActivityChoice {
+export function notStartedChoice(context: ModelContext, key: string, now = settingsNow(context)): ActivityChoice {
   const entry = entryOf(context.record, key);
-  const now = settingsNow(context);
   const row = rowOfActivity(context.plan, key);
   if ("problem" in now) {
     const ownSettings = now.source === "prd" ? { ownSettings: true as const } : {};

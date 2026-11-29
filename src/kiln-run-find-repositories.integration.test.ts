@@ -1,3 +1,4 @@
+import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // `kiln run` on a PRD whose phase documents name repositories by the path in their remote
 // address (find repositories anywhere, Phase 1): found by origin wherever the search reaches,
 // asked about on Documents found when Kiln can't tell, the answer remembered on this computer,
@@ -6,7 +7,7 @@
 
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Snapshot } from "./engine/snapshot.js";
 import { displayPath } from "./engine/worktree-setup.js";
@@ -16,7 +17,7 @@ import { forgetLocation, readRememberedLocation } from "./state/repository-locat
 import { prdStateDirectory, readJsonLines, stateRoot } from "./state/state-files.js";
 import { waitFor } from "./test-support/engine-harness.js";
 import { FOLDER, prdDirectoryFiles } from "./test-support/fixture-documents.js";
-import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installKiln, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installKiln, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 
 let PORTS = "";
@@ -60,7 +61,7 @@ function createFeature(lines: Record<string, string>, code: Record<string, strin
   const env = {
     ...base,
     HOME: home,
-    PATH: [bin, sandbox.env.PATH ?? sandbox.env.Path ?? ""].join(delimiter),
+    PATH: fixtureAgentPath(sandbox.env, bin),
     KILN_STANDIN_SCENARIO: scenarioPath,
     KILN_STANDIN_GH_STATE: join(sandbox.root, "gh-state.json"),
     KILN_PORT_RANGE: PORTS,
@@ -92,6 +93,7 @@ async function api(address: string, token: string, method: string, path: string,
   if (method === "POST" && path === "/api/start") {
     await waitFor(async () => ((await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot).agents.every((agent) => !agent.pending));
   }
+  if (method === "POST" && path === "/api/start") await acceptFixtureWarning(address, token);
   const origin = new URL(address).origin;
   const response = await fetch(`${origin}${path}`, {
     method,

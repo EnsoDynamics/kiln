@@ -332,8 +332,14 @@ export class CommandJournal {
   beginAutomatic(eventId: string): Receipt {
     if (this.busy) throw new ControlFailure("operation_indeterminate", "An unresolved instruction prevents automatic dispatch.");
     const view = this.host.view(); const at = new Date().toISOString();
-    const instruction: Instruction = { command_id: `auto-${hash(eventId)}`, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
-    if (this.receipts.some(r => r.command_id === instruction.command_id)) throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+    let commandId = `auto-${hash(eventId)}`;
+    for (const prior of this.receipts) {
+      if (prior.command_id !== commandId) continue;
+      if (prior.state !== "failed" || prior.outcome !== "spending_not_started" || prior.effects.session !== "not_started") throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+      // A spending check before the provider attempt left the same conversation and run number.
+      commandId = `auto-${hash(prior.id)}`;
+    }
+    const instruction: Instruction = { command_id: commandId, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
     const receipt: Receipt = { source: "automatic", version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest: hash(instruction), instruction, target: view.target, accepted_at: at, updated_at: at, state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
     this.save(receipt); this.receipts.push(receipt); this.applying = receipt; this.automaticDispatch = receipt;
     return receipt;
@@ -341,7 +347,8 @@ export class CommandJournal {
   finishAutomatic(receipt: Receipt): void {
     if (this.automaticDispatch !== receipt) return;
     receipt.state = receipt.effects.session === "resumed" ? "completed" : receipt.effects.session === "not_started" ? "failed" : "indeterminate";
-    receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? "dispatch_not_started" : null;
+    const failedOutcome = receipt.outcome === "spending_not_started" ? receipt.outcome : "dispatch_not_started";
+    receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? failedOutcome : null;
     receipt.stage = receipt.state === "indeterminate" ? "dispatching" : "settled";
     try { this.save(receipt); } finally { this.automaticDispatch = undefined; this.applying = undefined; }
   }

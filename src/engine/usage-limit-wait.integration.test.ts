@@ -1,4 +1,5 @@
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { reviewSwitchedClaudeAccount } from "../test-support/model-choices.js";
 // Waiting out a usage limit (usage-limit recovery PRD AC-AUTO-01 to 05, AC-LIMIT-01 to 05),
 // through the engine against real Git with the stand-in claude replaying a refusal as the Agent
 // SDK types it, a scripted account reader and a clock the test moves: Kiln waits instead of
@@ -64,7 +65,8 @@ interface Setup {
 /** The account reader for a test: the reading Kiln asks for as phase 1 starts, before any refusal, answered. */
 function scriptedClaude(clock: ReturnType<typeof testClock>): ScriptedClaude {
   const claude = new ScriptedClaude(clock.now);
-  claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+  const initial = signedIn([usageRow("session", 40)]);
+  claude.queue(initial, initial, initial);
   return claude;
 }
 
@@ -352,10 +354,15 @@ describe("a usage limit with no reset time (AC-AUTO-02)", () => {
     const { h, claude } = s;
     await startToWait(s);
     claude.deliver(signedIn([usageRow("session", 100)]));
+    // A read already underway before the refusal is ignored. Finish the post-refusal observation before restarting.
+    await waitFor(() => claude.waiting || !!h.engine.latestSession("1")!.runs[0]!.limitRefusal!.account);
+    if (claude.waiting) claude.deliver(signedIn([usageRow("session", 100)]));
+    expect(h.engine.latestSession("1")!.runs[0]!.limitRefusal!.account?.orgId).toBe("org-alex");
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     expect((await engine.decide()).kind).toBe("waiting");
     const sam = signedIn([usageRow("session", 5)], { email: "sam@acme-shop.dev", orgId: "org-sam" });
+    await reviewSwitchedClaudeAccount(engine, h.env, sam);
     claude.queue(sam, sam);
     await engine.continue();
     await untilSettled(engine, () => engine.isPhaseDone("1"));
@@ -459,6 +466,7 @@ describe("Kiln's own resume refused again (AC-AUTO-05)", () => {
     claude.deliver(signedIn([usageRow("session", 100)]));
     // The person signs in to sam's account; the next reading shows usage left.
     const sam = signedIn([usageRow("session", 0)], { email: "sam@acme-shop.dev", orgId: "org-sam" });
+    await reviewSwitchedClaudeAccount(h.engine, h.env, sam);
     claude.queue(sam, sam);
     void claude.refreshAccount();
     await untilSettled(h.engine, () => h.engine.latestSession("1")!.runs.length === 2 && h.engine.waitingPhaseKey() !== undefined);

@@ -1,3 +1,4 @@
+import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // `kiln run` on a PRD whose phase documents name other repositories beside the PRD's own
 // (multi-repo PRD): the start checks for each named repository, one workspace with a worktree
 // of each on one feature branch, sessions working across it and adding a repository they find
@@ -7,7 +8,7 @@
 
 import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditWorkflow from "./audit/workflow.js";
 // These pre-existing transport/repository tests isolate the already-current audit gate.
@@ -22,7 +23,7 @@ import { readPrdRecord, type PrdRecord } from "./state/records.js";
 import { prdStateDirectory, readJsonLines, stateRoot } from "./state/state-files.js";
 import { waitFor, type ScenarioSession } from "./test-support/engine-harness.js";
 import { FOLDER, prdDirectoryFiles } from "./test-support/fixture-documents.js";
-import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installKiln, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installKiln, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 
 /** The PRD's port, reserved from the operating system for each test. */
@@ -91,7 +92,7 @@ function createWorkspaceFeature(sessions: ScenarioSession[], lines: Record<strin
   const base = Object.fromEntries(Object.entries(sandbox.env).filter(([key]) => key.toUpperCase() !== "PATH"));
   const env = {
     ...base,
-    PATH: [bin, sandbox.env.PATH ?? sandbox.env.Path ?? ""].join(delimiter),
+    PATH: fixtureAgentPath(sandbox.env, bin),
     KILN_STANDIN_SCENARIO: scenarioPath,
     KILN_STANDIN_GH_STATE: ghStatePath,
     KILN_PORT_RANGE: PORTS,
@@ -125,8 +126,13 @@ async function api(address: string, token: string, method: string, path: string,
     await waitFor(async () => {
       const current = (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
       return current.agents.every(agent => !agent.pending);
+    }).catch(async error => {
+      const snapshot = await snapshotOf(address, token);
+      const pending = snapshot.agents.filter(agent => agent.pending).map(agent => agent.agent).join(", ");
+      throw new Error(`${error.message} Metadata still pending for ${pending || "no agents"}.`);
     });
   }
+  if (method === "POST" && path === "/api/start") await acceptFixtureWarning(address, token);
   const origin = new URL(address).origin;
   const response = await fetch(`${origin}${path}`, {
     method,
@@ -467,7 +473,10 @@ describe("kiln run on a PRD across repositories", () => {
   it("finishes a setup cut short by Ctrl+C from the recorded list on the next kiln run", async () => {
     const f = createWorkspaceFeature([{ actions: [{ result: "Nothing done." }] }]);
     const first = startKiln(f);
-    await first.address;
+    const address = await first.address;
+    const token = await tokenOf(address);
+    await api(address, token, "POST", "/api/metadata/refresh");
+    await acceptFixtureWarning(address, token);
     first.signals.emit("SIGINT");
     await first.done;
     // As a Ctrl+C after Start's save leaves it: Start recorded, every entry holding its commit, none set up.
@@ -718,7 +727,8 @@ describe("kiln run on a PRD across repositories", () => {
     const calls = readJsonLines<{ args: string[]; cwd: string; prompt: string }>(`${f.scenarioPath}.calls.jsonl`);
     // The first session starts in the worktree, as v1, with the workspace folder writable by mode.
     expect(calls[0]!.cwd).toBe(join(workspace, "product"));
-    expect(calls[0]!.args.slice(-2)).toEqual(["--add-dir", workspace]);
+    const addDir = calls[0]!.args.indexOf("--add-dir");
+    expect(calls[0]!.args.slice(addDir, addDir + 2)).toEqual(["--add-dir", workspace]);
     expect(calls[0]!.prompt).toContain("If you need a repository that isn't in this worktree's workspace, run `kiln add-repository <owner>/<repository>`, the path in the repository's remote address");
     expect(kiln.lines()).toContainEqual(expect.stringMatching(/ 1 +Return intake +added returns-api$/));
     // Once it has an added repository, it is a multi-repository PRD.

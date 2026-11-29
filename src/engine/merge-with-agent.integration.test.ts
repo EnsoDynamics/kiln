@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
-import { CODEX_CHOICE } from "../test-support/model-choices.js";
+import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -40,7 +40,7 @@ async function finished(after: ScenarioSession[], view: "open" | "conflicting" =
   h.useGithubOrigin();
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
-  expect(h.engine.record.completedAt).toBeDefined();
+  expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();
   show(view);
   // The page's load reads GitHub before the card offers anything (AC-MERGE-07).
   expect((await h.engine.checkCompletedPlan()).status).toBe("awaiting_merge");
@@ -141,7 +141,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude Code starts one more session/) });
     expect(await control("merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
-    expect(mergeCalls()).toHaveLength(1);
+    expect(mergeCalls(), h!.engine.record.billing?.hold?.reason).toHaveLength(1);
     const launch = mergeCalls()[0]!.args;
     expect(launch.slice(launch.indexOf("--model"), launch.indexOf("--model") + 4)).toEqual(["--model", "opus", "--effort", "low"]);
     // It takes no launch decision, yet saves the same record: the setting, the first choice, and no limit or threshold.
@@ -334,14 +334,18 @@ describe("the press from the page (AC-MERGE-02)", () => {
       Object.assign(h!.tools, { codex: f.options.executable });
       f.configureEnvironment(h!.env);
       f.set({ dynamicRecord: true, stateDirectory: h!.stateDirectory });
-      h!.engine.record.settings.modelChoices.kept = { ...CODEX_CHOICE };
-      h!.reopen(); await h!.engine.refreshAgents();
+      h!.reopen(); await runPrdOn(h!.engine);
       expect(h!.engine.selectionError).toBeUndefined();
       await h!.engine.checkCompletedPlan();
       // Before the press, Merge with {agent} names the agent the session will launch on (Kiln Model Modes AC-ROW-01).
       expect(buildSnapshot(h!.engine).mergeAgent).toBe("Codex");
       expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
       await h!.engine.settled();
+      const hold = h!.engine.record.billing!.hold!;
+      expect(hold).toMatchObject({ phaseKey: MERGE_KEY, observed: { agentId: "codex", spending: { permitted: false } } });
+      expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+      await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: hold.observed.spending!.charges[0]!.readingId, kind: "warning", approved: true });
+      await control("check-again");
       const starts = f.calls().filter(call => call.method === "turn/start");
       expect(starts).toHaveLength(1);
       const input = JSON.stringify(starts[0]!.params!.input);

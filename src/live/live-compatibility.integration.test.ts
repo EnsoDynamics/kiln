@@ -219,26 +219,19 @@ darwin("Live launch arguments: an exit before the first event that names no live
   expect(h!.engine.record.phases["1"]!.stop).toBeDefined();
 });
 
-darwin("Version comparison: a failing claude --version launches without live control, names both features with the version unrecognised, and a readable version clears them", async () => {
-  const detail = "claude --version failed";
-  await start("2.1.320", () => [landing("src/one.txt", paused("one")), landing("src/two.txt", paused("two"))], { KILN_STANDIN_VERSION_FAILS: "1" });
+darwin("holds Start when a failed version check prevents spending qualification and enables live control after a readable check", async () => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landing("src/one.txt", paused("one"))] }));
+  h.env.KILN_STANDIN_VERSION_FAILS = "1";
+  expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(false);
+  expect(h!.engine.billing.view.next?.diagnostics).toContain("inventory_claude_version_unrecognised");
+  expect(h!.claudeCalls()).toHaveLength(0);
+  delete h.env.KILN_STANDIN_VERSION_FAILS;
+  h.env.KILN_STANDIN_VERSION = "2.1.320";
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await waitFor(() => existsSync(file("one-ready")));
-  expect(run("1").live).toBeUndefined();
-  expect(h!.claudeCalls()[0]!.args).not.toContain("--replay-user-messages"); expect(h!.claudeCalls()[0]!.args).not.toContain("--settings");
-  expect(h!.engine.record.compatibility?.map(notice => [notice.feature, notice.agentVersion, notice.detail, notice.attemptId])).toEqual([["live_messages", "unrecognised", detail, run("1").control!.attemptId], ["takeover", "unrecognised", detail, run("1").control!.attemptId]]);
-  expect(h!.engine.liveView()).toMatchObject({ available: false, reason: `Pause now unavailable with Claude Code unrecognised: ${detail}.`, input: { available: false, reason: `Message Claude unavailable with Claude Code unrecognised: ${detail}.` } });
-  await idle(); expect(refusal(submit("take-over", "refused", h!.engine.liveTarget()!))).toEqual({ code: "control_unavailable", message: `Pause now unavailable with Claude Code unrecognised: ${detail}.` });
-  expect(buildSnapshot(h!.engine).compatibility).toEqual([`Message Claude unavailable with Claude Code unrecognised: ${detail}`, `Pause now unavailable with Claude Code unrecognised: ${detail}`]);
-  // kiln status reads the saved record, so it names both with the controller stopped.
-  expect(statusCompatibility(readPrdRecord(h!.stateDirectory)!)).toEqual(["live_messages", "takeover"].map(feature => ({ feature, agent: "claude_code", agent_version: "unrecognised", detail, attempt_id: run("1").control!.attemptId, observed_at: expect.any(String) })));
-  // The run keeps working, and an attempt on a version Kiln reads drops both notices and offers live control again.
-  delete h!.env.KILN_STANDIN_VERSION_FAILS;
-  writeFileSync(file("one-release"), "");
-  await waitFor(() => existsSync(file("two-ready")));
-  expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
-  expect(h!.engine.record.compatibility).toBeUndefined();
-  expect(run("2b").live).toMatchObject({ agentVersion: "2.1.320", messageContract: "unproven", hookContract: "unproven" });
-  writeFileSync(file("two-release"), ""); await h!.engine.settled();
+  expect(run("1").live).toMatchObject({ agentVersion: "2.1.320", messageContract: "unproven", hookContract: "unproven" });
+  writeFileSync(file("one-release"), ""); await h.engine.settled();
 });
 
 for (const when of ["still running", "exited"] as const) {

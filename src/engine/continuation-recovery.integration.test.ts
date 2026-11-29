@@ -7,7 +7,7 @@ import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { readPrdRecord } from "../state/records.js";
-import { continuationFixture } from "../test-support/continuation-execution-fixture.js";
+import { continuationFixture, reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 let h: Harness;
 afterEach(async () => { vi.restoreAllMocks(); await h?.engine.stop("sigint"); await h?.cleanup(); });
 const { fixture, request } = continuationFixture(() => h, next => { h = next; });
@@ -35,7 +35,7 @@ it("holds an accepted workspace when its base moves during setup and requires a 
   expect(git(h.sandbox, retainedPath, "rev-parse", "HEAD").trim()).toBe(pinned); expect(h.claudeCalls()).toHaveLength(0);
   const fresh = await h.engine.checkCompletedPlan(); expect(fresh.result!.proposal!.id).not.toBe(check.result!.proposal!.id);
   expect((await h.engine.continuationCommand("accept", request(fresh.result!.proposal!.id, "fresh-choice-after-base-movement"))).ok).toBe(true);
-  await h.engine.settled(); expect(h.engine.record.executionId).not.toBe(accepted.newExecutionId); expect(h.claudeCalls()).toHaveLength(1);
+  await reviewContinuationSpending(h.engine); expect(h.engine.record.executionId).not.toBe(accepted.newExecutionId); expect(h.claudeCalls()).toHaveLength(1);
   expect(h.engine.record.continuation!.acceptances.find(row => row.id === accepted.id)!.state).toBe("superseded"); expect(existsSync(retainedPath)).toBe(true);
   expect(git(h.sandbox, retainedPath, "rev-parse", "HEAD").trim()).toBe(pinned);
 });
@@ -79,6 +79,7 @@ it("keeps a requested pause across fresh-execution restart and resumes only the 
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: marker }, { waitForFile: release }, ...landingSession("capability-9.txt").actions] }] }));
   const check = await h.engine.checkCompletedPlan();
   expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "pause-continued-work"))).ok).toBe(true);
+  await reviewContinuationSpending(h.engine, false);
   await waitFor(() => existsSync(marker)); expect(h.engine.pause()).toEqual({ ok: true }); writeFileSync(release, "finish phase nine\n");
   await h.engine.settled(); expect(h.engine.record.phases["9"]?.doneAt).toBeDefined(); expect(h.engine.record.phases["10"]).toBeUndefined();
   h.engine.close(); h.engine = f.make(); await h.engine.prepare();
@@ -123,7 +124,7 @@ it.skipIf(process.platform === "win32").each(["intent", "acceptance", "workspace
       expect(replay.ok).toBe(false); expect(h.engine.record.executionId).toBe(oldId); expect(h.engine.record.continuation).toBeUndefined();
       const check = await h.engine.checkCompletedPlan();
       expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "new-choice-after-unapplied-intent"))).ok).toBe(true);
-      await h.engine.settled(); expect(h.claudeCalls()).toHaveLength(1);
+      await reviewContinuationSpending(h.engine); expect(h.claudeCalls()).toHaveLength(1);
     } else {
       expect(replay.ok, JSON.stringify(replay)).toBe(true); expect(h.engine.record.executionId).toBe(allocated);
       expect(h.engine.record.continuation!.acceptances).toHaveLength(1);
@@ -131,7 +132,7 @@ it.skipIf(process.platform === "win32").each(["intent", "acceptance", "workspace
       await h.engine.decide({ review: true });
       expect(h.claudeCalls()).toHaveLength(boundary === "provider" ? 1 : 0);
       if (boundary !== "provider") {
-        expect(await h.engine.start()).toMatchObject({ ok: true }); await h.engine.settled();
+        expect(await h.engine.start()).toMatchObject({ ok: true }); await reviewContinuationSpending(h.engine);
         expect(h.claudeCalls()).toHaveLength(1);
       }
     }

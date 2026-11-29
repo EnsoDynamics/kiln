@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Preparation execution: early-merge target grants, how a scope change supersedes them, and how
 // they survive faults and restarts. The shared fixture is src/test-support/preparation-execution-fixture.ts.
 import { afterEach, expect, vi } from "vitest";
@@ -26,7 +27,8 @@ nativeIt("records an exact pending target grant without setup, adopts it once an
   expect(await h.engine.authorizeContinuationTarget({ ...body, proposalId: ready.id, commandId: "grant-other-id", authorizationRevision: 1, statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
   expect(h.engine.record.completedPlanCheck!.result!.proposal!.authorization?.revision).toBe(1);
   expect(await h.engine.continuationCommand("accept", { proposalId: ready.id, executionId: oldId!, commandId: "accept-granted", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
-  await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
+  await reviewContinuationSpending(h.engine, false);
+    await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
   expect(h.engine.record.executionId).toBe(reserved);
   expect(h.engine.record.developmentAuthorization?.grants).toEqual([{ target, confirmedAt: expect.any(String), source: "continuation" }]);
   expect(await h.engine.authorizeContinuationTarget(body)).toMatchObject({ ok: true }); expect(h.claudeCalls()).toHaveLength(1);
@@ -196,6 +198,7 @@ nativeIt("shows the preparation offer, unavailable source, failed check, target 
         if (width === 1200) { publish(original); await page.evaluate(`${button("Check for new phases")}.click()`); await settled(); }
         else {
           await page.evaluate(`${button("Continue with 7 phases")}.click()`); await page.waitFor("document.body.innerText.includes('Preparing prerequisites') && document.body.innerText.includes('Earlier deliveries')", CHECK_MS);
+          await reviewContinuationSpending(h.engine, false);
           await waitFor(() => h.claudeCalls().length === 1); writeFileSync(`/tmp/kiln-preparation-continuing-${width}.png`, await page.screenshot());
           expect(h.engine.latestSession("9")!.runs).toHaveLength(1);
         }

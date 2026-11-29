@@ -4,8 +4,9 @@ import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-nam
 import type { ReopenCheck } from "./reopen-check.js";
 import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { runLastOutputAt } from "../session/claude-session.js";
-import { codexBillingView } from "../billing/codex.js";
+
 import type { BillingView } from "../billing/authority.js";
+import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
 import { waitingBatches, waitingBatchKey } from "../audit/fix-plan.js";
@@ -532,6 +533,7 @@ export interface Snapshot {
     freshSessionPrompt: string;
     /** `cd <worktree>` then `claude`: how a fresh session starts when there is nothing to resume (UI-007). */
     freshSessionCommand: string;
+    terminalSpendingReason?: string;
     outputLineCount?: number;
     sessionEndedAt?: string;
     steps?: StepView[];
@@ -650,6 +652,10 @@ function auditCheckTitle(key: string, check: CheckResult): CheckResult {
 }
 
 export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads: SnapshotReads = {}): Snapshot {
+  return engine.withSnapshotSettings(() => snapshotFromSettings(engine, documents, reads));
+}
+
+function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefined, reads: SnapshotReads): Snapshot {
   const includeTiming = reads.includeTiming !== false;
   const { record } = engine;
   const plan = record.plan ?? [];
@@ -1087,9 +1093,13 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // The fresh-session command and its prompt name the agent the activity's next session runs on:
   // what it started on, or for one that hasn't started its current choice (Kiln Phase Model Tiers AC-PICK-07).
   const nextAgent = engine.agentOf(phaseKey);
-  const prompts = (ran: boolean) => nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
-  const freshSessionCommand = nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
-  if (!session) return { ...base, stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
+  const nextModel = engine.startedSessionOf(phaseKey)?.model ?? engine.notStartedChoice(phaseKey).model ?? "";
+  const freshBilling = engine.billing.forTarget(engine.billingTarget(nextAgent, nextModel));
+  const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
+  const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? "Review spending for this activity before opening a terminal session.";
+  const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
+  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
+  if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
 
   const run = session.runs.at(-1);
   const sessionFacts = {
@@ -1127,6 +1137,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
       ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : { finalMessage }),
+      ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
       outputLineCount: lines.length,
@@ -1142,7 +1153,10 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  const resumable = recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
+  const resumeBilling = engine.billing.forTarget(engine.billingTarget(recovery!.agentId ?? "claude_code", recovery!.model));
+  const resumeEnv = recovery!.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: recovery!.conversation.codexHome } : engine.environment;
+  const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv));
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
   return {
@@ -1168,6 +1182,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
         multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== engine.worktreePath,
       }) } : {}),
     } : {}),
+    ...optional("terminalSpendingReason", terminalSpendingReason),
     freshSessionPrompt: prompts(everStarted),
     freshSessionCommand,
     outputLineCount: lines.length,
@@ -2189,6 +2204,7 @@ export interface AgentView {
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above the fallback's threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
   billing?: BillingView;
+  spendingRoutes?: { model: string; activity: string; required: boolean; billing: BillingView }[];
 }
 
 /**
@@ -2237,7 +2253,8 @@ function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"
  * current activity's agent, or else the next one's, is in use.
  */
 function agentViews(engine: Engine, currentKey: string | undefined): AgentView[] {
-  const needs = engine.neededBy();
+  const targets = engine.spendingTargets();
+  const needs = engine.neededBy(targets);
   // Limits are marked against the threshold only while the threshold setting is in force (Kiln Model Modes, "Launching").
   const threshold = engine.fallbackThreshold;
   const inUse = engine.inUseAgent(currentKey);
@@ -2245,7 +2262,10 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
   for (const agentId of AGENT_IDS) {
     const need = needs[agentId];
     const installed = engine.installed(agentId);
-    if (!installed && !need) continue;
+    const routes = targets.filter(t => t.agentId === agentId);
+    const saved = engine.record.billing?.spending?.decisions.some(d => d.agentId === agentId && !d.withdrawnAt);
+    const launched = engine.record.billing?.lastLaunch?.[agentId];
+    if (!installed && !need && !routes.length && !saved && !launched) continue;
     const metadata = engine.readers[agentId].state;
     const view: AgentView = { agentId, agent: AGENT_NAMES[agentId], installed, pending: installed && metadata.pending, ...(need && inUse === agentId ? { inUse: true as const } : {}), neededBy: need ?? { activities: [], fallbackOnly: false } };
     if (installed) {
@@ -2258,7 +2278,11 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
       if (installed && metadata.account) {
         view.account = { ...metadata.account, ...(inUse === agentId ? { inUse: true as const } : {}), limits: metadata.account.limits.map(limit => threshold !== undefined && limit.percent !== undefined && limit.percent >= threshold ? { ...limit, overThreshold: true as const } : limit) };
       }
-      if (installed && agentId !== "cursor") view.billing = agentId === "claude_code" ? engine.billing.view : codexBillingView(metadata, engine.record.executionId!, engine.record.billing?.lastLaunch?.codex);
+
+    }
+    if (routes.length || saved || launched) {
+      view.spendingRoutes = routes.map(t => ({ ...t, billing: engine.billing.forTarget(engine.billingTarget(agentId, t.model)) }));
+      view.billing = view.spendingRoutes[0]?.billing ?? engine.billing.forTarget({ agentId, model: "" });
     }
     views.push(view);
   }

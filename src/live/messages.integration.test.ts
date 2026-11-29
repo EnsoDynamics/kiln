@@ -51,6 +51,18 @@ it.skipIf(process.platform !== "darwin")("preserves literal text/order and the s
   expect((await post("live/message", { instructionId: "late", target, text: "late" })).status).toBe(409);
   expect(inputs()).toHaveLength(2);
 });
+it.skipIf(process.platform !== "darwin")("withdraws spending before a live follow-up, retaining the conversation without sending text", async () => {
+  const target = await setup([{ waitForFile: "release" }, { result: "Ended the original turn." }]);
+  try {
+    const decision = h.engine.billing.view.decisions!.find(d => d.kind === "warning")!;
+    await h.engine.billingCommand("clear", { executionId: target.executionId, decisionId: decision.id });
+    await post("live/message", { instructionId: "withdrawn", target, text: "Do more work" });
+    await h.engine.commands.settled();
+    expect(receipt("withdrawn").message?.delivery).toBe("not_sent");
+    expect(existsSync(h.scenarioPath + ".live-inputs.jsonl")).toBe(false);
+    expect(h.engine.liveTarget()?.providerSessionId).toBe(target.providerSessionId);
+  } finally { writeFileSync(join(h.sandbox.root, "release"), "done"); await h.engine.settled(); }
+});
 it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery and closes admission at 32 inputs even after assistant-only read evidence", async () => {
   const target = await setup([{ liveMessages: 32, readOnly: true }, { waitForFile: "release" }, { result: "Uncorrelated ending." }, { exitNow: 0 }]);
   for (const text of ["  ", "\0", "\ud800", "x".repeat(4001)]) expect((await post("live/message", { instructionId: "invalid", target, text })).status).toBe(text.length > 4000 ? 413 : 400);

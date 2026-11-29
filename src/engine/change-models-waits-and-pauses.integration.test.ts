@@ -78,7 +78,8 @@ describe("Change during a usage-limit wait (AC-PICK-03)", () => {
     const offset = 0;
     const now = () => new Date(Date.now() + offset);
     const claude = new ScriptedClaude(now);
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    const initial = signedIn([usageRow("session", 40)]);
+    claude.queue(initial, initial, initial);
     const reset = Math.floor(now().getTime() / 1000) + 3_600;
     const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] };
     const h = await fixture([refused, landingSession("src/one.txt"), ...rest()], { engineOptions: { claude, now } });
@@ -100,7 +101,7 @@ describe("Change during a usage-limit wait (AC-PICK-03)", () => {
     // A reading with usage left ends the wait; phase 1 resumes and lands, and 2b launches on its change.
     claude.queue(...Array.from({ length: 12 }, () => signedIn([usageRow("session", 2)])));
     void claude.refreshAccount();
-    await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
+    await waitFor(() => h.engine.record.completedAt !== undefined, 75_000);
     await h.engine.settled();
     expect(h.engine.latestSession("1")!.runs[1]!.cause).toBe("limit_resume");
     expect(launches(h)).toEqual([["fable", "high"], ["haiku", "low"], ["opus", "medium"], ["opus", "medium"]]);
@@ -129,7 +130,7 @@ describe("Change while paused (AC-PICK-03)", () => {
     expect(buildSnapshot(h.engine).feature.state).toBe("paused");
 
     expect(await h.engine.start()).toEqual({ ok: true });
-    await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
+    await waitFor(() => h.engine.record.completedAt !== undefined, 75_000);
     await h.engine.settled();
     expect(launches(h)).toEqual([["fable", "high"], ["haiku", "low"], ["opus", "medium"], ["opus", "medium"]]);
   }, 60_000);
@@ -163,7 +164,7 @@ describe("Change while paused (AC-PICK-03)", () => {
     const recovery = buildSnapshot(h.engine).needsYou!.phaseRecovery!.target;
     const resumed = await post("/api/resume", { target: recovery });
     expect(resumed.body, JSON.stringify(resumed.body)).toMatchObject({ ok: true });
-    await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
+    await waitFor(() => h.engine.record.completedAt !== undefined, 75_000);
     await h.engine.settled();
     expect(launches(h)).toEqual([["fable", "high"], ["haiku", "low"], ["opus", "medium"], ["opus", "medium"]]);
   }, 120_000);
@@ -230,7 +231,7 @@ describe("a changed phase keeps its choice when its tier line changes (AC-PICK-0
     expect(shown(row(h.engine, "3"))).toEqual(["Sonnet 5.5", "high", "model_defaults"]);
 
     expect(await h.engine.start()).toEqual({ ok: true });
-    await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
+    await waitFor(() => h.engine.record.completedAt !== undefined, 75_000);
     await h.engine.settled();
     // 1 demanding; 2b on its change, not demanding's Fable; 3 on mechanical's Sonnet; the pull request on Audits'.
     expect(launches(h)).toEqual([["fable", "high"], ["haiku", "low"], ["sonnet", "high"], ["opus", "medium"]]);

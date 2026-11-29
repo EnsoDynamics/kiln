@@ -1,6 +1,6 @@
 import type { AgentAccount, MetadataState } from "../agents/metadata.js";
 import type { BillingSummary } from "./inspection.js";
-import type { BillingView } from "./authority.js";
+
 
 /** Public presentation only. Codex never receives a Claude billing grant. */
 export function codexBillingSummary(account: AgentAccount | undefined, now = Date.now()): BillingSummary {
@@ -9,10 +9,10 @@ export function codexBillingSummary(account: AgentAccount | undefined, now = Dat
   return { agentId: "codex", route: "settings", sources: [], diagnostics: [], approved: false,
     observedAt: account?.updatedAt ?? new Date(now).toISOString(),
     ...(current?.email ? { email: current.email } : {}), ...(current?.plan ? { plan: current.plan } : {}),
-    ...(current?.accountId ? { accountId: current.accountId } : {}), ...(credits?.length ? { credits } : {}),
+    ...(current?.accountId ? { accountId: current.accountId, routedAccount: current.accountId === current.routingAccountId } : {}), ...(credits?.length ? { credits } : {}),
   };
 }
-export function codexBillingView(metadata: MetadataState, executionId: string, lastLaunch?: BillingSummary): BillingView {
+export function codexBillingView(metadata: MetadataState, executionId: string, lastLaunch?: BillingSummary): import("./authority.js").BillingView {
   const summary = codexBillingSummary(metadata.account);
   return { executionId, pending: metadata.pending,
     next: { ...summary, readingId: "", canApprove: false, canClear: false, ...(metadata.blockers.length ? { readinessError: metadata.blockers.join(" ") } : {}) },

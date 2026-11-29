@@ -25,7 +25,7 @@ export function publicCredits(credits: WorkspaceCredits[] | undefined, stale = f
 }
 export function publicBillingSummary(b: BillingSummary, stale = false): Record<string, unknown> {
   const fields = { provider: b.provider ?? null, email: b.email ?? null, orgId: b.orgId ?? null, accountId: b.accountId ?? null, plan: b.plan ?? null, credits: publicCredits(b.credits, stale), overflow: b.overflow ?? null };
-  return { agentId: b.agentId, route: b.route, sources: b.sources, diagnostics: b.diagnostics, approved: b.approved, ...fields,
+  return { agentId: b.agentId, route: b.route, sources: b.sources, diagnostics: b.diagnostics, approved: b.approved, ...(b.spending ? { spending: b.spending } : {}), ...fields,
     observedAt: b.observedAt ?? null, state: !b.observedAt ? "unavailable" : stale ? "stale" : "current", reason: !b.observedAt ? "Billing observation date is unavailable." : stale ? "Last-known billing observation." : null, availability: fieldAvailability(fields) };
 }
 export function publicLegacyAccount(a: AccountIdentity): Record<string, unknown> {

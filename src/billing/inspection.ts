@@ -10,9 +10,14 @@ export interface WorkspaceCredits {
   scope: "workspace";
   balance?: string;
   hasCredits?: boolean;
+  unlimited?: boolean;
 }
 export interface BillingSummary {
-  agentId: "claude_code" | "codex";
+  agentId: "claude_code" | "codex" | "cursor";
+  routedAccount?: boolean;
+  fastMode?: boolean;
+  firstUseModels?: string[];
+  spending?: import("./spending.js").SpendingReview;
   route: "subscription" | "metered" | "settings";
   provider?: string;
   sources: string[];
@@ -23,10 +28,11 @@ export interface BillingSummary {
   plan?: string;
   observedAt: string;
   diagnostics: string[];
-  overflow?: { enabled: boolean; observedAt: string };
+  overflow?: { enabled: boolean; observedAt: string; limit?: string };
   approved: boolean;
 }
 export interface Inspection {
+  evidence?: import("./spending.js").SpendingEvidence;
   summary: BillingSummary;
   /** Private canonical material; never serialized to any record, error, log or browser. */
   identity: unknown;
@@ -140,12 +146,17 @@ export function classify(options: { cwd: string; env: NodeJS.ProcessEnv; read: I
   if (route === "metered") {
     if (!provider && !candidates.length && !headers && !endpointOverrides.length && (effective.ANTHROPIC_API_KEY || ["api_key", "api_key_helper"].includes(auth.authMethod ?? ""))) provider = "Anthropic API";
     if (provider) summary.provider = provider;
+    if (inventory.complete && provider === "Anthropic API" && auth.authMethod === "api_key" && auth.apiProvider === "firstParty" && !endpointOverrides.length && !headers && !selectors.length && auth.orgId) {
+      summary.orgId = auth.orgId;
+      summary.plan = "Anthropic API";
+    }
     // Subscription identity is never substituted for an API payer.
   } else {
     if (auth.email) summary.email = auth.email;
     if (auth.orgId) summary.orgId = auth.orgId;
     if (auth.plan) summary.plan = auth.plan;
   }
+  if (inventory.fastMode && route === "subscription") summary.fastMode = true;
   const privateEnv = Object.fromEntries(Object.entries(effective).filter(([key]) => relevantContext(key)).filter(([key]) => key !== "ANTHROPIC_CUSTOM_HEADERS" || evidence.has(provenance[key]!)).sort(([a], [b]) => a.localeCompare(b)));
   const localSources = Object.keys(privateEnv).some(key => /^(project|local) settings/.test(provenance[key]!)) || Object.values(privateHelpers).some(helper => /^(project|local) settings/.test(helper.source));
   return { summary, launchEnv: { ...options.env }, ...(auth.error ? { readinessError: auth.error } : {}), identity: { contract: BILLING_CONTRACT, launchProfile: Object.fromEntries(["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_ENVIRONMENT_KIND", "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_HOST_AUTH_ENV_VAR", "ANTHROPIC_UNIX_SOCKET"].filter(key => options.env[key] !== undefined).map(key => [key, options.env[key]])), route, provider, sources: summary.sources, payer: route === "metered" ? auth.authMethod === "claude.ai" ? undefined : { orgId: auth.orgId, email: auth.email } : { orgId: auth.orgId, email: auth.email }, env: privateEnv, ...(!inventory.complete ? { inherited: Object.fromEntries(Object.entries(options.env).filter(([key]) => BILLING_KEYS.includes(key) && relevantContext(key))) } : {}), provenance: Object.fromEntries(Object.keys(privateEnv).map(k => [k, provenance[k]])), helpers: privateHelpers, ...(localSources ? { sourceDirectory: options.cwd } : {}) } };

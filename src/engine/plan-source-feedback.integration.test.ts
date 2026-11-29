@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 /** Phase 7: real saved/Git, CLI/HTTP and browser regression boundaries. */
 import { EventEmitter } from "node:events";
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -166,7 +167,7 @@ it.skipIf(process.platform !== "darwin")("retains the exact target grant across 
   f.write("phase-9-catalog.md", cometPhase(9) + `\n## Phase dependencies\n8.\n\n## Phase-specific notes\nFirst step: merge Phase 8. Merge branch \`wt/catalog-accessibility\` at \`${revision}\` into branch \`develop\` before building.\n\nVerify before building: run \`./validate\`.\n`);
   git(h.sandbox, h.repository, "add", COMET_DIRECTORY); git(h.sandbox, h.repository, "commit", "-qm", "test: target preparation"); f.publish();
   const path = join(h.repository, COMET_DIRECTORY, "phase-10-catalog.md"); writeFileSync(path, readFileSync(path, "utf8").replace("Catalog capability", "**Catalog** capability"));
-  const blocked = await h.engine.checkCompletedPlan(); expect(blocked.result!.proposal!.grantEligible).toBe(true);
+  const blocked = await h.engine.checkCompletedPlan(); expect(blocked.result!.proposal!.grantEligible, JSON.stringify(blocked.result!.proposal)).toBe(true);
   // The main checkout's uncommitted edit is named and never read (Kiln After Delivery AC-BACK-03).
   expect(blocked.result!.source.kind).toBe("remote_base"); expect(blocked.result!.uncommitted).toEqual([`${COMET_DIRECTORY}/phase-10-catalog.md`]);
   const grant = { ...request(blocked.result!.proposal!.id, "equivalent-source-grant"), authorizationRevision: 0, target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" } };
@@ -193,6 +194,7 @@ it.skipIf(process.platform !== "darwin")("retains the exact target grant across 
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ result: "Preparation awaits review." }, { exit: 0 }] }] }));
   const proposal = again.record.completedPlanCheck!.result!.proposal!;
   expect(await again.continuationCommand("accept", request(proposal.id, "equivalent-source-continue"))).toMatchObject({ ok: true }); await again.settled();
+  await reviewContinuationSpending(again);
   expect(again.record.executionId).toBe(authority.executionId); expect(readPendingAuthority(h.stateDirectory, again.record)!.state).toBe("adopted"); expect(h.claudeCalls()).toHaveLength(1);
 });
 

@@ -13,10 +13,12 @@ export const BILLING_KEYS = [
   "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_CUSTOM_HEADERS",
   ...PROVIDERS.map(p => `CLAUDE_CODE_SKIP_${p}_AUTH`),
 ];
+export const CLAUDE_MODEL_KEYS = ["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"] as const;
 export const HELPERS = ["apiKeyHelper", "awsCredentialExport", "awsAuthRefresh", "gcpAuthRefresh"] as const;
 export type Source = "user" | "project" | "local" | "flag" | "managed";
 export interface Inventory {
   complete: boolean;
+  fastMode?: boolean;
   env: Record<string, string>;
   sources: Record<string, string>;
   helpers: Record<string, { value: string; source: string }>;
@@ -43,8 +45,10 @@ export function extractInventory(raw: unknown): Inventory {
     if (tier.source === "managed" || settings.policyHelper !== undefined) { result.complete = false; result.diagnostics.push("managed_policy_partial"); }
     for (const key of HELPERS) if (Object.hasOwn(settings, key) && typeof settings[key] === "string") result.helpers[key] = { value: settings[key], source: `${tier.source} settings · ${key}` };
   }
+  if (effective.fastMode === true) result.fastMode = true;
+  else if (effective.fastMode !== undefined && effective.fastMode !== false) malformed();
   const effectiveEnv = optionalObject(effective.env);
-  for (const key of BILLING_KEYS) if (Object.hasOwn(effectiveEnv, key)) {
+  for (const key of [...BILLING_KEYS, ...CLAUDE_MODEL_KEYS]) if (Object.hasOwn(effectiveEnv, key)) {
     const value = effectiveEnv[key];
     if (typeof value === "string") result.env[key] = value;
     else malformed();

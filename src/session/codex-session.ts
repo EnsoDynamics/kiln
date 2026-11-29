@@ -1,4 +1,5 @@
 // Protected durable Codex attempts. The engine's Git/document checks still decide delivery.
+import { readCodexAccount } from "../agents/codex-metadata.js";
 import { codexBillingSummary } from "../billing/codex.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { appendFileSync } from "node:fs";
@@ -34,7 +35,10 @@ export interface CodexSessionOptions extends Omit<CodexLaunchOptions, "choice"> 
   /** Engine checks current authorization immediately before durable attempt allocation. */
   beforeStart?(): void | Promise<void>;
   onRecordChange?(): void;
+  admitBilling?(summary: BillingSummary, env: NodeJS.ProcessEnv): BillingSummary;
+  checkBilling?(summary: BillingSummary): void;
   onBilling?(summary: BillingSummary): void;
+  onSubmitted?(summary: BillingSummary): void;
   /** Kiln guidance, separate from provider-native events. Wire to terminal/browser in 3b2. */
   onWarning?(text: string): void;
   stopWaitMs?: number;
@@ -85,6 +89,9 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     attempt?.save();
     throw new CodexUsageRecoveryUnavailable(automaticRelease);
   }
+  const observed = codexBillingSummary(prepared.usage);
+  let billing = options.admitBilling?.(observed, env) ?? observed;
+  options.onBilling?.(billing);
   await options.beforeStart?.();
   const files = sessionFiles(options.stateDirectory, record);
   ensurePrivateDirectory(files.directory);
@@ -96,9 +103,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const now = () => new Date().toISOString();
   const facts: CodexRunFacts = { intentAt: now(), requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner: randomUUID(), cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING };
   if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
-  const billing = codexBillingSummary(prepared.usage);
-  options.onBilling?.(billing); // PRD history must be durable before any work process exists.
-  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), billing, startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
+  options.checkBilling?.(billing);
+  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
   record.runs.push(run); save(); // No child exists until this durable intent succeeds.
   const terminals = new Map<string, Turn>();
   const terminalTimes = new Map<string, string>();
@@ -211,11 +217,21 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     const prior = options.cause === "launch" ? [] : await turns(rpc, parentId);
     if (prior.length) options.onHistory?.(parentId, prior);
     if (prior.some(turn => !TERMINAL.has(turn.status))) throw new Error("Codex conversation still has unsettled work. Check it before resuming.");
+    if (options.admitBilling) {
+      const workAccount = await readCodexAccount(rpc, now());
+      const workBilling = options.admitBilling(codexBillingSummary(workAccount), env);
+      // The prepared account owns any recovery entitlement and this attempt's retained identity.
+      if (workBilling.accountId !== billing.accountId || workBilling.email !== billing.email || workBilling.plan !== billing.plan) throw new Error("The Codex work server changed paying accounts. Review spending and resume.");
+      billing = workBilling;
+    }
     if (stopping) throw new Error("Codex stopped before dispatch.");
+    options.checkBilling?.(billing);
     facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; save();
     const started = await rpc.call<{ turn: Turn }>("turn/start", { threadId: parentId, model: record.model, ...(record.effort ? { effort: record.effort } : {}), input: [{ type: "text", text: prompt }], clientUserMessageId: createHash("sha256").update(`${record.sessionId}:${record.runs.length}:${facts.dispatch.at}`).digest("hex") });
+    run.billing = billing;
     if (!started.turn.id) throw new Error("Codex did not return a dispatched turn identity.");
     facts.turnId = started.turn.id; if (run.control) run.control.submitted = true; save();
+    options.onSubmitted?.(billing);
     if (TERMINAL.has(started.turn.status)) { terminals.set(`${parentId}:${started.turn.id}`, started.turn); if (!terminalTimes.has(`${parentId}:${started.turn.id}`)) terminalTimes.set(`${parentId}:${started.turn.id}`, now()); }
     else if (!terminals.has(`${parentId}:${started.turn.id}`)) active.set(parentId, started.turn.id);
     if (stopping && active.has(parentId)) void rpc.call("turn/interrupt", { threadId: parentId, turnId: started.turn.id }).catch(error => rpc.fail(error as Error));

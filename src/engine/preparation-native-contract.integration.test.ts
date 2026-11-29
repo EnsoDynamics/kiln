@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 import { afterEach, expect, it } from "vitest";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,6 +54,7 @@ async function fixture(mode: "default" | "explicit" | "escape" | "ordered" | "si
   const checkResult = await h.engine.checkCompletedPlan();
   expect(checkResult.result!.proposal!.readiness, JSON.stringify(checkResult)).toBe("ready");
   expect(await h.engine.continuationCommand("accept", { proposalId: checkResult.result!.proposal!.id, executionId: h.engine.record.executionId!, commandId: "accept-native-contract", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
+  await reviewContinuationSpending(h.engine, false);
   await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
   const sessionId = h.engine.latestSession("9")!.sessionId;
   const submit = async () => {

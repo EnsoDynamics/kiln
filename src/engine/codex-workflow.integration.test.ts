@@ -102,6 +102,10 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
 it("starts with only Codex, streams/saves native output, fixes the agent, and resumes the original pair after restart", async () => {
   const usage = { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimitsByLimitId: { codex: { credits: { balance: "50", hasCredits: true, unlimited: false } } } };
   await setup({ deltas: true, usage });
+  const initial = h.engine.billing.forTarget({ agentId: "codex", model: "" });
+  expect(initial.canLaunch).toBe(false);
+  expect(initial.next?.spending?.charges[0]?.required).toBe("paid");
+  await h.engine.billingCommand("approval", { executionId: initial.executionId, readingId: initial.next!.readingId, kind: "paid", approved: true });
   const partials: string[] = [];
   h.engine.onPartial((_id, partial) => partials.push(partial.text));
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -127,6 +131,14 @@ it("starts with only Codex, streams/saves native output, fixes the agent, and re
   expect(buildSnapshot(h.engine).agents.find(entry => entry.inUse)?.billing?.lastLaunch?.email).toBe("proof@example.invalid");
   expect(buildSnapshot(h.engine).agents.find(entry => entry.inUse)?.billing?.next?.email).toBe("next@example.test");
   expect((await h.engine.decide()).kind).toBe("needs_you");
+  await h.engine.resume(recoveryRequest(h.engine));
+  await h.engine.settled();
+  expect(f.calls().filter(c => c.method === "turn/start")).toHaveLength(1);
+  expect(h.engine.latestSession("1")!.conversation?.threadId).toBe(session.conversation?.threadId);
+  expect(h.engine.record.billing!.lastLaunch!.codex!.accountId).toBe("proof-account");
+  const replacement = h.engine.billing.forTarget({ agentId: "codex", model: "" });
+  expect(replacement.next?.spending?.charges[0]).toMatchObject({ payer: "next@example.test", required: "warning" });
+  await h.engine.billingCommand("approval", { executionId: replacement.executionId, readingId: replacement.next!.readingId, kind: "warning", approved: true });
   expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "Keep the saved context." })).toMatchObject({ ok: true }); await h.engine.settled();
   const resumed = h.engine.latestSession("1")!;
   expect(resumed.sessionId).toBe(session.sessionId);

@@ -30,6 +30,7 @@ export function codexWorkFixture() {
   /** Apply this peer's metadata shim without replacing the harness's Git/state isolation. */
   const configureEnvironment = (target: NodeJS.ProcessEnv) => {
     target.KILN_CODEX_WORK_FIXTURE = file;
+    target.CODEX_HOME = home;
     if (powershellBin) {
       const path = target.PATH ?? target.Path ?? "";
       for (const key of Object.keys(target)) if (key.toUpperCase() === "PATH") delete target[key];

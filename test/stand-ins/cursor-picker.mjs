@@ -12,8 +12,9 @@ const configOptions = () => Object.entries(values).map(([id, currentValue]) => (
 const result = data => process.stdout.write(JSON.stringify(data) + "\n");
 switch (process.argv[2]) {
   case "status": result({ isAuthenticated: signedIn, userInfo: { userId: "fixture-user" } }); break;
-  case "about": result({ cliVersion: "fixture" }); break;
-  case "team": result({ teams: [] }); break;
+  case "about": result({ cliVersion: "fixture", ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: "Pro", agentHost: null, userEmail: "cursor@example.test" } : {}) }); break;
+  case "team": result({ teams: process.env.KILN_CURSOR_FIXTURE === "managed" ? [{ isActive: true, id: 9 }] : process.env.KILN_CURSOR_FIXTURE === "unidentified-team" ? [{ isActive: true }] : [] }); break;
+  case "bedrock": process.stdout.write("Enabled: " + (process.env.KILN_CURSOR_FIXTURE === "external" ? "yes" : "no") + "\n"); break;
   case "acp":
     for await (const line of createInterface({ input: process.stdin })) {
       const { id, method, params } = JSON.parse(line);

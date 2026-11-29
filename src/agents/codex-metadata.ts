@@ -7,7 +7,7 @@ import { CodexMetadataRpc } from "./codex-metadata-rpc.js";
 import { belowMinimumProblem, compareToMinimum, requirement } from "./tooling-minimums.js";
 export const METHOD_SKILLS = ["implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt", "phase-split"];
 interface CodexModel { model: string; displayName: string; description: string; hidden?: boolean; selectable?: boolean; supportedReasoningEfforts: { reasoningEffort: string; description?: string }[]; defaultReasoningEffort?: string }
-export interface AccountResult { account?: { type: string; email?: string; planType?: string } | null; workspaceRouting?: { chatgptAccountId?: string } }
+export interface AccountResult { account?: { type: string; email?: string; planType?: string; userId?: string } | null; workspaceRouting?: { chatgptAccountId?: string } }
 interface Window { usedPercent?: number | null; windowDurationMins?: number | null; resetsAt?: number | null }
 interface Bucket { normalModelSlug?: string | null; credits?: { balance?: string | null; hasCredits?: boolean; unlimited?: boolean } | null; limitId?: string | null; limitName?: string | null; primary?: Window | null; secondary?: Window | null; spendControlReached?: boolean | null; rateLimitReachedType?: string | null }
 export interface CodexLimits { accountId?: string; ordinaryUsageAllowed?: boolean | null; rateLimitsByLimitId?: Record<string, Bucket> | null; rateLimits?: Bucket | null }
@@ -34,7 +34,7 @@ export function latestSol(models: ModelEntry[]): string | undefined {
 /** A usage account ID alone cannot bind two otherwise unidentified auth reads. */
 function usageBindingError(before: AccountResult, usage: CodexLimits | undefined, after: AccountResult): string | undefined {
   if (before.account?.type !== "chatgpt" || after.account?.type !== "chatgpt") return "Codex ChatGPT authentication changed or is unavailable.";
-  if (before.account.email !== after.account.email || before.account.planType !== after.account.planType) return "Codex account identity changed during the usage reading.";
+  if (before.account.userId !== after.account.userId || before.account.email !== after.account.email || before.account.planType !== after.account.planType) return "Codex account identity changed during the usage reading.";
   if (!usage?.accountId?.trim()) return "Codex did not establish a stable usage account identity.";
   const routes = [before.workspaceRouting?.chatgptAccountId, after.workspaceRouting?.chatgptAccountId];
   if (routes.some(route => route !== undefined && route !== usage.accountId)) return "Codex account identity changed during the usage reading.";
@@ -47,7 +47,7 @@ export function codexAccount(before: AccountResult, usage: CodexLimits | undefin
   if (account.account?.type === "chatgpt" && account.account.email) result.email = account.account.email;
   if (account.account?.type === "chatgpt" && account.account.planType) result.plan = account.account.planType;
   const routing = account.workspaceRouting?.chatgptAccountId;
-  if (routing && account.account?.type === "chatgpt") result.routingAccountId = routing;
+  if (routing && account.account?.type === "chatgpt" && before.workspaceRouting?.chatgptAccountId === routing) result.routingAccountId = routing;
   const bindingError = usageBindingError(before, usage, account);
   if (bindingError) { result.limitsError = bindingError; return result; }
   result.accountId = usage!.accountId!;
@@ -82,8 +82,8 @@ export function codexCredits(before: AccountResult, usage: CodexLimits | undefin
     if (!credits || typeof credits !== "object") return [];
     const balance = typeof credits.balance === "string" && credits.balance.length <= 128 && /^\d+(?:\.\d+)?$/.test(credits.balance) ? credits.balance : undefined;
     const hasCredits = typeof credits.hasCredits === "boolean" ? credits.hasCredits : undefined;
-    if (balance === undefined && hasCredits === undefined) return [];
-    return [{ bucketId, accountId, observedAt, scope: "workspace" as const, ...(balance === undefined ? {} : { balance }), ...(hasCredits === undefined ? {} : { hasCredits }) }];
+    if (balance === undefined && hasCredits === undefined && credits.unlimited !== true) return [];
+    return [{ bucketId, accountId, observedAt, scope: "workspace" as const, ...(balance === undefined ? {} : { balance }), ...(hasCredits === undefined ? {} : { hasCredits }), ...(credits.unlimited === true ? { unlimited: true } : {}) }];
   });
 }
 
@@ -99,6 +99,23 @@ export function codexUsagePermission(before: AccountResult, usage: CodexLimits |
   if (usage!.ordinaryUsageAllowed === true) return { state: "allowed", reason: "Codex permits one original-model attempt using ordinary included usage; model access is not guaranteed." };
   return unknown("Codex ordinary-usage permission is unavailable. This version supplies no applicable structured reset; resume manually when ready.");
 }
+/** Read identity on either side of the credit observation, on the same provider process. */
+export async function readCodexAccount(rpc: { call<T>(method: string, params: unknown): Promise<T> }, startedAt: string): Promise<AgentAccount> {
+  const before = await rpc.call<AccountResult>("account/read", { refreshToken: false });
+  let usage: CodexLimits | undefined;
+  let usageObservedAt = "";
+  try { usage = await rpc.call<CodexLimits>("account/rateLimits/read", {}); usageObservedAt = new Date().toISOString(); } catch { /* Missing credit and account binding remain unknown. */ }
+  const after = await rpc.call<AccountResult>("account/read", { refreshToken: false });
+  const account = codexAccount(before, usage, after, startedAt, usageObservedAt);
+  account.codexUsage = codexUsagePermission(before, usage, after);
+  account.codexUsageObservedAt = account.updatedAt;
+  account.codexUsageStale = false;
+  const credits = codexCredits(before, usage, after, usageObservedAt);
+  if (credits.length) account.credits = credits;
+  if (!usage) account.limitsError = "Could not refresh Codex usage. Allowance is unknown.";
+  return account;
+}
+
 export async function readCodexMetadata(options: { executable: string | undefined; cwd: string; cwds: string[]; env: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<CodexMetadata> {
   const startedAt = new Date().toISOString();
   const deadline = Date.now() + 30_000;
@@ -126,23 +143,8 @@ export async function readCodexMetadata(options: { executable: string | undefine
       } while (cursor);
       return codexModels(models);
     };
-    const readAccount = async () => {
-      const before = await rpc.call<AccountResult>("account/read", { refreshToken: false });
-      let usage: CodexLimits | undefined;
-      let usageObservedAt = "";
-      try { usage = await rpc.call<CodexLimits>("account/rateLimits/read"); usageObservedAt = new Date().toISOString(); } catch { /* Display the failed read as unknown; normal work remains permitted. */ }
-      const after = await rpc.call<AccountResult>("account/read", { refreshToken: false });
-      const account = codexAccount(before, usage, after, startedAt, usageObservedAt);
-      account.codexUsage = codexUsagePermission(before, usage, after);
-      account.codexUsageObservedAt = account.updatedAt;
-      account.codexUsageStale = false;
-      const credits = codexCredits(before, usage, after, usageObservedAt);
-      if (credits.length) account.credits = credits;
-      if (!usage) account.limitsError = "Could not refresh Codex usage. Allowance is unknown.";
-      return account;
-    };
     const [models, account, requirements, skills, configuration] = await Promise.allSettled([
-      collectModels(), readAccount(),
+      collectModels(), readCodexAccount(rpc, startedAt),
       rpc.call<{ requirements: Record<string, unknown> | null }>("configRequirements/read"),
       rpc.call<{ data: { cwd: string; skills: Skill[] }[] }>("skills/list", { cwds: options.cwds, forceReload: true }),
       rpc.call<{ config: { model_provider: string | null; hooks?: unknown } }>("config/read", { includeLayers: false }),

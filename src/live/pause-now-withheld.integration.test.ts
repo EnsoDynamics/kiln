@@ -74,8 +74,9 @@ darwin("withholds Pause now during final delivery (AC-PAUSE-02)", async () => {
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
   const ready = join(h.sandbox.root, "pr-ready"); const release = join(h.sandbox.root, "pr-release");
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), { actions: [{ touch: ready }, { waitForFile: release }, { openPullRequest: { number: 218, isDraft: false } }, { result: "Opened #218." }, { exit: 0 }] }] }));
-  await h.engine.start({ refinementConfirmed: true });
-  await waitFor(() => existsSync(ready), 30000);
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => existsSync(ready) || !!h!.engine.stoppedPhaseKey(), 60_000);
+  expect(existsSync(ready), h.engine.record.billing?.hold?.reason).toBe(true);
   const engine = h.engine as unknown as { current?: { processRunning?: boolean; phaseKey: string; session?: { agentId: string; kind: string } } };
   expect(engine.current).toMatchObject({ processRunning: true, session: { agentId: "claude_code", kind: "pull_request" } });
   await expectWithheld(engine.current!.phaseKey);
@@ -84,22 +85,23 @@ darwin("withholds Pause now during final delivery (AC-PAUSE-02)", async () => {
 
 darwin("names Pause now in kiln status's incompatibility report (AC-PAUSE-02)", async () => {
   h = await createHarness({ sessions: [] });
-  h.env.KILN_STANDIN_VERSION = "stand-in";
+  h.env.KILN_STANDIN_VERSION = "2.1.320";
+  h.env.KILN_STANDIN_HOOK_MUTATION = "no-tool-use-id";
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
   const ready = join(h.sandbox.root, "ready"); const release = join(h.sandbox.root, "release");
-  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: ready }, { waitForFile: release }, { result: "Yielded." }] }] }));
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ bash: "pwd" }, { touch: ready }, { waitForFile: release }, { result: "Yielded." }] }] }));
   await h.engine.start({ refinementConfirmed: true });
-  await waitFor(() => existsSync(ready));
+  await waitFor(() => existsSync(ready) && h!.engine.record.compatibility?.some(n => n.feature === "takeover") === true);
   expect(h.engine.record.compatibility?.map(n => n.feature)).toContain("takeover");
   await host(h.engine);
-  const reason = "Pause now unavailable with Claude Code unrecognised: its --version output is not a version Kiln recognises.";
+  const reason = "Pause now unavailable with Claude Code 2.1.320: PreToolUse hook input had no tool_use_id.";
   // The text report: the live control's reason and the take-over control's reason both name Pause now.
   const text = await status(false);
   expect(text.split("\n").filter(line => line.trim() === `reason: ${reason}`)).toHaveLength(2);
   expect(text).not.toMatch(/Pause & take over|Take over/);
   // The JSON report: the takeover notice is listed, and the reasons it reaches name Pause now.
   const json = JSON.parse(await status(true)) as { compatibility: { feature: string; agent_version: string }[]; live_control: { reason: string }; controls: { name: string; reason: string | null }[] };
-  expect(json.compatibility).toContainEqual(expect.objectContaining({ feature: "takeover", agent_version: "unrecognised" }));
+  expect(json.compatibility).toContainEqual(expect.objectContaining({ feature: "takeover", agent_version: "2.1.320" }));
   expect(json.live_control.reason).toBe(reason);
   expect(json.controls.find(c => c.name === "take-over")?.reason).toBe(reason);
   writeFileSync(release, "done"); await h.engine.settled();

@@ -2,7 +2,7 @@
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { codexWindowsJob } from "../platform/codex-windows-job.js";
 
-const METHODS = new Set(["initialize", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
+const METHODS = new Set(["initialize", "account/read", "account/rateLimits/read", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
 export interface CodexMessage { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown }
 
 /** Only verified client request contracts receive a response. No authority is auto-granted. */

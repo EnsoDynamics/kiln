@@ -542,7 +542,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     return legacyControl(c, "model", { ...(change.target === "audits" ? { audits: true } : change.target === "preflight_pr" ? { preflight_pr: true } : { phase: change.target.phase }), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
   });
 
-  app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); await engine.refreshBilling(); return c.json({ settings: snapshot().settings, agents: snapshot().agents }); });
+  app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); return c.json({ settings: snapshot().settings, agents: snapshot().agents }); });
   for (const action of ["approval", "clear"] as const) app.post(`/api/billing/${action}`, async c => {
     try {
       const reader = c.req.raw.body?.getReader();
@@ -554,7 +554,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new BillingError("invalid_request", "A JSON billing request is required.", 400); }
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new BillingError("invalid_request", "A JSON object is required.", 400);
       const billing = await engine.billingCommand(action, body as Record<string, unknown>);
-      return c.json({ ok: true, billing, ...(c.req.header("X-Kiln-Command-Id") ? { controlToken: engine.controlView().token } : {}) });
+      return c.json({ ok: true, decisionId: billing.decisionId, billing, ...(c.req.header("X-Kiln-Command-Id") ? { controlToken: engine.controlView().token } : {}) });
     } catch (error) {
       const failure = error instanceof BillingError ? error : new BillingError("billing_state_write_failed", "Billing state could not be saved. No work was authorized.", 500);
       return c.json({ ok: false, code: failure.code, reason: failure.message, billing: engine.billing.view }, failure.status);

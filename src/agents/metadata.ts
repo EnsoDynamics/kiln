@@ -3,7 +3,7 @@ import { readAuthStatus, type AccountStatus } from "../account/claude-account.js
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
-import { readSkillList, type ModelEntry } from "../account/model-list.js";
+import { readLaunchCatalogue, readSkillList, type ModelEntry } from "../account/model-list.js";
 import { type AgentId } from "../state/records.js";
 import { METHOD_SKILLS, readCodexMetadata } from "./codex-metadata.js";
 import { runHelper } from "../platform/helper-process.js";
@@ -230,14 +230,14 @@ export class AgentInfo {
     this.changed();
   }
   /** Required Claude launch readiness uses the inspected auth inputs; optional usage is independent. */
-  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<AccountStatus> {
+  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<AccountStatus & { delegateModels?: string[] }> {
     const state = this.state;
     const startedAt = new Date().toISOString();
     let authObservedAt = startedAt;
     const [auth, , skills, versionBlocker] = await Promise.all([
       readAuthStatus({ claude: this.options.executable.claude, cwd, env, signal }).then(auth => { authObservedAt = new Date().toISOString(); return auth; }),
       this.claude.refreshModels?.(),
-      Promise.all([...new Set([cwd, ...this.contexts])].map(async directory => ({ directory, result: await readSkillList({ claude: this.options.executable.claude, cwd: directory, env: this.options.env, signal }) }))),
+      Promise.all([...new Set([cwd, ...this.contexts])].map(async directory => ({ directory, result: await readLaunchCatalogue({ claude: this.options.executable.claude, cwd: directory, env, signal }) }))),
       claudeVersionBlocker(this.options.executable.claude, cwd, env, signal),
     ]);
     // A switch to another agent before or during this read leaves that agent's catalogue and account alone.
@@ -268,7 +268,9 @@ export class AgentInfo {
       state.account = { ...previous, error: auth.error, stale: true, limitsStale: true };
     } else state.account = account;
     this.changed();
-    return auth;
+    const delegateModels = skills.flatMap(({ result }) => result.ok ? result.delegateModels : []);
+    if (!auth.error && skills.some(({ result }) => !result.ok)) return { ...auth, error: "Cannot establish the registered Claude delegates in this workspace. Recheck agent information." };
+    return { ...auth, delegateModels };
   }
   private claudeChanged(): void {
     if (this.state.agentId !== "claude_code" || this.state.pending || this.abort.signal.aborted) return;

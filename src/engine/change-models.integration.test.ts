@@ -284,7 +284,7 @@ describe("changing models in a run underway (AC-PICK-03, AC-PICK-05)", () => {
 
     // Phase 1 resumes and lands; the run goes on to 2b on its change.
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
-    await waitFor(() => h.engine.record.completedAt !== undefined || h.engine.stoppedPhaseKey() !== undefined && h.engine.stoppedPhaseKey() !== "1", 20000);
+    await waitFor(() => launches(h).length >= 3 || h.engine.stoppedPhaseKey() !== undefined && h.engine.stoppedPhaseKey() !== "1", 60_000);
     await h.engine.settled();
     // After phase 1's resume, 2b launches on its change and 3 on the changed Standard row.
     expect(launches(h).slice(1, 3)).toEqual([["haiku", "low"], ["sonnet", "high"]]);

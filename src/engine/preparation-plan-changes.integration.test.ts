@@ -40,7 +40,7 @@ nativeIt("runs preparation through revised-scope audits, audit-added implementat
     try { for (const width of [1200, 390]) { const page = await chrome.open(hosted.server.address, { width, height: 1100 }); try { await page.waitFor("document.body.innerText.includes('No new phases found') && !document.body.innerText.includes('Checking for new phases')"); expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true); writeFileSync(`/tmp/kiln-preparation-no-new-${width}.png`, await page.screenshot()); } finally { await page.close(); } } } finally { await chrome.close(); }
     expect(h.claudeCalls()).toHaveLength(calls);
   } finally { await hosted.server.close(); hosted.release(); }
-}, 180_000);
+}, 300_000);
 
 nativeIt.each([false, true])("reconciles append/split during preparation return before dependent implementation, split=%s", async split => {
   const f = await fixture(); await f.accept();

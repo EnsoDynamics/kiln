@@ -4,7 +4,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness as createEngineHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { createGithubOrigin, createRepository } from "../test-support/git-repositories.js";
 import { readPrdRecord } from "../state/records.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
@@ -13,9 +13,14 @@ import { statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { runPrdOn } from "../test-support/model-choices.js";
+async function createHarness(options: Parameters<typeof createEngineHarness>[0]) {
+  const h = await createEngineHarness(options);
+  h.env.KILN_STANDIN_API_ORG = "test-api-organization";
+  return h;
+}
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
-const approval = (h: Harness) => ({ executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, approved: true });
+const approval = (h: Harness) => ({ executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: h.engine.billing.view.next!.spending?.charges[0]?.required ?? "paid", approved: true });
 async function ready() { await h!.engine.refreshBilling(); await waitFor(() => !h!.engine.readers.claude_code.state.pending); }
 describe("Claude billing at the common dispatch boundary", () => {
   it("dispatches nothing before API approval, retains the grant after restart, then gates every phase and finalization", async () => {
@@ -24,14 +29,15 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
     expect(h.claudeCalls()).toHaveLength(0); expect(h.engine.record.startedAt).toBeUndefined();
     await h.engine.billingCommand("approval", approval(h)); expect(h.claudeCalls()).toHaveLength(0);
-    const approved = h.engine.record.billing!.approval;
+    const approved = h.engine.record.billing!.spending!.decisions.find(d => d.kind === "paid")!;
+    expect(approved.id).toBeTruthy();
     h.env.ANTHROPIC_FOUNDRY_RESOURCE = "inactive-foundry";
     h.env.ANTHROPIC_VERTEX_PROJECT_ID = "inactive-vertex";
     h.env.AWS_PROFILE = "inactive-aws-profile";
     h.engine = h.reopenFromDisk(); await h.engine.refreshAgents(); await ready();
-    expect(h.engine.record.billing!.approval).toEqual(approved); expect(h.engine.billing.view.canLaunch).toBe(true);
+    expect(h.engine.record.billing!.spending!.decisions).toContainEqual(approved); expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled();
-    expect(h.claudeCalls()).toHaveLength(4); expect(h.engine.record.completedAt).toBeDefined(); expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.engine.billing.view.canLaunch).toBe(false);
+    expect(h.claudeCalls()).toHaveLength(4); expect(h.engine.record.completedAt).toBeDefined(); expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.engine.billing.view.canLaunch).toBe(true);
     for (const key of ["1", "2b", "3", "pr"]) expect(h.engine.latestSession(key)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
     const serialized = JSON.stringify(buildSnapshot(h.engine)) + readFileSync(join(h.stateDirectory, "prd.json"), "utf8");
     expect(serialized).not.toContain("private-credential-canary"); expect(JSON.stringify(buildSnapshot(h.engine))).not.toContain(h.engine.record.billing!.key);
@@ -106,25 +112,25 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled();
     const first = h.engine.latestSession("1")!;
-    expect(first.runs[0]!.billing).toMatchObject({ route: "subscription", approved: false });
+    expect(first.runs[0]!.billing).toMatchObject({ route: "subscription", approved: true });
     h.engine = h.reopenFromDisk(); await h.engine.refreshAgents(); await ready();
     expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true, outcome: "resume_requested" }); await h.engine.settled();
     expect(h.claudeCalls()[1]!.args).toContain("--resume");
     expect(h.engine.latestSession("1")!.sessionId).toBe(first.sessionId);
-    expect(h.engine.latestSession("1")!.runs[1]!.billing).toMatchObject({ route: "subscription", approved: false });
+    expect(h.engine.latestSession("1")!.runs[1]!.billing).toMatchObject({ route: "subscription", approved: true });
     expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.engine.record.billing!.hold).toBeUndefined();
   });
-  it("requires approval for a selected provider endpoint and invalidates it when that endpoint changes", async () => {
+  it("refuses an unidentified cloud payer and tracks changes to the selected endpoint", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "2.1.312";
     h.env.CLAUDE_CODE_USE_BEDROCK = "1"; h.env.ANTHROPIC_BEDROCK_BASE_URL = "https://gateway-one.example.test";
     await ready(); expect(h.engine.billing.view.next).toMatchObject({ route: "metered", sources: expect.arrayContaining(["Kiln environment · ANTHROPIC_BEDROCK_BASE_URL"]) });
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false }); expect(h.claudeCalls()).toHaveLength(0);
-    await h.engine.billingCommand("approval", approval(h)); const digest = h.engine.record.billing!.current!.fingerprint;
+    await expect(h.engine.billingCommand("approval", approval(h))).rejects.toMatchObject({ code: "stale_billing_reading" }); const digest = h.engine.record.billing!.current!.fingerprint;
     h.env.ANTHROPIC_VERTEX_BASE_URL = "https://inactive.example.test"; await ready();
-    expect(h.engine.billing.view.next!.approved).toBe(true); expect(h.engine.record.billing!.current!.fingerprint).toBe(digest);
+    expect(h.engine.billing.view.next!.spending?.unavailable).toContain("cloud credential"); expect(h.engine.record.billing!.current!.fingerprint).toBe(digest);
     h.env.GOOGLE_APPLICATION_CREDENTIALS = "/unrelated/google.json"; h.env.ANTHROPIC_FOUNDRY_RESOURCE = "unrelated-foundry"; await ready();
-    expect(h.engine.billing.view.next!.approved).toBe(true); expect(h.engine.record.billing!.current!.fingerprint).toBe(digest);
+    expect(h.engine.billing.view.next!.spending?.unavailable).toContain("cloud credential"); expect(h.engine.record.billing!.current!.fingerprint).toBe(digest);
     h.env.ANTHROPIC_BEDROCK_BASE_URL = "https://gateway-two.example.test"; await ready();
     expect(h.engine.billing.view.next!.approved).toBe(false); expect(h.engine.record.billing!.current!.fingerprint).not.toBe(digest);
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false }); expect(h.claudeCalls()).toHaveLength(0);
@@ -141,7 +147,8 @@ describe("Claude billing at the common dispatch boundary", () => {
   });
   it("suspends automatic usage recovery at a billing hold, retaining the refusal and requiring explicit Resume after approval", async () => {
     const claude = new ScriptedClaude(() => new Date());
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    const initial = signedIn([usageRow("session", 40)]);
+    claude.queue(initial, initial, initial);
     // The model responds before the refusal, so the phase has started and its wait resumes its own conversation (Kiln Phase Model Tiers AC-PICK-04).
     h = await createHarness({ sessions: [{ actions: [{ text: "Working on intake." }, { refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }, landingSession()], engineOptions: { claude } }); await ready();
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
@@ -178,7 +185,7 @@ describe("Claude billing at the common dispatch boundary", () => {
     ] }));
     await ready(); await h.engine.start({ refinementConfirmed: true }); await waitFor(() => existsSync(working));
     const original = h.engine.latestSession("1")!;
-    expect(original.runs[0]!.billing?.route).toBe("settings"); // Optional unavailable metadata did not block the first launch.
+    expect(original.runs[0]!.billing?.route).toBe("subscription");
     if (mode === "restart") {
       await h.engine.stop("sigint"); h.env.ANTHROPIC_API_KEY = "recovery-secret-canary";
       h.engine = h.reopenFromDisk(); await h.engine.prepare();
@@ -205,7 +212,8 @@ describe("Claude billing at the common dispatch boundary", () => {
 
   it("holds Resume now at a changed billing source even when the usage percentage is only advisory", async () => {
     const claude = new ScriptedClaude(() => new Date());
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    const initial = signedIn([usageRow("session", 40)]);
+    claude.queue(initial, initial, initial);
     h = await createHarness({ sessions: [
       // The model responds before the refusal, so the phase has started (Kiln Phase Model Tiers AC-PICK-04).
       { actions: [{ text: "Working on intake." }, { refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] },
@@ -274,16 +282,17 @@ describe("Claude billing at the common dispatch boundary", () => {
     } finally { writeFileSync(gate, ""); }
   });
 
-  it.each(["stale", "mismatched", "unattributed", "missing"])("omits %s overflow without blocking subscription access or hiding usage rows", async kind => {
+  it.each(["stale", "mismatched", "unattributed", "missing"])("replaces %s cached overflow with a fresh attributed read while retaining usage rows", async kind => {
     const claude = new ScriptedClaude(() => new Date());
     const overflow = { enabled: true, observedAt: new Date(Date.now() - (kind === "stale" ? 6 * 60_000 : 0)).toISOString(), ...(kind === "unattributed" ? {} : { email: kind === "mismatched" ? "other@example.test" : "alex@acme-shop.dev", orgId: "org-alex" }) };
-    claude.queue(signedIn([usageRow("session", 42)], kind === "missing" ? {} : { extraUsage: overflow }));
+    const cached = signedIn([usageRow("session", 42)], kind === "missing" ? {} : { extraUsage: overflow });
+    claude.queue(cached, cached);
     h = await createHarness({ sessions: [], engineOptions: { claude } });
     h.env.KILN_STANDIN_VERSION = "2.1.312"; const account = join(h.sandbox.root, "attributed-account.json");
     writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "alex@acme-shop.dev", orgId: "org-alex", subscriptionType: "max" })); h.env.KILN_STANDIN_ACCOUNT = account;
     await h.engine.refreshBilling();
-    expect(h.engine.billing.view.next).toMatchObject({ route: "subscription", approved: false });
-    expect(h.engine.billing.view.next?.overflow).toBeUndefined(); expect(h.engine.billing.view.canLaunch).toBe(true);
+    expect(h.engine.billing.view.next).toMatchObject({ route: "subscription", approved: true });
+    expect(h.engine.billing.view.next?.overflow).toMatchObject({ enabled: false }); expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(h.engine.readers.claude_code.state.account?.limits).toMatchObject([{ kind: "session", percent: 42 }]);
     expect(h.engine.record.billing?.hold).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(0);
   });

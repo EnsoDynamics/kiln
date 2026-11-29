@@ -1,3 +1,4 @@
+import { CLAUDE_MODEL_KEYS } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { preparationPermissions } from "./preparation-permissions.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
@@ -82,9 +83,9 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, phaseFinished, startedSession, tierView, type FallbackView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, type FallbackView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { firstResponseInSavedEvents } from "../models/start-line.js";
-import type { ActivityChoice, ModelList, ResolvedChoice } from "../models/resolver.js";
+import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { choiceWords, decideLaunch, firstOverThreshold, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
 import { executableAvailable } from "../platform/helper-process.js";
@@ -97,7 +98,11 @@ import { executableAvailable } from "../platform/helper-process.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, sep } from "node:path";
-import type { AccountView } from "../account/claude-account.js";
+import { readCodexMetadata } from "../agents/codex-metadata.js";
+import { codexBillingSummary } from "../billing/codex.js";
+import { codexCredential } from "../billing/provider-terms.js";
+import { inspectCursor } from "../billing/cursor.js";
+import { readAccount, type AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import type { ModelEntry } from "../account/model-list.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
@@ -628,17 +633,40 @@ export class Engine {
     this.record.executionId ??= randomUUID();
     this.record.billing ??= newBillingState(this.record.executionId);
     this.billing = new BillingAuthority({
-      state: () => this.record.billing!, generation: () => this.readers.claude_code.state.generation,
+      state: () => this.record.billing!, generation: id => this.readers[id].state.generation,
       save: () => this.save(), changed: () => this.changed(), busy: () => this.billingBusy(),
       cancelled: () => this.abort.signal.aborted || this.closed, readiness: () => this.billingResumesConversation ? this.readers.claude_code.state.blockers.length === 0 : !this.agentProblem("claude_code"),
       completed: () => this.currentlyComplete, now: () => this.now().toISOString(),
-      inspect: async (cwd, env, args) => {
+      inspect: async (cwd, env, args, target) => {
+        if (target.agentId === "cursor") return inspectCursor(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal, target.model);
+        if (target.agentId === "codex") {
+          const metadata = await readCodexMetadata({ executable: this.options.tools.codex, cwd, cwds: [cwd], env, signal: this.abort.signal });
+          const summary = codexBillingSummary(metadata.account);
+          return { summary, identity: codexCredential(summary, env), launchEnv: env, ...(metadata.blockers.length ? { readinessError: metadata.blockers.join(" ") } : {}) };
+        }
         const read = await readInventory({ executable: this.options.tools.claude, cwd, env, args, signal: this.abort.signal });
         this.abort.signal.throwIfAborted();
         const auth = await this.readers.claude_code.refreshClaudeForLaunch(cwd, read.projected, this.abort.signal);
         const result = classify({ cwd, env, read, auth, at: this.now().toISOString() });
-        const overflow = this.claude?.account?.extraUsage;
-        if (result.summary.route === "subscription" && overflow && Date.parse(result.summary.observedAt) - Date.parse(overflow.observedAt) <= 5 * 60_000 && (overflow.email || overflow.orgId) && overflow.email === result.summary.email && overflow.orgId === result.summary.orgId) result.summary.overflow = { enabled: overflow.enabled, observedAt: overflow.observedAt };
+        if (result.summary.route === "subscription") {
+          const models = this.readers.claude_code.state.models ?? [];
+          const requested = target.model || (args.includes("--model") ? args[args.indexOf("--model") + 1] : undefined);
+          const resolveModel = (name: string) => {
+            const entry = models.find(m => m.value === name.replace(/\[1m\]$/, ""));
+            return entry ? entry.resolvedModel + (name.endsWith("[1m]") ? "[1m]" : "") : name;
+          };
+          const reachable = [requested, ...(auth.delegateModels ?? []), ...CLAUDE_MODEL_KEYS.map(key => read.projected[key])].filter((name): name is string => !!name).map(resolveModel);
+          if (reachable.some(name => !/^(?:inherit|default|opus|sonnet|haiku|fable|claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9.-]*)(?:\[1m\])?$/i.test(name))) result.readinessError = "A configured Claude model has unverified spending terms. Check the delegate model and family aliases in Claude settings.";
+          const pro = auth.plan === "Pro plan";
+          const firstUse = [];
+          if (pro && (models.some(m => m.value === "fable") || reachable.some(name => name.includes("fable")))) firstUse.push("Fable on Pro");
+          for (const name of new Set(reachable)) if (/sonnet-4-6\[1m\]/i.test(name) || pro && /opus-4-6\[1m\]/i.test(name)) firstUse.push(name);
+          if (firstUse.length) result.summary.firstUseModels = firstUse;
+          const account = await readAccount({ claude: this.options.tools.claude, cwd: this.stateDirectory, env: read.projected, signal: this.abort.signal, usageTimeoutMs: 5_000 });
+          if (account.email !== auth.email || account.orgId !== auth.orgId || account.plan !== auth.plan) result.readinessError = "The Claude account changed while checking spending. Refresh spending.";
+          const overflow = account.extraUsage;
+          if (overflow && !result.readinessError) result.summary.overflow = { enabled: overflow.enabled, observedAt: overflow.observedAt, ...(overflow.limit ? { limit: overflow.limit } : {}) };
+        }
         return result;
       },
     });
@@ -779,7 +807,7 @@ export class Engine {
     // A Pause now's per-reading reasons (the hold's reason, its rows) stay out of the token, so a pause still pausing doesn't change it every second (Kiln Pause Now, "Interfaces").
     const pauseHeld = !!this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery";
     const tokenControls = pauseHeld ? controls.map(c => ["take-over", "message", "verify-and-advance", "waive-and-advance", "resume", "reply"].includes(c.name) ? { name: c.name, available: c.available } : c) : controls;
-    const fingerprint = { continuation: this.record.continuation, proposal: this.record.completedPlanCheck?.result?.proposal?.id, live: live && { target: live.target, takeover: live.takeover && { kind: live.takeover.kind, state: live.takeover.state }, review: live.reviewRequired, messages: live.messages?.map(m => ({ id: m.id, delivery: m.delivery, reviewedAt: m.reviewedAt })) }, epoch: this.controlEpoch, execution: this.record.executionId, revision: this.record.controlRevision ?? 0, target, run: key ? (this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold.run?.id : this.record.phases[key]?.stop?.run?.id) : undefined, controls: tokenControls, pause: this.record.pause, settings: this.record.settings, current: this.current && { key: this.current.phaseKey, session: this.current.session?.sessionId, attempt: this.current.session?.runs.length, running: this.current.processRunning }, authority: this.record.developmentAuthorization, billingHold: this.record.billing?.hold, billingApproval: this.record.billing?.approval, afterDelivery: this.record.afterDelivery && { pulls: this.record.afterDelivery.pullRequests.map(row => [row.repository, row.number, row.state, row.headSha ?? null]), merge: this.record.afterDelivery.merge && { id: this.record.afterDelivery.merge.operationId, closed: !!this.record.afterDelivery.merge.closedAt } },
+    const fingerprint = { continuation: this.record.continuation, proposal: this.record.completedPlanCheck?.result?.proposal?.id, live: live && { target: live.target, takeover: live.takeover && { kind: live.takeover.kind, state: live.takeover.state }, review: live.reviewRequired, messages: live.messages?.map(m => ({ id: m.id, delivery: m.delivery, reviewedAt: m.reviewedAt })) }, epoch: this.controlEpoch, execution: this.record.executionId, revision: this.record.controlRevision ?? 0, target, run: key ? (this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold.run?.id : this.record.phases[key]?.stop?.run?.id) : undefined, controls: tokenControls, pause: this.record.pause, settings: this.record.settings, current: this.current && { key: this.current.phaseKey, session: this.current.session?.sessionId, attempt: this.current.session?.runs.length, running: this.current.processRunning }, authority: this.record.developmentAuthorization, billingHold: this.record.billing?.hold, billingRevision: this.record.billing?.revision, afterDelivery: this.record.afterDelivery && { pulls: this.record.afterDelivery.pullRequests.map(row => [row.repository, row.number, row.state, row.headSha ?? null]), merge: this.record.afterDelivery.merge && { id: this.record.afterDelivery.merge.operationId, closed: !!this.record.afterDelivery.merge.closedAt } },
       unsent: this.commands?.unsent(target).map(r => r.id) ?? [] };
     return { token: `${this.record.executionId!}:${createHash("sha256").update(JSON.stringify(fingerprint)).digest("base64url")}`, target, controls };
   }
@@ -1167,12 +1195,21 @@ export class Engine {
     const fail = (code: string, reason: string) => { receipt.message!.delivery = "not_sent"; receipt.effects.message = "not_sent"; return { ok: false, code, reason }; };
     if (!validLiveTarget(raw) || !sameLiveTarget(raw, this.liveTarget())) return fail("stale_target", "This attempt ended or changed; the message was not sent.");
     if (messageProblem(text)) return fail("invalid_request", messageProblem(text)!);
-    const run = this.latestSession(raw.activityKey)?.runs.at(-1);
-    if (!run?.live?.literalInput || run.live.messageContract === "unrecognised" || !this.control?.sendMessage || !this.control.inputOpen?.() || !!this.record.liveControl || !this.current?.processRunning) return fail("input_unavailable", "This attempt no longer accepts live input. Your text was not sent.");
+    const session = this.latestSession(raw.activityKey);
+    const run = session?.runs.at(-1);
+    if (!session || !run?.live?.literalInput || run.live.messageContract === "unrecognised" || !this.control?.sendMessage || !this.control.inputOpen?.() || !!this.record.liveControl || !this.current?.processRunning) return fail("input_unavailable", "This attempt no longer accepts live input. Your text was not sent.");
     const control = this.control;
+    const target = this.billingTarget(session.agentId ?? "claude_code", session.model);
+    const env = this.sessionEnv();
+    if (session.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
+    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, ["--model", session.model], true, target);
+    const launchTerms = run.billing?.spending?.charges;
+    if (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId))) return fail("spending_required", "The running conversation’s spending terms changed. Review spending before resuming.");
+    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? "Review spending before sending another instruction.");
     let admitted = false;
     let writing: Promise<"written" | "uncertain"> | undefined;
     try { await withGate(run.live.gateDirectory, gate => {
+      if (!this.billing.stillPermitted(observed.summary, target)) return;
       if (gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !sameLiveTarget(raw, this.liveTarget()) || !control.inputOpen?.()) return;
       const inputs = gate.inputs ??= {};
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
@@ -1615,14 +1652,48 @@ export class Engine {
     return this.record.billing?.hold?.action === "resume" || this.waitingPhaseKey() !== undefined || key !== undefined && this.resumeOffered(key);
   }
   private billingBusy(): boolean { return !!(this.settingUp || this.checking || this.driving || this.current?.processRunning || this.deliveryBusy || this.stopping); }
-  refreshBilling(): Promise<unknown> {
-    // Only Claude Code has a billing reading; while no activity or fallback needs it, it isn't refreshed (AC-AGENTS-02).
-    if (!this.isNeeded("claude_code") || this.currentlyComplete) return Promise.resolve();
-    return this.billing.refresh(this.billingCwd, this.sessionEnv());
+  spendingTargets() {
+    const context = this.modelContext;
+    const settings = settingsNow(context);
+    const policy = "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
+    const targets: { agentId: AgentId; model: string; activity: string; required: boolean }[] = [];
+    for (const { key, row } of this.unfinishedActivityKeys()) {
+      const started = startedSession(context, key);
+      if (started) {
+        targets.push({ agentId: started.agentId ?? "claude_code", model: started.model, activity: row, required: true });
+        continue;
+      }
+      const choice = notStartedChoice(context, key, settings);
+      const alternatives = "defaults" in settings && policy !== "never" ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key) }, choice.everything?.first ?? choice) : [];
+      const positions = policy === "everything" && alternatives.length ? alternatives : [choice, ...alternatives];
+      for (const [i, position] of positions.entries()) targets.push({ agentId: position.agentId, model: position.launchSpec ?? position.model ?? position.modelName, activity: row, required: i === 0 && policy !== "everything" || positions.length === 1 });
+    }
+    return targets;
+  }
+  billingTarget(agentId: AgentId, model: string) {
+    // Older extended-context Claude configurations have a separate first-use charge.
+    return { agentId, model: agentId === "cursor" || agentId === "claude_code" && model.includes("[1m]") ? model : "" };
+  }
+  async refreshBilling(fresh = false): Promise<void> {
+    const targets = new Map(this.spendingTargets().map(t => { const target = this.billingTarget(t.agentId, t.model); return [JSON.stringify(target), target]; }));
+    await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], fresh, target)));
+  }
+  private async recheckHeldSpending(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>): Promise<boolean> {
+    const session = hold.sessionId ? this.sessionRecord(hold.phaseKey, hold.sessionId) : undefined;
+    const target = this.billingTarget(hold.observed.agentId, session?.model ?? "");
+    const env = this.sessionEnv();
+    if (session?.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
+    const read = await this.billing.refresh(session ? this.workingDirectoryOf(session) : this.billingCwd, env, [], true, target);
+    hold.observed = structuredClone(read.summary);
+    hold.reason = read.readinessError ?? read.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing.";
+    return !!read.summary.spending?.permitted;
   }
   async billingCommand(action: "approval" | "clear", body: Record<string, unknown>) {
-    if (!this.isNeeded("claude_code")) throw new BillingError("invalid_request", "No activity of this run uses Claude Code, so it has no billing approval to give.", 400);
-    try { return await this.billing.command(action, body, this.billingCwd, this.sessionEnv()); }
+    const env = this.sessionEnv();
+    const hold = this.record.billing?.hold;
+    const owner = hold?.sessionId && this.sessionRecord(hold.phaseKey, hold.sessionId);
+    if (owner && owner.conversation?.codexHome) env.CODEX_HOME = owner.conversation.codexHome;
+    try { return await this.billing.command(action, body, owner ? this.workingDirectoryOf(owner) : this.billingCwd, env); }
     finally { this.changed(); }
   }
 
@@ -1643,6 +1714,7 @@ export class Engine {
     return {
       record: this.record, plan: this.shownPlan, defaultsPath: this.defaultsPath, settingsPath: this.settingsPath, claudeCodeInstalled: this.claudeCodeInstalled,
       lists,
+      ...(this.snapshotSettings && { snapshotSettings: this.snapshotSettings }),
       session: (key, id) => this.sessionRecord(key, id),
       firstResponse: (key, id) => this.sessionFirstResponse(key, id),
     };
@@ -1665,7 +1737,14 @@ export class Engine {
   fallbackOf(key: string): ReturnType<typeof activityFallback> { return activityFallback(this.modelContext, key, this.notStartedChoice(key)); }
 
   /** The settings in force for this PRD as the files say now: its own when it has them, otherwise Model defaults (Kiln Model Modes, "Settings in Force"). */
-  get settingsInForce(): SettingsInForce { return settingsInForce({ defaultsPath: this.defaultsPath, settingsPath: this.settingsPath }); }
+  get settingsInForce(): SettingsInForce { return this.snapshotSettings ?? settingsInForce(this.settingsPaths); }
+  private snapshotSettings?: SettingsInForce;
+  /** Resolve every row and spending route in one synchronous snapshot from the same settings read. */
+  withSnapshotSettings<T>(read: () => T): T {
+    if (this.snapshotSettings) return read();
+    this.snapshotSettings = this.settingsInForce;
+    try { return read(); } finally { delete this.snapshotSettings; }
+  }
 
   /** Where the two settings files are, for a reader that resolves against them. */
   get settingsPaths(): { defaultsPath: string; settingsPath: string } { return { defaultsPath: this.defaultsPath, settingsPath: this.settingsPath }; }
@@ -1925,12 +2004,9 @@ export class Engine {
     const listError = this.readers[fallback.agentId].state.modelListError;
     if (listError) return listError;
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
-    if (fallback.agentId === "claude_code") {
-      const view = this.billing?.view;
-      if (!view?.next || view.pending) return "Claude Code's billing setup hasn't been read yet.";
-      const billing = this.billingNotApproved();
-      if (billing) return billing;
-    }
+    const spending = this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model));
+    if (!spending?.next || spending.pending) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
+    if (!spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
     // No attempt could be saved for a Codex fallback whose reading names no stable account (Kiln Phase Model Tiers, "A Wait Before the Start").
     if (endsWait && fallback.agentId === "codex" && !account?.accountId?.trim()) return "Codex's reading names no stable account, so no automatic attempt could be saved for it.";
     if (isPreflightKey(key) && !this.readers[fallback.agentId].state.optionalSkills?.buildPreflight && this.readers[fallback.agentId].state.optionalSkills) return `Enable exactly one ${PREFLIGHT_SKILL} skill for ${AGENT_NAMES[fallback.agentId]}.`;
@@ -2006,21 +2082,13 @@ export class Engine {
    *
    *   engine.neededBy()  // { claude_code: { activities: ["Phase 1", "the pull request session"], fallbackOnly: false }, codex: { activities: [], fallbackOnly: true } }
    */
-  neededBy(): Partial<Record<AgentId, AgentNeed>> {
+  neededBy(targets = this.spendingTargets()): Partial<Record<AgentId, AgentNeed>> {
     const needs: Partial<Record<AgentId, AgentNeed>> = {};
     const add = (agentId: AgentId, row?: string) => {
       const need = needs[agentId] ??= { activities: [], fallbackOnly: true };
       if (row !== undefined) { need.fallbackOnly = false; if (!need.activities.includes(row)) need.activities.push(row); }
     };
-    const keys = this.unfinishedActivityKeys();
-    for (const { key, row } of keys) add(this.agentOf(key), row);
-    if (this.fallbackThreshold !== undefined) {
-      for (const { key } of keys) {
-        if (this.startedSessionOf(key)) continue;
-        const fallback = this.fallbackOf(key);
-        if (fallback) add(fallback.agentId);
-      }
-    }
+    for (const route of targets) add(route.agentId, route.required ? route.activity : undefined);
     return needs;
   }
   /** Each installed agent with its readiness, for the Model defaults page beside its model list ("Agents"). */
@@ -2057,7 +2125,12 @@ export class Engine {
     this.codexInstalled = !!this.options.tools.codex && executableAvailable(this.options.tools.codex, this.options.env);
     this.cursorInstalled = !!this.options.tools.cursor && executableAvailable(this.options.tools.cursor, this.options.env);
     this.startReaders();
+    await this.refreshBilling();
     await Promise.all(this.installedAgents().map(id => this.isNeeded(id) ? this.readers[id].refresh() : this.readers[id].refreshModels()));
+    // Model discovery can make another route reachable. Keep the full usage observation for
+    // accounts already reviewed, including when a billing-only read would mark it stale.
+    const newlyReachable = this.spendingTargets().map(t => this.billingTarget(t.agentId, t.model)).filter(t => !this.billing.forTarget(t).next);
+    await Promise.all(newlyReachable.map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target)));
   }
 
   /** Puts each installed agent's reader on the existing schedule, once, including an agent installed after Kiln started. */
@@ -2155,18 +2228,21 @@ export class Engine {
     for (const [agentId, need] of Object.entries(this.neededBy()) as [AgentId, AgentNeed][]) {
       if (!need.fallbackOnly) continue;
       const modelList = this.installed(agentId) ? this.readers[agentId].state.modelListError : undefined;
-      const problem = this.agentProblem(agentId) ?? modelList ?? (agentId === "claude_code" ? this.billingNotApproved() : undefined);
-      if (problem === undefined || problem.startsWith("Reading ")) continue;
-      return { agent: AGENT_NAMES[agentId], agentId, problem, remedy: agentId === "claude_code" && problem === this.billingNotApproved() ? "Review and approve the Claude Code billing setup below." : this.installed(agentId) ? `Fix it in a terminal, then press Refresh agent information.` : `Install ${AGENT_NAMES[agentId]}, then press Refresh agent information.` };
+      const agent = AGENT_NAMES[agentId];
+      const problem = this.agentProblem(agentId) ?? modelList;
+      if (problem) {
+        if (problem.startsWith("Reading ")) continue;
+        const remedy = this.installed(agentId) ? "Fix it in a terminal, then press Refresh agent information." : `Install ${agent}, then press Refresh agent information.`;
+        return { agent, agentId, problem, remedy };
+      }
+      for (const route of this.spendingTargets().filter(t => t.agentId === agentId)) {
+        const view = this.billing.forTarget(this.billingTarget(agentId, route.model));
+        if (!view.next || view.canLaunch || view.pending) continue;
+        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: "Refresh spending after correcting the account or route." };
+        return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Review and approve the ${agent} spending terms below.` };
+      }
     }
     return undefined;
-  }
-
-  /** The billing reason a launch on Claude Code would stop for, when one is due (Kiln Billing Safeguards). */
-  private billingNotApproved(): string | undefined {
-    const view = this.billing?.view;
-    if (!view?.next || view.canLaunch || view.pending) return undefined;
-    return view.next.readinessError ?? "Claude Code's billing setup isn't approved.";
   }
 
   /** Reads each needed agent again when the set of needed agents grows, and Claude Code's billing when it becomes needed. */
@@ -2178,7 +2254,7 @@ export class Engine {
       for (const id of this.installedAgents()) {
         if (needed.has(id) && !this.readAgents.has(id)) {
           void this.readers[id].refresh();
-          if (id === "claude_code") void this.refreshBilling().catch(() => this.changed());
+          if (this.billing) void this.refreshBilling().catch(() => this.changed());
         }
       }
       this.readAgents = needed;
@@ -2320,6 +2396,7 @@ export class Engine {
    */
   modelChoicesChanged(): void {
     this.syncNeededAgents();
+    void this.refreshBilling().catch(() => this.changed());
     this.changed();
   }
 
@@ -2627,15 +2704,17 @@ export class Engine {
         if (this.startBlockedBy) return refuse(this.startBlockedBy);
         if (this.repositoryProblems.length > 0) return refuse(this.repositoryProblems.join(" "));
       }
-      // Billing is read fresh for Claude Code whenever it is needed (AC-AGENTS-02). A missing approval
-      // stops Start only when an activity runs on Claude Code; one only a fallback needs leaves Start available.
-      const claudeNeed = this.neededBy().claude_code;
-      if (claudeNeed) {
-        try { await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true); }
-        catch { if (!claudeNeed.fallbackOnly) return refuse(`Kiln couldn’t save Claude Code’s billing state to ${displayPath(this.stateDirectory)}, so nothing was started and no AI work was authorized. Check that the folder can be written and the disk isn’t full, then press Start.`); }
-        // A readiness blocker read at launch (an outdated Claude Code, AC-AGENT-05) is the reason, not billing.
-        // The reason names the agent, what to do and the activities that need it (AC-AGENTS-02 with AC-AGENTS-01's table).
-        if (!claudeNeed.fallbackOnly && !this.billing.view.canLaunch) return refuse(this.neededAgentReason("claude_code", this.billing.view.next?.readinessError ?? this.agentProblem("claude_code", true) ?? "its billing setup isn't approved. Review and approve it, or change its source and recheck.", claudeNeed));
+      await this.refreshBilling(true);
+      const freshModelProblem = this.modelsProblem;
+      if (freshModelProblem) return refuse(freshModelProblem);
+      const reachable = this.spendingTargets();
+      for (const activity of new Set(reachable.map(t => t.activity))) {
+        const choices = reachable.filter(t => t.activity === activity);
+        const required = choices.filter(t => t.required);
+        const allowed = (t: typeof choices[number]) => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
+        if (required.length ? !required.every(allowed) : !choices.some(allowed)) {
+          return refuse(`Review spending for ${activity}. ${choices.map(t => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).next?.readinessError ?? `Choose the spending terms for ${AGENT_NAMES[t.agentId]}.`).join(" ")}`);
+        }
       }
       const fields = await this.runFieldChecks();
       const preview = this.startPreview;
@@ -3428,10 +3507,10 @@ export class Engine {
   /** A billing restriction that would stop a launch, as the launch path's own check reads it (run restart AC-CARRY-03). */
   private launchRestriction(key: string | undefined = this.stoppedPhaseKey() ?? this.heldHistoryKey()): string | undefined {
     // The check uses the agent of the activity about to launch (AC-AGENTS-02).
-    if ((key === undefined ? this.preflightPrAgent : this.agentOf(key)) === "codex") return undefined;
-    const view = this.billing.view;
-    if (!view.next || view.canLaunch) return undefined;
-    return view.next.readinessError ?? "Billing restrictions would stop a launch. Review and approve this billing setup, or change its source and recheck.";
+    const agentId = key === undefined ? this.preflightPrAgent : this.agentOf(key);
+    const view = this.billing.forTarget(this.billingTarget(agentId, key ? this.notStartedChoice(key).model ?? "" : ""));
+    if (view.canLaunch) return undefined;
+    return view.next?.readinessError ?? "Billing restrictions would stop a launch. Review and approve this billing setup, or change its source and recheck.";
   }
 
   /** The limits both session-starting buttons share (AC-CARRY-03): a session running, or Kiln checking or dispatching. */
@@ -3474,7 +3553,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || this.conversationBegan(key)) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.launchBusy() || this.launchRestriction() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : undefined);
+    const reason = this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -4791,8 +4870,7 @@ export class Engine {
     if (result.unreadable) { hold.checks = markReasonRows(result.checks); hold.run = this.newRun("recheck"); this.save(); throw new CompletionCheckUnavailable(result.unreadable); }
     const ran = !!(hold.sessionId ? this.sessionRecord(key, hold.sessionId) : this.latestSession(key))?.runs.length;
     if (!ran) {
-      await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true);
-      if (this.billing.view.canLaunch) { delete this.record.billing!.hold; this.save(); return "cleared"; }
+      if (await this.recheckHeldSpending(hold)) { delete this.record.billing!.hold; this.save(); return "cleared"; }
     }
     // The run's rows only once it ran; Billing approval beside them for a launch hold (waivers "Check Runs").
     hold.checks = markReasonRows(ran ? result.checks : [...result.checks, { name: "Billing approval", passed: false, facts: [hold.reason] }]);
@@ -6448,8 +6526,7 @@ export class Engine {
   private async recheckPreflight(key: string): Promise<"cleared" | "still_stopped" | undefined> {
     const hold = this.record.billing?.hold;
     if (hold?.phaseKey === key) {
-      await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true);
-      if (this.billing.view.canLaunch) { delete this.record.billing!.hold; this.save(); return "cleared"; }
+      if (await this.recheckHeldSpending(hold)) { delete this.record.billing!.hold; this.save(); return "cleared"; }
       hold.checks = markReasonRows([{ name: "Billing approval", passed: false, facts: [hold.reason] }]); delete hold.rowsAreCompletionChecks; hold.run = this.newRun("recheck"); this.save();
       return "still_stopped";
     }
@@ -7479,14 +7556,12 @@ export class Engine {
     let launchEnv = this.sessionEnv();
     if (session.agentId !== "codex") {
       try {
-        const inspection = await this.billing.refresh(cwd, launchEnv, args, true);
+        const inspection = await this.billing.refresh(cwd, launchEnv, args, true, this.billingTarget(session.agentId ?? "claude_code", session.model));
         launchEnv = inspection.launchEnv;
         if (this.stopping) return;
-        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : this.readers.claude_code.state.blockers.length ? this.readers.claude_code.state.blockers.join(" ") : undefined) ?? (inspection.summary.route === "metered" && !inspection.summary.approved ? "Review and approve this billing setup, or change its source and recheck." : undefined);
+        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : this.readers.claude_code.state.blockers.length ? this.readers.claude_code.state.blockers.join(" ") : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing." : undefined);
         if (reason) { this.holdBilling(phaseKey, session, cause, inspection.summary, reason); return; }
         this.billingLaunch = structuredClone(inspection.summary);
-        // Each agent's billing shows its own latest launch (Kiln Phase Model Tiers, "Billing state").
-        this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, [this.billingLaunch.agentId]: this.billingLaunch };
         delete this.record.billing!.hold;
         this.save();
       } catch (error) {
@@ -7502,6 +7577,10 @@ export class Engine {
     // Awaited only when there is something to add, so an ordinary launch reaches dispatch without yielding.
     const additions = this.hasPromptAdditions() ? await this.promptAdditions(session.sessionId) : (this.pendingTell = undefined, "");
     if (additions) prompt = `${prompt}\n\n${additions}`;
+    if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.billingTarget(session.agentId ?? "claude_code", session.model))) {
+      this.holdBilling(phaseKey, session, cause, this.billingLaunch, "Spending permission was withdrawn. Review spending before resuming.");
+      return;
+    }
     if (this.commands.blocked || this.stopping || session.agentId !== "codex" && started?.() === false) return;
     if (started && session.agentId !== "codex") this.launchClearedStop = phaseKey;
     if (!this.controlDispatch) this.controlDispatch = this.commands.beginAutomatic(`${this.record.executionId}:${phaseKey}:${session.sessionId}:${session.runs.length}`);
@@ -7600,7 +7679,15 @@ export class Engine {
       args,
       cwd,
       env: launchEnv,
-      ...(this.billingLaunch ? { billing: this.billingLaunch } : {}),
+      ...(this.billingLaunch ? { billing: this.billingLaunch, onSubmitted: () => {
+        this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, claude_code: structuredClone(this.billingLaunch!) };
+        this.save();
+      }, checkSpending: () => {
+        if (this.billing.stillPermitted(this.billingLaunch!, this.billingTarget(session.agentId ?? "claude_code", session.model))) return;
+        const reason = "Spending permission was withdrawn. Review spending before resuming.";
+        this.holdBilling(phaseKey, session, cause, this.billingLaunch!, reason);
+        throw new BillingError("spending_withdrawn", reason);
+      } } : {}),
       prompt,
       cause,
       ...(note === undefined ? {} : { note }),
@@ -7653,7 +7740,9 @@ export class Engine {
       onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.changed(); },
     });
     } catch (error) {
-      if (error instanceof TakeoverAlreadyComplete) { this.controlDispatch = undefined; }
+      if (error instanceof BillingError && error.code === "spending_withdrawn" && dispatchedControl) {
+        dispatchedControl.effects.session = "not_started"; dispatchedControl.reason = error.message;
+      } else if (error instanceof TakeoverAlreadyComplete) { this.controlDispatch = undefined; }
       else if (this.record.preparation?.phaseId === phaseKey && session.runs.length === this.record.preparation.implementationRun) {
         this.record.preparation.stage = "verification"; this.record.preparation.reason = (error as Error).message; this.recordStop(phaseKey, "done_check", [{ name: "Prepared checkpoint", passed: false, facts: [(error as Error).message] }]);
         if (dispatchedControl) { dispatchedControl.effects.session = "not_started"; dispatchedControl.reason = (error as Error).message; }
@@ -7701,6 +7790,10 @@ export class Engine {
   }
 
   private holdBilling(phaseKey: string, session: SessionRecord, cause: SessionRun["cause"], observed: BillingSummary, reason: string): void {
+    const receipt = this.controlDispatch;
+    if (receipt?.source === "automatic" && receipt.session_id === session.sessionId && !session.runs.some(run => run.control?.operationId === receipt.id)) {
+      receipt.outcome = "spending_not_started";
+    }
     const facts = this.record.phases[phaseKey];
     // The retained stop's or wait's rows, plus Billing approval inside the run only for an activity that has not run (waivers "Check Runs").
     const rows = structuredClone(facts?.stop?.checks ?? facts?.wait?.checks ?? []);
@@ -7763,7 +7856,21 @@ export class Engine {
           if (this.stopping || started?.() === false) throw new CodexLaunchCancelled("Codex launch authorization was withdrawn.");
           if (started) this.save();
         },
-        onBilling: summary => {
+        admitBilling: (summary, env) => {
+          const checked = this.billing.admitObserved({ summary, identity: codexCredential(summary, env), launchEnv: env }, cwd);
+          if (!checked.spending?.permitted) {
+            this.holdBilling(current.phaseKey, session, cause, checked, checked.spending?.unavailable ?? "Review the spending terms for this ChatGPT account.");
+            throw new CodexLaunchCancelled("Codex spending permission is required.");
+          }
+          return checked;
+        },
+        checkBilling: summary => {
+          if (!this.billing.stillPermitted(summary, { agentId: "codex", model: "" })) {
+            this.holdBilling(current.phaseKey, session, cause, summary, "Spending permission was withdrawn. Review spending before resuming.");
+            throw new CodexLaunchCancelled("Codex spending permission was withdrawn.");
+          }
+        },
+        onSubmitted: summary => {
           this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, [summary.agentId]: structuredClone(summary) };
           this.save();
         },
@@ -8041,8 +8148,7 @@ export class Engine {
         if (outcome !== "stopping") { hold.checks = markReasonRows(outcome.checks); hold.rowsAreCompletionChecks = true; hold.run = this.newRun("recheck"); this.save(); }
         return "still_stopped";
       }
-      await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true);
-      if (this.billing.view.canLaunch) { delete this.record.billing!.hold; this.save(); return "cleared"; }
+      if (await this.recheckHeldSpending(hold)) { delete this.record.billing!.hold; this.save(); return "cleared"; }
       // An activity that has not run: the launch check, then its own completion check, in one run.
       const rows = await this.completionRows(phaseKey);
       const checks = [...rows, { name: "Billing approval", passed: false, facts: [hold.reason] }];
@@ -9266,7 +9372,7 @@ export class Engine {
   /** The phase stopped at Needs you after a usage limit, if any. */
   private limitStopKey(): string | undefined {
     const key = this.stoppedPhaseKey();
-    return key !== undefined && this.record.phases[key]!.stop!.limit !== undefined ? key : undefined;
+    return key !== undefined && this.record.phases[key]?.stop?.limit !== undefined ? key : undefined;
   }
 
   /** The clock the engine judges by, for the snapshot's reset and countdown. */

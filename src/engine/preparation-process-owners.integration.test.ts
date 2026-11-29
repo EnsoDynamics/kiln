@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Preparation execution: a preparation conversation's live processes (Claude and Codex) and the
 // controller's own death hold the phase until ownership is settled. The shared fixture is
 // src/test-support/preparation-execution-fixture.ts.
@@ -85,6 +86,7 @@ nativeIt("holds Codex preparation before native checks while background inventor
     await h.engine.refreshAgents(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
     const check = await h.engine.checkCompletedPlan(); expect(check.status, JSON.stringify(check)).toBe("available");
     expect(await h.engine.continuationCommand("accept", { proposalId: check.result!.proposal!.id, executionId: h.engine.record.executionId, commandId: "codex-cleanup-preparation", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
+    await reviewContinuationSpending(h.engine, false);
     await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.codex?.dispatch);
     git(h.sandbox, h.engine.worktreePath, "merge", "--no-edit", f.sha);
     for (const binding of h.engine.record.preparation!.bindings) expect(await h.engine.submitPreparation({ executionId: h.engine.record.executionId, phaseId: "9", bindingId: binding.id, references: [{ kind: "git_revision", repository: binding.repository, commit: binding.sourceRevision }] })).toMatchObject({ ok: true });
@@ -113,7 +115,10 @@ it.skipIf(process.platform !== "darwin").each(["verification-intent", "verificat
   const child = spawn(process.execPath, [fileURLToPath(new URL("../../test/stand-ins/preparation-controller.mjs", import.meta.url)), optionsPath], { env: h.env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(child, "exit"); let diagnostic = ""; child.stderr!.on("data", data => { diagnostic += String(data); });
   try {
-    await waitFor(() => { if (child.exitCode !== null || child.signalCode !== null) throw new Error(diagnostic); return existsSync(marker); }, 40_000);
+    await waitFor(() => { if (child.exitCode !== null || child.signalCode !== null) throw new Error(diagnostic); return existsSync(marker); }, 40_000).catch(error => {
+      const state = readPrdRecord(h.stateDirectory);
+      throw new Error(`${error.message} at ${boundary}: ${state?.preparation?.reason ?? state?.billing?.hold?.reason ?? state?.preparation?.stage ?? "no preparation"}`);
+    });
     const saved = readPrdRecord(h.stateDirectory)!; const identity = saved.executionId; const conversation = saved.phases["9"]!.sessionIds[0];
     child.kill("SIGKILL"); await exited;
     h.engine = f.make(); await h.engine.prepare(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.busy && !h.engine.billing.pending);

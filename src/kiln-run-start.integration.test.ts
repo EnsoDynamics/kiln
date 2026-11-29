@@ -1,3 +1,4 @@
+import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // `kiln run` on a feature not started, as a person uses it: the terminal lines, the browser view
 // it serves and opens, Start pressed through the view's API, the phases worked through in the
 // terminal, and Kiln staying in the foreground until Ctrl+C. Real git throughout, with origin
@@ -138,6 +139,7 @@ async function api(address: string, token: string, method: string, path: string,
       return current.agents.every(agent => !agent.pending);
     });
   }
+  if (method === "POST" && path === "/api/start") await acceptFixtureWarning(address, token);
   const origin = new URL(address).origin;
   const response = await fetch(`${origin}${path}`, {
     method,
@@ -271,9 +273,9 @@ describe("kiln run on a feature not started", () => {
       return !!(latest.body as unknown as Snapshot).agents.find(entry => entry.inUse)?.billing?.next && !(latest.body as unknown as Snapshot).agents.find(entry => entry.inUse)?.billing?.pending;
     });
     const helpers = readJsonLines<{ kind: string; cwd: string }>(`${f.scenarioPath}.helpers.jsonl`);
-    expect(helpers.map((call) => call.kind).sort()).toEqual(["account", "account", "account", "models", "models", "skills", "skills", "usage"]);
+    expect(helpers.map((call) => call.kind).sort()).toEqual(["account", "account", "account", "account", "account", "models", "models", "skills", "skills", "usage", "usage"]);
     expect(helpers.filter(call => call.kind === "account" && call.cwd === f.repository)).toHaveLength(1);
-    expect(helpers.filter(call => call.kind === "account" && call.cwd === stateDirectoryOf(f))).toHaveLength(2);
+    expect(helpers.filter(call => call.kind === "account" && call.cwd === stateDirectoryOf(f))).toHaveLength(4);
     for (const call of helpers.filter(call => call.kind !== "account")) expect(call.cwd).toBe(call.kind === "skills" ? f.repository : stateDirectoryOf(f));
 
     // Nothing has started (AC-START-03): no session, no branch, no worktree.

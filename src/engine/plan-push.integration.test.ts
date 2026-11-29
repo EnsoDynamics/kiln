@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Kiln After Delivery, Phase 3 (Continue pushes the plan first) with real Git, a local bare origin
 // behind the run's GitHub address, scripted provider sessions and the control journal. No paid
 // model calls. The push session "pushes" with real Git from the person's main checkout; Kiln
@@ -92,7 +93,9 @@ const buildCalls = () => h!.claudeCalls().filter(call => call.prompt.includes("p
 const status = () => statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), h!.engine) as unknown as { after_delivery: Parameters<typeof afterDeliveryText>[0] & Record<string, unknown>; controls: { name: string; available: boolean; reason: string | null }[] };
 /** Waits until the build Continue started has activated its fresh execution and run phase 9's session. */
 async function buildStarted(completedExecutionId: string) {
-  await waitFor(() => h!.engine.record.executionId !== completedExecutionId && buildCalls().length > 0, 30_000);
+  await waitFor(() => h!.engine.record.executionId !== completedExecutionId && !!h!.engine.record.billing?.hold, 30_000);
+  await reviewContinuationSpending(h!.engine);
+  expect(buildCalls().length).toBeGreaterThan(0);
   await h!.engine.settled();
 }
 
@@ -402,8 +405,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(accepted).toMatchObject({ ok: true });
     const acceptance = h!.engine.record.continuation!.acceptances.find(row => row.state !== "superseded")!;
     expect(readAcceptance(h!.stateDirectory, acceptance.id).planPushKey).toBe(key);
-    await waitFor(() => h!.claudeCalls().length === 2, 30_000);
-    await h!.engine.settled();
+    await buildStarted(finishedExecution);
+    expect(h!.claudeCalls()).toHaveLength(2);
     expect(buildSnapshot(h!.engine).phases.find(row => row.id === key)).toMatchObject({ state: "done", executionId: finishedExecution });
   });
 
@@ -473,7 +476,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const finishedExecution = h!.engine.record.executionId!;
     const before = remoteHead();
     // The launch environment changed after the run finished: the run's billing limits hold the push session's launch.
-    h!.env.ANTHROPIC_API_KEY = "push-billing-canary";
+    h!.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h!.env.ANTHROPIC_API_KEY = "push-billing-canary";
     await h!.engine.refreshBilling();
     const key = ((await pressContinue(proposal.id)) as { planPush: string }).planPush;
     await h!.engine.settled();
@@ -485,7 +488,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(page.afterDelivery!.planPush!.state).toBe("stopped");
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
 
-    await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, approved: true });
+    await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");
     await waitFor(() => pushCalls().length === 1 && remoteHead() !== before, 30_000);
     expect(h!.engine.sessionRecord(key, h!.engine.historicalExecution(finishedExecution)!.record.phases[key]!.sessionIds[0]!)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
