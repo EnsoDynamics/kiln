@@ -102,3 +102,13 @@ it("recovers a previously unseen parent Task and waits for its native child to f
   writeFileSync(join(children, "child.jsonl"), JSON.stringify({ type: "turn_ended", status: "success" }));
   expect(cursorSettlement(session, facts, home, home)).toBeUndefined();
 });
+
+it("qualifies Composer 2.5 at standard speed only, checked by the model its hook names", () => {
+  const parent = cursorParent("composer-2.5[fast=false]")!;
+  expect(parent).toMatchObject({ spec: "composer-2.5[fast=false]", hookModel: "composer-2.5", selected: { model: "composer-2.5", parameters: { fast: false } } });
+  for (const choice of ["composer-2.5[fast=true]", "composer-2.5", "composer-2.5-fast", "composer-2[fast=false]"]) expect(cursorParent(choice)).toBeUndefined();
+  const event: CursorHook = { hook_event_name: "sessionStart", conversation_id: "chat", generation_id: "" };
+  expect(checkReportedCursorModel(parent, { ...event, model: "composer-2.5" })).toBe(false);
+  // On resume the hook names the fast preset by its own ID: a substitution Kiln reports.
+  expect(() => checkReportedCursorModel(parent, { ...event, model: "composer-2.5-fast" })).toThrow(/different parent model/);
+});

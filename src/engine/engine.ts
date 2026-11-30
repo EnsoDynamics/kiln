@@ -2184,7 +2184,7 @@ export class Engine {
     if (fallback.problem) return fallback.problem;
     const listError = this.readers[fallback.agentId].state.modelListError;
     if (listError) return listError;
-    if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor Opus 4.8 Thinking High preset (300K or 1M).";
+    if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
     const spending = this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model));
     if (!spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
@@ -2634,7 +2634,7 @@ export class Engine {
     if (decided?.launch.fallback?.used) return decided.problem;
     const choice = this.notStartedChoice(target);
     if (choice.problem) return choiceStopFact(choice, target);
-    if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return "Select a qualified Cursor Opus 4.8 Thinking High preset (300K or 1M).";
+    if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
     return undefined;
   }
   private modelsChanged(): void {

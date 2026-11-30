@@ -1,4 +1,4 @@
-// Native parent model contracts observed on macOS. The two window sizes share
+// Native parent model contracts observed on macOS. The two Opus window sizes share
 // the same hook model ID, so neither the badge nor that flat ID suffices.
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -6,7 +6,14 @@ import { cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choic
 
 export function cursorParent(spec: string | undefined) {
   const selected = spec && parseCursorSpec(spec);
-  if (!selected || selected.model !== "claude-opus-4-8") return;
+  if (!selected) return;
+  // Composer 2.5, standard speed, qualified 2026-11-30 UTC (MODEL-001). Its hook names the
+  // preset: composer-2.5 here, composer-2.5-fast for the fast preset, which is not qualified.
+  if (selected.model === "composer-2.5") {
+    if (cursorKey(selected) !== cursorKey({ ...selected, parameters: { fast: false } })) return;
+    return { selected, hookModel: "composer-2.5", spec: "composer-2.5[fast=false]" };
+  }
+  if (selected.model !== "claude-opus-4-8") return;
   const { context } = selected.parameters;
   if (context !== "300k" && context !== "1m") return;
   // The catalog offered an explicit fast=false until 2026-11-30 UTC and has since dropped
