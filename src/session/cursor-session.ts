@@ -347,7 +347,9 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (refusal) {
         refused.add(id);
         o.output("tool", tool + " held");
-        return { permission: "deny", user_message: "Kiln held this operation.", agent_message: refusal };
+        // Cursor shows the model a refused tool's user_message ("Rejected: …") and drops
+        // agent_message, so the notice that tells it to end its turn goes in user_message.
+        return { permission: "deny", user_message: refusal, agent_message: refusal };
       }
       facts.outstanding[id] = tool;
       if (tool === "Shell" && typeof event.tool_input?.command === "string") {

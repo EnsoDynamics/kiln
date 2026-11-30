@@ -106,8 +106,9 @@ async function live(prompt, first) {
       }
       const event = { generation_id: id, tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: tool.command, cwd: "" } };
       const admitted = hook("preToolUse", event);
+      // The native CLI shows the model only a refusal's user_message, as "Rejected: <user_message>".
       if (admitted.blocked || admitted.permission === "deny") {
-        record({ generation: id, command: tool.command, outcome: admitted.blocked ? "blocked" : "denied", notice: admitted.agent_message });
+        record({ generation: id, command: tool.command, outcome: admitted.blocked ? "blocked" : "denied", notice: admitted.user_message });
         if (!admitted.blocked) hook("postToolUseFailure", { ...event, failure_type: "error", error_message: "Rejected" });
         say("That step was held, so I am stopping here."); held = true; break;
       }
