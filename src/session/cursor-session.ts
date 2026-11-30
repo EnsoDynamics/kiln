@@ -4,8 +4,8 @@ import { homedir } from "node:os";
 import { cursorHistory, cursorHistoryDigest, cursorInstruction, recordedCursorTurn, cursorQuotaRefusal, cursorTranscriptPath, cursorTurn } from "./cursor-transcript.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
@@ -267,6 +267,31 @@ export async function runCursorSession(o: Options): Promise<void> {
   // Short, private directory for the Unix socket (macOS has a 104-byte limit).
   const sock = join(temporary, "hook.sock");
   const roots = [o.cwd, ...o.additionalRoots];
+  /** Admitted file deletions, by call, with the file each names. */
+  const deletions = new Map<string, string>();
+  const answered = new Set<string>();
+  /**
+   * Cursor asks a person before its delete tool removes a file. Claude Code and Codex delete
+   * inside their workspace without asking, so Kiln answers yes when every admitted deletion
+   * waiting names a file inside an assigned worktree. Any other deletion is left for a person.
+   */
+  const confirmDelete = async (screen: string): Promise<boolean> => {
+    const waiting = [...deletions].filter(([id]) => !answered.has(id));
+    const named = /Delete file: (.+)$/m.exec(screen)?.[1]?.trim();
+    const inside = (file: string) => {
+      // The deleted file's folder, resolved through links from its nearest existing ancestor.
+      let folder = dirname(file); const rest: string[] = [];
+      while (!existsSync(folder) && dirname(folder) !== folder) { rest.unshift(basename(folder)); folder = dirname(folder); }
+      const parent = join(realpathSync(folder), ...rest);
+      return roots.some(root => { const base = realpathSync(root); return parent === base || parent.startsWith(base + sep); });
+    };
+    const match = waiting.find(([, file]) => named !== undefined && !named.includes("...") && resolve(o.cwd, named) === file);
+    if (!match || !isAbsolute(match[1]) || !inside(match[1])) return false;
+    answered.add(match[0]);
+    await terminal(["send-keys", "y"]);
+    o.output("tool", "Delete confirmed inside the assigned worktree");
+    return true;
+  };
   let ready = resume, armed = false, interrupted = false, ending = false, sent = resume;
   // Live instructions (technical design, "Delivering a literal instruction"). One is in the
   // provider at a time: the next is accepted once the last shows as received.
@@ -404,6 +429,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         }
       }
       if (tool === "Task" && !delegate) { facts.delegates++; openTasks.set(id, event.generation_id); }
+      if (tool === "Delete" && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
       // Each delegate that ran a tool must be saved with this chat by settlement.
       if (delegate && !(facts.delegateChats ??= []).includes(event.conversation_id)) facts.delegateChats.push(event.conversation_id);
       o.output("tool", tool);
@@ -413,7 +439,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!event.tool_use_id || facts.outstanding[event.tool_use_id] !== event.tool_name) throw new Error("Cursor returned an unaccounted tool result.");
       const id = event.tool_use_id;
       delete facts.outstanding[id];
-      openTasks.delete(id);
+      openTasks.delete(id); deletions.delete(id);
       if (run.live) await withGate(run.live.gateDirectory, state => {
         state.observedAt = now();
         const operation = state.operations[id];
@@ -605,7 +631,8 @@ export async function runCursorSession(o: Options): Promise<void> {
       ...(o.live ? { inputOpen: () => sent && !!run.live && !!run.control!.submitted && !inputClosed && !writing && !taking(), sendMessage } : {}),
     });
     await tracker.start();
-    const until = Date.now() + 30_000;
+    // Cursor shows its editor within seconds; a start that stalls longer has sent nothing.
+    const until = Date.now() + 60_000;
     let submittedBy = resume ? until : 0;
     let stamp: string | undefined;
     let expected = "";
@@ -683,7 +710,9 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!facts.terminal && await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
         throw new Error(await startupError() || "Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
-      if (sent && CONFIRMATION.test(stripVTControlCharacters(screen))) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
+      const shown = stripVTControlCharacters(screen);
+      if (sent && /Delete this file\?/.test(shown) && await confirmDelete(shown)) { await delay(180); continue; }
+      if (sent && CONFIRMATION.test(shown)) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
       await delay(180);
     }
     if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= new Date().toISOString(); }

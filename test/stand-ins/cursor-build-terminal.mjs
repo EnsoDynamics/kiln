@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 const args = process.argv.slice(2);
 const arg = name => args[args.indexOf(name) + 1];
 const root = process.env.KILN_CURSOR_TEST_ROOT;
@@ -57,7 +57,7 @@ const publish = async prompt => {
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true | file } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 const scenarioNow = () => JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
 async function live(prompt, first) {
   const rule = glyph => " " + glyph.repeat(60);
@@ -72,7 +72,7 @@ async function live(prompt, first) {
   const say = text => rows.push({ role: "assistant", message: { content: [{ type: "text", text }] } });
   let begun = first;
   let typed = ""; let queued; let running = false; let swallow = scenarioNow().live.swallowEnter ?? 0;
-  let menu = "";
+  let menu = ""; let confirmed;
   const draw = () => process.stdout.write("\x1b[2J\x1b[H" + menu + (queued ? " ┌─ follow-ups ─────┐\n │ ○ " + queued + "\n └─ enter steer ─┘\n" : "") + rule("▄") + "\n  " + (typed || (scenarioNow().live.editor === "typed" ? "a draft the person typed" : "→ Add a follow-up")) + "\n" + rule("▀") + "\n");
   async function generation(text, tools, instruction) {
     running = true; draw();
@@ -85,11 +85,18 @@ async function live(prompt, first) {
     let held = false;
     for (const tool of tools) {
       // Cursor's own confirmation for its file delete tool, which waits for a person.
+      // `confirm` names the file, relative to the workspace or absolute; y deletes it, as the native menu does.
       if (tool.confirm) {
-        const event = { generation_id: id, tool_name: "Delete", tool_use_id: randomUUID(), tool_input: { path: "scratch.txt" } };
-        hook("preToolUse", event); record({ generation: id, command: "Delete", outcome: "asked" });
-        menu = " Delete file: scratch.txt\n Delete this file?\n  → Delete (y)\n    Keep (n)\n"; draw();
-        await new Promise(() => {});
+        const file = tool.confirm === true ? "scratch.txt" : tool.confirm;
+        const event = { generation_id: id, tool_name: "Delete", tool_use_id: randomUUID(), tool_input: { file_path: resolve(process.cwd(), file) } };
+        if (hook("preToolUse", event).permission === "deny") { record({ generation: id, command: "Delete", outcome: "denied" }); continue; }
+        menu = " Delete file: " + file + "\n Delete this file?\n  → Delete (y)\n    Keep (n)\n"; draw();
+        await new Promise(resolve => { confirmed = resolve; });
+        menu = ""; draw();
+        hook("postToolUse", { ...event, tool_output: "{}" });
+        rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Delete", input: event.tool_input }] } }); save();
+        record({ generation: id, command: "Delete", outcome: "deleted" });
+        continue;
       }
       // A tool event from a conversation this chat never started, with no Task open.
       if (tool.stray) { const other = randomUUID(); const admitted = hook("preToolUse", { conversation_id: other, session_id: other, generation_id: other, tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: "stray", cwd: "" } }); record({ generation: other, command: "stray", outcome: admitted.blocked ? "blocked" : admitted.permission === "deny" ? "denied" : "ran" }); continue; }
@@ -159,6 +166,7 @@ async function live(prompt, first) {
       const end = input.startsWith(open) ? input.indexOf(close) : -1;
       if (input.startsWith(open) && end < 0) break;
       if (end >= 0) { typed += input.slice(open.length, end).replaceAll("\r", "\n"); input = input.slice(end + close.length); draw(); continue; }
+      if (menu && input.startsWith("y")) { input = input.slice(1); const answer = confirmed; confirmed = undefined; answer?.(); continue; }
       if (!input.startsWith("\r")) break;
       input = input.slice(1);
       if (!typed) continue;

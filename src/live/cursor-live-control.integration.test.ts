@@ -31,7 +31,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true; unended?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; unended?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -515,8 +515,16 @@ it.skipIf(!supported)("refuses a call Cursor asks for again after Pause now, and
   expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
 });
 
-it.skipIf(!supported)("stops instead of waiting when Cursor asks a person to confirm a file deletion", async () => {
-  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: true }] }));
+it.skipIf(!supported)("confirms Cursor's delete of a file inside the assigned worktree, as Claude Code and Codex delete there unasked", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "docs/scratch.json" }, { command: "after" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["Delete", "deleted"], ["after", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true, outstanding: {} } });
+});
+
+it.skipIf(!supported)("stops instead of waiting when Cursor asks a person to confirm deleting a file outside the assigned worktree", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "/private/var/kiln-outside-every-root.txt" }] }));
   writeFileSync(release, "go");
   await engine.settled();
   expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
