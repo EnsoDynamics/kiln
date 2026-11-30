@@ -5,7 +5,8 @@
 // proves the same adapter against the installed CLI.
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { Receipt } from "../control/commands.js";
@@ -569,6 +570,16 @@ it.skipIf(!supported)("waits out a delete menu Cursor still draws just after Kil
 
 it.skipIf(!supported)("never answers a delete menu naming a different file from the admitted call", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "scratch.json", menuFile: "other.json" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(tools().some(tool => tool.outcome === "deleted")).toBe(false);
+});
+
+it.skipIf(!supported)("never answers a delete through a linked folder that leads outside the assigned worktree", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "linked/escape.json" }] }));
+  const outside = mkdtempSync(join(tmpdir(), "kiln-outside-"));
+  symlinkSync(outside, join(engine.latestSession("1")!.workingDirectory!, "linked"));
   writeFileSync(release, "go");
   await engine.settled();
   expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);

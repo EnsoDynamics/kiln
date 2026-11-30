@@ -1,5 +1,7 @@
 # Phase 6: Publish the run evidence
 
+**Closed:** 2026-11-30
+
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Delivery and evidence"
 **Model tier:** standard
@@ -31,29 +33,16 @@ Exercise packaged same-chat resume without a user-installed hook and record the 
 - **Spending.** Phase 5's runs used included allowance. No charge was observed against the $20 authorization.
 
 
-## State of the packaged proof
+## Verification
 
-The driver, its fixture and the Cursor prerequisites, controls and evidence are published: [Kiln Cursor CLI prerequisites and macOS validation](../../release/kiln-cursor-macos-validation.md), with the native behaviors in the technical design's "Phase 6 packaged qualification". Packaged runs on 2026-11-30 UTC proved the second-fallback launch, both phases, a restart that resumed an audit, and every control on a phase. They found six faults, each fixed on this branch with tests.
+[Kiln Cursor CLI prerequisites and macOS validation](../../release/kiln-cursor-macos-validation.md) is the published evidence: the prerequisites, the supported controls and the platforms exercised, and for each provider and billing route what is documented, observed live, simulated through a Kiln entry point, or missing (AC-RUN-07). The README, `docs/kiln-command-line-and-bot-control.md` and `kiln --help` name Cursor's prerequisites and controls (AC-RUN-04).
 
-Still owed before this phase closes:
+The packaged proof, [`scripts/proof-run/cursor-packaged-workflow-proof.mjs`](../../../scripts/proof-run/cursor-packaged-workflow-proof.mjs), ran the installed archive on 2026-11-30 UTC in the private repository `EnsoDynamics/kiln-temp-cursor-proof-20261130`. On `composer-2.5[fast=false]` one run went from Start to Complete: phase 1 launched on Fallback 2 after a controlled Codex refusal with no Codex turn, both phases were built and pushed, both audits ran twice with a test-fixing batch, and Kiln opened ready-for-review pull request #1 with `main` unchanged. A literal message reached a running phase and a running audit, Pause now and its cancellation, Pause after the activity and its cancellation, Pause now to release, terminal takeover and hand-back on the saved preset all worked. Earlier runs on the Opus 4.8 300K preset proved the same phase controls, a restart that reopened an audit's own conversation, and a real usage limit handled by keeping the conversation for a manual Resume.
 
-1. One packaged run from preflight through both audits to the pull request, which also sends the message to a running audit. Run `node scripts/proof-run/cursor-packaged-workflow-proof.mjs run <folder>` on the fixed build and fold its result into the evidence page, replacing its two **Missing** packaged entries.
-2. `npm run verify` on the finished branch.
+**Decision, 2026-11-30.** The proof runs used up the account's included Opus allowance until 2026-12-24. Doug chose to qualify `composer-2.5[fast=false]` for Cursor runs and finish the proof on it ("Okay, yes, that sounds like a good plan to me."), recorded against MODEL-001 in the assumptions register and in the technical design's "Phase 6 packaged qualification", which also records the native Cursor behaviors these runs established and how Kiln follows each. The live control proof passed on the Composer preset, and a substituted fast preset was refused before any prompt.
 
-**Blocked until 2026-12-24.** The proof runs used up the Cursor account's included Opus allowance ("API" 100%; Included 5%, Auto 3%; on-demand disabled). Cursor execution is limited to the two qualified Opus presets, so no other model can run the build. One of these unblocks it:
+The runs found and fixed, each with a test: an unsent long launch prompt and the hang after it; delegate tool events refused, then refused before Cursor saved the delegate's file; prompts Cursor saves with whitespace normalized; refusal notices the model never saw; Cursor preflight reports read as no report; a repeated admission request for the same call; Cursor's delete confirmation, which Kiln now answers only inside an assigned worktree; a Pause now that cut off a delegate and never released; a single failed account read that held a launch; and start-ups that stalled past 30 seconds. Two independent reviews of these fixes found nothing high-severity; their medium and low findings are fixed.
 
-- the allowance resets on 2026-12-24;
-- Doug turns on on-demand usage with a spend limit in the Cursor dashboard, within the PRD's remaining $20 authorization;
-- Doug decides to qualify another preset, such as `composer-2.5[fast=false]`, which draws on the Auto pool.
+The live threshold matrix stays simulated through the engine's Start and launch paths, as AC-RUN-07 allows. Live-account threshold crossings were out of scope. The Opus runs reached one anyway, without charge.
 
-**Decision, 2026-11-30.** Doug chose to qualify `composer-2.5[fast=false]` for Cursor runs and finish the proof on it, drawing on the Cursor Models pool (3% used) at no charge. Grok 4.7 Low is the alternative if Composer can't carry the build. His words in this phase's chat: "Okay, yes, that sounds like a good plan to me." The plan he approved:
-
-1. Qualify the preset on the real CLI as MODEL-001 did for Opus: a guarded launch, a same-chat resume, and a mismatched model refused.
-2. Allow it alongside the two Opus presets, recording the ruling against MODEL-001 in the assumptions register.
-3. Rerun the packaged proof with `KILN_PROOF_CURSOR_PRESET='composer-2.5[fast=false]'` through both audits to the pull request, and fold the result into the evidence page.
-
-If a failure comes from the model's own limits rather than Kiln, label it so in the evidence.
-
-The private proof repository `EnsoDynamics/kiln-temp-cursor-proof-20261130` holds only the seed on `main`. A new `seed` makes a different commit, so a fresh seed needs a new repository name and `publish`, or the retained proof folder is reused with its state set aside and the remote feature branch removed.
-
-Spending so far: no on-demand charge; the $20 authorization is untouched. The runs consumed the account's included allowance.
+Spending: no on-demand charge; the $20 authorization is untouched. The runs used the account's included allowance.

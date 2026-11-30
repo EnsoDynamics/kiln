@@ -6,8 +6,9 @@ Cursor CLI uses the same Kiln package and `kiln run <PRD-path>` command as Claud
 
 - **macOS, with `tmux` on the PATH.** Kiln runs Cursor's native interactive terminal inside a private `tmux` server. On Linux and Windows, Cursor shows as not ready with that reason; Claude Code and Codex are unaffected.
 - **Cursor CLI, signed in** with `agent login`. Kiln's Cursor support was tested with CLI `2026.11.22-e9042b2` on a personal Pro subscription with on-demand usage disabled. A different CLI version may work; it has not been tested.
-- **A named model the account offers.** Kiln reads the signed-in account's catalog and lists each verified preset as its own choice. On the tested version and account, the two Opus 4.8 Thinking High presets, `context=300k` and `context=1m`, passed launch, allocated-window and same-chat resume checks. Other presets launch exactly as saved, and Cursor's own refusal is shown if the account no longer offers one.
+- **A qualified named model the account offers.** Kiln reads the signed-in account's catalog and lists each verified preset as its own choice. It runs three qualified presets: Opus 4.8 Thinking High with `context=300k` or `context=1m`, and `composer-2.5[fast=false]`. Each passed launch and same-chat resume checks on the tested version and account, with a substituted preset refused before any prompt was sent. Start refuses any other preset by name, and shows Cursor's own refusal if the account no longer offers a saved one.
 - **The Enso Method skills** in a folder Cursor reads: `~/.cursor/skills`, `~/.agents/skills`, `~/.claude/skills` or `~/.codex/skills`, or the same folders in the workspace. Kiln checks that each required skill resolves to one installation before Start.
+- **File deletion.** Cursor asks a person before its delete tool removes a file, and no Cursor permission setting answers it. Kiln confirms a delete of a file inside an assigned worktree, as Claude Code and Codex delete there unasked, and stops at Needs you for any other. Each Cursor session is also told to delete with `rm` or `git rm`.
 - **No hook file of your own is needed.** Kiln supplies its own per-attempt hook plugin. Every control below was run with the CLI denied access to `~/.cursor/hooks.json`.
 
 ## Controls Cursor supports
@@ -33,7 +34,7 @@ Each claim is labelled by its evidence: **documented** by the provider, **observ
 | Provider and route | Launch and resume | Billing behavior | Evidence |
 | --- | --- | --- | --- |
 | Cursor CLI, personal Pro subscription, on-demand disabled | Named-preset launch, same-chat resume, delegated subagent, quota recovery | Subscription information only; no Kiln acknowledgement | **Observed live** on macOS, CLI `2026.11.22-e9042b2`: launch, resume, delegate and every control below. **Simulated**: quota refusal and recovery (`src/engine/cursor-build.integration.test.ts`). |
-| Cursor CLI, installed package, multi-phase build | Second-fallback launch, preflight, both phases, a restart that resumed an audit, every control | As above | **Observed live** in [packaged runs](#packaged-run), across several runs. **Missing**: one run from preflight through both audits to the pull request. |
+| Cursor CLI, installed package, multi-phase build | Second-fallback launch, preflight, both phases, both audits with a test-fixing batch, the pull request, every control | As above | **Observed live** in one [packaged run](#packaged-run) on Composer 2.5 from preflight to pull request; on Opus 4.8 every phase control, a restart that resumed an audit, and a real usage limit. |
 | Cursor CLI, legacy Teams, prepaid team credit, other managed plans | — | — | **Missing**: no managed seat was qualified (BILLING-001). Shown as unavailable with the reason. |
 | Cursor CLI, external model billing (Bedrock or a provider key) | — | Needs every charge component identified | **Documented** only. Kiln could not establish both payers, so the route stays unavailable. |
 | Claude Code, personal or Max subscription | Unchanged | Subscription information; usage credits follow the account's settings | **Observed live** in earlier releases; **simulated** for subscription switching and the revised warning (`src/engine/billing.integration.test.ts`). |
@@ -72,18 +73,31 @@ node scripts/proof-run/cursor-packaged-workflow-proof.mjs publish <owned-folder>
 node scripts/proof-run/cursor-packaged-workflow-proof.mjs run <owned-folder>
 ```
 
-**Observed live** on 2026-11-30 UTC, macOS arm64, CLI `2026.11.22-e9042b2`, personal Pro with on-demand usage disabled, the Opus 4.8 300K preset, in the private temporary repository the phase 6 authorization covers:
+**Observed live** on 2026-11-30 UTC, macOS arm64, CLI `2026.11.22-e9042b2`, personal Pro with on-demand usage disabled, the user hooks file denied, in the private temporary repository the phase 6 authorization covers.
 
-- **Second fallback.** In every run phase 1 launched on Fallback 2, Cursor, after the Codex stand-in's controlled refusal. The stand-in received no model turn, and the session recorded attempted positions 1 and 2.
-- **The build.** Preflight, both phases, their closure lines, commits and pushes ran on Cursor with Cursor's own subagents for review. One run's delivery audit was interrupted by stopping Kiln; `kiln run --resume` reopened the same audit conversation, and it recorded a passing result.
-- **Message.** A literal message sent while phase 1 ran `npm test` read as received about 30 seconds later. Sending it again under the same ID returned the same receipt.
-- **Pause now, cancelled, and Pause after the activity, cancelled.** Pressed during `npm test`: the command finished, no stop was recorded, and the attempt carried on.
-- **Pause now to release, takeover and hand-back.** Pressed during phase 2's `npm test`: the command finished, the next tool was refused, and the attempt settled. The paused page's command opened the chat in a terminal, and Kiln reported "Exit Cursor, then press Resume. Another terminal has this conversation open." After it exited, Resume with a note continued the same session and chat on the saved preset, and phase 2 finished and pushed.
-- **A real usage limit.** The proof runs used up the account's included allowance for Opus. Cursor refused a resumed turn: "You've hit your usage limit for Opus… Your usage limits will reset when your monthly cycle ends on 12/24/2026." Kiln kept the conversation, scheduled no retry from a billing-cycle date, and stopped for a manual Resume. Nothing was charged.
+**The complete run, on `composer-2.5[fast=false]`** (`KILN_PROOF_CURSOR_PRESET`), from one Start to Complete:
 
-The runs found six faults, each fixed with a test before the next run: a long launch prompt left unsent in Cursor's editor, and the run left waiting instead of stopping; a delegate's own tools refused, first outright, then before Cursor saved the delegate's file; prompts Cursor saves with whitespace normalized, which stopped a test audit as "a different prompt"; refusal notices Cursor never showed the model, which left a message to an audit waiting; and Cursor preflight reports read as no report.
+- **Second fallback.** Phase 1 launched on Fallback 2, Cursor, after the Codex stand-in's controlled refusal. The stand-in received no model turn, and the session recorded attempted positions 1 and 2 and why Fallback 1 was skipped.
+- **The build.** Preflight read as Ready. Both phases were built, closed, committed and pushed. The delivery audit passed; the test audit found two test gaps and planned one batch, which a test-fixing session closed; a second delivery audit and test audit passed. Kiln's pull request session opened [pull request #1](https://github.com/EnsoDynamics/kiln-temp-cursor-proof-20261130/pull/1), ready for review and mergeable, with `main` unchanged. The driver's own checks of both functions and `npm test` passed on the pushed head.
+- **Messages.** A literal message sent while phase 1 ran `npm test` read as received 41 seconds later, and one sent to the running delivery audit 46 seconds later. Sending each again under the same ID returned the same receipt.
+- **Pause now, cancelled, and Pause after the activity, cancelled.** Pressed during phase 1's `npm test`: the command finished, no stop was recorded, and the attempt carried on.
+- **Pause now to release, takeover and hand-back.** Pressed during phase 2's `npm test`: the command finished, the next tool was refused, and the attempt settled. The paused page's command opened the chat in a terminal, and Kiln reported "Exit Cursor, then press Resume. Another terminal has this conversation open." After it exited, Resume with a note continued the same session and chat on the saved preset, and phase 2 finished.
 
-**Missing**: one packaged run from preflight through both audits to the pull request, and a message received by a running audit, both since the last fixes. Cursor execution is limited to the two qualified Opus presets, and the account's Opus allowance resets on 2026-12-24.
+**Earlier runs on the Opus 4.8 300K preset** proved every phase control the same way, a Kiln restart that reopened an interrupted delivery audit's own conversation and recorded its pass, and a real usage limit. Those runs used up the account's included Opus allowance, and Cursor refused a resumed turn: "You've hit your usage limit for Opus… Your usage limits will reset when your monthly cycle ends on 12/24/2026." Kiln kept the conversation, scheduled no retry from a billing-cycle date, and stopped for a manual Resume. Nothing was charged.
+
+**Faults the runs found, each fixed with a test before the next run:**
+
+- A long launch prompt left unsent in Cursor's editor, and the run left waiting instead of stopping.
+- A delegate's own tools refused: first outright, then before Cursor saved the delegate's file.
+- Prompts Cursor saves with whitespace normalized, which stopped a test audit as "a different prompt".
+- Refusal notices Cursor never showed the model, which left a message to an audit waiting.
+- Cursor preflight reports read as no report.
+- A repeated admission request for the same tool call treated as a new operation.
+- Cursor's yes/no confirmation for its delete tool, which nothing answered and Kiln did not recognize. Kiln now confirms a delete inside an assigned worktree, stops on any other, and tells every Cursor session to delete with the shell.
+- A Pause now that cut off a working delegate, which then never released.
+- A single failed account read that put a launch on a billing hold, and a start-up that stalled past 30 seconds.
+
+**Observed and left as they are:** Composer wrote its session logs to the repository's own checkout rather than its worktree, which Kiln refused to start over on the next run. An audit whose launch never reached Cursor's editor offers only a waiver, for any agent.
 
 ## Regressions
 
