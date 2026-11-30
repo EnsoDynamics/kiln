@@ -6,21 +6,31 @@
 
 {#if facts.agentId === "codex"}
   <section class="codex-facts">
-    <span class="eyebrow">Codex conversation</span>
-    {#if facts.providerSessionId}<span class="mono">{facts.providerSessionId}</span>{/if}
-    {#if facts.requested}<p>Requested: {modelAndEffort(facts.requested.model, facts.requested.effort)}</p>{/if}
-    {#if facts.effective}<p>Effective configuration: {modelAndEffort(facts.effective.model, facts.effective.effort)}</p>{/if}
-    {#each facts.observed ?? [] as turn (turn.turnId)}<p>Observed turn {turn.turnId}: {modelAndEffort(turn.model, turn.effort)}</p>{/each}
-    {#each facts.recoveryObserved ?? [] as turn (turn.turnId)}<p>Observed recovery turn {turn.turnId}: {modelAndEffort(turn.model, turn.effort)}. Account and launch settings were not recorded by Kiln.</p>{/each}
-    {#if facts.historyError}<p class="warning">{facts.historyError}</p>{/if}
-    {#if !facts.observed?.length}<p>Execution settings unobserved.</p>{/if}
-    {#if facts.originalAccount}<p>Original account: {facts.originalAccount.email ?? facts.originalAccount.accountId ?? "Unknown"}</p>{/if}
-    {#if facts.attemptAccount}<p>Attempt account: {facts.attemptAccount.email ?? facts.attemptAccount.accountId ?? "Unknown"}</p>{/if}
+    <details>
+      <summary>Codex conversation details</summary>
+      <div class="metadata">
+        {#if facts.providerSessionId}<p>Conversation ID <span class="mono">{facts.providerSessionId}</span></p>{/if}
+        {#if facts.requested}<p>Requested: {modelAndEffort(facts.requested.model, facts.requested.effort)}</p>{/if}
+        {#if facts.effective}<p>Effective configuration: {modelAndEffort(facts.effective.model, facts.effective.effort)}</p>{/if}
+        {#if facts.originalAccount}<p>Original account: {facts.originalAccount.email ?? facts.originalAccount.accountId ?? "Unknown"}</p>{/if}
+        {#if facts.attemptAccount}<p>Attempt account: {facts.attemptAccount.email ?? facts.attemptAccount.accountId ?? "Unknown"}</p>{/if}
+        {#if !facts.observed?.length}<p>Execution settings unobserved.</p>{/if}
+        {#each facts.observed ?? [] as turn (turn.turnId)}<p>Observed turn {turn.turnId}: {modelAndEffort(turn.model, turn.effort)}</p>{/each}
+        {#if facts.recoveryObserved?.length}
+          <p>Kiln did not record the account or launch settings for recovery turns.</p>
+          {#each facts.recoveryObserved as turn (turn.turnId)}<p>Observed recovery turn {turn.turnId}: {modelAndEffort(turn.model, turn.effort)}</p>{/each}
+        {/if}
+        {#each facts.humanRequests ?? [] as request, index (index)}
+          <p>Codex request: {request.method}</p>
+          <pre>{JSON.stringify(request.request, null, 2)}</pre>
+          <p>Client decision: {JSON.stringify(request.decision)}</p>
+        {/each}
+      </div>
+    </details>
     {#each facts.humanRequests ?? [] as request, index (index)}
-      <p class="warning">Codex request: {request.method}{request.stopped ? " — needs a person" : ""}</p>
-      <pre>{JSON.stringify(request.request, null, 2)}</pre>
-      <p>Client decision: {JSON.stringify(request.decision)}</p>
+      {#if request.stopped}<p class="warning">Codex request: {request.method} — needs a person</p>{/if}
     {/each}
+    {#if facts.historyError}<p class="warning">{facts.historyError}</p>{/if}
     {#if facts.failure}<p class="warning">{facts.failure}</p>{/if}
     {#if facts.cleanupFailure}<p class="warning"><strong>Cleanup failed:</strong> {facts.cleanupFailure} Automatic continuation is blocked. Check again reconciles the tracked processes before rechecking the work.</p>{/if}
     {#if facts.resumeError}<p class="warning">{facts.resumeError}</p>{/if}
@@ -30,6 +40,8 @@
 
 <style>
   .codex-facts { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
+  summary { cursor: pointer; width: fit-content; max-width: 100%; }
+  .metadata { display: grid; gap: 6px; margin-top: 8px; }
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
   p { margin: 0; line-height: 1.6; }
   .warning { color: var(--amber); }

@@ -15,7 +15,7 @@
   import NothingToCheck from "../components/NothingToCheck.svelte";
   import AttendedCard from "../components/AttendedCard.svelte";
   import type { ItemChange } from "../../../src/engine/waivers.js";
-  import { checksWord, countsOf, passedOf, secondsTime, verdict } from "../lib/waivers.js";
+  import { checksWord, countsOf, factLines, passedOf, secondsTime, verdict } from "../lib/waivers.js";
   import CheckFacts from "../components/CheckFacts.svelte";
   import MarkComplete from "../components/MarkComplete.svelte";
   import { viewContext } from "../lib/view-context.js";
@@ -158,7 +158,18 @@
   <StateHeader {snapshot} {connected} {now} />
   {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
   <h1>{snapshot.liveControl?.takeover && snapshot.liveControl.takeover.kind !== "delivery_recovery" ? pendingTakeover ? `Pausing ${inSentence}.` : `Paused in ${inSentence}.` : restart?.headline ?? `${activity} needs your input.`}</h1>
-  <p>{restart?.line ?? "Answer here, or talk it through in your terminal."}</p>
+  {#if stop.kind === "done_check" && stop.case === "needs_input" && !snapshot.liveControl && !page.choice && reasonRows.length}
+    <div class="stop-reasons">
+      <strong>{activity} is waiting on {checksWord(reasonRows.length)}.</strong>
+      {#each reasonRows as check (check.name)}
+        {@const fact = factLines(check).find(line => !line.item?.waiver)}
+        <p>{check.name}{#if fact} · {fact.text}{/if}</p>
+      {/each}
+      <a href="#phase-completion-checks">Review completion checks</a>
+    </div>
+  {:else}
+    <p>{restart?.line ?? "Answer here, or talk it through in your terminal."}</p>
+  {/if}
   <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
   {#if stop.choiceSource}<p data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
   {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
@@ -298,7 +309,7 @@
     {#if stop.nothingToCheck}
       <NothingToCheck {snapshot} activity={inSentence} pending={page.pending === "verify"} disabled={busy} warning={recovery.checkError ? `Could not refresh: ${recovery.checkError.reason}` : undefined} onpress={() => act("verify")} />
     {:else}
-    <section class="card return" aria-label={`Is ${inSentence} already done?`}>
+    <section id="phase-completion-checks" class="card return" aria-label={`Is ${inSentence} already done?`}>
       <h2>Is {inSentence} already done?</h2>
       <p>If you finished it yourself, or think Kiln got it wrong, check again. If every check passes, Kiln closes out {inSentence} and moves to the next step. Nothing is committed or pushed for you.</p>
       <div class="between"><span class="eyebrow">{stop.rowsAreCompletionChecks ? "Completion checks" : "Why Kiln stopped"}</span><span class="hint" role="status">{checkedLine}</span></div>
@@ -343,6 +354,7 @@
   h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 4vw, 40px); margin: 0; }
   h2, h3 { margin: 0; line-height: 1.35; } h2 { font-size: 20px; } h3 { font-size: 16px; }
   p { margin: 0; color: var(--muted); line-height: 1.6; }
+  .stop-reasons { overflow-wrap: anywhere; }
   .message { border-left: 3px solid var(--amber); }
   .facts, .hint { font-size: 12.5px; color: var(--dim); }
   .actions .hint { align-self: center; }

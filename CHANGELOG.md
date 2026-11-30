@@ -19,6 +19,10 @@ section to the new version.
 
 ### Changed
 
+- A stopped phase shows its failed completion checks above the agent’s last message.
+  Codex conversation details expand on demand, with requests that need attention and
+  warnings still visible when collapsed.
+
 - A loop is named with its maximum, "loop 1 · max 4", wherever "loop 1 of 4" appeared: the
   phase plan, the status line, `kiln status`, the finished page and each pull request's
   description. The **Audit loops** help now says a run makes only the loops it needs.
