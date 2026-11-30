@@ -40,7 +40,16 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
   const options = { cwd, env, signal, timeoutMs: 5_000 };
   const summary: BillingSummary = { agentId: "cursor", route: "settings", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
   const unavailable = (reason: string): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason });
+  /** The account read, tried once more after a failure: the native account commands now and then exit 1 and then succeed. */
   async function account(profile = env) {
+    try { return await readAccount(profile); }
+    catch {
+      if (signal.aborted) throw new Error();
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return readAccount(profile);
+    }
+  }
+  async function readAccount(profile: NodeJS.ProcessEnv) {
     const [status, about, team] = await Promise.all([["status"], ["about"], ["team", "list"]].map(args => runHelper(executable, [...args, "--format", "json"], { ...options, env: profile })));
     if ([status, about, team].some(r => r?.exitCode !== 0)) throw new Error();
     const login = JSON.parse(status!.stdout), info = JSON.parse(about!.stdout), teams = JSON.parse(team!.stdout).teams;

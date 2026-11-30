@@ -1,5 +1,5 @@
 // Native picker protocol fixture: a shared model ID, two contexts and an automatic router.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -17,7 +17,12 @@ switch (process.argv[2]) {
   // KILN_CURSOR_FIXTURE_USER signs a different person in, as after `agent login` on another account.
   case "status": result({ isAuthenticated: signedIn, userInfo: { userId: process.env.KILN_CURSOR_FIXTURE_USER ?? "fixture-user" } }); break;
   case "about": result({ cliVersion: "fixture", ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: "Pro", agentHost: null, userEmail: (process.env.KILN_CURSOR_FIXTURE_USER ?? "cursor") + "@example.test" } : {}) }); break;
-  case "team": result({ teams: process.env.KILN_CURSOR_FIXTURE === "managed" ? [{ isActive: true, id: 9 }] : process.env.KILN_CURSOR_FIXTURE === "unidentified-team" ? [{ isActive: true }] : [] }); break;
+  // KILN_CURSOR_FIXTURE_TEAM_FAILS names a file holding how many team reads exit 1 first, as the native CLI now and then does.
+  case "team": {
+    const fails = process.env.KILN_CURSOR_FIXTURE_TEAM_FAILS;
+    if (fails && existsSync(fails) && Number(readFileSync(fails, "utf8")) > 0) { writeFileSync(fails, String(Number(readFileSync(fails, "utf8")) - 1)); process.exit(1); }
+  }
+    result({ teams: process.env.KILN_CURSOR_FIXTURE === "managed" ? [{ isActive: true, id: 9 }] : process.env.KILN_CURSOR_FIXTURE === "unidentified-team" ? [{ isActive: true }] : [] }); break;
   case "bedrock": process.stdout.write("Enabled: " + (process.env.KILN_CURSOR_FIXTURE === "external" ? "yes" : "no") + "\n"); break;
   case "acp":
     for await (const line of createInterface({ input: process.stdin })) {

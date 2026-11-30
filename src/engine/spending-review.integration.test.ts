@@ -64,6 +64,19 @@ it("shows Pro delegate credit use and continues under the subscription settings 
   expect(harness.claudeCalls()).toHaveLength(0);
 });
 
+it("reads the Cursor account again when one read fails, and holds only when it fails twice", async () => {
+  const sandbox = createSandbox();
+  try {
+    const executable = installCursorPicker(sandbox.root);
+    const fails = join(sandbox.root, "team-fails");
+    const read = (count: number) => { writeFileSync(fails, String(count)); return inspectCursor(executable, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_TEAM_FAILS: fails }, AbortSignal.timeout(20000), "composer-2.5"); };
+    const once = await read(1);
+    expect(once.readinessError ?? "").not.toMatch(/Cannot identify the signed-in Cursor user/);
+    expect(once.evidence).toMatchObject({ agentId: "cursor", subscription: true });
+    expect((await read(2)).readinessError).toMatch(/Cannot identify the signed-in Cursor user/);
+  } finally { await sandbox.cleanup(); }
+});
+
 it("requires an identified personal Cursor route and denies unqualified external or delegated payers", async () => {
   const sandbox = createSandbox();
   try {
