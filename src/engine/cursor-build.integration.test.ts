@@ -102,3 +102,15 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const turns = readFileSync(join(h.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { prompt: string });
   expect(turns.at(-1)!.prompt).toContain("Use  the earlier context.\n\nThen finish.");
 });
+
+// Cursor saves the model's closing narration and its report as one final message.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("reads a Cursor preflight's report after the narration before it, and stops on its items", async () => {
+  h = await createHarness({ sessions: [], preflight: true });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", finalText: "All checks are done. I changed nothing in the worktree.\n\nPreflight: 1 item needs you\n\n1. Run `gh auth login`.\n\n2 phases." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const activity = engine.record.preflight!.activities.at(-1)!;
+  expect(activity.result).toMatchObject({ outcome: "items", headline: "Preflight: 1 item needs you", items: ["Run `gh auth login`."] });
+  expect(engine.latestSession("1")).toBeUndefined();
+});

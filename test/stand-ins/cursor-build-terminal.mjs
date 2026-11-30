@@ -48,7 +48,7 @@ const publish = async prompt => {
   }
   appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, prompt, cwd: process.cwd(), resume }) + "\n");
   const rows = [...previous, { role: "user", message: { content: [{ type: "text", text: "<user_query>\n" + saved(prompt) + "\n</user_query>" }] } },
-    { role: "assistant", message: { content: [{ type: "text", text: "Fixture build progress." }] } }, { type: "turn_ended", ...scenario }];
+    { role: "assistant", message: { content: [{ type: "text", text: scenario.finalText ?? "Fixture build progress." }] } }, { type: "turn_ended", ...scenario }];
   if (scenario.exitAfterInput) rows.splice(-2);
   writeFileSync(transcript, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
   if (scenario.exitAfterInput) setTimeout(() => process.exit(1), 600);

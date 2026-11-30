@@ -6715,7 +6715,7 @@ export class Engine {
       this.recordWait(key, session, runIndex, []);
       return { kind: "waiting" };
     }
-    return this.applyPreflightReport(activity, readPreflightReport(run.result?.text), session.sessionId, runIndex);
+    return this.applyPreflightReport(activity, readPreflightReport(run.result?.text, session.agentId === "cursor"), session.sessionId, runIndex);
   }
 
   /** The Codex safety check's failing row on a preflight key, unless a waiver covers it; undefined when it passes. */
@@ -6745,7 +6745,7 @@ export class Engine {
     const session = this.latestSession(key);
     const runIndex = (session?.runs.length ?? 0) - 1;
     const run = session?.runs[runIndex];
-    return { report: readPreflightReport(run?.result?.text), ...(session && run ? { sessionId: session.sessionId, run: runIndex } : {}) };
+    return { report: readPreflightReport(run?.result?.text, session?.agentId === "cursor"), ...(session && run ? { sessionId: session.sessionId, run: runIndex } : {}) };
   }
 
   /**
