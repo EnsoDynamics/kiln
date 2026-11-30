@@ -55,3 +55,31 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(continued.prompt).toContain("Use the earlier context.");
   expect(engine.latestSession("1")?.runs.at(-1)).toMatchObject({ exitCode: 0, control: { delivered: true } });
 });
+
+// A long launch prompt shows in Cursor's editor as one collapsed paste, and an Enter that
+// arrives with the paste can be lost with it. Found by the packaged proof on CLI 2026.11.22-e9042b2.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("submits a launch prompt whose first Enter Cursor lost with the paste, exactly once", async () => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", launchSwallowEnter: 1 }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const run = engine.latestSession("1")!.runs[0]!;
+  expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 0, control: { submitted: true, delivered: true }, cursor: { settled: true } });
+  const turns = readFileSync(join(h.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n");
+  expect(turns).toHaveLength(1);
+});
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops at Needs you when Cursor never takes the launch prompt, instead of waiting", async () => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", launchSwallowEnter: 9 }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const run = engine.latestSession("1")!.runs[0]!;
+  expect(run.cursor).toMatchObject({ settled: true, promptUnsentAt: expect.any(String), failure: expect.stringMatching(/never sent it, so nothing reached the model/) });
+  expect(run.cursor?.inputAttemptedAt).toBeUndefined();
+  expect(engine.commands.blocked).toBe(false);
+  expect(existsSync(join(h.sandbox.root, "cursor-turns.jsonl"))).toBe(false);
+  expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
+}, 60_000);

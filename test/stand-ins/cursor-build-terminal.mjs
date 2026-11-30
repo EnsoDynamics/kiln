@@ -150,14 +150,27 @@ if (existsSync(join(root, "cursor-scenario.json")) && scenarioNow().live) {
   writeFileSync(join(profile, "cli-config.json"), JSON.stringify({ selectedModel: { modelId, parameters } }));
   const config = JSON.parse(readFileSync(join(arg("--plugin-dir"), "hooks/hooks.json"), "utf8"));
   execFileSync("/bin/sh", ["-c", config.hooks.sessionStart[0].command], { input: JSON.stringify({ hook_event_name: "sessionStart", conversation_id: chat, model: "claude-opus-4-8-thinking-high", workspace_roots: [process.cwd()] }) });
+  // The native editor: a long paste shows as one collapsed entry, and an Enter that arrives with
+  // the paste can be lost with it (`launchSwallowEnter` such Enters), leaving the prompt unsent.
+  const rule = glyph => " " + glyph.repeat(60);
+  let typed = ""; let editor = "→ Plan, search, build anything"; let swallow = existsSync(join(root, "cursor-scenario.json")) ? JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8")).launchSwallowEnter ?? 0 : 0;
+  const draw = () => process.stdout.write("\x1b[2J\x1b[H" + rule("▄") + "\n  " + editor + "\n" + rule("▀") + "\n");
   process.stdin.setRawMode(true);
-  process.stdout.write("\x1b[?2004h→ Plan, search, build anything\n");
+  process.stdout.write("\x1b[?2004h"); draw();
   let input = "";
   process.stdin.on("data", chunk => {
     input += chunk.toString();
-    if (input.endsWith("\x1b[201~\r")) {
-      publish(input.slice("\x1b[200~".length, -7).replaceAll("\r", "\n"));
-      input = "";
+    for (;;) {
+      const open = "\x1b[200~", close = "\x1b[201~";
+      const end = input.startsWith(open) ? input.indexOf(close) : -1;
+      if (input.startsWith(open) && end < 0) break;
+      if (end >= 0) { typed += input.slice(open.length, end).replaceAll("\r", "\n"); input = input.slice(end + close.length); editor = "→ [Pasted text #1 +" + typed.split("\n").length + " lines]"; draw(); continue; }
+      if (!input.startsWith("\r")) break;
+      input = input.slice(1);
+      if (!typed) continue;
+      if (swallow > 0) { swallow--; continue; }
+      const text = typed; typed = ""; editor = "→ Add a follow-up"; draw();
+      publish(text);
     }
   });
 }

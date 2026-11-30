@@ -492,6 +492,8 @@ export interface CursorRunFacts {
   priorMessages?: number;
   priorDigest?: string;
   inputAttemptedAt?: string;
+  /** A fresh launch whose prompt Cursor kept unsent in its editor, with no saved conversation: nothing reached the model. */
+  promptUnsentAt?: string;
   confirmedModel?: string;
   terminal?: boolean;
   settled?: boolean;

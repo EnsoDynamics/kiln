@@ -42,6 +42,28 @@ export function cursorEditorText(screen: string): string {
   return top < 0 || bottom < 0 ? "" : lines.slice(top + 1, bottom).join("\n");
 }
 
+/**
+ * Pastes the loaded buffer into Cursor's editor and submits it. Cursor can take an Enter that
+ * arrives with the paste as part of it, and shows a long paste as one collapsed entry, so the key
+ * waits for the paste and is pressed once more only while the editor still holds the text: the
+ * text exists once and nothing has been submitted. The empty editor shows its placeholder again,
+ * however long the text was. `true` once that placeholder shows.
+ */
+async function submitPaste(terminal: (args: string[]) => Promise<{ exitCode: number | null; stdout: string }>, expired: () => boolean): Promise<boolean> {
+  if ((await terminal(["paste-buffer", "-d", "-p"])).exitCode !== 0) return false;
+  for (let press = 0; press < 2 && !expired(); press++) {
+    await delay(200);
+    if (expired() || (await terminal(["send-keys", "Enter"])).exitCode !== 0) return false;
+    for (const end = Date.now() + 1500; Date.now() < end && !expired();) {
+      await delay(150);
+      const after = await terminal(["capture-pane", "-p", "-J"]);
+      if (after.exitCode !== 0) return false;
+      if (/→ Add a follow-up/u.test(cursorEditorText(after.stdout))) return true;
+    }
+  }
+  return false;
+}
+
 /** The normal prompt editor with nothing typed, queued or asked: the only focus Kiln writes an instruction into. */
 export function cursorEditorReady(screen: string): boolean {
   const text = stripVTControlCharacters(screen);
@@ -403,20 +425,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       // as part of it, so the key waits for the paste and is pressed once more only while the
       // editor still holds text, where the object exists once and nothing has been submitted.
       // The empty editor shows its placeholder again, however long the object was.
-      const write = (async () => {
-        if ((await terminal(["paste-buffer", "-d", "-p"])).exitCode !== 0) return false;
-        for (let press = 0; press < 2 && !expired; press++) {
-          await delay(200);
-          if (expired || (await terminal(["send-keys", "Enter"])).exitCode !== 0) return false;
-          for (const end = Date.now() + 1500; Date.now() < end && !expired;) {
-            await delay(150);
-            const after = await terminal(["capture-pane", "-p", "-J"]);
-            if (after.exitCode !== 0) return false;
-            if (/→ Add a follow-up/u.test(cursorEditorText(after.stdout))) return true;
-          }
-        }
-        return false;
-      })();
+      const write = submitPaste(terminal, () => expired);
       const done = await Promise.race([write.catch(() => false), delay(5000).then(() => false)]);
       // A write past its deadline presses no further key.
       expired = true;
@@ -556,8 +565,8 @@ export async function runCursorSession(o: Options): Promise<void> {
         await cmd(["load-buffer", input]);
         armed = true;
         facts.inputAttemptedAt = new Date().toISOString(); save();
-        await cmd(["paste-buffer", "-d", "-p"]);
-        await cmd(["send-keys", "Enter"]);
+        // The same submission as an instruction's: a long prompt shows as one collapsed paste, whose Enter can be lost with it.
+        await submitPaste(terminal, () => false);
         sent = true; submittedBy = Date.now() + 15_000;
       } else if (!sent && Date.now() >= until) throw new Error(await startupError() || "Cursor did not open the expected conversation, model and prompt editor.");
       let ended = false;
@@ -611,6 +620,19 @@ export async function runCursorSession(o: Options): Promise<void> {
     ending = true; inputClosed = true;
     await events;
     await tracker.close();
+    // A fresh launch Cursor never took: the prompt still in its editor and no saved conversation.
+    // Positive evidence that nothing reached the model, so the attempt settles as not started.
+    if (!resume && sent && !run.control!.submitted && facts.inputAttemptedAt) {
+      const screen = await terminal(["capture-pane", "-p", "-J"]);
+      const editor = screen.exitCode === 0 ? cursorEditorText(screen.stdout).trim() : "";
+      let saved = true;
+      try { saved = !!cursor.chatId && !!cursorTranscriptPath(o.env.HOME ?? homedir(), cursor.chatId); } catch { /* Ambiguous history stays unaccounted. */ }
+      if (/^→ \S/u.test(editor) && !/^→ (?:Plan, search, build anything|Add a follow-up)/u.test(editor) && !saved) {
+        facts.promptUnsentAt = now(); delete facts.inputAttemptedAt; armed = false;
+        facts.failure = "Cursor kept the prompt in its editor and never sent it, so nothing reached the model. Start the session again.";
+        save();
+      }
+    }
     await terminal(["kill-server"]);
     // The saved conversation is read once more, so an instruction answered as the attempt ended keeps its receipt.
     try {
