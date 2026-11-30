@@ -494,6 +494,8 @@ export interface CursorRunFacts {
   inputAttemptedAt?: string;
   /** A fresh launch whose prompt Cursor kept unsent in its editor, with no saved conversation: nothing reached the model. */
   promptUnsentAt?: string;
+  /** Delegate conversations whose tools this attempt admitted; each must be saved under the chat's subagents/ by settlement. */
+  delegateChats?: string[];
   confirmedModel?: string;
   terminal?: boolean;
   settled?: boolean;

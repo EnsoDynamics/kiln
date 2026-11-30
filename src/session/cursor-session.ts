@@ -115,6 +115,12 @@ export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, s
     if (receipt && (facts.generations ?? [facts.generation]).includes(receipt.generation) && receipt.chat === record.cursor?.chatId && receipt.id === id && receipt.tool === tool) delete facts.outstanding[id];
   }
   if (Object.keys(facts.outstanding).length) return "Cursor still has unaccounted tool or delegate operations. Inspect the retained conversation.";
+  if (facts.delegateChats?.length) {
+    const cursor = record.cursor;
+    let transcript: string | undefined;
+    try { transcript = cursor?.transcript ?? (cursor?.chatId ? cursorTranscriptPath(home, cursor.chatId) : undefined); } catch { /* Reported below. */ }
+    if (!transcript || facts.delegateChats.some(chat => !existsSync(join(dirname(transcript), "subagents", chat + ".jsonl")))) return "A Cursor delegate's conversation was not saved with this chat. Inspect the retained conversation.";
+  }
   try {
     const cursor = record.cursor;
     const path = cursor?.transcript ?? (cursor?.chatId && cursorTranscriptPath(home, cursor.chatId));
@@ -268,22 +274,22 @@ export async function runCursorSession(o: Options): Promise<void> {
     facts.generation = event.generation_id;
     (facts.generations ??= []).push(event.generation_id);
   };
-  /** A tool event from a delegate this chat started: a Task of the parent is open and Cursor saved the child under this chat. */
-  const delegateOfThisChat = async (event: CursorHook): Promise<boolean> => {
+  /**
+   * A tool event from a delegate this chat started. Only processes launched with this attempt's
+   * plugin reach its socket, so another conversation's tool event while a Task of the parent is open
+   * is that Task's child. Its saved file can trail its first tool by several seconds, longer than a
+   * hook may wait, so the file under subagents/ is confirmed when the attempt settles.
+   */
+  const delegateOfThisChat = (event: CursorHook): boolean => {
     if (!uuid.test(event.conversation_id) || event.generation_id !== event.conversation_id || !facts.generation || !Object.values(facts.outstanding).includes("Task")) return false;
-    // The child's file can trail its first tool by a moment.
-    for (const end = Date.now() + 3000; ; await delay(100)) {
-      let transcript: string | undefined;
-      try { transcript = cursor.transcript ?? (cursor.chatId ? cursorTranscriptPath(o.env.HOME ?? homedir(), cursor.chatId) : undefined); } catch { return false; }
-      if (transcript && existsSync(join(dirname(transcript), "subagents", event.conversation_id + ".jsonl"))) return true;
-      if (Date.now() >= end) return false;
-    }
+    if (!(facts.delegateChats ??= []).includes(event.conversation_id)) { facts.delegateChats.push(event.conversation_id); save(); }
+    return true;
   };
   const processEvent = async (event: CursorHook): Promise<Record<string, unknown>> => {
     if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
     // A delegate's own tools arrive under its own conversation, whose ID is also its generation's.
     // Cursor saves it beside the parent's as subagents/<ID>.jsonl, which ties it to this chat.
-    const delegate = ready && event.conversation_id !== cursor.chatId && /^(?:preToolUse|postToolUse|postToolUseFailure)$/.test(event.hook_event_name) && await delegateOfThisChat(event);
+    const delegate = ready && event.conversation_id !== cursor.chatId && /^(?:preToolUse|postToolUse|postToolUseFailure)$/.test(event.hook_event_name) && delegateOfThisChat(event);
     if (resume && !delegate && checkReportedCursorModel(parent, event)) facts.confirmedModel = parent.spec;
     if (event.hook_event_name === "sessionStart") {
       if (!uuid.test(event.conversation_id) || cursor.chatId && cursor.chatId !== event.conversation_id || ready && !resume) throw new Error("Cursor opened a different or duplicate conversation.");

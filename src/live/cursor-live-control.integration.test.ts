@@ -459,3 +459,12 @@ it.skipIf(!supported)("refuses a delegate Cursor would start after Pause now, so
   expect(tools().filter(tool => tool.command !== "first").every(tool => tool.outcome !== "ran")).toBe(true);
   expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
 });
+
+it.skipIf(!supported)("fails the attempt at settlement when a delegate's conversation was never saved with the chat", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { task: [{ command: "child-read" }] }], delegateUnsaved: true }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["child-read", "ran"], ["Task", "ran"]]);
+  expect(run().cursor).toMatchObject({ failure: expect.stringMatching(/delegate's conversation was not saved with this chat/) });
+  expect(run().cursor!.settled).toBeUndefined();
+});
