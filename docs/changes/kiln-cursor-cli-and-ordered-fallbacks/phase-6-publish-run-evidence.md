@@ -33,12 +33,19 @@ Exercise packaged same-chat resume without a user-installed hook and record the 
 
 ## State of the packaged proof
 
-The driver and fixture are committed: [`scripts/proof-run/cursor-packaged-workflow-proof.mjs`](../../../scripts/proof-run/cursor-packaged-workflow-proof.mjs) and `scripts/proof-run/cursor-packaged-workflow/`. Its `check` mode passed on 2026-11-30 UTC against the installed archive with no model turn: readiness clear, phase 1 forecast on Fallback 1 (the Codex stand-in that refuses before any turn), phase 2 on the Opus 4.8 300K preset.
+The driver, its fixture and the Cursor prerequisites, controls and evidence are published: [Kiln Cursor CLI prerequisites and macOS validation](../../release/kiln-cursor-macos-validation.md), with the native behaviors in the technical design's "Phase 6 packaged qualification". Packaged runs on 2026-11-30 UTC proved the second-fallback launch, both phases, a restart that resumed an audit, and every control on a phase. They found six faults, each fixed on this branch with tests.
 
 Still owed before this phase closes:
 
-1. `publish`, which creates the private `EnsoDynamics/kiln-temp-cursor-proof-<run-id>` repository under the phase 6 repository authorization. The session's automatic permission check refused that command on 2026-11-30, so a person runs it, or approves it, after a fresh `seed`.
-2. `run` on the same folder, then the packaged results folded into [Kiln Cursor CLI prerequisites and macOS validation](../../release/kiln-cursor-macos-validation.md), replacing its two **Missing** packaged entries.
-3. `npm run verify` on the finished branch.
+1. One packaged run from preflight through both audits to the pull request, which also sends the message to a running audit. Run `node scripts/proof-run/cursor-packaged-workflow-proof.mjs run <folder>` on the fixed build and fold its result into the evidence page, replacing its two **Missing** packaged entries.
+2. `npm run verify` on the finished branch.
 
-Spending so far: no Cursor model turn in this phase; the $20 authorization is untouched.
+**Blocked until 2026-12-24.** The proof runs used up the Cursor account's included Opus allowance ("API" 100%; Included 5%, Auto 3%; on-demand disabled). Cursor execution is limited to the two qualified Opus presets, so no other model can run the build. One of these unblocks it:
+
+- the allowance resets on 2026-12-24;
+- Doug turns on on-demand usage with a spend limit in the Cursor dashboard, within the PRD's remaining $20 authorization;
+- Doug decides to qualify another preset, such as `composer-2.5[fast=false]`, which draws on the Auto pool.
+
+The private proof repository `EnsoDynamics/kiln-temp-cursor-proof-20261130` holds only the seed on `main`. A new `seed` makes a different commit, so a fresh seed needs a new repository name and `publish`, or the retained proof folder is reused with its state set aside and the remote feature branch removed.
+
+Spending so far: no on-demand charge; the $20 authorization is untouched. The runs consumed the account's included allowance.

@@ -161,6 +161,21 @@ On 2026-11-30 UTC the built adapter ran the controls on macOS with native CLI `2
 
 These runs used included allowance. No incremental charge was observed against the PRD's $20 authorization.
 
+### Phase 6 packaged qualification
+
+On 2026-11-30 UTC the installed package ran real builds on macOS with CLI `2026.11.22-e9042b2`, the personal Pro account and the user hooks file denied. They established these native behaviors, which Kiln now follows. [Release evidence](../../release/kiln-cursor-macos-validation.md#packaged-run)
+
+| Native behavior | Kiln's response |
+| --- | --- |
+| A long multi-line paste shows as one collapsed `[Pasted text]` entry, and an Enter that arrives with the paste is lost. | The launch prompt uses the instruction's submission: wait for the paste, press Enter, and press it once more only while the editor still holds the text. If a fresh launch's prompt is still in the editor and no conversation was saved, nothing reached the model: the attempt settles as not started and stops at Needs you. |
+| The saved row normalizes the prompt: a carriage return becomes a line break, a tab two spaces, a run of blank lines one, and blank lines at either end go. | Kiln sends every Cursor prompt in that form, so the saved row matches what Kiln checks exactly. |
+| A refused tool shows the model the hook's `user_message` as "Rejected: …" and drops `agent_message`. | The steering and Pause now notices go in `user_message`. Shown only "held", a model waited and retried for ten minutes and the person's message never arrived. |
+| A delegate's tool events carry the delegate's own conversation ID, equal to its generation ID, with no parent link. Cursor saves the delegate as `subagents/<ID>.jsonl` beside the parent, up to several seconds after its first tool. | Only processes launched with the attempt's plugin reach its socket, so another conversation's tool event while a Task of the parent is open is that Task's delegate. It is admitted under the parent generation's gate, and settlement requires each delegate's saved file. |
+| The final message holds the model's closing narration and its report together. | A Cursor preflight's report starts at its first report-heading line. Claude Code and Codex keep the first-line rule. |
+| A refused Opus turn after the account's included allowance names only the billing-cycle end. | Unchanged recovery: the conversation is kept and no automatic retry is scheduled. |
+
+Cursor execution stays limited to the two qualified Opus 4.8 presets. `composer-2.5[fast=false]` and `[fast=true]` verify against the account's catalog and save, and Start refuses them with "Select a qualified Cursor Opus 4.8 Thinking High preset (300K or 1M)."
+
 ### Project tests
 
 Claude Code, Codex and Cursor run project tests within their ordinary build sessions. When a phase calls for tests after integrating earlier work, pass that instruction to the selected agent. The agent runs the tests on the prepared work, fixes failures within its authority, and reports the outcome. Use the same activity evidence and recovery behavior as for other agent-run tests. Missing or failed results cannot satisfy a required test.

@@ -33,7 +33,7 @@ Each claim is labelled by its evidence: **documented** by the provider, **observ
 | Provider and route | Launch and resume | Billing behavior | Evidence |
 | --- | --- | --- | --- |
 | Cursor CLI, personal Pro subscription, on-demand disabled | Named-preset launch, same-chat resume, delegated subagent, quota recovery | Subscription information only; no Kiln acknowledgement | **Observed live** on macOS, CLI `2026.11.22-e9042b2`: launch, resume, delegate and every control below. **Simulated**: quota refusal and recovery (`src/engine/cursor-build.integration.test.ts`). |
-| Cursor CLI, packaged multi-phase build through both audits and a pull request | — | — | **Missing**: the packaged run in [Packaged run](#packaged-run) has not run yet. |
+| Cursor CLI, installed package, multi-phase build | Second-fallback launch, preflight, both phases, a restart that resumed an audit, every control | As above | **Observed live** in [packaged runs](#packaged-run), across several runs. **Missing**: one run from preflight through both audits to the pull request. |
 | Cursor CLI, legacy Teams, prepaid team credit, other managed plans | — | — | **Missing**: no managed seat was qualified (BILLING-001). Shown as unavailable with the reason. |
 | Cursor CLI, external model billing (Bedrock or a provider key) | — | Needs every charge component identified | **Documented** only. Kiln could not establish both payers, so the route stays unavailable. |
 | Claude Code, personal or Max subscription | Unchanged | Subscription information; usage credits follow the account's settings | **Observed live** in earlier releases; **simulated** for subscription switching and the revised warning (`src/engine/billing.integration.test.ts`). |
@@ -53,7 +53,7 @@ Each claim is labelled by its evidence: **documented** by the provider, **observ
 
 The choice logic alone is checked for threshold equality (97%, 95% and 40% choose Fallback 2 and keep both earlier readings), an inherited Codex first choice in either saved position, empty lists under every policy and Always exhausting its positions (`src/models/ordered-route.test.ts`).
 
-A **real** Fallback 2 launch on Cursor after a **controlled** Fallback 1 refusal is part of the packaged run below.
+A **real** Fallback 2 launch on Cursor after a **controlled** Fallback 1 refusal was observed in every packaged run below.
 
 ### Cursor controls on the real CLI
 
@@ -63,7 +63,7 @@ A **real** Fallback 2 launch on Cursor after a **controlled** Fallback 1 refusal
 
 ### Packaged run
 
-**Missing.** [`scripts/proof-run/cursor-packaged-workflow-proof.mjs`](../../scripts/proof-run/cursor-packaged-workflow-proof.mjs) is the packaged proof. It packs this checkout, installs the archive into an owner-only temporary folder and runs the installed `kiln` on a two-phase fixture with real Git, real `gh` and the real Cursor CLI, denied the user hooks file. The Standard row is Claude Code, then a Codex stand-in that refuses the requested model before any turn, then Cursor, under “for everything”, so phase 1 launches on Fallback 2; every other row is Cursor alone. During the build it sends a message to a phase and an audit, presses Pause now during a command and cancels it, presses Pause after the activity and cancels it, presses Pause now to release phase 2, opens the paused page's command in a terminal, and hands back with a note on the saved model. It requires Complete with both audits, one open ready-for-review pull request and `main` unchanged.
+[`scripts/proof-run/cursor-packaged-workflow-proof.mjs`](../../scripts/proof-run/cursor-packaged-workflow-proof.mjs) packs this checkout, installs the archive into an owner-only temporary folder and runs the installed `kiln` on a two-phase fixture with real Git, real `gh` and the real Cursor CLI, denied the user hooks file. The Standard row is Claude Code, then a Codex stand-in that refuses the requested model before any turn, then Cursor, under "for everything", so phase 1 launches on Fallback 2; every other row is Cursor alone. During the build it sends a message to a phase and an audit, presses Pause now during a command and cancels it, presses Pause after the activity and cancels it, presses Pause now to release a phase, opens the paused page's command in a terminal, and hands back with a note. It requires Complete with both audits, one open ready-for-review pull request and `main` unchanged.
 
 ```text
 node scripts/proof-run/cursor-packaged-workflow-proof.mjs seed EnsoDynamics/kiln-temp-cursor-proof-<run-id>
@@ -72,7 +72,18 @@ node scripts/proof-run/cursor-packaged-workflow-proof.mjs publish <owned-folder>
 node scripts/proof-run/cursor-packaged-workflow-proof.mjs run <owned-folder>
 ```
 
-`check` passed on 2026-11-30 UTC against the installed archive: readiness was clear, phase 1's forecast named Fallback 1 and phase 2's the Opus 4.8 300K preset. Raw terminal output, snapshots and account facts stay owner-only in the retained folder.
+**Observed live** on 2026-11-30 UTC, macOS arm64, CLI `2026.11.22-e9042b2`, personal Pro with on-demand usage disabled, the Opus 4.8 300K preset, in the private temporary repository the phase 6 authorization covers:
+
+- **Second fallback.** In every run phase 1 launched on Fallback 2, Cursor, after the Codex stand-in's controlled refusal. The stand-in received no model turn, and the session recorded attempted positions 1 and 2.
+- **The build.** Preflight, both phases, their closure lines, commits and pushes ran on Cursor with Cursor's own subagents for review. One run's delivery audit was interrupted by stopping Kiln; `kiln run --resume` reopened the same audit conversation, and it recorded a passing result.
+- **Message.** A literal message sent while phase 1 ran `npm test` read as received about 30 seconds later. Sending it again under the same ID returned the same receipt.
+- **Pause now, cancelled, and Pause after the activity, cancelled.** Pressed during `npm test`: the command finished, no stop was recorded, and the attempt carried on.
+- **Pause now to release, takeover and hand-back.** Pressed during phase 2's `npm test`: the command finished, the next tool was refused, and the attempt settled. The paused page's command opened the chat in a terminal, and Kiln reported "Exit Cursor, then press Resume. Another terminal has this conversation open." After it exited, Resume with a note continued the same session and chat on the saved preset, and phase 2 finished and pushed.
+- **A real usage limit.** The proof runs used up the account's included allowance for Opus. Cursor refused a resumed turn: "You've hit your usage limit for Opus… Your usage limits will reset when your monthly cycle ends on 12/24/2026." Kiln kept the conversation, scheduled no retry from a billing-cycle date, and stopped for a manual Resume. Nothing was charged.
+
+The runs found six faults, each fixed with a test before the next run: a long launch prompt left unsent in Cursor's editor, and the run left waiting instead of stopping; a delegate's own tools refused, first outright, then before Cursor saved the delegate's file; prompts Cursor saves with whitespace normalized, which stopped a test audit as "a different prompt"; refusal notices Cursor never showed the model, which left a message to an audit waiting; and Cursor preflight reports read as no report.
+
+**Missing**: one packaged run from preflight through both audits to the pull request, and a message received by a running audit, both since the last fixes. Cursor execution is limited to the two qualified Opus presets, and the account's Opus allowance resets on 2026-12-24.
 
 ## Regressions
 
