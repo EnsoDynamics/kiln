@@ -47,21 +47,21 @@ export function cursorEditorText(screen: string): string {
  * arrives with the paste as part of it, and shows a long paste as one collapsed entry, so the key
  * waits for the paste and is pressed once more only while the editor still holds the text: the
  * text exists once and nothing has been submitted. The empty editor shows its placeholder again,
- * however long the text was. `true` once that placeholder shows.
+ * however long the text was. `submitted` once that placeholder shows; `unpasted` when nothing reached the editor.
  */
-async function submitPaste(terminal: (args: string[]) => Promise<{ exitCode: number | null; stdout: string }>, expired: () => boolean): Promise<boolean> {
-  if ((await terminal(["paste-buffer", "-d", "-p"])).exitCode !== 0) return false;
+async function submitPaste(terminal: (args: string[]) => Promise<{ exitCode: number | null; stdout: string }>, expired: () => boolean): Promise<"submitted" | "unsubmitted" | "unpasted"> {
+  if ((await terminal(["paste-buffer", "-d", "-p"])).exitCode !== 0) return "unpasted";
   for (let press = 0; press < 2 && !expired(); press++) {
     await delay(200);
-    if (expired() || (await terminal(["send-keys", "Enter"])).exitCode !== 0) return false;
+    if (expired() || (await terminal(["send-keys", "Enter"])).exitCode !== 0) return "unsubmitted";
     for (const end = Date.now() + 1500; Date.now() < end && !expired();) {
       await delay(150);
       const after = await terminal(["capture-pane", "-p", "-J"]);
-      if (after.exitCode !== 0) return false;
-      if (/→ Add a follow-up/u.test(cursorEditorText(after.stdout))) return true;
+      if (after.exitCode !== 0) return "unsubmitted";
+      if (/→ Add a follow-up/u.test(cursorEditorText(after.stdout))) return "submitted";
     }
   }
-  return false;
+  return "unsubmitted";
 }
 
 /** The normal prompt editor with nothing typed, queued or asked: the only focus Kiln writes an instruction into. */
@@ -280,11 +280,15 @@ export async function runCursorSession(o: Options): Promise<void> {
    * is that Task's child. Its saved file can trail its first tool by several seconds, longer than a
    * hook may wait, so the file under subagents/ is confirmed when the attempt settles.
    */
-  const delegateOfThisChat = (event: CursorHook): boolean => {
-    if (!uuid.test(event.conversation_id) || event.generation_id !== event.conversation_id || !facts.generation || !Object.values(facts.outstanding).includes("Task")) return false;
-    if (!(facts.delegateChats ??= []).includes(event.conversation_id)) { facts.delegateChats.push(event.conversation_id); save(); }
-    return true;
+  const delegateOfThisChat = (event: CursorHook): boolean =>
+    uuid.test(event.conversation_id) && event.generation_id === event.conversation_id && openTasks.size > 0;
+  /** The parent generation a delegate answers to: that of its open Task, or a superseded one when open Tasks differ. */
+  const delegateGeneration = (): string => {
+    const generations = [...new Set(openTasks.values())];
+    return generations.find(superseded) ?? generations[0]!;
   };
+  /** The parent's open Tasks, each with the generation that started it. */
+  const openTasks = new Map<string, string>();
   const processEvent = async (event: CursorHook): Promise<Record<string, unknown>> => {
     if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
     // A delegate's own tools arrive under its own conversation, whose ID is also its generation's.
@@ -301,7 +305,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     }
     if (!ready || event.conversation_id !== cursor.chatId && !delegate) throw new Error("Cursor event did not match its saved conversation.");
     // A delegate's tools belong to the parent generation that started it: they are admitted, held and refused with it.
-    const generation = delegate ? facts.generation! : event.generation_id;
+    const generation = delegate ? delegateGeneration() : event.generation_id;
     const known = delegate || !!facts.generations?.includes(event.generation_id);
     if (event.hook_event_name === "beforeSubmitPrompt") {
       // A pre-submit hook carries the whole object, which names its own instruction.
@@ -364,7 +368,9 @@ export async function runCursorSession(o: Options): Promise<void> {
           (facts.commands ??= []).push({ source: facts.attemptId, callId: id, cwd, calledAt: new Date().toISOString(), command: event.tool_input.command });
         }
       }
-      if (tool === "Task") facts.delegates++;
+      if (tool === "Task" && !delegate) { facts.delegates++; openTasks.set(id, event.generation_id); }
+      // Each delegate that ran a tool must be saved with this chat by settlement.
+      if (delegate && !(facts.delegateChats ??= []).includes(event.conversation_id)) facts.delegateChats.push(event.conversation_id);
       o.output("tool", tool);
     } else if (event.hook_event_name.startsWith("postToolUse")) {
       // Cursor reports the tool Kiln refused as a failure. It never ran.
@@ -372,6 +378,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!event.tool_use_id || facts.outstanding[event.tool_use_id] !== event.tool_name) throw new Error("Cursor returned an unaccounted tool result.");
       const id = event.tool_use_id;
       delete facts.outstanding[id];
+      openTasks.delete(id);
       if (run.live) await withGate(run.live.gateDirectory, state => {
         state.observedAt = now();
         const operation = state.operations[id];
@@ -449,7 +456,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       // as part of it, so the key waits for the paste and is pressed once more only while the
       // editor still holds text, where the object exists once and nothing has been submitted.
       // The empty editor shows its placeholder again, however long the object was.
-      const write = submitPaste(terminal, () => expired);
+      const write = submitPaste(terminal, () => expired).then(outcome => outcome === "submitted");
       const done = await Promise.race([write.catch(() => false), delay(5000).then(() => false)]);
       // A write past its deadline presses no further key.
       expired = true;
@@ -590,7 +597,8 @@ export async function runCursorSession(o: Options): Promise<void> {
         armed = true;
         facts.inputAttemptedAt = new Date().toISOString(); save();
         // The same submission as an instruction's: a long prompt shows as one collapsed paste, whose Enter can be lost with it.
-        await submitPaste(terminal, () => false);
+        // A paste the terminal refused wrote nothing, so the attempt has not started.
+        if (await submitPaste(terminal, () => false) === "unpasted") { delete facts.inputAttemptedAt; armed = false; save(); throw new Error("Cursor's terminal did not take the prompt, so nothing was sent. Start the session again."); }
         sent = true; submittedBy = Date.now() + 15_000;
       } else if (!sent && Date.now() >= until) throw new Error(await startupError() || "Cursor did not open the expected conversation, model and prompt editor.");
       let ended = false;
@@ -651,9 +659,12 @@ export async function runCursorSession(o: Options): Promise<void> {
       const editor = screen.exitCode === 0 ? cursorEditorText(screen.stdout).trim() : "";
       let saved = true;
       try { saved = !!cursor.chatId && !!cursorTranscriptPath(o.env.HOME ?? homedir(), cursor.chatId); } catch { /* Ambiguous history stays unaccounted. */ }
-      if (/^→ \S/u.test(editor) && !/^→ (?:Plan, search, build anything|Add a follow-up)/u.test(editor) && !saved) {
+      const firstLine = o.prompt.split("\n")[0]!.slice(0, 40);
+      if ((/^→ \[Pasted text #\d+/u.test(editor) || editor.startsWith("→ " + firstLine)) && !saved) {
         facts.promptUnsentAt = now(); delete facts.inputAttemptedAt; armed = false;
-        facts.failure = "Cursor kept the prompt in its editor and never sent it, so nothing reached the model. Start the session again.";
+        // This explains the missing receipt; any other earlier failure is kept after it.
+        const earlier = facts.failure?.startsWith("Cursor did not confirm receipt") ? undefined : facts.failure;
+        facts.failure = "Cursor kept the prompt in its editor and never sent it, so nothing reached the model. Start the session again." + (earlier ? " " + earlier : "");
         save();
       }
     }

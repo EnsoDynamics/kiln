@@ -31,7 +31,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; task?: { command: string }[] }
+interface Tool { command?: string; waitFor?: string; task?: { command: string; waitFor?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -467,4 +467,31 @@ it.skipIf(!supported)("fails the attempt at settlement when a delegate's convers
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["child-read", "ran"], ["Task", "ran"]]);
   expect(run().cursor).toMatchObject({ failure: expect.stringMatching(/delegate's conversation was not saved with this chat/) });
   expect(run().cursor!.settled).toBeUndefined();
+});
+
+it.skipIf(!supported)("refuses a running delegate's next tool under Pause now", async () => {
+  // The parent's Task is admitted and its child waits before its first tool.
+  const target = await setup(first => ({ tools: [{ task: [{ command: "child-read", waitFor: first }] }] }));
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["child-read", "denied"], ["Task", "ran"]]);
+  expect(tools()[0]!.notice).toMatch(/^Kiln paused this activity\./);
+});
+
+it.skipIf(!supported)("refuses a running delegate's next tool once a newer instruction supersedes the generation that started it", async () => {
+  const target = await setup(first => ({ tools: [{ task: [{ command: "child-read", waitFor: first }] }] }));
+  expect((await post("live/message", { instructionId: "newer", target, text: "Stop that review." })).status).toBe(202);
+  await engine.commands.settled();
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().slice(0, 2).map(tool => [tool.command, tool.outcome])).toEqual([["child-read", "denied"], ["Task", "ran"]]);
+  expect(tools()[0]!.notice).toMatch(/newer instruction from the person is waiting/);
+});
+
+it.skipIf(!supported)("still fails the attempt on a tool event from another conversation when no Task is open", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { stray: true }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(run().cursor!.failure).toMatch(/did not match its saved conversation/);
 });

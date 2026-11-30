@@ -57,7 +57,7 @@ const publish = async prompt => {
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor? } | { task: [{ command }] }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor? } | { task: [{ command, waitFor? }] } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 const scenarioNow = () => JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
 async function live(prompt, first) {
   const rule = glyph => " " + glyph.repeat(60);
@@ -83,6 +83,8 @@ async function live(prompt, first) {
     save();
     let held = false;
     for (const tool of tools) {
+      // A tool event from a conversation this chat never started, with no Task open.
+      if (tool.stray) { const other = randomUUID(); const admitted = hook("preToolUse", { conversation_id: other, session_id: other, generation_id: other, tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: "stray", cwd: "" } }); record({ generation: other, command: "stray", outcome: admitted.blocked ? "blocked" : admitted.permission === "deny" ? "denied" : "ran" }); continue; }
       if (tool.task) {
         // A delegate: the parent's Task, then the child's own tools under the child's conversation,
         // whose ID is also its generation's, saved beside the parent's as subagents/<ID>.jsonl.
@@ -93,9 +95,10 @@ async function live(prompt, first) {
         const childFile = join(dirname(transcript), "subagents", child + ".jsonl");
         const saveChild = () => { if (scenario.live.delegateUnsaved || existsSync(childFile)) return; mkdirSync(dirname(childFile), { recursive: true }); writeFileSync(childFile, JSON.stringify({ role: "user", message: { content: [{ type: "text", text: "fixture delegate" }] } }) + "\n"); };
         for (const step of tool.task) {
+          if (step.waitFor) while (!existsSync(step.waitFor)) await new Promise(resolve => setTimeout(resolve, 40));
           const event = { conversation_id: child, session_id: child, generation_id: child, model: "claude-opus-4-8", tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: step.command, cwd: "" } };
           const admitted = hook("preToolUse", event);
-          if (admitted.blocked || admitted.permission === "deny") { record({ generation: child, command: step.command, outcome: admitted.blocked ? "blocked" : "denied", delegate: true }); continue; }
+          if (admitted.blocked || admitted.permission === "deny") { record({ generation: child, command: step.command, outcome: admitted.blocked ? "blocked" : "denied", notice: admitted.user_message, delegate: true }); continue; }
           hook("postToolUse", { ...event, tool_output: JSON.stringify({ exitCode: 0, output: "" }) });
           record({ generation: child, command: step.command, outcome: "ran", delegate: true });
           saveChild();
