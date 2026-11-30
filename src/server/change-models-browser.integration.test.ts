@@ -143,8 +143,14 @@ it("shows a phase's tier explanation only while the tag is pointed at, focused o
   expect(await shown()).toBe("none");
 
   // Pointing at the tag shows it; moving away hides it.
-  await page.pointAt(tag);
-  expect(await shown()).toBe("flex");
+  // Live model rows can move the tag between measuring its position and dispatching the mouse event.
+  await expect.poll(async () => {
+    await page.pointAt(tag);
+    return page.evaluate<string | null>(`(() => {
+      const hovered = document.querySelector(${JSON.stringify(`${tag}:hover [role="tooltip"]`)});
+      return hovered && getComputedStyle(hovered).display;
+    })()`);
+  }, { timeout: 10_000 }).toBe("flex");
   await page.pointAt(undefined);
   expect(await shown()).toBe("none");
 

@@ -1,6 +1,6 @@
 # Phase 4: Run the build with Cursor
 
-**Closed:** 2026-11-29
+**Closed:** 2026-11-30
 
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor execution and controls", "Forecast, dispatch and recovery", "Qualification and decisions before implementation"
@@ -40,4 +40,6 @@ Remove Kiln's separate project-test runner and the Cursor-specific preparation r
 
 The macOS native runs recorded in the technical design confirmed the named 300K preset, same-chat continuation without a user-installed hook, shell output and delegate completion. The Cursor-only integration tests exercised both completion audits, pull-request dispatch, quota recovery and interruption. Preparation tests for Claude Code, Codex and Cursor each ran a failing project test and then a passing retry inside the same agent session.
 
-The final repository check passed its dependency audit, lint, type checks, 1,570 unit tests, release checks and Codex proof. Of 2,364 integration tests, 2,360 passed in the parallel run and two were skipped. The two browser failures concerned a model-choice refusal message and a tier tooltip. Both files passed all seven cases on a serial rerun. All 12 installed-package tests passed.
+The final `npm run verify` passed in a single run, including the dependency audit, lint, type checks, 1,570 unit tests, 20 release checks and 19 Codex proof checks. The integration suite passed 2,363 tests in its normal parallel configuration. The two Windows-only browser-launch tests were skipped on macOS. All 12 installed-package tests passed separately with `npm run test:package`.
+
+Regression tests confirmed that a refused model choice stays visible across unrelated updates and clears when the model settings change, that hovering over a tier tag displays its explanation, and that an atomic file write during a saved-work lookup preserves the correct diagnostic for an unknown PRD.

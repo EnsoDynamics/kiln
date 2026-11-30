@@ -24,6 +24,7 @@
   let { snapshot, connected, controls = false, readOnly = false, settings = false }: { snapshot: Snapshot; connected: boolean; controls?: boolean; readOnly?: boolean; settings?: boolean } = $props();
   const { config, router } = viewContext();
   const models = $derived(snapshot.settings.models);
+  const revision = $derived(models.revision);
   const defaults = $derived(modelDefaultsPath(config.base));
   const oneModel = $derived(models.mode === "one_model");
   const own = $derived(models.source === "prd");
@@ -48,7 +49,7 @@
   });
   const editorAgents = $derived<EditorAgent[]>(familyEditorAgents(families ?? []));
   // A refusal says why the last choice wasn't applied; it goes once the settings change.
-  $effect(() => { void models.revision; reason = undefined; });
+  $effect(() => { void revision; reason = undefined; });
 
   async function send(request: () => ReturnType<typeof chooseModels>) {
     busy = true;

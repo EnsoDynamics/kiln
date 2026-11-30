@@ -460,6 +460,15 @@ describe('inspection at real filesystem / Git / HTTP / stdout boundaries',()=>{
 
 
 describe('completion of truthful and resource-bounded inspection', () => {
+  it('reports an expired inventory even when only ordinary files were listed', () => {
+    sandbox = createSandbox();
+    const root = stateRoot(sandbox.env);
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    writeFileSync(join(root, 'model-defaults.json'), '{}');
+    expect(enumerateWork(sandbox.env, Date.now() - 1)).toMatchObject({
+      scanPartial: true, errors: [expect.objectContaining({ code: 'state_unavailable' })],
+    });
+  });
   it('distinguishes a genuinely absent root from inaccessible ancestors and non-directory roots through CLI inventory', async () => {
     sandbox = createSandbox();
     const missing = { ...sandbox.env, XDG_STATE_HOME: join(sandbox.root, 'missing') };

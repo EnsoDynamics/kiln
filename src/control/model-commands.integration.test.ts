@@ -7,8 +7,8 @@
 // (npm run build).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { FOLDER } from "../test-support/fixture-documents.js";
@@ -33,8 +33,8 @@ function useFixtureAgents() {
   Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA, PATH: fixtureAgentPath(h.env, join(h.sandbox.root, "bin"), join(h.sandbox.root, "codex-bin")) });
 }
 
-async function cli(args: string[]) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
+async function cli(args: string[], nodeArgs: string[] = []) {
+  const child = spawn(process.execPath, [...nodeArgs, fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
   const watchdog = setTimeout(() => child.kill("SIGKILL"), 30000);
   const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); }).finally(() => clearTimeout(watchdog));
@@ -351,8 +351,27 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(existsSync(own)).toBe(false);
   expect(removed.json()).toMatchObject({ path: defaults, source: "defaults", errors: [expect.objectContaining({ code: "state_unavailable", next_argv: ["kiln", "model-defaults", "restore"] })] });
 
-  // --prd needs Kiln's record of the PRD, as the page does.
-  const unknown = await cli(["model-defaults", "--prd", join(h.repository, "docs/prds/never-opened"), "--json"]);
-  expect(unknown.code).toBe(2);
+  // Finish an atomic file write just after the CLI lists the state root.
+  // The disappearing temporary file cannot contain a saved PRD.
+  const published = join(dirname(defaults), "inventory-test.json");
+  const temporary = `${published}.tmp`;
+  const preload = join(h.sandbox.root, "finish-write.mjs");
+  writeFileSync(temporary, "{}");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const list = fs.readdirSync;
+    fs.readdirSync = (...args) => {
+      const entries = list(...args);
+      if (args[0] === ${JSON.stringify(dirname(defaults))} && fs.existsSync(${JSON.stringify(temporary)})) {
+        fs.renameSync(${JSON.stringify(temporary)}, ${JSON.stringify(published)});
+      }
+      return entries;
+    };
+    syncBuiltinESMExports();
+  `);
+  const unknown = await cli(["model-defaults", "--prd", join(h.repository, "docs/prds/never-opened"), "--json"], ["--import", pathToFileURL(preload).href]);
+  expect(existsSync(temporary)).toBe(false);
+  expect(unknown.code, unknown.stdout).toBe(2);
   expect(unknown.json().errors).toEqual([expect.objectContaining({ code: "target_not_found", message: "Kiln has no record of this PRD, so it has no settings of its own to read or save. Open it once with kiln run <PRD-path>." })]);
 });
