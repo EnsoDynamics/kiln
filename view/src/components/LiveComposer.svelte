@@ -7,6 +7,7 @@
   let { view, connected }: { view: LiveView; connected: boolean } = $props();
   const { config } = viewContext();
   const draft = $derived(liveDraft(view.target));
+  const agent = $derived(view.agent ?? "Claude");
   $effect(() => {
     const receipt = view.messages?.find(m => m.instructionId === draft.instructionId);
     if (receipt && receipt.delivery !== "submitting") { draft.instructionId = undefined; draft.submittedText = undefined; }
@@ -35,13 +36,13 @@
     finally { state.submitting = false; }
   }
 </script>
-<section class="card composer" aria-label="Message Claude">
-  <h2>Message Claude</h2>
-  <p>{view.label} · Claude · <span class="mono">{view.target.providerSessionId}</span></p>
+<section class="card composer" aria-label={`Message ${agent}`}>
+  <h2>Message {agent}</h2>
+  <p>{view.label} · {agent} · <span class="mono">{view.target.providerSessionId}</span></p>
   <label for="live-message">Your message</label>
   <textarea id="live-message" rows="4" bind:value={draft.text} aria-describedby="live-message-limit live-message-timing" disabled={draft.submitting || !!draft.instructionId} placeholder="Send an instruction to this running conversation"></textarea>
   <p id="live-message-limit" class="hint" aria-live="polite">{draft.text.length.toLocaleString()} / 4,000 UTF-16 code units · {draft.text.length > 4000 ? "Over the message limit — shorten before sending" : "Message limit"}</p>
-  <p id="live-message-timing">Claude reads this at its next opportunity. The current tool may finish first.</p>
+  <p id="live-message-timing">{agent} reads this at its next opportunity. The current tool may finish first.</p>
   <button class="button solid" disabled={!connected || !view.input?.available || draft.submitting || !!draft.instructionId || !!messageProblem(draft.text)} onclick={() => submit()}>Send message</button>
   {#if draft.instructionId && !draft.submitting}<button class="button" disabled={!connected} onclick={() => submit(true)}>Check submission</button>{/if}
   {#if !connected}<p>Disconnected. Reconnect before acting. Last observed {new Date(view.observedAt).toLocaleString()}. Your draft is retained.</p>{:else if !view.input?.available}<p>{view.input?.reason ?? "Live input is unavailable for this attempt."}</p>{/if}

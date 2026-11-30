@@ -33,6 +33,24 @@ it("admits the qualified native configuration and checks the actual workspace an
   expect(() => checkCursorParent(profile, spec, hook, [work])).toThrow(/effective parameters/);
 });
 
+it("launches the saved choice with exactly the parameters it names, with or without the retired fast parameter", () => {
+  // Cursor's catalog offered fast=false for Opus 4.8 until 2026-11-30 UTC and has since dropped the parameter.
+  const current = "claude-opus-4-8[effort=high,context=1m,thinking=true]";
+  expect(cursorParent(current)).toMatchObject({ spec: "claude-opus-4-8[thinking=true,context=1m,effort=high]", selected: { parameters: { thinking: true, context: "1m", effort: "high" } } });
+  expect(cursorParent(spec)!.spec).toBe("claude-opus-4-8[thinking=true,context=300k,effort=high,fast=false]");
+  expect(cursorParent(current.replace("]", ",fast=true]"))).toBeUndefined();
+  const profile = mkdtempSync(join(tmpdir(), "cursor-admission-")); dirs.push(profile);
+  const work = join(profile, "work"); mkdirSync(work);
+  const parent = cursorParent(current)!;
+  const hook: CursorHook = { hook_event_name: "beforeSubmitPrompt", model: parent.hookModel, conversation_id: "chat", generation_id: "turn", workspace_roots: [work] };
+  const persist = (parameters: Record<string, string>) => writeFileSync(join(profile, "cli-config.json"), JSON.stringify({ selectedModel: { modelId: "claude-opus-4-8", parameters: Object.entries(parameters).map(([id, value]) => ({ id, value })) } }));
+  persist({ thinking: "true", context: "1m", effort: "high" });
+  expect(() => checkCursorParent(profile, current, hook, [work])).not.toThrow();
+  // A profile that still carries the parameter is a different configuration from the saved one.
+  persist({ thinking: "true", context: "1m", effort: "high", fast: "false" });
+  expect(() => checkCursorParent(profile, current, hook, [work])).toThrow(/effective parameters/);
+});
+
 it("refuses unqualified, unnamed and incomplete native specifications", () => {
   for (const choice of [undefined, "auto", "default[]", "claude-opus-4-8", spec.replace("context=300k,", ""), spec.replace("high", "low")])
     expect(cursorParent(choice)).toBeUndefined();

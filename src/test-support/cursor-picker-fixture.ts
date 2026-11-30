@@ -23,12 +23,13 @@ function installFixture(directory: string, name: string, fixture: string): strin
 }
 
 
-export async function configureCursorOnly(h: Harness) {
+/** `current` selects the preset as the catalog offers it now, without the retired fast parameter. */
+export async function configureCursorOnly(h: Harness, current = false) {
   const root = h.sandbox.root;
-  Object.assign(h.env, { HOME: root, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal" });
+  Object.assign(h.env, { HOME: root, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal", ...(current ? { KILN_CURSOR_FIXTURE_PRESET: "current" } : {}) });
   symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
   Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")), claude: join(root, "missing-claude"), codex: join(root, "missing-codex") });
   const engine = h.reopenFromDisk();
-  await runPrdOn(engine, { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } });
+  await runPrdOn(engine, { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", ...(current ? {} : { fast: false }), thinking: true, effort: "high" } });
   return engine;
 }

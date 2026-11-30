@@ -1,8 +1,8 @@
 import { cursorSkills } from "../agents/cursor-skills.js";
 import { cursorParent } from "../session/cursor-admission.js";
-import { cursorSettlement, runCursorSession } from "../session/cursor-session.js";
+import { closeCursorGate, cursorInputEvidence, cursorSettlement, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
-import { codexSessionPrompt, requiredBackgroundWorkPrompt } from "../session/prompts.js";
+import { codexSessionPrompt, cursorLivePrompt, requiredBackgroundWorkPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { CLAUDE_MODEL_KEYS } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
@@ -29,7 +29,7 @@ import { execFileSync } from "node:child_process";
 import { createGate, gateDirectory, readGate, withGate, unsettled, observeGate, type GateState } from "../live/gate.js";
 import { ALREADY_PAUSED, type PauseNowView } from "../live/pause-now.js";
 import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations } from "./pause-now-state.js";
-import { sameLiveTarget, validLiveTarget, consumedUuids, messageContractProblem, messageProblem, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
+import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
 import { OwnershipError, requireExited, requireHistory, requireNoTerminal } from "../live/ownership.js";
 import { writeDurableMetadata } from "../control/durable-file.js";
 import { runHelper } from "../platform/helper-process.js";
@@ -786,8 +786,8 @@ export class Engine {
     const afterDeliveryRunning = afterDeliveryKey !== undefined && !key && !wait && !(isPlanPushKey(afterDeliveryKey) && openPlanPush(this.record)?.doneAt);
     const liveReason = afterDeliveryKey === MERGE_KEY ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON;
     const unavailable: Partial<Record<Action, string>> = {
-      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude phase or audit."),
-      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude input is available."),
+      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude or Cursor phase or audit."),
+      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude or Cursor input is available."),
       "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : !this.record.pause.requestedAt && this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
       "cancel-pause": "No pause is requested.",
       // A paused Pause now whose later reading found an obstacle (Claude open on the conversation) says so (AC-PAUSE-06).
@@ -1076,7 +1076,7 @@ export class Engine {
     const m = r.message!;
     m.delivery = "uncertain"; r.state = "indeterminate"; r.outcome = "delivery_uncertain"; r.effects.message = "unknown";
     r.reason = "Delivery uncertain. Review this exact message in the conversation; it will never be resent automatically.";
-    this.record.liveControl ??= { version: 1, revision: 1, takeover: { kind: "delivery_recovery", target: r.live_target, operationId: r.id, instructionId: r.command_id, requestedAt: r.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: "Message delivery is uncertain. Review the conversation before explicit hand-back; wait for safe release before opening Claude." } };
+    this.record.liveControl ??= { version: 1, revision: 1, takeover: { kind: "delivery_recovery", target: r.live_target, operationId: r.id, instructionId: r.command_id, requestedAt: r.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: `Message delivery is uncertain. Review the conversation before explicit hand-back; wait for safe release before opening ${this.liveAgent(r.live_target)}.` } };
     this.save();
   }
 
@@ -1091,7 +1091,10 @@ export class Engine {
       const consumed = new Set<string>();
       const session = this.sessionRecord(target.activityKey, target.sessionId);
       const index = session?.runs.findIndex((run, i) => (run.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
-      if (session && index !== undefined && index >= 0) for (const saved of eventsOfRun(this.stateDirectory, session, index)) this.observeLiveMessage(target, saved.event, saved.at, consumed);
+      if (!session || index === undefined || index < 0) continue;
+      // A Cursor attempt's receipts are reconciled from its saved conversation, never resent.
+      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
+      for (const saved of evidence) this.observeLiveMessage(target, saved.event, saved.at, consumed);
     }
     for (const r of messages) {
       if (!r.message!.resultAt || r.message!.delivery === "uncertain") this.holdMessage(r);
@@ -1200,27 +1203,32 @@ export class Engine {
 
   private async acceptLiveMessage(raw: unknown, text: unknown, receipt: Receipt) {
     const fail = (code: string, reason: string) => { receipt.message!.delivery = "not_sent"; receipt.effects.message = "not_sent"; return { ok: false, code, reason }; };
+    // A repeat of an accepted message is answered from its receipt by the journal and never reaches here, so one ID is written at most once.
     if (!validLiveTarget(raw) || !sameLiveTarget(raw, this.liveTarget())) return fail("stale_target", "This attempt ended or changed; the message was not sent.");
     if (messageProblem(text)) return fail("invalid_request", messageProblem(text)!);
     const session = this.latestSession(raw.activityKey);
     const run = session?.runs.at(-1);
-    if (!session || !run?.live?.literalInput || run.live.messageContract === "unrecognised" || !this.control?.sendMessage || !this.control.inputOpen?.() || !!this.record.liveControl || !this.current?.processRunning) return fail("input_unavailable", "This attempt no longer accepts live input. Your text was not sent.");
+    if (!session || !run?.live?.literalInput || run.live.messageContract === "unrecognised" || !this.control?.sendMessage || !this.control.inputOpen?.() || !!this.record.liveControl || !this.current?.processRunning) return fail("input_unavailable", session?.agentId === "cursor" && this.liveView()?.input?.pending ? `${this.liveView()!.input!.reason} Your text was not sent.` : "This attempt no longer accepts live input. Your text was not sent.");
     const control = this.control;
     const target = this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model);
     const env = this.sessionEnv();
     if (session.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
-    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, ["--model", session.model], true, target);
+    // A message grants no spending permission. A supplied subscription continues under its own
+    // settings, whatever its allowance now reads (AC-SPEND-04); a separately billed route must be the one accepted at launch.
+    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
     const launchTerms = run.billing?.spending?.charges;
-    if (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId))) return fail("spending_required", "The running conversation’s spending terms changed. Review spending before resuming.");
+    const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
+    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", "The running conversation’s spending terms changed. Review spending before resuming.");
     if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? "Review spending before sending another instruction.");
     let admitted = false;
-    let writing: Promise<"written" | "uncertain"> | undefined;
+    let writing: Promise<"written" | "uncertain" | "not_sent"> | undefined;
     try { await withGate(run.live.gateDirectory, gate => {
       if (!this.billing.stillPermitted(observed.summary, target)) return;
       if (gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !sameLiveTarget(raw, this.liveTarget()) || !control.inputOpen?.()) return;
       const inputs = gate.inputs ??= {};
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
       receipt.live_target = raw;
+      if (session.agentId === "cursor") receipt.message!.agent = "Cursor";
       receipt.message!.writeStartedAt = this.now().toISOString();
       receipt.effects.message = "unknown";
       this.commands.checkpoint(receipt); // fsync before any bytes can be supplied to stdin.
@@ -1237,6 +1245,13 @@ export class Engine {
     if (!admitted) return fail("busy", "Input admission closed or reached 32 unsettled messages. Nothing was sent.");
     const outcome = await writing!;
     receipt.message!.writeSettledAt = this.now().toISOString();
+    if (outcome === "not_sent") {
+      // Refused before any write: the receipt is failed, and its input no longer holds the conversation open.
+      delete receipt.message!.writeStartedAt;
+      await withGate(run.live.gateDirectory, gate => { const input = gate.inputs?.[receipt.message!.uuid]; if (input) input.terminal = true; });
+      this.commands.checkpoint(receipt); this.changed();
+      return fail("input_unavailable", `${this.liveAgent(raw)}’s prompt was not ready for a message. Nothing was sent.`);
+    }
     if (outcome === "uncertain") { this.holdMessage(receipt); this.watchTakeover(); }
     else {
       receipt.message!.writeCompletedAt = receipt.message!.writeSettledAt;
@@ -1262,10 +1277,12 @@ export class Engine {
     const current = this.current;
     const session = current?.session;
     // Final delivery and the preflight have no live controls (build preflight "The Preflight Stop").
-    if (!current?.processRunning || !session || session.agentId !== "claude_code" || session.kind === "pull_request" || session.kind === "preflight" || session.kind === "merge" || session.kind === "plan_push") return undefined;
+    if (!current?.processRunning || !session || session.agentId !== "claude_code" && session.agentId !== "cursor" || session.kind === "pull_request" || session.kind === "preflight" || session.kind === "merge" || session.kind === "plan_push") return undefined;
+    const run = session.runs.at(-1); if (!run || run.endedAt) return undefined;
+    // A Cursor attempt is a live target once its gate exists, which names the provider conversation.
+    if (session.agentId === "cursor") return run.live ? readGate(run.live.gateDirectory).target : undefined;
     const activity = activityHistory(this.record, this.stateDirectory).findLast(a => a.key === current.phaseKey);
     if (!activity || session.executionId !== this.record.executionId) return undefined;
-    const run = session.runs.at(-1); if (!run || run.endedAt) return undefined;
     return { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: current.phaseKey, sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1) };
   }
 
@@ -1275,6 +1292,7 @@ export class Engine {
     const label = audit ? auditSentenceStart(recordedAuditName(this.record, audit)) : `Phase ${target.activityKey}`;
     const hold = this.record.liveControl?.takeover;
     const run = this.latestSession(target.activityKey)?.runs.at(-1);
+    const agent = this.liveAgent(target);
     const capable = process.platform === "darwin" && (!!run?.live || this.recoveredLive);
     // An attempt launched without live control because its Claude Code version was unreadable shows that notice.
     const unreadVersion = (feature: "live_messages" | "takeover") => !run?.live && this.record.compatibility?.some(one => one.feature === feature && one.agentVersion === "unrecognised" && one.attemptId === target.attemptId) ? liveNoticeReason(this.record, feature) : undefined;
@@ -1292,8 +1310,8 @@ export class Engine {
     const starting = !!hold && this.returningTakeover && !!this.current?.processRunning;
     // While a launch from the paused page is starting, no Pause now state is projected (Kiln Pause Now, "The Pause Now State").
     const pauseNow = hold && hold.kind !== "delivery_recovery" && !starting ? this.pauseNowView(hold, label) : undefined;
-    const inputReason = starting ? "The new session is starting." : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? "Live messages need a supported Claude Code on macOS." : !inputAvailable ? "This attempt is starting, submitting, or no longer accepting input." : "Claude reads this at its next opportunity. The current tool may finish first.";
-    return { target, label, observedAt: this.now().toISOString(), input: { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && !!this.current?.processRunning, reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (!capable ? unreadVersion("takeover") ?? "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available." : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
+    const inputReason = starting ? "The new session is starting." : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? "Live messages need a supported Claude Code on macOS." : !inputAvailable ? agent === "Cursor" && pending ? "Cursor is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
+    return { target, agent, label, observedAt: this.now().toISOString(), input: { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && !!this.current?.processRunning, reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (!capable ? unreadVersion("takeover") ?? (agent === "Cursor" ? "Pause now becomes available once Cursor has opened this conversation on macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
   }
 
   /** The Pause now state (Kiln Pause Now technical design, "The Pause Now State"): one projection every surface reads. */
@@ -1316,22 +1334,41 @@ export class Engine {
     const lastCommand = gate ? lastCommandOf(gate) : undefined;
     if (phase === "paused" && this.pauseNowSaid?.operationId !== hold.operationId && session && runIndex >= 0) {
       let text: string | undefined;
-      try { text = lastSaidOf(eventsOfRun(this.stateDirectory, session, runIndex), gateStop); } catch { text = undefined; }
+      try { text = run?.cursor ? this.cursorLastSaid(session, run) : lastSaidOf(eventsOfRun(this.stateDirectory, session, runIndex), gateStop); } catch { text = undefined; }
       this.pauseNowSaid = { operationId: hold.operationId, text };
     }
     const lastSaid = this.pauseNowSaid?.operationId === hold.operationId ? this.pauseNowSaid.text : undefined;
     const waited = hold.latestActivityAt ? Math.floor((Date.parse(hold.observedAt) - Date.parse(hold.latestActivityAt)) / 1000) : undefined;
     const cancelAvailable = phase === "pausing" && !stopped && !this.commands?.busy;
-    const cancelReason = stopped ? "Claude has stopped, so the pause can no longer be cancelled. Press Resume once it’s paused to carry on." : phase === "paused" ? ALREADY_PAUSED : "Kiln is checking, dispatching or reconciling an instruction.";
+    const agent = this.liveAgent(hold.target);
+    const cancelReason = stopped ? `${agent} has stopped, so the pause can no longer be cancelled. Press Resume once it’s paused to carry on.` : phase === "paused" ? ALREADY_PAUSED : "Kiln is checking, dispatching or reconciling an instruction.";
     // Named as the running header names it: the leaf a split phase is working on, an audit with its loop (AC-PAUSE-03, Kiln After Delivery AC-AUDIT-01).
     const audit = activityKeyKind(hold.target.activityKey) === "audit";
     const activityKey = audit ? hold.target.activityKey : this.judgedId(hold.target.activityKey);
     return {
-      phase, activityKey, label: audit ? label.toLowerCase() : `phase ${activityKey}`, requestedAt: hold.requestedAt, ...(hold.releasedAt !== undefined ? { releasedAt: hold.releasedAt } : {}),
+      phase, agent, activityKey, label: audit ? label.toLowerCase() : `phase ${activityKey}`, requestedAt: hold.requestedAt, ...(hold.releasedAt !== undefined ? { releasedAt: hold.releasedAt } : {}),
       stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(lastSaid ? { lastSaid } : {}),
       ...(phase === "pausing" && waited !== undefined && waited >= 30 ? { waitingSeconds: waited } : {}), ...(hold.obstacle ? { obstacle: hold.obstacle } : {}),
       cancel: cancelAvailable ? { available: true } : { available: false, reason: cancelReason }, ...(run && !run.live ? { gateless: true } : {}),
     };
+  }
+
+  /** The agent a live target's conversation belongs to, as the live controls name it. */
+  private liveAgent(target: LiveTarget): "Claude" | "Cursor" {
+    return liveAgentName(this.sessionRecord(target.activityKey, target.sessionId)?.agentId);
+  }
+
+  /** The last thing a Cursor attempt said: its newest saved output line that is the model's own text. */
+  private cursorLastSaid(session: SessionRecord, run: SessionRun): string | undefined {
+    const lines = readJsonLines<OutputLine>(sessionFiles(this.stateDirectory, session).output).filter(line => line.source === "out" && line.at >= run.startedAt && (!run.endedAt || line.at <= run.endedAt));
+    return lines.at(-1)?.text.trim() || undefined;
+  }
+
+  /** A Cursor hold's saved conversation and terminal: the attempt has settled and its history is readable, then no terminal has it open (CONTROL-002). */
+  private async requireCursorReturn(session: SessionRecord, run: SessionRun | undefined, cwd: string): Promise<void> {
+    if (run?.cursor && !run.cursor.settled) throw new OwnershipError("takeover_pending", run.cursor.failure ?? "Waiting for Cursor's tools and delegates to settle.");
+    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", "The saved Cursor conversation is missing or unreadable. Restore its history and retry release checks. Use the existing fresh-session recovery guidance if it cannot be restored.");
+    await requireNoCursorTerminal(session.cursor!.chatId!, cwd);
   }
 
   private async acceptTakeover(raw: unknown, receipt: Receipt) {
@@ -1459,7 +1496,7 @@ export class Engine {
       // A pending hold whose saved conversation can't be reopened ends by a carry-on (run restart AC-CARRY-06):
       // release stops here, and the carry-on ownership check runs in its place.
       if (!this.returningTakeover) {
-        const check = claudeReopenCheck(this.environment, this.stateDirectory, session, true);
+        const check: ReopenCheck = session.agentId === "cursor" ? (this.transcriptMissing(session) ? { state: "unavailable", reason: "cursor" } : { state: "available" }) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
         if (check.state === "unavailable") {
           const first = !hold.history;
           hold.history = check;
@@ -1472,6 +1509,21 @@ export class Engine {
           return;
         }
         if (hold.history) { delete hold.history; delete hold.carryOnObstacle; }
+      }
+      if (session.agentId === "cursor") {
+        // The terminal adapter kept this attempt's gate and stopped what it started. Its settlement
+        // covers every tool, shell and delegate (Pause and release).
+        if (run.live) {
+          const gate = readGate(run.live.gateDirectory);
+          hold.latestActivityAt = gate.observedAt;
+          if (!sameLiveTarget(gate.target, hold.target) || hold.kind !== "delivery_recovery" && gate.held?.operationId !== hold.operationId) throw new Error("Durable checkpoint hold cannot be established.");
+          const pending = unsettled(gate);
+          if (pending.length || !gate.sealed) throw new OwnershipError("takeover_pending", pending.length ? `Waiting for completed-operation evidence: ${pending.join(", ")}.` : "Waiting for Cursor's input to close.");
+        }
+        await this.requireCursorReturn(session, run, this.workingDirectoryOf(session));
+        hold.state = "released"; hold.reason = hold.kind === "delivery_recovery" ? "Conversation released. Review uncertain messages before explicit Resume or Verify." : "Paused.";
+        if (pauseNow && sameHold()) { hold.releasedAt ??= this.now().toISOString(); delete hold.obstacle; }
+        return;
       }
       requireHistory(this.environment, hold.target.providerSessionId);
       if (run.live) {
@@ -1604,7 +1656,8 @@ export class Engine {
     await requireExited(run);
     const running = this.current?.session; const attempt = running?.runs.at(-1);
     if (this.current?.processRunning && running?.sessionId === hold.target.sessionId && attempt && (attempt.control?.attemptId ?? this.legacyAttempt(running, running.runs.length - 1)) === hold.target.attemptId) throw new OwnershipError("ownership_unknown", "Waiting for the paused session's final observations to be saved.");
-    if (run.live) {
+    if (run.cursor && !run.cursor.settled) throw new OwnershipError("ownership_unknown", "Work the paused session started may still be running. Kiln can't confirm it has ended.");
+    if (run.live && !run.cursor) {
       try { await captureOwnedProcesses(run.live.gateDirectory, run.pid!, run.processStartTime!); }
       catch (error) { throw new OwnershipError("ownership_unknown", `Kiln couldn't read the paused session's processes: ${(error as Error).message}`); }
       const gate = readGate(run.live.gateDirectory);
@@ -1614,9 +1667,10 @@ export class Engine {
         catch { throw new OwnershipError("ownership_unknown", "Work the paused session started is still running."); }
       }
     }
-    try { await requireNoTerminal(this.environment, hold.target.providerSessionId); }
+    const held = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
+    try { await (held?.agentId === "cursor" ? requireNoCursorTerminal(hold.target.providerSessionId, this.workingDirectoryOf(held)) : requireNoTerminal(this.environment, hold.target.providerSessionId)); }
     catch (error) {
-      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", "Claude is open on this conversation in a terminal. Exit it first.");
+      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
       throw error instanceof OwnershipError ? new OwnershipError("ownership_unknown", error.message) : new OwnershipError("ownership_unknown", (error as Error).message);
     }
   }
@@ -1640,6 +1694,8 @@ export class Engine {
     if (this.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt)) throw new OwnershipError("message_review_required", "Review each uncertain message in the conversation before Resume or Verify.");
     await this.reconcileTakeover();
     if (hold.state !== "released") throw new OwnershipError("takeover_pending", hold.reason);
+    const session = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
+    if (session?.agentId === "cursor") { await this.requireCursorReturn(session, session.runs.find(r => r.cursor?.attemptId === hold.target.attemptId), this.workingDirectoryOf(session)); return; }
     await requireNoTerminal(this.environment, hold.target.providerSessionId);
     requireHistory(this.environment, hold.target.providerSessionId);
   }
@@ -4382,6 +4438,8 @@ export class Engine {
         if (unresolved) throw new Error(unresolved);
         run.cursor.settled = true;
         run.endedAt ??= this.now().toISOString();
+        // Its controller died before closing the attempt's gate, which a hold's release reads.
+        await closeCursorGate(run);
       } catch (error) { run.cursor.failure = (error as Error).message; }
       writeSessionRecord(this.stateDirectory, session);
       return;
@@ -6016,6 +6074,9 @@ export class Engine {
       const session = this.sessionRecord(target.activityKey, target.sessionId);
       const run = session?.runs.at(-1);
       if (!session || !run || run.endedAt || (run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1)) !== target.attemptId) return undefined;
+      // A Cursor terminal left by an earlier Kiln has lost its admission hook's controller and can
+      // start no tool. It is closed and its work settled, as before any other Cursor resume.
+      if (session.agentId === "cursor") { await this.stopLiveProcess(session); return undefined; }
       try { await requireExited(run); return undefined; }
       catch { await adopt(target.activityKey, session); return target.activityKey; }
     }
@@ -7879,7 +7940,22 @@ export class Engine {
       }
       const files = sessionFiles(this.stateDirectory, session);
       let nextLine = readJsonLines<OutputLine>(files.output).length;
-      await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing,
+      // Live control eligibility: Cursor phases and audits on macOS. The gate names the provider conversation, known once Cursor opens it.
+      const liveActivity = ["phase", "delivery_audit", "test_audit"].includes(session.kind) && process.platform === "darwin" ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
+      let liveTarget: LiveTarget | undefined;
+      const cursorLive = liveActivity && session.executionId === this.record.executionId ? {
+        create: (chatId: string) => {
+          const attemptId = dispatchedControl!.attempt_id!;
+          liveTarget = { executionId: this.record.executionId!, activityId: liveActivity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: chatId, attemptId };
+          const directory = gateDirectory(this.stateDirectory, attemptId);
+          createGate(directory, liveTarget);
+          return { attemptId, agentId: "cursor" as const, gateDirectory: directory, configRoot: join(files.directory, "cursor-profile"), profile: "cursor/darwin", literalInput: true };
+        },
+        onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) this.observeLiveMessage(liveTarget, event, at); },
+        onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
+      } : undefined;
+      if (cursorLive) prompt = cursorLivePrompt(prompt);
+      await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error("The Cursor billing route changed. Review its spending terms before resuming."); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },

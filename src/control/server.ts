@@ -168,7 +168,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : current().liveTarget();
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
-            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude attempt is available. Refresh status.", 3);
+            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude or Cursor attempt is available. Refresh status.", 3);
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;
           }

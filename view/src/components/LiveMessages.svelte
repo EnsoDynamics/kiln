@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Receipt } from "../../../src/control/commands.js";
-  import type { LiveView, LiveMessage } from "../../../src/live/target.js";
+  import { messageReceiptLabel, type LiveView, type LiveMessage } from "../../../src/live/target.js";
   import { viewContext } from "../lib/view-context.js";
   import CopyButton from "./CopyButton.svelte";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
@@ -11,7 +11,7 @@
   let error = $state<string>();
   let reviewing = $state(false);
   const signature = $derived(JSON.stringify(view?.messages ?? []));
-  const labels: Record<LiveMessage["delivery"], string> = { submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: "Received by Claude", not_sent: "Not sent", uncertain: "Delivery uncertain" };
+  const label = (message: LiveMessage) => messageReceiptLabel(message.delivery, message.agent ?? view?.agent);
   async function load(older = false) {
     const selected = sessionId;
     try {
@@ -40,7 +40,7 @@
   {#each receipts as receipt (receipt.id)}
     {#if receipt.message}
       <article>
-        <strong>{labels[receipt.message.delivery]}</strong><span class="hint">Submitted {new Date(receipt.accepted_at).toLocaleString()}</span>
+        <strong>{label(receipt.message)}</strong><span class="hint">Submitted {new Date(receipt.accepted_at).toLocaleString()}</span>
         {#if receipt.updated_at}<span class="hint">Observed {new Date(receipt.updated_at).toLocaleString()}</span>{/if}
         <pre>{receipt.message.text}</pre><CopyButton text={receipt.message.text} label="Copy message" />
         <p>This receipt does not confirm that the requested action happened.</p>

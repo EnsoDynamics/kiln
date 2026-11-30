@@ -1,4 +1,7 @@
 import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
+import { canonicalLiveTarget } from "../live/target.js";
+import type { Receipt } from "../control/commands.js";
+import { readGate } from "../live/gate.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -49,6 +52,38 @@ const auditSession = (behavior: Record<string, unknown> = {}) => ({ actions: [{ 
 // Multi-cycle scenarios below run several real provider/Git/audit boundaries. Their
 // two-minute budgets cover that complete workflow, not an individual operation.
 describe("automatic completion activities", () => {
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03, AC-RUN-05 and AC-RUN-06: a running Cursor audit takes
+  // the same message, Pause now and cancellation a phase does, named as the audit it is.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("steers and pauses a running Cursor audit, and its cancelled pause lets the audit finish", async () => {
+    const current = await fixture(undefined, [], files, {}, true);
+    const root = current.sandbox.root; const held = join(root, "release-first");
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live: { tools: [{ command: "first", waitFor: held }] } }));
+    expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await waitFor(() => current.engine.liveView()?.input?.available === true);
+    const engine = current.engine; const target = engine.liveTarget()!;
+    const audit = engine.record.completionAudits!.activities[0]!;
+    expect(target).toMatchObject({ activityKey: auditKey(audit), providerSessionId: engine.latestSession(auditKey(audit))!.cursor!.chatId });
+    expect(engine.liveView()).toMatchObject({ agent: "Cursor", label: "Delivery audit loop 1", available: true });
+    const submit = (action: "message" | "take-over", id: string, text?: string) => engine.commands.submit({ command_id: id, execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action, inputs: { target, ...(text === undefined ? {} : { text }) } });
+    expect(submit("message", "audit-message", "Check the refund path too.")).toMatchObject({ ok: true });
+    await engine.commands.settled();
+    const receipt = () => engine.commands.lookup("audit-message").operation as Receipt;
+    expect(receipt().message).toMatchObject({ delivery: "submitted", agent: "Cursor" });
+    // Pause now is accepted while the message waits in Cursor's queue behind the running command.
+    expect(submit("take-over", "audit-pause")).toMatchObject({ ok: true });
+    await engine.commands.settled();
+    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", activityKey: auditKey(audit), label: "delivery audit loop 1", running: [{ tool: "Shell", input: "first" }], cancel: { available: true } });
+    expect(engine.commands.submitInternal({ command_id: "audit-cancel", execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action: "cancel-take-over", inputs: { target, takeover_instruction_id: "audit-pause" } }, false)).toMatchObject({ ok: true });
+    await engine.commands.settled();
+    expect(engine.record.liveControl).toBeUndefined();
+    writeFileSync(held, "go");
+    await engine.settled();
+    expect(receipt().message).toMatchObject({ delivery: "received", resultAt: expect.any(String) });
+    const turns = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; instruction?: true });
+    expect(turns.filter(turn => turn.instruction).map(turn => JSON.parse(turn.prompt).instruction)).toEqual(["Check the refund path too."]);
+    // The audit the message reached went on to its accepted result.
+    expect(engine.record.completionAudits!.activities[0]!.acceptedResult).toBeTruthy();
+  }, 120_000);
   it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs both completion audits on Cursor alone and applies the ordinary pull request check", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root;
@@ -60,6 +95,10 @@ describe("automatic completion activities", () => {
     for (const activity of activities) {
       expect(activity.acceptedResult).toBeTruthy();
       expect(current.engine.latestSession(auditKey(activity))?.agentId).toBe("cursor");
+      // Each audit attempt was a live target with its own gate, as a phase's is (AC-RUN-06).
+      const attempt = current.engine.latestSession(auditKey(activity))!.runs.at(-1)!;
+      expect(attempt.live).toMatchObject({ agentId: "cursor", literalInput: true });
+      expect(readGate(attempt.live!.gateDirectory)).toMatchObject({ sealed: true, target: { activityKey: auditKey(activity), providerSessionId: current.engine.latestSession(auditKey(activity))!.cursor!.chatId } });
     }
     const prompts = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line).prompt);
     expect(prompts).toHaveLength(3);

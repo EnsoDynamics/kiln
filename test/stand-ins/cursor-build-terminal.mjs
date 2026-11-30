@@ -11,6 +11,10 @@ const resume = args.includes("--resume");
 const chat = resume ? arg("--resume") : randomUUID();
 const profile = process.env.CURSOR_CONFIG_DIR;
 const model = arg("--model");
+// The native CLI refuses a model the account no longer offers before it opens any conversation.
+if (existsSync(join(root, "cursor-scenario.json")) && JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8")).refuseModel) {
+  await new Promise(() => process.stdout.write("Cannot use this model: " + model + ". Available models: auto, composer-2.5\n", () => process.exit(1)));
+}
 const transcript = join(process.env.HOME, ".cursor/projects/fixture/agent-transcripts", chat, chat + ".jsonl");
 mkdirSync(dirname(transcript), { recursive: true });
 const publish = async prompt => {
@@ -46,7 +50,98 @@ const publish = async prompt => {
   writeFileSync(transcript, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
   if (scenario.exitAfterInput) setTimeout(() => process.exit(1), 600);
 };
-if (resume) {
+// Live control: a scripted turn whose tools pass through the attempt plugin's hooks, with the
+// native follow-up queue. A message pasted while a generation runs waits in the queue and is
+// submitted when that generation ends, as the native CLI does; Enter with text in the editor
+// submits it. `cursor-tools.jsonl` records what each tool call came to.
+//   live: { tools: [{ command, waitFor? }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true }
+const scenarioNow = () => JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
+async function live(prompt, first) {
+  const rule = glyph => " " + glyph.repeat(60);
+  const { hooks } = JSON.parse(readFileSync(join(arg("--plugin-dir"), "hooks/hooks.json"), "utf8"));
+  const hook = (name, event) => {
+    const result = spawnSync("/bin/sh", ["-c", hooks[name][0].command], { input: JSON.stringify({ conversation_id: chat, model: "claude-opus-4-8", hook_event_name: name, ...event }), encoding: "utf8" });
+    return result.status === 0 ? JSON.parse(result.stdout || "{}") : { blocked: true };
+  };
+  const record = row => appendFileSync(join(root, "cursor-tools.jsonl"), JSON.stringify({ chat, ...row }) + "\n");
+  const rows = existsSync(transcript) ? readFileSync(transcript, "utf8").trim().split("\n").map(JSON.parse).filter(row => row.role) : [];
+  const save = ended => writeFileSync(transcript, [...rows, ...(ended ? [{ type: "turn_ended", status: ended }] : [])].map(row => JSON.stringify(row)).join("\n") + "\n");
+  const say = text => rows.push({ role: "assistant", message: { content: [{ type: "text", text }] } });
+  let begun = first;
+  let typed = ""; let queued; let running = false; let swallow = scenarioNow().live.swallowEnter ?? 0;
+  const draw = () => process.stdout.write("\x1b[2J\x1b[H" + (queued ? " ┌─ follow-ups ─────┐\n │ ○ " + queued + "\n └─ enter steer ─┘\n" : "") + rule("▄") + "\n  " + (typed || (scenarioNow().live.editor === "typed" ? "a draft the person typed" : "→ Add a follow-up")) + "\n" + rule("▀") + "\n");
+  async function generation(text, tools, instruction) {
+    running = true; draw();
+    const scenario = scenarioNow();
+    const id = randomUUID();
+    if (scenario.live.preSubmit && hook("beforeSubmitPrompt", { generation_id: id, prompt: text, model: "claude-opus-4-8-thinking-high", workspace_roots: [process.cwd()] }).blocked) { record({ generation: id, outcome: "prompt_blocked" }); running = false; draw(); return; }
+    appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, prompt: text, cwd: process.cwd(), resume, ...(instruction ? { instruction: true } : {}) }) + "\n");
+    rows.push({ role: "user", message: { content: [{ type: "text", text: "<timestamp>fixture</timestamp>\n<user_query>\n" + text + "\n</user_query>" }] } });
+    save();
+    let held = false;
+    for (const tool of tools) {
+      const event = { generation_id: id, tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: tool.command, cwd: "" } };
+      const admitted = hook("preToolUse", event);
+      if (admitted.blocked || admitted.permission === "deny") {
+        record({ generation: id, command: tool.command, outcome: admitted.blocked ? "blocked" : "denied", notice: admitted.agent_message });
+        if (!admitted.blocked) hook("postToolUseFailure", { ...event, failure_type: "error", error_message: "Rejected" });
+        say("That step was held, so I am stopping here."); held = true; break;
+      }
+      if (tool.waitFor) while (!existsSync(tool.waitFor)) await new Promise(resolve => setTimeout(resolve, 40));
+      const after = hook("postToolUse", { ...event, tool_output: JSON.stringify({ exitCode: 0, output: "" }) });
+      // The native CLI saves a step's row once the step has completed.
+      rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Shell", input: { command: tool.command } }] } }); save();
+      record({ generation: id, command: tool.command, outcome: "ran", ...(after.additional_context ? { notice: after.additional_context } : {}) });
+    }
+    if (scenario.audit && text.includes("Pinned CLI:")) {
+      const { auditReportFixture } = await import("./audit-report-fixture.mjs");
+      await auditReportFixture({ prompt: text, toolCall: () => randomUUID(), toolResult: () => {} });
+    }
+    if (!held) say(instruction ? "Instruction received." : "Fixture build progress.");
+    save(scenario.status ?? "success");
+    running = false; draw();
+    // The native queue submits its follow-up once the generation before it has ended.
+    if (queued && !scenarioNow().live.dropFollowUp) { const next = queued; queued = undefined; setTimeout(() => generation(next, scenarioNow().live.afterInstruction ?? [], true), 300); }
+  }
+  process.stdin.setRawMode(true);
+  process.stdout.write("\x1b[?2004h");
+  setInterval(draw, 150);
+  let input = "";
+  process.stdin.on("data", chunk => {
+    input += chunk.toString();
+    for (;;) {
+      const open = "\x1b[200~", close = "\x1b[201~";
+      const end = input.startsWith(open) ? input.indexOf(close) : -1;
+      if (input.startsWith(open) && end < 0) break;
+      if (end >= 0) { typed += input.slice(open.length, end).replaceAll("\r", "\n"); input = input.slice(end + close.length); draw(); continue; }
+      if (!input.startsWith("\r")) break;
+      input = input.slice(1);
+      if (!typed) continue;
+      // Only a follow-up's Enter is ever lost with its paste.
+      if (swallow > 0 && begun) { swallow--; continue; }
+      const text = typed; typed = "";
+      if (running) { queued = text; draw(); continue; }
+      // A fresh terminal's first submission is the launch prompt; every later one is a follow-up.
+      const opening = !begun; begun = true;
+      generation(text, (opening ? scenarioNow().live.tools : scenarioNow().live.afterInstruction) ?? [], !opening);
+    }
+  });
+  if (first) await generation(prompt, scenarioNow().live.tools ?? [], false); else draw();
+}
+if (existsSync(join(root, "cursor-scenario.json")) && scenarioNow().live) {
+  if (resume) {
+    if (!existsSync(transcript)) throw Error("Saved conversation missing");
+    live(args.at(-1), true);
+  } else {
+    const [modelId, suffix] = model.split("[");
+    const parameters = suffix.slice(0, -1).split(",").map(pair => { const [id, value] = pair.split("="); return { id, value }; });
+    writeFileSync(join(profile, "cli-config.json"), JSON.stringify({ selectedModel: { modelId, parameters } }));
+    const config = JSON.parse(readFileSync(join(arg("--plugin-dir"), "hooks/hooks.json"), "utf8"));
+    execFileSync("/bin/sh", ["-c", config.hooks.sessionStart[0].command], { input: JSON.stringify({ hook_event_name: "sessionStart", conversation_id: chat, model: "claude-opus-4-8-thinking-high", workspace_roots: [process.cwd()] }) });
+    // The first prompt arrives as an ordinary paste into the idle editor.
+    await live(undefined, false);
+  }
+} else if (resume) {
   if (!existsSync(transcript)) throw Error("Saved conversation missing");
   publish(args.at(-1));
 } else {

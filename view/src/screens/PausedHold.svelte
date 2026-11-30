@@ -113,7 +113,7 @@
         <PhaseCircle id={circle} tone="next" />
         <div class="heading"><span class="eyebrow">{eyebrow}</span><h2>{row?.title ?? capitalized(name)}</h2></div>
       </div>
-      <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid}{" "}Last thing Claude said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
+      <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid}{" "}Last thing {pauseNow.agent ?? "Claude"} said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
       {#if pauseNow.obstacle && !terminalInUse}<p class="warning" role="status">{pauseNow.obstacle.reason}</p>{/if}
       {#if !asks}{@render ways(false)}{/if}
     </section>
@@ -149,9 +149,15 @@
       <h3>Or take it over yourself</h3>
       <p>Open the same conversation in your terminal. Kiln waits while you work.</p>
       {#if stop.resumeCommand}<div class="command"><pre>{stop.resumeCommand}</pre><CopyButton text={stop.resumeCommand} label="Copy" compact /></div>{/if}
-      {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
-      <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
-      <p class="hint">Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+      {#if pauseNow.agent === "Cursor"}
+        {#if terminalInUse}<p>Cursor is open on this conversation.</p>{/if}
+        <p class="hint">When you’re done: <strong>Exit Cursor, then press Resume.</strong> Kiln waits for a Cursor terminal it can see on this conversation; one opened another way may not be seen, so exit it first. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
+        <p class="hint">Changed the plan? Ask Cursor to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+      {:else}
+        {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
+        <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
+        <p class="hint">Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+      {/if}
       {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>{/if}
     </section>
   </div>

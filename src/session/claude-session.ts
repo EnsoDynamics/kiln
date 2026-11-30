@@ -146,7 +146,8 @@ export interface SessionProcessOptions {
 /** What Kiln can do to a session's live process (technical design, "Stopping a session"). */
 export interface SessionControl {
   pid: number;
-  sendMessage?: (text: string, uuid: string) => Promise<"written" | "uncertain">;
+  /** `not_sent` is a proven rejection before any write (Cursor: the prompt editor was not ready). */
+  sendMessage?: (text: string, uuid: string) => Promise<"written" | "uncertain" | "not_sent">;
   inputOpen?: () => boolean;
   /**
    * Writes the interrupt control request to the session's stdin, the message the Agent SDK's

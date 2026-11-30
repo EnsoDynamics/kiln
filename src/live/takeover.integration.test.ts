@@ -306,7 +306,7 @@ it.skipIf(process.platform !== "darwin")("names Pause now when withholding it of
   finally { Object.defineProperty(process, "platform", platform); }
   writeFileSync(release, "done"); await h.engine.settled();
   expect(h.engine.liveTarget()).toBeUndefined();
-  expect(h.engine.controlView().controls.find(c => c.name === "take-over")).toMatchObject({ available: false, reason: "Pause now needs an active supported Claude phase or audit." });
+  expect(h.engine.controlView().controls.find(c => c.name === "take-over")).toMatchObject({ available: false, reason: "Pause now needs an active supported Claude or Cursor phase or audit." });
 });
 
 it.skipIf(process.platform !== "darwin")("keeps an accepted takeover through actual controller death while the old operation remains running", async () => {

@@ -9,9 +9,12 @@ export function cursorParent(spec: string | undefined) {
   if (!selected || selected.model !== "claude-opus-4-8") return;
   const { context } = selected.parameters;
   if (context !== "300k" && context !== "1m") return;
-  const parameters = { thinking: true, context, effort: "high", fast: false };
+  // The catalog offered an explicit fast=false until 2026-11-30 UTC and has since dropped
+  // that parameter for this model. A saved choice launches with the parameters it names.
+  const fast = Object.hasOwn(selected.parameters, "fast");
+  const parameters = { thinking: true, context, effort: "high", ...(fast ? { fast: false } : {}) };
   if (cursorKey(selected) !== cursorKey({ ...selected, parameters })) return;
-  return { selected, hookModel: "claude-opus-4-8-thinking-high", spec: `claude-opus-4-8[thinking=true,context=${context},effort=high,fast=false]` };
+  return { selected, hookModel: "claude-opus-4-8-thinking-high", spec: `claude-opus-4-8[thinking=true,context=${context},effort=high${fast ? ",fast=false" : ""}]` };
 }
 
 export function checkCursorParent(profile: string, spec: string, event: CursorHook, roots: string[]): void {
@@ -59,6 +62,7 @@ export interface CursorHook {
   cwd?: string;
   tool_output?: string;
   failure_type?: string;
+  is_interrupt?: boolean;
   error_message?: string;
   status?: string;
   transcript_path?: string;

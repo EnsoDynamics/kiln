@@ -103,10 +103,10 @@
   {#if mergeRunning}<section class="card"><p>{MERGE_LIVE_REASON}</p></section>{/if}
   {#if pushRunning}<section class="card"><p>{PLAN_PUSH_LIVE_REASON}</p></section>{/if}
   {#if current}
-    {#if isPr}<section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude phases and audits.</p></section>
+    {#if isPr}<section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude and Cursor phases and audits.</p></section>
     {:else if isPreflight}<section class="card"><p>{PREFLIGHT_LIVE_REASON}</p></section>
     {:else if snapshot.liveControl && snapshot.liveControl.target.sessionId === session.id}<LiveComposer view={snapshot.liveControl} {connected} />
-    {:else}<section class="card"><p>Live messages and Pause now are available for supported Claude phase and audit attempts.</p></section>{/if}
+    {:else}<section class="card"><p>Live messages and Pause now are available for supported Claude and Cursor phase and audit attempts.</p></section>{/if}
   {/if}
   {#if session.id}<LiveMessages sessionId={session.id} {connected} view={snapshot.liveControl?.target.sessionId === session.id ? snapshot.liveControl : undefined} />{/if}
   {#if (current || pausing) && !isPr && !isPreflight}<PausePanel {snapshot} {connected} />{/if}

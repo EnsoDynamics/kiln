@@ -13,6 +13,11 @@ export function requiredBackgroundWorkPrompt(prompt: string): string {
   return `${prompt}\n\n${template("required-background-work.txt")}`;
 }
 
+/** A Cursor phase or audit is told how a live instruction arrives (technical design, "Delivering a literal instruction"). */
+export function cursorLivePrompt(prompt: string): string {
+  return `${prompt}\n\n${template("cursor-live-instruction.txt")}`;
+}
+
 /** Invoke the discovered installed Codex skill without changing its published content. */
 export function codexSessionPrompt(prompt: string, skills: { name: string; path: string }[], name = "implement-from-requirements"): string {
   const skill = skills.find(skill => [name, `enso-method:${name}`].includes(skill.name));

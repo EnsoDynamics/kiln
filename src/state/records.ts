@@ -451,13 +451,15 @@ export interface PrdRecord {
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
 
 /**
- * A Claude attempt eligible for live control (technical design, Live control eligibility).
+ * An attempt eligible for live control (technical design, Live control eligibility).
  * `profile` is `claude-code-<version>/darwin` for new attempts, recorded for diagnostics and
  * never compared; older values stay as saved. The contracts are additive: a record without
  * them reads as unproven.
  */
 export interface LiveRunFacts {
   attemptId: string; gateDirectory: string; configRoot: string; profile: string;
+  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter. */
+  agentId?: "cursor";
   /** The message contract was offered at launch (`--replay-user-messages`). */
   literalInput?: boolean;
   /** Claude Code's `--version` as reported, or `unrecognised`; notices name it. */
@@ -474,7 +476,16 @@ export interface CursorRunFacts {
   attemptId: string;
   processOwner: string;
   ownedProcesses?: { pid: number; startTime: string }[];
+  /** The generation admitted last; `generations` lists every one this attempt admitted. */
   generation?: string;
+  generations?: string[];
+  /**
+   * Live instructions for this attempt's terminal, in the order Kiln accepted them (technical
+   * design, "Delivering a literal instruction"). The text stays in the command journal: `digest`
+   * is of the single-line JSON written. `generation` is the one that answers it, once known,
+   * and `workedAt` when that generation was first seen at work.
+   */
+  inputs?: { id: string; digest: string; attemptedAt: string; generation?: string; workedAt?: string; writtenAt?: string; outcome?: "not_sent" | "uncertain"; seenAt?: string; answeredAt?: string; endedAt?: string }[];
   outstanding: Record<string, string>;
   delegates: number;
   previousDelegates?: string[];

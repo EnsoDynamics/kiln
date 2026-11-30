@@ -18,8 +18,8 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-11-29
-**Status**: Proceeding with one provisional release-scope assumption.
+**Last Updated**: 2026-11-30
+**Status**: Proceeding with two provisional assumptions.
 
 ## Release scope
 
@@ -38,6 +38,25 @@
 - [ ] Require these managed seats or contracts for the first release: _______________
 
 **Confidence**: 80% | **Impact**: 🔴 HIGH
+
+## Live controls
+
+### CONTROL-003. Accept one live message to Cursor at a time, and refuse the next until the last has been received? — ⏳ PENDING (Added 2026-11-30 — new question; 85% confidence)
+
+**Assumption**: Yes: while Cursor is still taking in a message, **Message Cursor is unavailable** and says “Cursor is still taking in your last message. Send the next one once it shows as received.” The typed text stays in the box and **nothing is sent**. With Claude Code a person can send further messages while earlier ones wait, up to 32.
+
+**If they choose otherwise**: Kiln would accept further messages while one waits, show each as queued, and write them to Cursor one after another. A queued message that Pause now arrives ahead of would be reported as not sent.
+
+**Basis**: Cursor holds a message entered during a turn in its own follow-up list and submits it when the turn ends. On an installation with no hook file of the person's own, Kiln can confirm a delivery only from the conversation Cursor saves, so it keeps one message in Cursor at a time to tie each confirmation to one receipt. This arose while building the control, as the simplest way to keep that rule. It follows CONTROL-001, under which a difference from the existing controls comes back for a product decision.
+
+**Researched**: 2026-11-30; live runs on CLI `2026.11.22-e9042b2` with and without a user hook file, the technical design's delivery rules, the stakeholder rulings in the validated table.
+
+**Confirm or Correct**:
+- [ ] Correct — one message at a time, with the reason shown
+- [ ] Wrong — accept and queue further messages
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
 
 ## Validated Assumptions
 

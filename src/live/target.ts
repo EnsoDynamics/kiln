@@ -22,7 +22,12 @@ export interface TakeoverHold {
   /** Anything other than ordinary waiting, from the latest reconciliation reading (Kiln Pause Now, "The Pause Now State"). */
   obstacle?: { code: string; reason: string };
 }
+/** The agent as the live controls name it: "Message Cursor", "Exit Claude". */
+export type LiveAgent = "Claude" | "Cursor";
+export const liveAgentName = (agentId: string | undefined): LiveAgent => agentId === "cursor" ? "Cursor" : "Claude";
 export interface LiveView {
+  /** Whose conversation the target is. Absent from a snapshot saved by an earlier Kiln, which reads as Claude. */
+  agent?: LiveAgent;
   target: LiveTarget; label: string; observedAt: string; available: boolean; reason: string;
   input?: { available: boolean; reason: string; pending: number };
   messages?: MessageSummary[];
@@ -38,6 +43,8 @@ export function canonicalLiveTarget(target: LiveTarget): LiveTarget {
 /** Immutable text and correlated evidence live in the authoritative journal receipt. */
 export interface LiveMessage {
   text: string; uuid: string;
+  /** Whose conversation the message went to. Absent on a Claude message. */
+  agent?: LiveAgent;
   delivery: "submitting" | "submitted" | "received" | "not_sent" | "uncertain";
   writeStartedAt?: string; writeCompletedAt?: string; writeSettledAt?: string;
   receivedAt?: string; resultAt?: string; reviewedAt?: string; resolvedBy?: string;
@@ -68,4 +75,4 @@ export function consumedUuids(event: Record<string, unknown>): string[] {
   return [...new Set(values.filter((v): v is string => typeof v === "string"))];
 }
 
-export const messageReceiptLabel = (delivery: LiveMessage["delivery"]): string => ({ submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: "Received by Claude", not_sent: "Not sent", uncertain: "Delivery uncertain" })[delivery];
+export const messageReceiptLabel = (delivery: LiveMessage["delivery"], agent: LiveAgent = "Claude"): string => ({ submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: `Received by ${agent}`, not_sent: "Not sent", uncertain: "Delivery uncertain" })[delivery];

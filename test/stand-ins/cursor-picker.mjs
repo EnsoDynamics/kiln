@@ -7,13 +7,16 @@ const signedIn = process.env.KILN_CURSOR_FIXTURE !== "signed-out";
 const model = "claude-opus-4-8";
 const build = !!process.env.KILN_CURSOR_TEST_ROOT;
 const values = { context: "300k", fast: "false", ...(build ? { thinking: "true", effort: "high" } : {}) };
+// The catalog as it stands since 2026-11-30 UTC, with no fast parameter for this model.
+if (process.env.KILN_CURSOR_FIXTURE_PRESET === "current") delete values.fast;
 const configOptions = () => Object.entries(values).map(([id, currentValue]) => ({
   id, currentValue, options: (id === "context" ? ["300k", "1m"] : [currentValue]).map(value => ({ value })),
 }));
 const result = data => process.stdout.write(JSON.stringify(data) + "\n");
 switch (process.argv[2]) {
-  case "status": result({ isAuthenticated: signedIn, userInfo: { userId: "fixture-user" } }); break;
-  case "about": result({ cliVersion: "fixture", ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: "Pro", agentHost: null, userEmail: "cursor@example.test" } : {}) }); break;
+  // KILN_CURSOR_FIXTURE_USER signs a different person in, as after `agent login` on another account.
+  case "status": result({ isAuthenticated: signedIn, userInfo: { userId: process.env.KILN_CURSOR_FIXTURE_USER ?? "fixture-user" } }); break;
+  case "about": result({ cliVersion: "fixture", ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: "Pro", agentHost: null, userEmail: (process.env.KILN_CURSOR_FIXTURE_USER ?? "cursor") + "@example.test" } : {}) }); break;
   case "team": result({ teams: process.env.KILN_CURSOR_FIXTURE === "managed" ? [{ isActive: true, id: 9 }] : process.env.KILN_CURSOR_FIXTURE === "unidentified-team" ? [{ isActive: true }] : [] }); break;
   case "bedrock": process.stdout.write("Enabled: " + (process.env.KILN_CURSOR_FIXTURE === "external" ? "yes" : "no") + "\n"); break;
   case "acp":
