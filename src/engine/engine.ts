@@ -2,7 +2,7 @@ import { cursorSkills } from "../agents/cursor-skills.js";
 import { cursorParent } from "../session/cursor-admission.js";
 import { closeCursorGate, cursorInputEvidence, cursorSettlement, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
-import { codexSessionPrompt, cursorLivePrompt, requiredBackgroundWorkPrompt } from "../session/prompts.js";
+import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, requiredBackgroundWorkPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { CLAUDE_MODEL_KEYS } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
@@ -7955,6 +7955,8 @@ export class Engine {
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
       } : undefined;
       if (cursorLive) prompt = cursorLivePrompt(prompt);
+      // Cursor saves its prompt with whitespace normalized; Kiln sends that form, so the saved row matches it exactly.
+      prompt = cursorPromptText(prompt);
       await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error("The Cursor billing route changed. Review its spending terms before resuming."); },

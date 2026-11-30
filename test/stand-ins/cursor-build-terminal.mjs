@@ -17,6 +17,9 @@ if (existsSync(join(root, "cursor-scenario.json")) && JSON.parse(readFileSync(jo
 }
 const transcript = join(process.env.HOME, ".cursor/projects/fixture/agent-transcripts", chat, chat + ".jsonl");
 mkdirSync(dirname(transcript), { recursive: true });
+// The native CLI saves a prompt with its whitespace normalized, as recorded on 2026.11.22-e9042b2:
+// a carriage return becomes a line break, a tab two spaces, and a run of blank lines one.
+const saved = text => text.replace(/\r/g, "\n").replace(/\t/g, "  ").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
 const publish = async prompt => {
   const previous = existsSync(transcript) ? readFileSync(transcript, "utf8").trim().split("\n").map(JSON.parse).filter(row => row.role) : [];
   const scenario = JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
@@ -44,7 +47,7 @@ const publish = async prompt => {
     await auditReportFixture({ prompt, toolCall: () => randomUUID(), toolResult: () => {} });
   }
   appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, prompt, cwd: process.cwd(), resume }) + "\n");
-  const rows = [...previous, { role: "user", message: { content: [{ type: "text", text: "<user_query>\n" + prompt + "\n</user_query>" }] } },
+  const rows = [...previous, { role: "user", message: { content: [{ type: "text", text: "<user_query>\n" + saved(prompt) + "\n</user_query>" }] } },
     { role: "assistant", message: { content: [{ type: "text", text: "Fixture build progress." }] } }, { type: "turn_ended", ...scenario }];
   if (scenario.exitAfterInput) rows.splice(-2);
   writeFileSync(transcript, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
@@ -76,7 +79,7 @@ async function live(prompt, first) {
     const id = randomUUID();
     if (scenario.live.preSubmit && hook("beforeSubmitPrompt", { generation_id: id, prompt: text, model: "claude-opus-4-8-thinking-high", workspace_roots: [process.cwd()] }).blocked) { record({ generation: id, outcome: "prompt_blocked" }); running = false; draw(); return; }
     appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, prompt: text, cwd: process.cwd(), resume, ...(instruction ? { instruction: true } : {}) }) + "\n");
-    rows.push({ role: "user", message: { content: [{ type: "text", text: "<timestamp>fixture</timestamp>\n<user_query>\n" + text + "\n</user_query>" }] } });
+    rows.push({ role: "user", message: { content: [{ type: "text", text: "<timestamp>fixture</timestamp>\n<user_query>\n" + saved(text) + "\n</user_query>" }] } });
     save();
     let held = false;
     for (const tool of tools) {

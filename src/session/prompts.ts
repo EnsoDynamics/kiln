@@ -18,6 +18,17 @@ export function cursorLivePrompt(prompt: string): string {
   return `${prompt}\n\n${template("cursor-live-instruction.txt")}`;
 }
 
+/**
+ * A prompt in the form Cursor saves it. Cursor's editor turns a carriage return into a line
+ * break, a tab into two spaces and any run of blank lines into one, and drops blank lines at the
+ * start and end. Sending that form keeps the saved row identical to what Kiln checks it against.
+ *
+ *   cursorPromptText("a\r\n\tb\n\n\n\nc\n")  // "a\n\n  b\n\nc"
+ */
+export function cursorPromptText(prompt: string): string {
+  return prompt.replace(/\r/g, "\n").replace(/\t/g, "  ").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+}
+
 /** Invoke the discovered installed Codex skill without changing its published content. */
 export function codexSessionPrompt(prompt: string, skills: { name: string; path: string }[], name = "implement-from-requirements"): string {
   const skill = skills.find(skill => [name, `enso-method:${name}`].includes(skill.name));

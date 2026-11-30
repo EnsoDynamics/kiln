@@ -83,3 +83,22 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(existsSync(join(h.sandbox.root, "cursor-turns.jsonl"))).toBe(false);
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
 }, 60_000);
+
+// Cursor saves a prompt with its whitespace normalized, so a note with a tab or a run of blank
+// lines, or an embedded audit report ending in a newline, must not read as a different prompt.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("resumes with a note holding a tab and a run of blank lines, and accounts for the saved prompt", async () => {
+  h = await createHarness({ sessions: [] });
+  const scenario = join(h.sandbox.root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  expect(await engine.resume({ ...recoveryRequest(engine), note: "Use\tthe earlier context.\n\n\n\nThen finish." })).toMatchObject({ ok: true });
+  await engine.settled();
+  const resumed = engine.latestSession("1")!.runs.at(-1)!;
+  expect(resumed, resumed.cursor?.failure).toMatchObject({ exitCode: 0, control: { submitted: true }, cursor: { settled: true } });
+  expect(resumed.cursor?.failure).toBeUndefined();
+  const turns = readFileSync(join(h.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { prompt: string });
+  expect(turns.at(-1)!.prompt).toContain("Use  the earlier context.\n\nThen finish.");
+});
