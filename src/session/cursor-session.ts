@@ -268,9 +268,23 @@ export async function runCursorSession(o: Options): Promise<void> {
     facts.generation = event.generation_id;
     (facts.generations ??= []).push(event.generation_id);
   };
+  /** A tool event from a delegate this chat started: a Task of the parent is open and Cursor saved the child under this chat. */
+  const delegateOfThisChat = async (event: CursorHook): Promise<boolean> => {
+    if (!uuid.test(event.conversation_id) || event.generation_id !== event.conversation_id || !facts.generation || !Object.values(facts.outstanding).includes("Task")) return false;
+    // The child's file can trail its first tool by a moment.
+    for (const end = Date.now() + 3000; ; await delay(100)) {
+      let transcript: string | undefined;
+      try { transcript = cursor.transcript ?? (cursor.chatId ? cursorTranscriptPath(o.env.HOME ?? homedir(), cursor.chatId) : undefined); } catch { return false; }
+      if (transcript && existsSync(join(dirname(transcript), "subagents", event.conversation_id + ".jsonl"))) return true;
+      if (Date.now() >= end) return false;
+    }
+  };
   const processEvent = async (event: CursorHook): Promise<Record<string, unknown>> => {
     if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
-    if (resume && checkReportedCursorModel(parent, event)) facts.confirmedModel = parent.spec;
+    // A delegate's own tools arrive under its own conversation, whose ID is also its generation's.
+    // Cursor saves it beside the parent's as subagents/<ID>.jsonl, which ties it to this chat.
+    const delegate = ready && event.conversation_id !== cursor.chatId && /^(?:preToolUse|postToolUse|postToolUseFailure)$/.test(event.hook_event_name) && await delegateOfThisChat(event);
+    if (resume && !delegate && checkReportedCursorModel(parent, event)) facts.confirmedModel = parent.spec;
     if (event.hook_event_name === "sessionStart") {
       if (!uuid.test(event.conversation_id) || cursor.chatId && cursor.chatId !== event.conversation_id || ready && !resume) throw new Error("Cursor opened a different or duplicate conversation.");
       if (!resume) {
@@ -279,8 +293,10 @@ export async function runCursorSession(o: Options): Promise<void> {
       }
       cursor.chatId = event.conversation_id; ready = true; openGate(cursor.chatId); save(); return {};
     }
-    if (!ready || event.conversation_id !== cursor.chatId) throw new Error("Cursor event did not match its saved conversation.");
-    const known = !!facts.generations?.includes(event.generation_id);
+    if (!ready || event.conversation_id !== cursor.chatId && !delegate) throw new Error("Cursor event did not match its saved conversation.");
+    // A delegate's tools belong to the parent generation that started it: they are admitted, held and refused with it.
+    const generation = delegate ? facts.generation! : event.generation_id;
+    const known = delegate || !!facts.generations?.includes(event.generation_id);
     if (event.hook_event_name === "beforeSubmitPrompt") {
       // A pre-submit hook carries the whole object, which names its own instruction.
       const instruction = facts.generation ? attempted().find(input => !input.generation && wires.get(input.id) === event.prompt) : undefined;
@@ -304,7 +320,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         admit(event); instruction.generation = event.generation_id;
       } else { admit(event); submitted(); }
     }
-    if (event.transcript_path && basename(event.transcript_path) === cursor.chatId + ".jsonl" && basename(dirname(event.transcript_path)) === cursor.chatId) cursor.transcript = event.transcript_path;
+    if (!delegate && event.transcript_path && basename(event.transcript_path) === cursor.chatId + ".jsonl" && basename(dirname(event.transcript_path)) === cursor.chatId) cursor.transcript = event.transcript_path;
     // Cursor saves a step's row only when the step completes. A tool or reply from the instruction's
     // own generation shows it at work sooner, which with its saved row confirms the delivery.
     const answering = attempted().find(input => input.generation === event.generation_id);
@@ -323,11 +339,11 @@ export async function runCursorSession(o: Options): Promise<void> {
         ? await withGate(run.live.gateDirectory, state => {
             const at = now(); state.observedAt = at;
             if (state.held) { recordStop(state, "deny", at); return HELD_NOTICE; }
-            if (superseded(event.generation_id)) return STEER_NOTICE;
+            if (superseded(generation)) return STEER_NOTICE;
             state.operations[id] = { name: tool, admittedAt: at, label: operationLabel(tool, event.tool_input) };
             return undefined;
           })
-        : superseded(event.generation_id) ? STEER_NOTICE : undefined;
+        : superseded(generation) ? STEER_NOTICE : undefined;
       if (refusal) {
         refused.add(id);
         o.output("tool", tool + " held");
@@ -371,7 +387,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       }
       save();
       // The notice names no instruction: its text reaches the model once, as the person's message.
-      return superseded(event.generation_id) ? { additional_context: STEER_NOTICE } : {};
+      return superseded(generation) ? { additional_context: STEER_NOTICE } : {};
     } else if (event.hook_event_name === "afterAgentResponse" && typeof event.text === "string") {
       run.control!.delivered = true;
     } else if (event.hook_event_name === "stop") {

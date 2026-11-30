@@ -80,6 +80,27 @@ async function live(prompt, first) {
     save();
     let held = false;
     for (const tool of tools) {
+      if (tool.task) {
+        // A delegate: the parent's Task, then the child's own tools under the child's conversation,
+        // whose ID is also its generation's, saved beside the parent's as subagents/<ID>.jsonl.
+        const task = { generation_id: id, tool_name: "Task", tool_use_id: randomUUID(), tool_input: { description: "fixture delegate" } };
+        if (hook("preToolUse", task).permission === "deny") { record({ generation: id, command: "Task", outcome: "denied" }); continue; }
+        const child = randomUUID();
+        mkdirSync(join(dirname(transcript), "subagents"), { recursive: true });
+        writeFileSync(join(dirname(transcript), "subagents", child + ".jsonl"), JSON.stringify({ role: "user", message: { content: [{ type: "text", text: "fixture delegate" }] } }) + "\n");
+        for (const step of tool.task) {
+          const event = { conversation_id: child, session_id: child, generation_id: child, model: "claude-opus-4-8", tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: step.command, cwd: "" } };
+          const admitted = hook("preToolUse", event);
+          if (admitted.blocked || admitted.permission === "deny") { record({ generation: child, command: step.command, outcome: admitted.blocked ? "blocked" : "denied", delegate: true }); continue; }
+          hook("postToolUse", { ...event, tool_output: JSON.stringify({ exitCode: 0, output: "" }) });
+          record({ generation: child, command: step.command, outcome: "ran", delegate: true });
+        }
+        appendFileSync(join(dirname(transcript), "subagents", child + ".jsonl"), JSON.stringify({ type: "turn_ended", status: "success" }) + "\n");
+        hook("postToolUse", { ...task, tool_output: JSON.stringify({ status: "success", agentId: child }) });
+        rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Task", input: task.tool_input }] } }); save();
+        record({ generation: id, command: "Task", outcome: "ran" });
+        continue;
+      }
       const event = { generation_id: id, tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: tool.command, cwd: "" } };
       const admitted = hook("preToolUse", event);
       if (admitted.blocked || admitted.permission === "deny") {

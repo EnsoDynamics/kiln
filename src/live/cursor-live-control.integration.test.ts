@@ -30,7 +30,8 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 /** The preset as Cursor's catalog offers it now. Kiln launches and resumes exactly this. */
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
-interface Tool { command: string; waitFor?: string }
+/** A scripted tool call, or a delegate whose own tools run under its own conversation. */
+interface Tool { command?: string; waitFor?: string; task?: { command: string }[] }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -439,3 +440,22 @@ it.skipIf(!supported)("takes a message, reports its receipt and shows the pause 
   expect(turns().filter(turn => turn.instruction).map(turn => JSON.parse(turn.prompt).instruction)).toEqual(["  /usage from the terminal  "]);
 });
 
+
+it.skipIf(!supported)("admits a delegate's own tools, which Cursor reports under the delegate's conversation, and settles the attempt", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { task: [{ command: "child-read" }, { command: "child-check" }] }, { command: "after" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["child-read", "ran"], ["child-check", "ran"], ["Task", "ran"], ["after", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true, outstanding: {}, delegates: 1 } });
+  expect(run().cursor!.failure).toBeUndefined();
+});
+
+it.skipIf(!supported)("refuses a delegate Cursor would start after Pause now, so none of its tools run", async () => {
+  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }, { task: [{ command: "child-read" }] }] }));
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  expect(tools().filter(tool => tool.command !== "first").every(tool => tool.outcome !== "ran")).toBe(true);
+  expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
+});
