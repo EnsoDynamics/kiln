@@ -4,7 +4,7 @@
 //
 //   node scripts/proof-run/cursor-packaged-workflow-proof.mjs seed EnsoDynamics/kiln-temp-cursor-proof-<run-id>
 //   node scripts/proof-run/cursor-packaged-workflow-proof.mjs publish <owned-folder-from-seed>
-//   node scripts/proof-run/cursor-packaged-workflow-proof.mjs run <owned-folder-from-seed>
+//   [KILN_PROOF_CURSOR_PRESET=<preset>] node scripts/proof-run/cursor-packaged-workflow-proof.mjs run <owned-folder-from-seed>
 //
 // `seed` packs this checkout, installs the archive into an owner-only temporary folder and
 // commits the two-phase word-count fixture to a local repository. It writes nothing to GitHub.
@@ -33,7 +33,9 @@ const { fetch, AbortSignal } = globalThis;
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const folder = 'docs/prds/word-count';
 const purpose = 'installed Kiln multi-phase Cursor proof through both audits and a GitHub pull request';
-const SPEC = 'claude-opus-4-8[thinking=true,context=300k,effort=high]';
+// The named Cursor preset every Cursor row runs on. KILN_PROOF_CURSOR_PRESET names another, such as
+// composer-2.5[fast=false] when the account's allowance for the default has run out.
+const SPEC = process.env.KILN_PROOF_CURSOR_PRESET ?? 'claude-opus-4-8[thinking=true,context=300k,effort=high]';
 const [mode, argument] = process.argv.slice(2);
 const command = (program, args, cwd, env = process.env) => execFileSync(program, args, { cwd, env, encoding: 'utf8', timeout: 240_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
@@ -321,7 +323,7 @@ if (mode === 'seed') {
     const pulls = JSON.parse(command('gh', ['pr', 'list', '--repo', manifest.github, '--head', branch, '--base', 'main', '--state', 'open', '--json', 'number,url,isDraft,headRefOid,mergeable'], worktree));
     assert.equal(pulls.length, 1); assert.equal(pulls[0].isDraft, false); assert.equal(pulls[0].headRefOid, head);
     assert.equal(command('git', ['ls-remote', 'origin', 'refs/heads/main'], worktree).split(/\s/)[0], manifest.seededCommit, 'The proof never changes main.');
-    evidence.result = { recordedAt: at(), installedEntryPoint: 'kiln (installed archive)', sourceCommit: manifest.sourceCommit, cursorCli: manifest.cursorCli, platform: `${process.platform} ${process.arch}`, head, pullRequest: { url: pulls[0].url, isDraft: false, mergeable: pulls[0].mergeable }, mainUnchanged: true, phasesDone: latest.feature.phasesDone };
+    evidence.result = { recordedAt: at(), cursorPreset: SPEC, installedEntryPoint: 'kiln (installed archive)', sourceCommit: manifest.sourceCommit, cursorCli: manifest.cursorCli, platform: `${process.platform} ${process.arch}`, head, pullRequest: { url: pulls[0].url, isDraft: false, mergeable: pulls[0].mergeable }, mainUnchanged: true, phasesDone: latest.feature.phasesDone };
     record();
     console.log('RESULT', JSON.stringify(evidence.result));
   } catch (error) {
