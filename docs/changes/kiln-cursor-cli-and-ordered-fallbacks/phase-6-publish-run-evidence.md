@@ -46,6 +46,14 @@ Still owed before this phase closes:
 - Doug turns on on-demand usage with a spend limit in the Cursor dashboard, within the PRD's remaining $20 authorization;
 - Doug decides to qualify another preset, such as `composer-2.5[fast=false]`, which draws on the Auto pool.
 
+**Decision, 2026-11-30.** Doug chose to qualify `composer-2.5[fast=false]` for Cursor runs and finish the proof on it, drawing on the Cursor Models pool (3% used) at no charge. Grok 4.7 Low is the alternative if Composer can't carry the build. His words in this phase's chat: "Okay, yes, that sounds like a good plan to me." The plan he approved:
+
+1. Qualify the preset on the real CLI as MODEL-001 did for Opus: a guarded launch, a same-chat resume, and a mismatched model refused.
+2. Allow it alongside the two Opus presets, recording the ruling against MODEL-001 in the assumptions register.
+3. Rerun the packaged proof with `KILN_PROOF_CURSOR_PRESET='composer-2.5[fast=false]'` through both audits to the pull request, and fold the result into the evidence page.
+
+If a failure comes from the model's own limits rather than Kiln, label it so in the evidence.
+
 The private proof repository `EnsoDynamics/kiln-temp-cursor-proof-20261130` holds only the seed on `main`. A new `seed` makes a different commit, so a fresh seed needs a new repository name and `publish`, or the retained proof folder is reused with its state set aside and the remote feature branch removed.
 
 Spending so far: no on-demand charge; the $20 authorization is untouched. The runs consumed the account's included allowance.
