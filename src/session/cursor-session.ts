@@ -624,7 +624,11 @@ export async function runCursorSession(o: Options): Promise<void> {
         // A paste the terminal refused wrote nothing, so the attempt has not started.
         if (await submitPaste(terminal, () => false) === "unpasted") { delete facts.inputAttemptedAt; armed = false; save(); throw new Error("Cursor's terminal did not take the prompt, so nothing was sent. Start the session again."); }
         sent = true; submittedBy = Date.now() + 15_000;
-      } else if (!sent && Date.now() >= until) throw new Error(await startupError() || "Cursor did not open the expected conversation, model and prompt editor.");
+      } else if (!sent && Date.now() >= until) {
+        // Nothing was sent. The screen's last lines say what Cursor showed instead of its editor.
+        const shown = clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-3).join(" · ").slice(0, 300);
+        throw new Error(await startupError() || "Cursor did not open the expected conversation, model and prompt editor." + (shown ? " Its screen showed: " + shown : ""));
+      }
       let ended = false;
       if (sent && cursor.chatId) {
         if (!cursor.transcript) {

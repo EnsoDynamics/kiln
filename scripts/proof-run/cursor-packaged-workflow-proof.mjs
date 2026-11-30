@@ -285,6 +285,14 @@ if (mode === 'seed') {
           record(); console.log('CONTROL audit message', JSON.stringify(controls.auditMessage));
         }
       }
+      // A Cursor start-up that never showed its prompt editor sent nothing; the person presses Start again, once per activity.
+      const startup = latest.needsYou?.failure?.startsWith('Cursor did not open the expected conversation');
+      if (latest.feature.state === 'needs_you' && startup && !(evidence.startAgain ??= []).includes(latest.needsYou.phaseId)) {
+        evidence.startAgain.push(latest.needsYou.phaseId); record();
+        const again = await press('POST', '/api/start-again', {});
+        console.log('PERSON start again', latest.needsYou.phaseId, JSON.stringify(again.body).slice(0, 200));
+        await delay(3000); continue;
+      }
       if (latest.feature.state === 'needs_you' && !(controls.pauseReleased && !controls.handBack)) throw new Error('Proof needs attention: ' + JSON.stringify({ phase: latest.needsYou?.phaseId, kind: latest.needsYou?.kind, headline: latest.needsYou?.headline, checks: latest.needsYou?.checks }));
       await delay(1000);
     }
