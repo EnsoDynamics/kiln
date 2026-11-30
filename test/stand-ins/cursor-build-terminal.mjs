@@ -57,7 +57,7 @@ const publish = async prompt => {
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor? } | { task: [{ command, waitFor? }] } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor?, repeatPre? } | { task: [{ command, waitFor? }] } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 const scenarioNow = () => JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
 async function live(prompt, first) {
   const rule = glyph => " " + glyph.repeat(60);
@@ -118,6 +118,11 @@ async function live(prompt, first) {
         say("That step was held, so I am stopping here."); held = true; break;
       }
       if (tool.waitFor) while (!existsSync(tool.waitFor)) await new Promise(resolve => setTimeout(resolve, 40));
+      // The native CLI can ask again for the same call after reviewing it (`repeatPre`).
+      if (tool.repeatPre) {
+        const again = hook("preToolUse", event);
+        if (again.blocked || again.permission === "deny") { record({ generation: id, command: tool.command, outcome: again.blocked ? "blocked" : "denied", notice: again.user_message }); hook("postToolUseFailure", { ...event, failure_type: "error", error_message: "Rejected" }); continue; }
+      }
       const after = hook("postToolUse", { ...event, tool_output: JSON.stringify({ exitCode: 0, output: "" }) });
       // The native CLI saves a step's row once the step has completed.
       rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Shell", input: { command: tool.command } }] } }); save();

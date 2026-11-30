@@ -341,7 +341,25 @@ export async function runCursorSession(o: Options): Promise<void> {
     }
     if (event.hook_event_name === "preToolUse") {
       const id = event.tool_use_id, tool = event.tool_name;
-      if (!id || !tool || Object.hasOwn(facts.outstanding, id)) throw new Error("Unidentified Cursor tool operation.");
+      if (!id || !tool || Object.hasOwn(facts.outstanding, id) && facts.outstanding[id] !== tool) throw new Error("Unidentified Cursor tool operation.");
+      if (Object.hasOwn(facts.outstanding, id)) {
+        // Cursor can ask again for the same call after its own review of it (a Composer Delete
+        // was asked twice, four minutes apart). It is the admitted operation, not a new one:
+        // allowed while admission holds, refused, and accounted for as never run, once it doesn't.
+        const refusal = run.live
+          ? await withGate(run.live.gateDirectory, state => {
+              const at = now(); state.observedAt = at;
+              const operation = state.operations[id];
+              const reason = state.held ? (recordStop(state, "deny", at), HELD_NOTICE) : superseded(generation) ? STEER_NOTICE : undefined;
+              if (reason && operation) { operation.settled = true; operation.hookSettled = true; }
+              return reason;
+            })
+          : superseded(generation) ? STEER_NOTICE : undefined;
+        if (!refusal) return {};
+        delete facts.outstanding[id]; refused.add(id); save();
+        o.output("tool", tool + " held");
+        return { permission: "deny", user_message: refusal, agent_message: refusal };
+      }
       if (/^(AskQuestion|AskUserQuestion)$/i.test(tool)) throw new Error(question(event.tool_input));
       // Admission shares the gate's lock with Pause now and with an instruction's intent, so a
       // tool is either admitted before them and finishes, or refused.

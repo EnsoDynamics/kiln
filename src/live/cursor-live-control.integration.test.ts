@@ -31,7 +31,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; task?: { command: string; waitFor?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -494,4 +494,23 @@ it.skipIf(!supported)("still fails the attempt on a tool event from another conv
   writeFileSync(release, "go");
   await engine.settled();
   expect(run().cursor!.failure).toMatch(/did not match its saved conversation/);
+});
+
+it.skipIf(!supported)("takes Cursor asking again for a call it already admitted as the same operation", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first, repeatPre: true }, { command: "second" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true, outstanding: {} } });
+  expect(run().cursor!.failure).toBeUndefined();
+});
+
+it.skipIf(!supported)("refuses a call Cursor asks for again after Pause now, and accounts for it as never run", async () => {
+  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first, repeatPre: true }, { command: "second" }] }));
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "denied"], ["second", "denied"]]);
+  expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
 });
