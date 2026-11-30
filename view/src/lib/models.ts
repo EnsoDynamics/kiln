@@ -33,7 +33,13 @@ export function rowModelLine(model: ModelView, underway: boolean): string | unde
 }
 
 /** The note beside a choice Kiln filled in from the Fallback column because Claude Code isn't installed (AC-DEFAULT-04). */
-export const CLAUDE_CODE_MISSING_NOTE = "Claude Code isn't installed, so this runs on its Codex choice.";
+export function codexStandInNote(model: Pick<ModelView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> | undefined, atLaunch = false): string | undefined {
+  if (!model?.claudeCodeMissing) return;
+  const reason = atLaunch ? "Claude Code wasn't installed at launch." : "Claude Code isn't installed.";
+  if (!model.substituteSlot) return atLaunch ? `${reason} This activity used its Codex choice.` : "Claude Code isn't installed, so this runs on its Codex choice.";
+  const primary = model.savedPrimary?.agentId === "claude_code" ? choiceLine({ agent: "Claude Code", modelName: model.savedPrimary.family, ...(model.savedPrimary.effort ? { effort: model.savedPrimary.effort } : {}) }) : "Claude Code";
+  return `${reason} Codex in Fallback ${model.substituteSlot} ${atLaunch ? "stood" : "stands"} in for the saved first choice, ${primary}.`;
+}
 
 /**
  * Why a row has no fallback while the fallback is used for everything (Kiln Model Modes AC-WHEN-02,

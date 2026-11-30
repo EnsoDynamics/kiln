@@ -239,7 +239,12 @@ it("keeps the note that Claude Code isn't installed on a row while its launch is
   // The Audits line and the Preflight and pull request row name a choice the stand-in's Codex offers, as Start checks them too
   // (the row's own Codex choice is GPT Sol · medium, an effort the stand-in's GPT Sol doesn't offer; Kiln Model Modes AC-ROW-01).
   const offered = { agentId: "codex" as const, model: "gpt-6.1-sol", effort: "high" };
-  delete h.engine.record.settings.modelChoices.kept; h.engine.record.settings.modelChoices.audits = { ...offered }; h.engine.record.settings.modelChoices.preflightPr = { ...offered }; h.engine.modelChoicesChanged();
+  delete h.engine.record.settings.modelChoices.kept;
+  h.engine.modelChoicesChanged();
+  expect(buildSnapshot(h.engine).settings.models.audits).toMatchObject({
+    claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "opus", effort: "high" },
+  });
+  h.engine.record.settings.modelChoices.audits = { ...offered }; h.engine.record.settings.modelChoices.preflightPr = { ...offered }; h.engine.modelChoicesChanged();
   // The row as it reads the moment the launch decision is saved, before its session exists.
   const decisions = (h.engine as unknown as { decisions: Map<string, unknown> }).decisions;
   let decided: unknown;
@@ -254,7 +259,11 @@ it("keeps the note that Claude Code isn't installed on a row while its launch is
   expect(h.engine.startedSessionOf("1")).toBeUndefined();
   const phase = buildSnapshot(h.engine).phases.find(row => row.id === "1")!;
   expect(phase.model).toMatchObject({ state: "will_run_on", claudeCodeMissing: true, from: "model_defaults", choice: { agentId: "codex" } });
+  const savedRoute = { claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "opus", effort: "medium" } };
+  expect(phase.details).toMatchObject(savedRoute);
   await h.engine.stop("sigint"); await starting.catch(() => undefined); await h.engine.settled();
+  h.reopenFromDisk();
+  expect(buildSnapshot(h.engine).phases.find(row => row.id === "1")?.details).toMatchObject(savedRoute);
 });
 
 it("interrupts a live Codex turn and checks before automatically resuming the same conversation", async () => {

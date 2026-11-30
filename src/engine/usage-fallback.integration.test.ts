@@ -929,7 +929,7 @@ describe("ordered dispatch through Start", () => {
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
     expect(h.engine.record.phases["1"]!.sessionIds).toEqual([session.sessionId]);
     const restored = h.reopenFromDisk();
-    expect(restored.detailsFallback("1")).toMatchObject({ slot: 2, skipped: session.launch!.fallback!.skipped });
+    expect(restored.detailsLaunchRoute("1")?.fallback).toMatchObject({ slot: 2, skipped: session.launch!.fallback!.skipped });
   });
 
   it("opens the remaining positions only after a correlated zero-token quota refusal settles", async () => {

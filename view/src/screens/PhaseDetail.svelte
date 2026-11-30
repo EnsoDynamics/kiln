@@ -27,7 +27,7 @@
   import WaivedStatus from "../components/WaivedStatus.svelte";
   import { addedLabel, capitalized, commitsByRepository, headerState, modelAndEffort, phaseName, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
   import { routedClick } from "../lib/router.svelte.js";
-  import { fallbackNotUsedNote, fallbackStory } from "../lib/models.js";
+  import { codexStandInNote, fallbackNotUsedNote, fallbackStory } from "../lib/models.js";
   import { clockTime, elapsed, timingText } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
   import { inUseAgent } from "../lib/agents.js";
@@ -75,6 +75,7 @@
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
   const decision = $derived(row?.details?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined));
   const story = $derived(fallbackStory(decision, isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? identity?.agent));
+  const standIn = $derived(codexStandInNote(row?.details, true));
   const notUsed = $derived(fallbackNotUsedNote(decision));
 </script>
 
@@ -96,6 +97,7 @@
       {#if paused}<Pill tone="strong-outline" icon="pause">Paused</Pill>{:else if pausing && connected}<Pill tone="amber-outline" icon="spinner" spin>Pausing</Pill>{:else if pausing}<Pill tone="amber-outline">Last known: Pausing</Pill>{:else if waiting && connected}<Pill tone="strong-outline" icon="clock">Waiting for usage</Pill>{:else if waiting}<Pill tone="amber-outline">Last known: Waiting for usage</Pill>{:else if stopped}<Pill tone="amber" icon="warning">Needs you</Pill>{:else if live}<Pill tone="red" icon="spinner" spin>{isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if current && !connected}<Pill tone="amber-outline">Last known: {isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if row?.state === "done" && donePill?.warning}<Pill tone="amber-outline" icon="warning">{donePill.text}</Pill>{#if row.waivedChecks}<WaivedStatus {row} />{/if}{:else if row?.state === "done"}<Pill tone="green-tint" icon="check">{donePill?.text ?? (row.waivedChecks ? "Complete" : "Done")}</Pill>{#if row.waivedChecks || row.warnings?.length}<WaivedStatus {row} />{/if}{:else}<Pill tone="amber-outline">Interrupted</Pill>{/if}
     </div>
     <div class="facts"><span>{capitalized(phaseOfTotal(snapshot, phaseId))}</span>{#if loopLabel}<span class="dot" aria-hidden="true">·</span><span class="loop">{loopLabel}</span>{/if}<span class="dot" aria-hidden="true">·</span><span>{identity?.agent ?? row?.model?.choice?.agent ?? inUseAgent(snapshot)?.agent}</span>{#if session.startedAt}<span class="dot" aria-hidden="true">·</span><span>Started {started(true)}</span>{/if}</div>
+    {#if standIn}<p class="fallback-note">{standIn}</p>{/if}
     {#if story}<div class="fallback" data-fallback-story><strong>{story.heading}</strong><p>{story.body}</p></div>{/if}
     {#if notUsed}<p class="fallback-note" data-fallback-not-used>{notUsed}</p>{/if}
   </section>

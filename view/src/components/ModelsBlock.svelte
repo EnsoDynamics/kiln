@@ -29,6 +29,7 @@
   const oneModel = $derived(models.mode === "one_model");
   const own = $derived(models.source === "prd");
   const audits = $derived(models.audits);
+  const { change: auditChange, useDefault: auditUseDefault, changedByYou: auditChanged, ...auditModel } = $derived(audits);
   const auditsShown = $derived(!oneModel || audits.changedByYou);
   const EVERYTHING = "Every phase, both audits, the preflight, and the pull request, merge and push sessions.";
 
@@ -110,7 +111,7 @@
   {#if auditsShown}
   <div class="line">
     <span class="label">Audits</span>
-    <RowModel model={{ state: "will_run_on", ...(audits.choice ? { choice: audits.choice } : {}), ...(audits.claudeCodeMissing ? { claudeCodeMissing: true } : {}), ...(audits.problem ? { problem: audits.problem } : {}), ...(audits.fallback ? { fallback: audits.fallback } : {}), ...(audits.fallbacks ? { fallbacks: audits.fallbacks } : {}), ...(audits.noFallback ? { noFallback: true } : {}), from: audits.changedByYou ? "changed" : "model_defaults", ...(readOnly ? {} : { change: audits.change, ...(audits.useDefault ? { useDefault: true } : {}) }) }} underway={false} target="audits" agents={snapshot.agents} {connected} label="Audits model" />
+    <RowModel model={{ ...auditModel, state: "will_run_on", from: auditChanged ? "changed" : "model_defaults", ...(readOnly ? {} : { change: auditChange, ...(auditUseDefault ? { useDefault: true } : {}) }) }} underway={false} target="audits" agents={snapshot.agents} {connected} label="Audits model" />
     <span class="help">The delivery audit and the test audit. Not a tier: they check the whole PRD.</span>
   </div>
   {/if}

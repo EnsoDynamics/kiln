@@ -118,7 +118,9 @@ it("saves Restore Kiln's defaults for every PRD from a PRD whose own settings ho
   const { h, page } = await opened();
   // An own copy left holding nothing, as Restore for this PRD only leaves it, and nothing in Model defaults.
   const own = writePrdSettings(h.stateDirectory, {});
-  await page.evaluate(openModelDefaults);
+  const ownLink = `[...document.querySelectorAll("a")].find(link => link.textContent.trim() === "Models for this PRD")`;
+  await page.waitFor(`${ownLink} !== undefined`);
+  await page.evaluate(`${ownLink}.click()`);
   await page.waitFor(`document.querySelectorAll("[data-row]").length === 5 && document.querySelector('input[name="scope"]:checked').value === "this_prd"`);
   const button = (name: string) => `[...document.querySelectorAll("button")].find(b => b.textContent.trim() === ${JSON.stringify(name)})`;
   const saveDisabled = () => page.evaluate<boolean>(`${button("Save")}.disabled`);

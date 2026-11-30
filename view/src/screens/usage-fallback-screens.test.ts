@@ -6,8 +6,9 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { FallbackView, ModelView } from "../../../src/engine/activity-models.js";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
-import { handBackSnapshot, needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { documentsFoundSnapshot, handBackSnapshot, needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { fallbackNotUsedNote, fallbackStory, forecastLine, limitPhrase } from "../lib/models.js";
+import DocumentsFound from "./DocumentsFound.svelte";
 import NeedsYou from "./NeedsYou.svelte";
 import PhaseDetail from "./PhaseDetail.svelte";
 import PhaseHandoff from "./PhaseHandoff.svelte";
@@ -26,6 +27,18 @@ const SOL = choice("Codex", "GPT-6.2-Sol", "high");
 const USED: FallbackView = { used: true, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95, first: FABLE, from: "changed" };
 
 describe("what the rows, card and phase detail say", () => {
+  it("names the saved Claude choice and Codex position before Start and in a finished phase’s details", () => {
+    const route = { claudeCodeMissing: true as const, substituteSlot: 2, savedPrimary: { agentId: "claude_code" as const, family: "sonnet", effort: "high" } };
+    const documents = documentsFoundSnapshot();
+    Object.assign(documents.settings.models.audits, route, { choice: SOL });
+    const overview = text(render(DocumentsFound, { props: { snapshot: documents, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body);
+    expect(overview).toMatch(/Audits Codex · GPT-6.2-Sol · high Claude Code isn't installed.*?Fallback 2.*?Claude Code · sonnet · high/);
+
+    const snapshot = runningSnapshot();
+    Object.assign(snapshot.phases.find(row => row.id === "1")!.details!, route, { agent: "Codex", model: SOL.modelName });
+    expect(text(detail(snapshot, "1"))).toMatch(/Codex .*?Claude Code wasn't installed at launch.*?Fallback 2.*?Claude Code · sonnet · high/);
+  });
+
   it("names the recorded limit, a window with its percent or a block without one", () => {
     expect(limitPhrase({ agent: "Claude Code", label: "Weekly", percent: 97 })).toBe("Claude Code's weekly limit was at 97%");
     expect(limitPhrase({ agent: "Claude Code", label: "5-hour window", percent: 100 })).toBe("Claude Code's 5-hour window was at 100%");

@@ -27,13 +27,14 @@ Cursor chooses the models of its own subagents, as Claude Code and Codex do (CON
 
 ## What has been proven
 
-Each claim is labelled by its evidence: **documented** by the provider, **observed live** on a real account, **simulated** through a real Kiln entry point with controlled provider responses, or **missing**. No test used an account approaching or reaching a usage or spending limit; quota and paid-transition cases use controlled responses only.
+Each claim is labelled by its evidence: **documented** by the provider, **observed live** on a real account, **simulated** through a real Kiln entry point with controlled provider responses, or **missing**. The threshold and paid-transition tests use controlled readings. An earlier packaged run unexpectedly exhausted its included Opus allowance. Its manual recovery is recorded below.
 
 ### By provider and billing route
 
 | Provider and route | Launch and resume | Billing behavior | Evidence |
 | --- | --- | --- | --- |
 | Cursor CLI, personal Pro subscription, on-demand disabled | Named-preset launch, same-chat resume, delegated subagent, quota recovery | Subscription information only; no Kiln acknowledgement | **Observed live** on macOS, CLI `2026.11.22-e9042b2`: launch, resume, delegate and every control below. **Simulated**: quota refusal and recovery (`src/engine/cursor-build.integration.test.ts`). |
+| Cursor CLI, personal Pro subscription, on-demand enabled | The same qualified presets are eligible | On-demand charges follow the account’s spending settings. Kiln asks for no additional acknowledgement. | **Documented** in [Cursor’s legacy plan terms](https://cursor.com/docs/account/pricing/legacy-cursor-plans). The billing parser has fixtures for capped and uncapped spending. **Missing** launch and resume evidence with on-demand enabled, including a paid transition. |
 | Cursor CLI, installed package, multi-phase build | Second-fallback launch, preflight, both phases, both audits with a test-fixing batch, the pull request, every control | As above | **Observed live** in one [packaged run](#packaged-run) on Composer 2.5 from preflight to pull request; on Opus 4.8 every phase control, a restart that resumed an audit, and a real usage limit. |
 | Cursor CLI, legacy Teams, prepaid team credit, other managed plans | — | — | **Missing**: no managed seat was qualified (BILLING-001). Shown as unavailable with the reason. |
 | Cursor CLI, external model billing (Bedrock or a provider key) | — | Needs every charge component identified | **Documented** only. Kiln could not establish both payers, so the route stays unavailable. |
@@ -41,6 +42,17 @@ Each claim is labelled by its evidence: **documented** by the provider, **observ
 | Claude Code, API key or cloud provider | Unchanged | Up-front warning and a choice for this run before the first request; accepted for the whole run, with no withdraw control | **Simulated** (`src/engine/billing.integration.test.ts`, `src/live/cursor-live-control.integration.test.ts` for a route introduced mid-run). |
 | Codex, personal ChatGPT | Unchanged | Subscription information; credits follow the account's settings | **Observed live** in earlier releases ([Codex validation](kiln-codex-macos-validation.md)); **simulated** for the revised subscription rules. |
 | Codex, managed workspaces | — | — | **Missing**: no managed seat was qualified (BILLING-001). API-key-only Codex remains refused. |
+
+### Cursor model selection and launch coverage
+
+| Test-plan case | Evidence |
+| --- | --- |
+| Model selection and identity | **Observed live** for native named-model discovery, the two Opus contexts, Composer, a rejected substitution and agent-managed delegates. **Simulated** through the browser and commands for a Cursor-only first choice, a mixed-agent tier row, a phase override, and a saved catalog choice becoming unavailable. The controlled hand-back test checks the exact chat and preset on resume. **Missing** a full matrix crossing both save scopes, one-model and all five tier editors, phase and audit overrides, CLI and control API on both installation types with every imported blank, automatic alias and withdrawn choice. [Browser saves](../../src/server/model-defaults-save-browser.integration.test.ts) · [Model commands](../../src/control/model-commands.integration.test.ts) |
+| Every launch surface | **Observed live** in the packaged run for Start, preflight, second fallback, phases, audits, test fixing, terminal hand-back, manual resume and the pull request. **Simulated** for a scheduled retry on an exact reset, manual recovery after a quota refusal, and a preparation session running and repairing its project tests. **Missing** live scheduled retry, merge and plan-push launches. The proof stopped at an open pull request. This build has no pre-Start requirements-stage model reader. [Quota recovery](../../src/engine/cursor-build.integration.test.ts) · [Preparation](../../src/engine/preparation-agent-tests.integration.test.ts) |
+| Switching subscriptions, hidden readings, restart and resume | **Simulated** by switching the signed-in Cursor user before hand-back and checking the saved chat, exact model arguments and new billing identity. **Observed live** for a Kiln restart that resumed the same audit on the original subscription. **Missing** a Cursor resume test with an optional account reading deliberately hidden, including after a restart on a switched subscription. [Hand-back checks](../../src/live/cursor-live-control.integration.test.ts) |
+| Blocking questions and permission prompts | **Missing** a packaged blocking-question exchange. **Observed live** for Cursor’s delete confirmation. **Simulated** for confirming the admitted file inside the worktree and stopping on an outside path, a different file or a symlink leading outside it. [Permission checks](../../src/live/cursor-live-control.integration.test.ts) |
+| Worktree isolation | **Observed live** for feature-branch commits, pushes and an unchanged base branch. Composer also wrote session logs into the original checkout. **Missing** proof that every write stays inside the assigned worktree. |
+| Blocked commands, outstanding delegates and competing owners | **Observed live** for a command finishing under Pause now, refusal of the next tool, a pause cutting off a delegate, and the detected second terminal blocking Resume. **Simulated** for an unaccounted command over restart, refusal of a delegate’s next tool, delegate settlement and refusal of both Resume and Verify with a competing terminal. **Missing** proof for an independently opened terminal Kiln cannot detect. [Control and ownership checks](../../src/live/cursor-live-control.integration.test.ts) |
 
 ### Ordered choices
 

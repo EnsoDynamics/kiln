@@ -88,6 +88,9 @@
     </span>
   </div>
   {#if agent?.problem}
+    {#if agent.agentId === "cursor" && value}
+      <div class="line"><span class="name">Model</span><span>{value}</span></div>
+    {/if}
     <span class="problem">{agent.problem}</span>
   {:else if agent}
     {#if agent.agentId === "cursor"}

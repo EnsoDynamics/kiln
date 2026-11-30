@@ -88,7 +88,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, type FallbackView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -2237,10 +2237,15 @@ export class Engine {
   }
 
   /** The fallback facts an activity's phase detail keeps (AC-FALLBACK-03): the decision of the session that started it, or of the latest session while none has. */
-  detailsFallback(key: string): FallbackView | undefined {
-    const session = this.startedSessionOf(key) ?? this.latestSession(key);
-    const saved = session?.launch?.fallback;
-    return saved ? fallbackView(saved, session!.launch!.from) : undefined;
+  detailsLaunchRoute(key: string): Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> | undefined {
+    const launch = (this.startedSessionOf(key) ?? this.latestSession(key))?.launch;
+    if (!launch || (!launch.fallback && !launch.claudeCodeMissing)) return;
+    return {
+      ...(launch.fallback ? { fallback: fallbackView(launch.fallback, launch.from) } : {}),
+      ...(launch.claudeCodeMissing ? { claudeCodeMissing: true } : {}),
+      ...(launch.substituteSlot ? { substituteSlot: launch.substituteSlot } : {}),
+      ...(launch.savedPrimary ? { savedPrimary: launch.savedPrimary } : {}),
+    };
   }
 
   /**

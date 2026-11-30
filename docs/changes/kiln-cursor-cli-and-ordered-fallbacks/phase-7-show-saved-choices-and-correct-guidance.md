@@ -1,5 +1,7 @@
 # Phase 7: Show saved choices and stand-in positions, and correct the published Cursor guidance
 
+**Closed:** 2026-11-30
+
 **Added by delivery audit:** 2026-11-30, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Choosing and saving a model", "Forecast, dispatch and recovery", "Delivery and evidence"

@@ -101,7 +101,7 @@ try {
   // It reports there: the row, the phase detail and the terminal give the setting as the reason, with no limit reading.
   const running = engine.activityModel('1', { finished: false, current: true });
   assert.deepEqual([running.state, running.choice.agent, running.fallback.used, running.fallback.forEverything, running.fallback.limit, running.fallback.threshold], ['running_on', 'Codex', true, true, undefined, undefined]);
-  assert.deepEqual(engine.detailsFallback('1'), running.fallback);
+  assert.deepEqual(engine.detailsLaunchRoute('1')?.fallback, running.fallback);
   const line = terminal.filter(event => event.kind === 'message' && event.text.includes('started on the fallback')).map(event => event.text);
   assert.equal(line.length, 1, JSON.stringify(terminal));
   assert.match(line[0], /^Phase 1 started on the fallback, Codex · .*: the fallback is used for everything, so it didn't start on Claude Code · .*\. It finishes on Codex\.$/);

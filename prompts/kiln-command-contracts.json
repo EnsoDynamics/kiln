@@ -590,7 +590,7 @@
         "message"
       ],
       "group": "live",
-      "purpose": "Send exact plain text to the active Claude attempt. Claude reads this at its next opportunity. The current tool may finish first.",
+      "purpose": "Send exact plain text to the active Claude Code or Cursor phase or audit. The agent reads this at its next opportunity. The current tool may finish first.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -647,7 +647,7 @@
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Exactly one UTF-8 file/stdin source, at most 32 KiB within 5 seconds. Nonempty plain text, at most 4,000 UTF-16 code units BEFORE normalization; outer whitespace is preserved. Reject malformed UTF-8, Unicode, NUL and oversize input; never truncate. No restart, new conversation, tool interruption or shell interpretation.",
-        "message sends to running Claude; reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. Live messages and take-over need a supported Claude Code on macOS; Kiln can't guarantee how Claude handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
+        "message sends to a running Claude Code or Cursor attempt. reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. On macOS, live messages and take-over support Claude Code and Cursor CLI. Cursor requires tmux on PATH and accepts one pending message at a time. Kiln can't guarantee how every Claude version handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
         "Delivery uncertain holds progression. Inspect command-status and session output; never automatically resend or interpret receipt acceptance as compliance."
       ],
       "result_fields": {
@@ -672,10 +672,10 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: Received by Claude only with correlated provider evidence. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
+        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude or Cursor. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
         "operation.effects.message": "not_sent | submitted | received | unknown. A live message keeps session not_started and plan not_advanced.",
         "operation.live_target": "Exact execution/activity/conversation/attempt; the controller resolves it from guarded status, or the retained original receipt on retry.",
-        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
+        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
       },
       "errors": [
         "invalid_input",
@@ -1639,7 +1639,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Acceptance immediately holds progression but is not terminal readiness. Open Claude only once kiln handoff reports reconciled release and readable saved history. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
+        "Acceptance immediately holds progression but is not terminal readiness. On macOS, open the Claude Code or Cursor conversation using the command from kiln handoff after it reports safe release and readable history. Cursor requires tmux on PATH. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
         "request-pause lets the whole phase/audit, commits, pushes and required checks finish. cancel-pause only cancels that independent end-of-activity pause. reply resumes stopped work; message sends to a running attempt."
       ],
       "result_fields": {

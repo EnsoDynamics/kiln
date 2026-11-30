@@ -435,3 +435,29 @@ it("saves a first named choice on a Cursor-only computer and restores the empty 
   await page.waitFor(`${select}?.value === "" && ${saveDisabled}`);
   expect(page.problems).toEqual([]);
 });
+
+it("keeps the saved Cursor preset visible in both one-model editors when access changes", async () => {
+  const preset = "claude-opus-4-8[context=1m,fast=false]";
+  const { h, page, defaults } = await opened(h => {
+    Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) });
+    writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } } });
+  });
+  const original = readFileSync(defaults, "utf8");
+  const editor = `document.querySelector('[aria-label="One model for everything"]')`;
+  await page.waitFor(`${editor}?.querySelector("select")?.value === ${JSON.stringify(preset)}`);
+  for (const [state, remedy] of [["signed-out", "agent login"], ["unreadable", "catalog"], ["empty", "no verified named models"], ["missing", "Install Cursor CLI"]] as const) {
+    if (state === "missing") Object.assign(h.tools, { cursor: defaults + ".missing-agent" });
+    else h.env.KILN_CURSOR_FIXTURE = state;
+    await page.waitFor(`!${button("Refresh models")}.disabled`);
+    await press(page, "Refresh models");
+    await page.waitFor(`document.querySelector("[data-one-model]").innerText.includes(${JSON.stringify(remedy)})`);
+    expect(await page.evaluate<string>(`${editor}.innerText`)).toContain(preset);
+    expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
+  }
+  await page.evaluate('document.querySelector("a.back").click()');
+  const prdEditor = `document.querySelector('[aria-label="One model for this PRD"]')`;
+  await page.waitFor(`${prdEditor}?.querySelector(".problem")`);
+  expect(await page.evaluate<string>(`${prdEditor}.innerText`)).toContain(preset);
+  expect(readFileSync(defaults, "utf8")).toBe(original);
+  expect(page.problems).toEqual([]);
+});

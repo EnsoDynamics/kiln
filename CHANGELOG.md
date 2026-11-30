@@ -35,6 +35,8 @@ section to the new version.
 
 ### Fixed
 
+- Both one-model editors keep the saved Cursor preset visible when the catalog is unavailable. The Audits line before Start and phase details show which Codex fallback stands in when Claude Code is missing.
+
 - A live session no longer gets stuck with "Kiln checkpoint unavailable: Admission lock is
   unresolved" after a checkpoint hook is killed partway through, as happens when a workflow's
   subagents are stopped. A session already stuck this way recovers the next time Kiln checks

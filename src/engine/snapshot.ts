@@ -22,7 +22,7 @@ import { modelModeOf, oneModelOf, settingsRevision, shippedDefaults, type Fallba
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord } from "../state/records.js";
-import type { ChoiceView, FallbackView, ModelView, TierView } from "./activity-models.js";
+import type { FallbackView, ModelView, TierView } from "./activity-models.js";
 // The Snapshot every screen renders from (technical design, "Snapshot"), built from the
 // engine's record, the plan as last read, what the engine is doing, and the account and model
 // list once they have arrived.
@@ -250,7 +250,7 @@ export interface PhaseView {
   skippedByWaiver?: true;
   /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"): it reads Interrupted. */
   interrupted?: true;
-  details?: SessionIdentityView & {
+  details?: SessionIdentityView & Pick<ModelView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> & {
     from: string;
     to?: string;
     model: string;
@@ -819,8 +819,7 @@ function addFallbackDetails(engine: Engine, snapshot: Snapshot): void {
   for (const row of [...snapshot.phases, ...(snapshot.activities ?? [])]) {
     if (!row.details) continue;
     // A phase its session split shows its first child with the launched phase's facts.
-    const fallback = engine.detailsFallback(engine.factsKeyOf(row.id));
-    if (fallback) row.details.fallback = fallback;
+    Object.assign(row.details, engine.detailsLaunchRoute(engine.factsKeyOf(row.id)));
   }
 }
 
@@ -1535,7 +1534,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       row.sessionStartedAt = startedAt;
       if (includeTiming) row.timing = timingFor(engine, [PR_PHASE_KEY], startedAt, facts?.doneAt)!;
       // Its row has no Details (Kiln v1 AC-PR-05) unless its launch decision recorded the fallback's facts, which its phase detail keeps once it stops, waits or finishes (AC-FALLBACK-03).
-      if (session && engine.detailsFallback(PR_PHASE_KEY)) row.details = { ...sessionIdentity(session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      if (session && engine.detailsLaunchRoute(PR_PHASE_KEY)) row.details = { ...sessionIdentity(session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
     Object.assign(row, waivedFacts(engine, PR_PHASE_KEY, row.state === "done"));
     row.model = rowModel(engine, PR_PHASE_KEY, row.state === "done");
@@ -2230,7 +2229,10 @@ export interface AgentView {
  * reads as a row that hasn't started does: its fallback as the choice, with `fallback`, or
  * `noFallback` (AC-WHEN-03).
  */
-export interface AuditsChoiceView { choice?: ChoiceView; fallbacks?: ModelView["fallbacks"]; changedByYou: boolean; claudeCodeMissing?: true; problem?: string; change: { available: boolean; reason?: string }; useDefault?: true; fallback?: FallbackView; noFallback?: true }
+export interface AuditsChoiceView extends Pick<ModelView, "choice" | "fallbacks" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "problem" | "useDefault" | "fallback" | "noFallback"> {
+  changedByYou: boolean;
+  change: { available: boolean; reason?: string };
+}
 
 /** `settings.models.oneModel` (Kiln Model Modes, "Snapshot"). */
 export interface OneModelView { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; modelName?: string; effort?: string; problem?: string }
@@ -2240,7 +2242,8 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
   const complete = !!engine.record.completedAt;
   return {
     ...optional("choice", model.choice), changedByYou: model.from === "changed",
-    ...(model.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}), ...optional("problem", model.problem),
+    ...optional("claudeCodeMissing", model.claudeCodeMissing), ...optional("substituteSlot", model.substituteSlot),
+    ...optional("savedPrimary", model.savedPrimary), ...optional("problem", model.problem),
     change: complete ? { available: false, reason: "The run is complete; no activity is left to change." } : { available: true },
     ...(!complete && model.from === "changed" ? { useDefault: true as const } : {}),
     ...optional("fallback", model.fallback), ...optional("fallbacks", model.fallbacks), ...(model.noFallback ? { noFallback: true as const } : {}),

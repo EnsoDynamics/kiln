@@ -12,7 +12,7 @@
   import type { ModelView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
-  import { CLAUDE_CODE_MISSING_NOTE, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
+  import { codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
@@ -55,7 +55,7 @@
   <span class="model-line">
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
     {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}
-    {#if model.claudeCodeMissing && !noFallback}<span class="note">{CLAUDE_CODE_MISSING_NOTE}{model.substituteSlot ? ` Codex is saved in Fallback ${model.substituteSlot}.${model.savedPrimary?.agentId === "claude_code" ? " The saved first choice is Claude Code · " + model.savedPrimary.family + "." : ""}` : ""}</span>{/if}
+    {#if model.claudeCodeMissing && !noFallback}<span class="note">{codexStandInNote(model, model.state === "running_on" || model.state === "ran_on")}</span>{/if}
     {#if model.from === "changed"}<span class="changed">Changed by you{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
     {#if offered && !open}<button type="button" class="link" disabled={!connected || busy || !model.change!.available} onclick={start}>Change</button>{/if}
     {#if offered && open}<button type="button" class="link" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button><button type="button" class="link quiet" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>{/if}
