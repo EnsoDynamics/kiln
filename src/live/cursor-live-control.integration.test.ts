@@ -31,7 +31,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -513,4 +513,14 @@ it.skipIf(!supported)("refuses a call Cursor asks for again after Pause now, and
   await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "denied"], ["second", "denied"]]);
   expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
+});
+
+it.skipIf(!supported)("stops instead of waiting when Cursor asks a person to confirm a file deletion", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: true }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(engine.record.phases["1"]?.stop).toBeDefined();
+  // Every Cursor session is told nobody answers that confirmation.
+  expect(turns()[0]!.prompt).toContain("remove a file with a shell command such as `rm` or `git rm` instead");
 });

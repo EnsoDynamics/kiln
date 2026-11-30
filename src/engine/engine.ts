@@ -2,7 +2,7 @@ import { cursorSkills } from "../agents/cursor-skills.js";
 import { cursorParent } from "../session/cursor-admission.js";
 import { closeCursorGate, cursorInputEvidence, cursorSettlement, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
-import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, requiredBackgroundWorkPrompt } from "../session/prompts.js";
+import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { CLAUDE_MODEL_KEYS } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
@@ -7954,6 +7954,7 @@ export class Engine {
         onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) this.observeLiveMessage(liveTarget, event, at); },
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
       } : undefined;
+      prompt = cursorUnattendedPrompt(prompt);
       if (cursorLive) prompt = cursorLivePrompt(prompt);
       // Cursor saves its prompt with whitespace normalized; Kiln sends that form, so the saved row matches it exactly.
       prompt = cursorPromptText(prompt);

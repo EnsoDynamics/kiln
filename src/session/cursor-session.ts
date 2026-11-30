@@ -64,10 +64,16 @@ async function submitPaste(terminal: (args: string[]) => Promise<{ exitCode: num
   return "unsubmitted";
 }
 
+/**
+ * Cursor asking a person to approve an operation: its tool permission prompt, or a yes/no menu
+ * such as "Delete this file? → Delete (y) / Keep (n)" for its file delete tool.
+ */
+const CONFIRMATION = /(?:Allow once|Run once)[^\n]*(?:Always allow|Reject|Deny)|→ [^\n]*\(y\)\s*\n\s*[^\n]*\(n\)/i;
+
 /** The normal prompt editor with nothing typed, queued or asked: the only focus Kiln writes an instruction into. */
 export function cursorEditorReady(screen: string): boolean {
   const text = stripVTControlCharacters(screen);
-  return /→ Add a follow-up/u.test(cursorEditorText(screen)) && !/─ follow-ups ─/u.test(text) && !/(?:Allow once|Run once)[^\n]*(?:Always allow|Reject|Deny)/i.test(text);
+  return /→ Add a follow-up/u.test(cursorEditorText(screen)) && !/─ follow-ups ─/u.test(text) && !CONFIRMATION.test(text);
 }
 
 /**
@@ -661,7 +667,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!facts.terminal && await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
         throw new Error(await startupError() || "Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
-      if (sent && /(?:Allow once|Run once)[^\n]*(?:Always allow|Reject|Deny)/i.test(screen)) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
+      if (sent && CONFIRMATION.test(stripVTControlCharacters(screen))) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
       await delay(180);
     }
     if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= new Date().toISOString(); }

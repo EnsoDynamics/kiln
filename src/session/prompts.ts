@@ -13,6 +13,11 @@ export function requiredBackgroundWorkPrompt(prompt: string): string {
   return `${prompt}\n\n${template("required-background-work.txt")}`;
 }
 
+/** Every Cursor session is told that nobody answers Cursor's own confirmation for its file delete tool. */
+export function cursorUnattendedPrompt(prompt: string): string {
+  return `${prompt}\n\n${template("cursor-unattended.txt")}`;
+}
+
 /** A Cursor phase or audit is told how a live instruction arrives (technical design, "Delivering a literal instruction"). */
 export function cursorLivePrompt(prompt: string): string {
   return `${prompt}\n\n${template("cursor-live-instruction.txt")}`;
