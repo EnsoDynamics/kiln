@@ -4434,7 +4434,8 @@ export class Engine {
       if (run.cursor.settled) return;
       try {
         await stopCodexOwnedProcesses(run);
-        const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, this.environment.HOME);
+        // Its controller died with the attempt, so an unfinished delegate was cut off with it.
+        const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, this.environment.HOME, true);
         if (unresolved) throw new Error(unresolved);
         run.cursor.settled = true;
         run.endedAt ??= this.now().toISOString();

@@ -104,7 +104,9 @@ it("recovers a previously unseen parent Task and waits for its native child to f
   expect(facts.interruptedDelegates).toBeUndefined();
   // A delegate cut off when the attempt's processes were stopped, as by Pause now, has no end row.
   writeFileSync(join(children, "child.jsonl"), JSON.stringify({ role: "user", message: { content: [{ type: "text", text: "review" }] } }));
-  expect(cursorSettlement(session, facts, home, home)).toBeUndefined();
+  // A turn that ended normally with an unfinished delegate still fails.
+  expect(cursorSettlement(session, facts, home, home)).toMatch(/terminal state/);
+  expect(cursorSettlement(session, facts, home, home, true)).toBeUndefined();
   expect(facts.interruptedDelegates).toEqual(["child.jsonl"]);
 });
 

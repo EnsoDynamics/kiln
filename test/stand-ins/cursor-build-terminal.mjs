@@ -90,8 +90,10 @@ async function live(prompt, first) {
         const file = tool.confirm === true ? "scratch.txt" : tool.confirm;
         const event = { generation_id: id, tool_name: "Delete", tool_use_id: randomUUID(), tool_input: { file_path: resolve(process.cwd(), file) } };
         if (hook("preToolUse", event).permission === "deny") { record({ generation: id, command: "Delete", outcome: "denied" }); continue; }
-        menu = " Delete file: " + file + "\n Delete this file?\n  → Delete (y)\n    Keep (n)\n"; draw();
+        // `menuFile` names a different file in the menu; `confirmDelay` keeps the menu drawn that long after y.
+        menu = " Delete file: " + (tool.menuFile ?? file) + "\n Delete this file?\n  → Delete (y)\n    Keep (n)\n"; draw();
         await new Promise(resolve => { confirmed = resolve; });
+        if (tool.confirmDelay) await new Promise(resolve => setTimeout(resolve, tool.confirmDelay));
         menu = ""; draw();
         hook("postToolUse", { ...event, tool_output: "{}" });
         rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Delete", input: event.tool_input }] } }); save();

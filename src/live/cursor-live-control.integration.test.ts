@@ -31,7 +31,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; unended?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -529,8 +529,8 @@ it.skipIf(!supported)("stops instead of waiting when Cursor asks a person to con
   await engine.settled();
   expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
   expect(engine.record.phases["1"]?.stop).toBeDefined();
-  // Every Cursor session is told nobody answers that confirmation.
-  expect(turns()[0]!.prompt).toContain("remove a file with a shell command such as `rm` or `git rm` instead");
+  // Every Cursor session is told to delete with the shell.
+  expect(turns()[0]!.prompt).toContain("remove files with a shell command such as `rm` or `git rm` instead");
 });
 
 it.skipIf(!supported)("releases a Pause now that cuts off a delegate mid-turn, and hands back on the same chat", async () => {
@@ -558,3 +558,19 @@ it.skipIf(!supported)("releases a Pause now that cuts off a delegate mid-turn, a
   expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
   expect(engine.latestSession("1")!.runs).toHaveLength(2);
 }, 150_000);
+
+it.skipIf(!supported)("waits out a delete menu Cursor still draws just after Kiln answered it", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "scratch.json", confirmDelay: 2000 }, { command: "after" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["Delete", "deleted"], ["after", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+});
+
+it.skipIf(!supported)("never answers a delete menu naming a different file from the admitted call", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { confirm: "scratch.json", menuFile: "other.json" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(tools().some(tool => tool.outcome === "deleted")).toBe(false);
+});

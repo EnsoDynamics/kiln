@@ -118,7 +118,7 @@ function interruptedDelegates(record: SessionRecord): Set<string> {
   return new Set(record.runs.flatMap(run => run.cursor?.interruptedDelegates ?? []));
 }
 
-export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, stateDirectory: string, home = homedir()): string | undefined {
+export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, stateDirectory: string, home = homedir(), cutOff = false): string | undefined {
   const directory = sessionFiles(stateDirectory, record).directory;
   for (const [id, tool] of Object.entries(facts.outstanding)) {
     const name = createHash("sha256").update(id).digest("hex");
@@ -148,11 +148,13 @@ export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, s
     const added = children.filter(f => !facts.previousDelegates?.includes(f));
     if (added.length < facts.delegates) return "Cursor's delegate transcripts have not all reached a terminal state.";
     // Callers settle only after stopping every process the attempt owns. Cursor runs its delegates
-    // in that process tree, so a delegate whose transcript has no end row was cut off, not left
-    // running, as when Pause now closes a turn while a review delegate works. It is recorded.
+    // in that process tree, so when the attempt was cut short (Pause now closed the turn, it was
+    // interrupted or it failed), a delegate whose transcript has no end row was cut off, not left
+    // running. It is recorded. A turn that ended normally with an unfinished delegate still fails.
     const earlier = interruptedDelegates(record);
-    const cutOff = children.filter(f => !earlier.has(f) && nativeTranscript(join(directory, f))?.type !== "turn_ended");
-    if (cutOff.length) facts.interruptedDelegates = cutOff;
+    const unended = children.filter(f => !earlier.has(f) && nativeTranscript(join(directory, f))?.type !== "turn_ended");
+    if (unended.length && !cutOff) return "Cursor's delegate transcripts have not all reached a terminal state.";
+    if (unended.length) facts.interruptedDelegates = unended;
   } catch { return "Cursor's delegate transcripts cannot be read. Inspect the retained conversation."; }
 
 }
@@ -270,14 +272,21 @@ export async function runCursorSession(o: Options): Promise<void> {
   /** Admitted file deletions, by call, with the file each names. */
   const deletions = new Map<string, string>();
   const answered = new Set<string>();
+  const answeredAt = new Map<string, number>();
   /**
    * Cursor asks a person before its delete tool removes a file. Claude Code and Codex delete
    * inside their workspace without asking, so Kiln answers yes when every admitted deletion
    * waiting names a file inside an assigned worktree. Any other deletion is left for a person.
    */
   const confirmDelete = async (screen: string): Promise<boolean> => {
+    // The menu's own block names the file; any other confirmation on screen leaves it to a person.
+    const blocks = [...screen.matchAll(/Delete file: ([^\n]+)\n\s*Delete this file\?\s*\n\s*→?[^\n]*\(y\)\s*\n\s*[^\n]*\(n\)/g)];
+    if (blocks.length !== 1 || (screen.match(/\(y\)\s*\n\s*[^\n]*\(n\)|Allow once|Run once/g) ?? []).length !== 1) return false;
+    const named = blocks[0]![1]!.trim();
+    // A menu still drawn just after Kiln answered it is the answered one, until Cursor reports the result.
+    const pending = [...deletions].find(([id, file]) => answered.has(id) && resolve(o.cwd, named) === file);
+    if (pending && Date.now() - (answeredAt.get(pending[0]) ?? 0) < 10_000) return true;
     const waiting = [...deletions].filter(([id]) => !answered.has(id));
-    const named = /Delete file: (.+)$/m.exec(screen)?.[1]?.trim();
     const inside = (file: string) => {
       // The deleted file's folder, resolved through links from its nearest existing ancestor.
       let folder = dirname(file); const rest: string[] = [];
@@ -285,9 +294,9 @@ export async function runCursorSession(o: Options): Promise<void> {
       const parent = join(realpathSync(folder), ...rest);
       return roots.some(root => { const base = realpathSync(root); return parent === base || parent.startsWith(base + sep); });
     };
-    const match = waiting.find(([, file]) => named !== undefined && !named.includes("...") && resolve(o.cwd, named) === file);
+    const match = waiting.find(([, file]) => !named.includes("...") && resolve(o.cwd, named) === file);
     if (!match || !isAbsolute(match[1]) || !inside(match[1])) return false;
-    answered.add(match[0]);
+    answered.add(match[0]); answeredAt.set(match[0], Date.now());
     await terminal(["send-keys", "y"]);
     o.output("tool", "Delete confirmed inside the assigned worktree");
     return true;
@@ -398,7 +407,7 @@ export async function runCursorSession(o: Options): Promise<void> {
             })
           : superseded(generation) ? STEER_NOTICE : undefined;
         if (!refusal) return {};
-        delete facts.outstanding[id]; refused.add(id); save();
+        delete facts.outstanding[id]; refused.add(id); deletions.delete(id); answered.add(id); save();
         o.output("tool", tool + " held");
         return { permission: "deny", user_message: refusal, agent_message: refusal };
       }
@@ -745,7 +754,8 @@ export async function runCursorSession(o: Options): Promise<void> {
     } catch { /* The attempt's own failure, or settlement below, reports an unreadable conversation. */ }
     try {
       await stopCodexOwnedProcesses(run);
-      const unsettledWork = cursorSettlement(session, facts, o.stateDirectory, o.env.HOME);
+      const held = run.live ? (() => { try { return !!readGate(run.live!.gateDirectory).held; } catch { return false; } })() : false;
+      const unsettledWork = cursorSettlement(session, facts, o.stateDirectory, o.env.HOME, held || interrupted || o.stopping() || !!facts.failure);
       if (unsettledWork) facts.failure = facts.failure ? facts.failure + " " + unsettledWork : unsettledWork;
       else facts.settled = true;
     } catch (error) { facts.failure = (error as Error).message; }

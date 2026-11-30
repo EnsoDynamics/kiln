@@ -1,1 +1,1 @@
-Kiln runs this session with nobody at the terminal. Cursor asks a person before its file delete tool removes a file, and nobody will answer, so remove a file with a shell command such as `rm` or `git rm` instead.
+Kiln runs this session with nobody at the terminal. Cursor asks a person before its file delete tool removes a file, and Kiln answers only for a file inside the assigned worktree, so remove files with a shell command such as `rm` or `git rm` instead.
