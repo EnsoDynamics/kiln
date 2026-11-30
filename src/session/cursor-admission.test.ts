@@ -101,6 +101,11 @@ it("recovers a previously unseen parent Task and waits for its native child to f
   expect(await deliveredInHistory(session, { ...run, control: { ...run.control, promptDigest: "different" } }, {})).toBe(false);
   writeFileSync(join(children, "child.jsonl"), JSON.stringify({ type: "turn_ended", status: "success" }));
   expect(cursorSettlement(session, facts, home, home)).toBeUndefined();
+  expect(facts.interruptedDelegates).toBeUndefined();
+  // A delegate cut off when the attempt's processes were stopped, as by Pause now, has no end row.
+  writeFileSync(join(children, "child.jsonl"), JSON.stringify({ role: "user", message: { content: [{ type: "text", text: "review" }] } }));
+  expect(cursorSettlement(session, facts, home, home)).toBeUndefined();
+  expect(facts.interruptedDelegates).toEqual(["child.jsonl"]);
 });
 
 it("qualifies Composer 2.5 at standard speed only, checked by the model its hook names", () => {

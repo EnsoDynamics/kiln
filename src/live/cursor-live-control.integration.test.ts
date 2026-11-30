@@ -31,7 +31,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true; unended?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -524,3 +524,29 @@ it.skipIf(!supported)("stops instead of waiting when Cursor asks a person to con
   // Every Cursor session is told nobody answers that confirmation.
   expect(turns()[0]!.prompt).toContain("remove a file with a shell command such as `rm` or `git rm` instead");
 });
+
+it.skipIf(!supported)("releases a Pause now that cuts off a delegate mid-turn, and hands back on the same chat", async () => {
+  // The delegate's first tool runs and its second waits; refused under Pause now, it returns with no end row.
+  h = await createHarness({ sessions: [] });
+  root = h.sandbox.root; release = join(root, "release-first");
+  scenario({ tools: [{ task: [{ command: "child-read" }, { command: "child-next", waitFor: release }], unended: true }] });
+  engine = await configureCursorOnly(h, true);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => engine.liveView()?.input?.available === true && tools().some(tool => tool.command === "child-read"));
+  const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });
+  server = hosted.server; unlock = hosted.release; origin = `http://127.0.0.1:${hosted.port}`;
+  const target = engine.liveTarget()!;
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; }, 90_000);
+  expect(tools().find(tool => tool.command === "child-next")?.outcome).toBe("denied");
+  const paused = run();
+  expect(paused.cursor).toMatchObject({ settled: true, outstanding: {}, interruptedDelegates: [expect.stringMatching(/\.jsonl$/)] });
+  // Hand-back resumes the same conversation; the cut-off delegate does not hold it.
+  scenario({ tools: [] });
+  expect(await engine.resume({ ...recoveryRequest(engine), note: "Carry on." })).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+  expect(engine.latestSession("1")!.runs).toHaveLength(2);
+}, 150_000);

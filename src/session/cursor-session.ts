@@ -113,6 +113,11 @@ function nativeTranscript(path: string) {
   return last ? JSON.parse(last) : undefined;
 }
 
+/** Delegates an earlier attempt of this session recorded as cut off when its processes were stopped. */
+function interruptedDelegates(record: SessionRecord): Set<string> {
+  return new Set(record.runs.flatMap(run => run.cursor?.interruptedDelegates ?? []));
+}
+
 export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, stateDirectory: string, home = homedir()): string | undefined {
   const directory = sessionFiles(stateDirectory, record).directory;
   for (const [id, tool] of Object.entries(facts.outstanding)) {
@@ -141,7 +146,13 @@ export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, s
     const directory = join(dirname(path), "subagents");
     const children = existsSync(directory) ? readdirSync(directory).filter(f => f.endsWith(".jsonl")) : [];
     const added = children.filter(f => !facts.previousDelegates?.includes(f));
-    if (added.length < facts.delegates || children.some(f => nativeTranscript(join(directory, f))?.type !== "turn_ended")) return "Cursor's delegate transcripts have not all reached a terminal state.";
+    if (added.length < facts.delegates) return "Cursor's delegate transcripts have not all reached a terminal state.";
+    // Callers settle only after stopping every process the attempt owns. Cursor runs its delegates
+    // in that process tree, so a delegate whose transcript has no end row was cut off, not left
+    // running, as when Pause now closes a turn while a review delegate works. It is recorded.
+    const earlier = interruptedDelegates(record);
+    const cutOff = children.filter(f => !earlier.has(f) && nativeTranscript(join(directory, f))?.type !== "turn_ended");
+    if (cutOff.length) facts.interruptedDelegates = cutOff;
   } catch { return "Cursor's delegate transcripts cannot be read. Inspect the retained conversation."; }
 
 }
@@ -559,7 +570,8 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (!prior.length) throw new Error("The saved Cursor conversation has no readable history.");
       const children = join(dirname(cursor.transcript), "subagents");
       facts.previousDelegates = existsSync(children) ? readdirSync(children).filter(f => f.endsWith(".jsonl")) : [];
-      if (facts.previousDelegates.some(file => nativeTranscript(join(children, file))?.type !== "turn_ended")) throw new Error("A previous Cursor delegate has not settled.");
+      const cutOff = interruptedDelegates(session);
+      if (facts.previousDelegates.some(file => !cutOff.has(file) && nativeTranscript(join(children, file))?.type !== "turn_ended")) throw new Error("A previous Cursor delegate has not settled.");
       o.checkSpending();
       openGate(cursor.chatId!);
       armed = true;

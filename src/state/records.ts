@@ -494,6 +494,8 @@ export interface CursorRunFacts {
   inputAttemptedAt?: string;
   /** A fresh launch whose prompt Cursor kept unsent in its editor, with no saved conversation: nothing reached the model. */
   promptUnsentAt?: string;
+  /** Delegate transcripts with no end row when this attempt's processes were stopped: cut off, not running. */
+  interruptedDelegates?: string[];
   /** Delegate conversations whose tools this attempt admitted; each must be saved under the chat's subagents/ by settlement. */
   delegateChats?: string[];
   confirmedModel?: string;

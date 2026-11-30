@@ -57,7 +57,7 @@ const publish = async prompt => {
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true } | { task: [{ command, waitFor? }] } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 const scenarioNow = () => JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
 async function live(prompt, first) {
   const rule = glyph => " " + glyph.repeat(60);
@@ -111,7 +111,9 @@ async function live(prompt, first) {
           record({ generation: child, command: step.command, outcome: "ran", delegate: true });
           saveChild();
         }
-        if (existsSync(childFile)) appendFileSync(childFile, JSON.stringify({ type: "turn_ended", status: "success" }) + "\n");
+        // `unended`: the delegate returns to the parent but its transcript gets no end row, as a
+        // delegate Cursor cut off when Kiln refused its tool under Pause now.
+        if (existsSync(childFile) && !tool.unended) appendFileSync(childFile, JSON.stringify({ type: "turn_ended", status: "success" }) + "\n");
         hook("postToolUse", { ...task, tool_output: JSON.stringify({ status: "success", agentId: child }) });
         rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Task", input: task.tool_input }] } }); save();
         record({ generation: id, command: "Task", outcome: "ran" });
