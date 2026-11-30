@@ -95,6 +95,9 @@ if (mode === 'seed') {
     assert.equal(command('git', ['ls-remote', 'origin', 'refs/heads/main'], manifest.repository).split(/\s/)[0], manifest.seededCommit, 'Publish only the seed before running.');
   }
   const name = manifest.github.split('/')[1];
+  // A run picked back up after its driver stopped keeps the controls already exercised; `check` writes no evidence.
+  const evidencePath = join(root, 'proof-evidence.json');
+  const resuming = !checking && existsSync(evidencePath);
   const codexHome = join(root, 'codex-home'); mkdirSync(codexHome, { recursive: true });
   const env = { ...process.env, PATH: manifest.bin + delimiter + join(manifest.prefix, 'bin') + delimiter + process.env.PATH, XDG_STATE_HOME: join(root, 'state'), KILN_NO_BROWSER: '1', KILN_PORT_RANGE: '41480-41489', CODEX_HOME: codexHome, KILN_CODEX_WORK_FIXTURE: join(root, 'codex-fixture.json') };
   const dist = path => import(pathToFileURL(join(manifest.installed, 'dist', path)));
@@ -103,7 +106,7 @@ if (mode === 'seed') {
   const { readGate } = await dist('live/gate.js');
   const stateDirectory = prdStateDirectory(stateRoot(env), manifest.repository, name, folder);
   const skill = join(root, 'codex-skill.md'); writeFileSync(skill, '# Stand-in skill\n');
-  save(env.KILN_CODEX_WORK_FIXTURE, { home: codexHome, skill, mismatch: true, dynamicRecord: true, stateDirectory, usage: { accountId: 'proof-account', ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: {} } });
+  if (!resuming) save(env.KILN_CODEX_WORK_FIXTURE, { home: codexHome, skill, mismatch: true, dynamicRecord: true, stateDirectory, usage: { accountId: 'proof-account', ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: {} } });
 
   // Model defaults through the installed command, as a person sets them (AC-CHOICE-02, AC-ROUTE-01).
   const kilnCli = (...args) => JSON.parse(command(manifest.kiln, [...args, '--json'], root, env));
@@ -114,10 +117,11 @@ if (mode === 'seed') {
   const defaults = kilnCli('model-defaults', 'fallback', '--for-everything');
   save(join(root, 'model-defaults.json'), defaults);
 
-  const evidence = { controls: {}, transitions: [] };
-  const record = () => save(join(root, 'proof-evidence.json'), evidence);
+  const evidence = resuming ? JSON.parse(readFileSync(evidencePath, 'utf8')) : { controls: {}, transitions: [] };
+  if (resuming) (evidence.restarts ??= []).push(at());
+  const record = () => save(evidencePath, evidence);
   let output = '', exited = false;
-  const child = spawn(manifest.kiln, ['run', folder], { cwd: manifest.repository, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(manifest.kiln, ['run', folder, ...(resuming ? ['--resume'] : [])], { cwd: manifest.repository, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const exit = new Promise(resolve => child.once('close', code => { exited = true; resolve(code); }));
   child.on('error', error => { output += String(error); });
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk.toString(); writeFileSync(join(root, 'kiln-terminal.log'), output, { mode: 0o600 }); });
@@ -141,11 +145,13 @@ if (mode === 'seed') {
 
     await api('/api/metadata/refresh', {});
     latest = await api('/api/snapshot');
+    if (!resuming || checking) {
     save(join(root, 'documents-found.json'), latest);
     if (checking) { console.log('CHECK', JSON.stringify({ readinessErrors: latest.settings.readinessErrors, agents: latest.agents?.map(a => ({ agentId: a.agentId, inUse: a.inUse, ready: a.ready, problem: a.problem })), forecast: latest.headsUp?.forecast, phases: (latest.documents?.plan?.phases ?? latest.phases ?? []).map(p => ({ id: p.id, model: p.model?.choice })) })); throw new CheckedBeforeStart(); }
     assert.deepEqual(latest.settings.readinessErrors ?? [], [], 'Readiness must pass before Start.');
     const started = await call('POST', '/api/start', { refinementConfirmed: true });
     assert.equal(started.status < 300 && started.body.ok, true, JSON.stringify(started.body));
+    }
 
     const sessionOf = target => readSessionRecord(stateDirectory, target.activityKey, target.sessionId);
     /** The current attempt's open command matching `pattern`, admitted at least `ms` ago. */
@@ -163,16 +169,16 @@ if (mode === 'seed') {
     const slow = /npm (run )?test|warm-up/;
     const usedCommands = new Set();
     const message = async (label, target, text) => {
-      const instructionId = `proof-${label}`;
+      const instructionId = `proof-${label}-${target.attemptId.slice(0, 8)}`;
       const sent = await call('POST', '/api/live/message', { instructionId, target, text });
       assert.equal(sent.status, 202, JSON.stringify(sent.body));
       // A repeat of the same ID answers from the same receipt and writes nothing (AC-RUN-05).
       const repeat = await call('POST', '/api/live/message', { instructionId, target, text });
       assert.equal(repeat.body.receipt?.id, sent.body.receipt.id);
-      const received = await waitReceipt(instructionId, body => ['received', 'not_sent', 'uncertain'].includes(body.operation?.message?.delivery ?? body.message?.delivery), `${label} delivery`);
-      const delivery = received.operation?.message?.delivery ?? received.message?.delivery;
-      assert.equal(delivery, 'received', JSON.stringify(received));
-      return { activityKey: target.activityKey, sessionId: target.sessionId, attemptId: target.attemptId, sentAt: sent.body.receipt.acceptedAt, delivery, receipt: received.message_receipt, repeatSameReceipt: true };
+      const received = await waitReceipt(instructionId, body => ['received', 'not_sent', 'uncertain'].includes(body.receipt?.message?.delivery), `${label} delivery`);
+      const { delivery, receivedAt } = received.receipt.message;
+      assert.equal(delivery, 'received', JSON.stringify(received.receipt.message));
+      return { activityKey: target.activityKey, sessionId: target.sessionId, attemptId: target.attemptId, writtenAt: received.receipt.message.writeCompletedAt, receivedAt, delivery, repeatSameReceipt: true };
     };
 
     let prior;
@@ -198,15 +204,15 @@ if (mode === 'seed') {
           controls.phaseMessage = { during: op.label.input, ...(await message('phase', target, 'Proof instruction from the person: in your final summary for this phase, include the word MARIGOLD. Change nothing else about the work.')) };
           record(); console.log('CONTROL phase message', JSON.stringify(controls.phaseMessage));
         }
-      } else if (target && isPhase && !controls.pauseCancelled) {
+      } else if (target && (isPhase || isAudit) && !controls.pauseCancelled) {
         const op = openCommand(target, slow);
         if (op && !usedCommands.has(op.id)) {
           usedCommands.add(op.id);
-          const pause = await call('POST', '/api/live/take-over', { instructionId: 'proof-pause-cancelled', target });
+          const pause = await call('POST', '/api/live/take-over', { instructionId: `proof-pause-cancelled-${target.attemptId.slice(0, 8)}`, target });
           assert.equal(pause.status, 202, JSON.stringify(pause.body));
           const pausing = (await api('/api/snapshot')).liveControl?.pauseNow;
           assert.equal(pausing?.phase, 'pausing', JSON.stringify(pausing));
-          const cancel = await call('POST', '/api/live/cancel-take-over', { instructionId: 'proof-pause-cancel', target, takeoverInstructionId: 'proof-pause-cancelled' });
+          const cancel = await call('POST', '/api/live/cancel-take-over', { instructionId: `proof-pause-cancel-${target.attemptId.slice(0, 8)}`, target, takeoverInstructionId: `proof-pause-cancelled-${target.attemptId.slice(0, 8)}` });
           assert.equal(cancel.body.outcome, 'takeover_withdrawn', JSON.stringify(cancel.body));
           // Pause after the activity, and its cancellation, are the engine's own.
           const after = await press('POST', '/api/pause');
@@ -225,16 +231,16 @@ if (mode === 'seed') {
           controls.pauseCancelled.carriedOn = Object.values(gate.operations).filter(other => Date.parse(other.admittedAt) > Date.parse(gate.operations[op.id].admittedAt)).map(other => other.label?.input ?? other.name).slice(0, 3);
           record();
         }
-      } else if (target && isPhase && target.activityKey === '2' && !controls.handBack) {
+      } else if (target && (isPhase || isAudit) && !controls.handBack) {
         const op = openCommand(target, slow);
         if (op && !usedCommands.has(op.id)) {
           usedCommands.add(op.id);
-          const pause = await call('POST', '/api/live/take-over', { instructionId: 'proof-pause-release', target });
+          const pause = await call('POST', '/api/live/take-over', { instructionId: `proof-pause-release-${target.attemptId.slice(0, 8)}`, target });
           assert.equal(pause.status, 202, JSON.stringify(pause.body));
           const pressedAt = at();
           const hold = async test => {
             const end = Date.now() + 10 * 60_000;
-            while (Date.now() < end) { alive(); const answer = await call('POST', '/api/live/reconcile', { instructionId: 'proof-pause-release', target }); if (test(answer.body.takeover)) return answer.body.takeover; await delay(1500); }
+            while (Date.now() < end) { alive(); const answer = await call('POST', '/api/live/reconcile', { instructionId: `proof-pause-release-${target.attemptId.slice(0, 8)}`, target }); if (test(answer.body.takeover)) return answer.body.takeover; await delay(1500); }
             throw new Error('Timed out waiting on the Pause now hold');
           };
           await hold(takeover => takeover?.state === 'released');
@@ -248,7 +254,7 @@ if (mode === 'seed') {
           const resumeCommand = paused.needsYou?.resumeCommand;
           assert.ok(resumeCommand?.includes(`--resume ${session2.cursor.chatId}`), resumeCommand);
           assert.ok(resumeCommand.includes(SPEC), resumeCommand);
-          controls.pauseReleased = { activityKey: '2', attemptId: target.attemptId, during: op.label.input, stopBy: gate.stop?.by, commandFinished: true, refusedAfterPress: after.filter(other => !other.response).length, pauseNow: paused.liveControl?.pauseNow?.phase, at: at() };
+          controls.pauseReleased = { activityKey: target.activityKey, kind: session.kind, attemptId: target.attemptId, during: op.label.input, stopBy: gate.stop?.by, commandFinished: true, refusedAfterPress: after.filter(other => !other.response).length, pauseNow: paused.liveControl?.pauseNow?.phase, at: at() };
           record(); console.log('CONTROL pause released', JSON.stringify(controls.pauseReleased));
           // Take the terminal over with the paused page's command, as a person would.
           const socket = 'kiln-proof-' + randomUUID().slice(0, 8);
@@ -260,7 +266,7 @@ if (mode === 'seed') {
           await hold(takeover => takeover?.state === 'released' && !takeover.obstacle);
           const recovery = (await api('/api/snapshot')).needsYou?.phaseRecovery?.target;
           assert.ok(recovery?.live, 'The released hold offers hand-back on the same attempt.');
-          const resume = await press('POST', '/api/resume', { target: recovery.live, instructionId: 'proof-hand-back', note: 'The person looked at the terminal and handed it back. Carry on with this phase where you stopped.', bringUpToDate: false });
+          const resume = await press('POST', '/api/resume', { target: recovery.live, instructionId: `proof-hand-back-${target.attemptId.slice(0, 8)}`, note: 'The person looked at the terminal and handed it back. Carry on with this phase where you stopped.', bringUpToDate: false });
           assert.ok(resume.status < 300 && resume.body.ok !== false, JSON.stringify(resume.body));
           const end = Date.now() + 5 * 60_000;
           while (Date.now() < end && sessionOf(target).runs.length < session2.runs.length + 1) { alive(); await delay(1000); }
