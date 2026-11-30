@@ -2,7 +2,7 @@
 
 **Plan it together. Then walk away.**
 
-Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code or Codex session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
+Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex or Cursor CLI session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
 
 You come back when it's done, or when a phase genuinely needs you.
 
@@ -25,12 +25,12 @@ Kiln is optional. Everything it does, a person can do by hand with the same skil
 | Node.js | 22.15 or later |
 | Git | 2.29 or later |
 | [GitHub CLI](https://cli.github.com/) | Signed in to github.com (`gh auth login`). The repository's `origin` must be on GitHub. |
-| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, or Codex 0.162.1 or later, signed in through ChatGPT |
+| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Cursor CLI](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln's Cursor support was tested with CLI 2026.11.22-e9042b2 |
 | PowerShell | 7.5.2 or later, for Codex on Windows only |
 | [Enso Method](https://github.com/EnsoDynamics/enso-method#get-started) skills | Installed in that agent |
 | Platform | macOS is validated. Linux and Windows are best effort; please [open an issue](https://github.com/EnsoDynamics/kiln/issues) if something breaks. |
 
-Kiln accepts every version at or above these minimums and checks them before it starts work. If a newer Claude Code or Codex changes what **Message Claude**, **Pause now** or Codex command evidence relies on, that feature turns off with a compatibility notice in the browser view and `kiln status`, and the rest of the run carries on. Billing details Kiln doesn't recognise show the neutral **Claude Code settings** summary instead ([Billing](#billing)). Codex details and limits are in [Codex prerequisites and validation limits](docs/release/kiln-codex-macos-validation.md).
+Kiln accepts every version at or above these minimums and checks them before it starts work. If a newer Claude Code or Codex changes what **Message Claude**, **Pause now** or Codex command evidence relies on, that feature turns off with a compatibility notice in the browser view and `kiln status`, and the rest of the run carries on. Billing details Kiln doesn't recognise show the neutral **Claude Code settings** summary instead ([Billing](#billing)). Codex details and limits are in [Codex prerequisites and validation limits](docs/release/kiln-codex-macos-validation.md). Cursor's prerequisites, the controls it supports and what has been proven for it are in [Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md).
 
 ## Install
 
@@ -55,6 +55,8 @@ claude plugin install enso-method@enso-method
 codex plugin marketplace add EnsoDynamics/enso-method
 codex plugin add enso-method@enso-method
 ```
+
+Cursor CLI reads skills from `~/.cursor/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills`, and from the same folders in the workspace. Kiln checks that every skill a run needs is there before Start.
 
 ## Quick start
 
@@ -261,7 +263,7 @@ Codex requires ChatGPT sign-in and the OpenAI provider before every launch and r
 | Port unavailable | Kiln uses ports 4700 to 4799, or the block `KILN_PORT_RANGE` sets. Free the reported port or stop a Kiln you no longer need. |
 | `KILN_PORT_RANGE is …` | Set it to a block such as `4800-4899`: two ports from 1024 to 65535, the first no greater than the last, or unset it |
 | Written by a newer Kiln | [Update Kiln](#update) |
-| Claude or Codex sign-in fails | `claude auth login` or `codex login`, then press Recheck in the browser |
+| Claude, Codex or Cursor sign-in fails | `claude auth login`, `codex login` or `agent login`, then press Recheck in the browser |
 
 For anything else, `kiln status <PRD-path>` shows the full state of a run, and issues are welcome on [GitHub](https://github.com/EnsoDynamics/kiln/issues).
 

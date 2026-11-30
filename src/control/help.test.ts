@@ -16,7 +16,7 @@ describe("top-level text help", () => {
 
   it("opens with how to start and how to see what's running", () => {
     expect(lines.slice(0, 5)).toEqual([
-      "Kiln runs an Enso Method phase plan with Claude Code or Codex.",
+      "Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.",
       "",
       "Start:        kiln run <PRD-path>",
       "See work:     kiln status",

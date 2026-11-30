@@ -30,3 +30,15 @@ Exercise packaged same-chat resume without a user-installed hook and record the 
 - **One message at a time.** CONTROL-003 is open. The published controls say Cursor takes one live message at a time unless that entry is corrected first.
 - **Spending.** Phase 5's runs used included allowance. No charge was observed against the $20 authorization.
 
+
+## State of the packaged proof
+
+The driver and fixture are committed: [`scripts/proof-run/cursor-packaged-workflow-proof.mjs`](../../../scripts/proof-run/cursor-packaged-workflow-proof.mjs) and `scripts/proof-run/cursor-packaged-workflow/`. Its `check` mode passed on 2026-11-30 UTC against the installed archive with no model turn: readiness clear, phase 1 forecast on Fallback 1 (the Codex stand-in that refuses before any turn), phase 2 on the Opus 4.8 300K preset.
+
+Still owed before this phase closes:
+
+1. `publish`, which creates the private `EnsoDynamics/kiln-temp-cursor-proof-<run-id>` repository under the phase 6 repository authorization. The session's automatic permission check refused that command on 2026-11-30, so a person runs it, or approves it, after a fresh `seed`.
+2. `run` on the same folder, then the packaged results folded into [Kiln Cursor CLI prerequisites and macOS validation](../../release/kiln-cursor-macos-validation.md), replacing its two **Missing** packaged entries.
+3. `npm run verify` on the finished branch.
+
+Spending so far: no Cursor model turn in this phase; the $20 authorization is untouched.
