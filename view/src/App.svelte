@@ -9,7 +9,10 @@
   import FeatureHeader from "./components/FeatureHeader.svelte";
   import Pill from "./components/Pill.svelte";
   import ResetFooter from "./components/ResetFooter.svelte";
+  import PageNotice from "./components/PageNotice.svelte";
   import TopBar from "./components/TopBar.svelte";
+  import { dismissNotice, isDismissed } from "./lib/dismissed-notices.svelte.js";
+  import { clockTime } from "./lib/time.js";
   import { newerVersion, type PageConfig } from "./lib/api.js";
   import { Connection } from "./lib/connection.svelte.js";
   import { modelDefaultsDraft } from "./lib/model-defaults-draft.svelte.js";
@@ -56,6 +59,17 @@
     }
   });
   const connected = $derived(connection.connected);
+
+  const preparation = $derived(snapshot?.continuation?.preparation && !snapshot.phases.find(phase => phase.id === snapshot.continuation?.preparation?.phaseId)?.doneAt ? snapshot.continuation.preparation : undefined);
+  // Accepted added work is news until it is built: the notice goes once no phase is left to build,
+  // or when the person dismisses it (remembered in this browser, per PRD and acceptance).
+  const handbackKey = (notice: { acceptedAt: string }) => `${config.base}|${notice.acceptedAt}`;
+  const handback = $derived.by(() => {
+    const notice = snapshot?.continuation?.handback;
+    if (!notice || notice.remainingCount === 0 || isDismissed(handbackKey(notice))) return undefined;
+    const unbuilt = snapshot!.phases.some(phase => (phase.kind ?? "implementation") === "implementation" && phase.state !== "split" && phase.state !== "done");
+    return unbuilt ? notice : undefined;
+  });
   // Both settings files' revision; the Model defaults page reads them again when it changes.
   const modelsKey = $derived(snapshot?.settings.models.revision ?? "");
   const lastSeenAt = $derived(connection.lastEventAt);
@@ -106,24 +120,27 @@
     <!-- Exit Kiln (Kiln After Delivery AC-EXIT-02): the exited state replaces every screen and the page stops updating. -->
     <Exited exit={connection.exited} several={(snapshot?.pullRequests?.length ?? 0) > 1 || (snapshot?.repositories.length ?? 0) > 1} {now} />
   {:else}
-  {#if connection.notice}<div class="command-notice" role="status">{connection.notice}<button type="button" onclick={() => { connection.notice = undefined; }}>Dismiss</button></div>{/if}
+  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback}
+    <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
+    <div class="notices">
+      {#if connection.notice}<PageNotice tone="info" onDismiss={() => { connection.notice = undefined; }}>{connection.notice}</PageNotice>{/if}
+      {#if snapshot?.compatibility?.length}
+        <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
+      {/if}
+      {#if preparation}
+        <PageNotice tone="working" title="Phase {preparation.phaseId} · {preparation.stage === "preparation" ? "Preparing prerequisites" : preparation.stage === "verification" ? "Verifying prepared work" : "Implementing additional work"}" stacked>
+          {#if preparation.reason}<p>{preparation.reason}</p>{/if}
+          {#each preparation.checks as check}<p class="mono">{check.argv.join(" ")}: {check.outcome} · <a href={check.output}>Check output</a></p>{/each}
+        </PageNotice>
+      {/if}
+      {#if snapshot?.continuation?.planCheck}
+        <PageNotice tone="alert" title="Plan needs reconciliation">{snapshot.continuation.planCheck.problem}</PageNotice>
+      {:else if handback}
+        <PageNotice tone="done" title="{handback.addedPhaseIds.length === 1 ? "Phase" : "Phases"} {handback.addedPhaseIds.join(", ")} added to the plan" meta={clockTime(handback.acceptedAt, new Date(now))} onDismiss={() => dismissNotice(handbackKey(handback))}>{handback.remainingCount} {handback.remainingCount === 1 ? "phase" : "phases"} left to build</PageNotice>
+      {/if}
+    </div>
+  {/if}
   {#if snapshot}
-    {#if snapshot.compatibility?.length}
-      <div class="command-notice" role="status" aria-label="Agent compatibility"><div><strong>Agent compatibility</strong>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</div></div>
-    {/if}
-    {#if snapshot.continuation?.preparation && !snapshot.phases.find(phase => phase.id === snapshot.continuation?.preparation?.phaseId)?.doneAt}
-      {@const preparation = snapshot.continuation.preparation}
-      <div class="command-notice" role="status"><div><strong>Phase {preparation.phaseId}: {preparation.stage === "preparation" ? "Preparing prerequisites" : preparation.stage === "verification" ? "Verifying prepared work" : "Implementing additional work"}</strong>
-        {#if preparation.reason}<p>{preparation.reason}</p>{/if}
-        {#each preparation.checks as check}<p>{check.argv.join(" ")}: {check.outcome} <a href={check.output}>Check output</a></p>{/each}
-      </div></div>
-    {/if}
-    {#if snapshot.continuation?.planCheck}
-      <div class="command-notice" role="alert"><div><strong>Plan needs reconciliation</strong><p>{snapshot.continuation.planCheck.problem}</p></div></div>
-    {:else if snapshot.continuation?.handback}
-      {@const notice = snapshot.continuation.handback}
-      <div class="command-notice" role="status"><div><strong>Added work accepted</strong><p>Phases {notice.addedPhaseIds.join(", ")} added · {notice.remainingCount} unfinished phases remain.</p><p>Plan: {notice.source}</p></div></div>
-    {/if}
     {#if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: the settings in force for this PRD, its own or every PRD's (Kiln Phase Model Tiers AC-DEFAULT-02; Kiln Model Modes AC-SAVE-05). -->
       <ModelDefaults featureName={snapshot.feature.name} {connected} changed={modelsKey} agents={snapshot.agents} />
@@ -163,8 +180,9 @@
 </div>
 
 <style>
-  .command-notice button { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; }
-  .command-notice { overflow-wrap: anywhere; margin: 16px 28px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); display: flex; justify-content: space-between; gap: 16px; }
+  /* In the page's column, with the screen beneath starting a short gap below rather than at its usual top padding. */
+  .notices { max-width: 1120px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+  .notices + :global(main) { padding-top: 24px; }
   .page { min-height: 100vh; }
   .before-prd-fact { font-size: 14px; color: var(--muted); }
   .before-prd { border-color: var(--amber-border); }

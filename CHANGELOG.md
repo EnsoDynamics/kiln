@@ -36,6 +36,10 @@ section to the new version.
 - A stopped phase shows its failed completion checks above the agent’s last message.
   Codex conversation details expand on demand, with requests that need attention and
   warnings still visible when collapsed.
+- Notices at the top of the page are shorter and sit in line with the rest of the page. When
+  added phases are accepted into the plan, the notice is one line you can dismiss, and it goes
+  away by itself once every phase is built. A plan problem that needs you still stays until it
+  is fixed.
 
 - A loop is named with its maximum, "loop 1 · max 4", wherever "loop 1 of 4" appeared: the
   phase plan, the status line, `kiln status`, the finished page and each pull request's

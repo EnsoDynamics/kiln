@@ -198,7 +198,7 @@ it("advances without creating a persistent verification success notice", async (
     await page.waitFor("!document.querySelector('.return .actions button').disabled");
     expect(server.commands).toHaveLength(1);
     expect(await page.evaluate("document.body.innerText")).not.toContain("verified and accepted");
-    expect(await page.evaluate("document.querySelector('.command-notice')?.textContent ?? ''")).not.toContain("Dismiss");
+    expect(await page.evaluate("document.querySelector('.command-notice button.dismiss')")).toBeNull();
     expect(page.problems).toEqual([]);
   } finally { await page.close(); await server.close(); }
 });
