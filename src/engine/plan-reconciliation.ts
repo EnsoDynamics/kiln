@@ -288,23 +288,46 @@ export function scopeKey(name: string): string {
   return read.kind === "path" ? read.addressPath.toLowerCase() : name;
 }
 export function completedPhaseScopeUnchanged(previous: PlanSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): boolean {
-  // An address path is compared without case, as a skipped phase records it lower-cased (find repositories anywhere, "Names").
-  const currentRepositories = new Set(phaseRepositories(current, id).map(scopeKey));
+  return !completedScopeDifference(previous, current, id, scopeRepositories);
+}
+
+function completedScopeDifference(previous: PlanSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): string | undefined {
   // Ancestor prose is not leaf scope. Its ordered split identities are: in particular,
   // a parent's historical session must still judge the same first descendant.
-  const splitStructureIntact = previous.plan.phases.filter(phase => isAncestorOf(phase.id, id) && phase.splitInto).every(parent => {
+  for (const parent of previous.plan.phases.filter(phase => isAncestorOf(phase.id, id) && phase.splitInto)) {
     const before = parent.splitInto!;
-    const after = current.plan.phases.find(phase => phase.id === parent.id)?.splitInto;
-    return after && after[0] === before[0] && before.every((child, index) => after.includes(child) && (index === 0 || after.indexOf(child) > after.indexOf(before[index - 1]!)));
-  });
-  return previous.scopes[id] === current.scopes[id] && splitStructureIntact && scopeRepositories.every(name => currentRepositories.has(scopeKey(name)));
+    const currentParent = current.plan.phases.find(phase => phase.id === parent.id);
+    const after = currentParent?.splitInto;
+    if (!after || after[0] !== before[0] || !before.every((child, index) => after.includes(child) && (index === 0 || after.indexOf(child) > after.indexOf(before[index - 1]!)))) {
+      return `has a changed split in parent Phase ${parent.id} (${currentParent?.fileName ?? parent.fileName}).`;
+    }
+  }
+  const currentRepositories = new Set(phaseRepositories(current, id).map(scopeKey));
+  const missing = scopeRepositories.filter(name => !currentRepositories.has(scopeKey(name)));
+  if (missing.length) return `no longer includes the accepted repository scope: ${missing.join(", ")}.`;
+  if (previous.scopes[id] !== current.scopes[id]) return "differs from its accepted phase document.";
+  return undefined;
+}
+
+/** Structural changes are visible even in older runs that only saved the phase list. */
+export function completedLeafProblem(id: string, file: string, current: PhasePlan["phases"][number] | undefined, waived = false): string | undefined {
+  const label = `Phase ${id} (${current?.fileName ?? file})`;
+  if (!current) return `${label} is missing from the current plan.`;
+  if (current.splitInto) return `${label} was split after completion.`;
+  if (!current.closed && !waived) return `${label} was reopened.`;
+  return undefined;
 }
 
 export function completedScopeProblems(previous: PlanSource, current: PlanSource, completions: PlanBaseline["completions"] = {}): string[] {
   return leavesOf(previous.plan).filter(p => p.closed).flatMap(old => {
     const found = current.plan.phases.find(p => p.id === old.id);
-    return !found || !found.closed || found.splitInto || !completedPhaseScopeUnchanged(previous, current, old.id, completions[old.id]?.scopeRepositories)
-      ? [`Phase ${old.id}: previously completed scope was removed, reopened, split or materially changed.`] : [];
+    const structural = completedLeafProblem(old.id, old.fileName, found);
+    if (structural) return [structural];
+    const receipt = completions[old.id];
+    const difference = completedScopeDifference(previous, current, old.id, receipt?.scopeRepositories);
+    if (!difference) return [];
+    const revision = receipt?.revision ? ` Compare with completion revision ${receipt.revision}.` : "";
+    return [`Phase ${old.id} (${found!.fileName}) ${difference}${revision}`];
   });
 }
 

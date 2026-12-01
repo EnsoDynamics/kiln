@@ -42,6 +42,18 @@ const order = (words: string, ...parts: string[]) => {
 };
 
 describe("the hand-back page keeps resuming and checking apart (AC-NEXT-01/02)", () => {
+  it("shows the failed Git check before a stopped agent’s final message", () => {
+    const snapshot = handBackSnapshot();
+    const stop = snapshot.needsYou!;
+    stop.kind = "done_check";
+    stop.case = "needs_input";
+    stop.checks = [{ name: "Everything committed", passed: false, facts: ["2 files changed, not committed"] }];
+    const html = handBack(snapshot);
+    order(text(html), "Phase 2b is waiting on 1 check.", "2 files changed, not committed", "Review completion checks", "Last message from Claude");
+    expect(html).toContain('href="#phase-completion-checks"');
+    expect(html).toContain('id="phase-completion-checks"');
+  });
+
   it("puts Have Kiln resume in the terminal card and the rows saved at the stop, labelled Why Kiln stopped, below the two cards (AC-STOPCHECK-01, 02)", () => {
     const html = handBack(handBackSnapshot());
     const words = text(html);

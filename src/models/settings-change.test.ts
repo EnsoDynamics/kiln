@@ -9,7 +9,7 @@ const opus = (effort: string) => ({ agentId: "claude_code" as const, family: "op
 const sol = (effort: string) => ({ agentId: "codex" as const, family: "sol", effort });
 const kiln = (): SettingsValues => ({
   mode: "recommended", oneModel: opus("high"),
-  rows: { demanding: { first: opus("high"), fallbacks: [sol("high")] }, standard: { first: opus("medium"), fallbacks: [sol("high")] }, mechanical: { first: opus("low"), fallbacks: [sol("high")] }, audits: { first: opus("high"), fallbacks: [sol("xhigh")] }, preflight_pr: { first: opus("medium"), fallbacks: [sol("medium")] } },
+  rows: { demanding: { first: opus("high"), fallbacks: [sol("high")] }, standard: { first: opus("medium"), fallbacks: [sol("high")] }, mechanical: { first: opus("low"), fallbacks: [sol("high")] }, audits: { first: opus("high"), fallbacks: [sol("xhigh")] }, requirements: { first: opus("high"), fallbacks: [sol("high")] }, refining_design: { first: opus("high"), fallbacks: [sol("xhigh")] }, preflight_pr: { first: opus("medium"), fallbacks: [sol("medium")] } },
   fallback: { use: "never", threshold: 95 },
 });
 /** A person who chose the threshold at 90 and their own Standard first choice. */

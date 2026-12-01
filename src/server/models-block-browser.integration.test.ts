@@ -121,7 +121,7 @@ it("for a PRD with its own settings, says so, offers Use my defaults here, and k
 
 it("never writes what the one model's editor fills in on its own: only a person's pick does (Kiln Model Modes, \"A choice in the Models block\")", async () => {
   // A one model saved with no effort: the editor shows the effort it starts on, but that is its own adjustment.
-  const saved = { schemaVersion: 2, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus" } };
+  const saved = { schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus" } };
   const { page, own, json } = await opened(h => writePrdSettings(h.stateDirectory, { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus" } }));
   await page.waitFor(`${editor} !== null && ${editor}.querySelectorAll("select").length === 2`);
   expect(await page.evaluate<string>(`${editor}.querySelectorAll("select")[1].value`)).toBe("high");

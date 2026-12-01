@@ -29,7 +29,24 @@ it("rejects reopening a completed leaf in the active plan", () => {
   const file = join(root, "plan/phase-1-catalog.md"); const original = readFileSync(file, "utf8");
   writeFileSync(file, original.replace("**Closed:** 2026-10-01", ""));
   const reopened = observePlan(root, "plan");
-  expect(completedScopeProblems(accepted, reopened)).toEqual([expect.stringContaining("Phase 1")]);
+  expect(completedScopeProblems(accepted, reopened)).toEqual(["Phase 1 (phase-1-catalog.md) was reopened."]);
+  writeFileSync(file, original + "\nFollow-up work is assigned to the next phase.\n");
+  expect(completedScopeProblems(accepted, observePlan(root, "plan"))).toEqual(["Phase 1 (phase-1-catalog.md) differs from its accepted phase document."]);
+});
+it("names the changed parent split or missing inherited repository for a completed child", () => {
+  const root = fixture();
+  const parent = join(root, "plan/phase-1-catalog.md");
+  const heading = "# Phase 1: Catalog\n\n**Repositories:** ledger\n\n## Split into\n\n| Phase | Work |\n|---|---|\n";
+  const first = "| [1a](phase-1a-search.md) | Search |\n";
+  const second = "| [1b](phase-1b-sort.md) | Sort |\n";
+  writeFileSync(parent, heading + first + second);
+  writeFileSync(join(root, "plan/phase-1a-search.md"), "# Phase 1a: Search\n\n**Closed:** 2026-10-01\n\n## Acceptance criteria covered\nAC-COMET-01\n");
+  writeFileSync(join(root, "plan/phase-1b-sort.md"), "# Phase 1b: Sort\n\n## Acceptance criteria covered\nAC-COMET-01\n");
+  const accepted = observePlan(root, "plan");
+  writeFileSync(parent, heading + second + first);
+  expect(completedScopeProblems(accepted, observePlan(root, "plan"))).toEqual([expect.stringContaining("changed split in parent Phase 1 (phase-1-catalog.md)")]);
+  writeFileSync(parent, heading.replace("**Repositories:** ledger", "") + first + second);
+  expect(completedScopeProblems(accepted, observePlan(root, "plan"))).toEqual([expect.stringContaining("repository scope: ledger")]);
 });
 it("records links it can't follow, and still rejects oversized sources and structural errors (Kiln Linked Documents AC-LINK-01, AC-LINK-02)", () => {
   const root = fixture(); const file = join(root, "plan/comet-technical-design.md");

@@ -90,8 +90,28 @@ function checkedCursor(choice: CursorChoice, models: ModelEntry[]): { ok: true; 
   return { ok: true, choice: found.entry.cursor };
 }
 
+export type SkillChange =
+  /** A requirements stage's choice remembered for every PRD against its skill, and forgetting it (Kiln Requirements Stages AC-MODEL-03, AC-MODEL-05). */
+  | { remember: { skill: string; choice: FamilyChoice | ModelChoice } }
+  | { forget: { skill: string } };
+
+/**
+ * The form a remembered choice is kept in (technical design, "Form of a remembered stage
+ * choice"): the model's family when it has one, as a Model defaults row stores it, otherwise the
+ * exact model, so a choice kept for every PRD doesn't pin last year's version.
+ *
+ *   rememberedForm({ agentId: "codex", model: "gpt-6.2-sol", effort: "high" })  // { agentId: "codex", family: "sol", effort: "high" }
+ *   rememberedForm({ agentId: "claude_code", model: "opus", effort: "high" })     // { agentId: "claude_code", family: "opus", effort: "high" }
+ */
+export function rememberedForm(choice: ModelChoice): FamilyChoice | ModelChoice {
+  const effort = choice.effort ? { effort: choice.effort } : {};
+  if (choice.agentId === "codex") { const parsed = codexFamilyOf(choice.model); return parsed ? { agentId: "codex", family: parsed.family, ...effort } : choice; }
+  const family = /^claude-([a-z]+)-\d/.exec(choice.model)?.[1] ?? (/^[a-z]+$/.test(choice.model) ? choice.model : undefined);
+  return family ? { agentId: "claude_code", family, ...effort } : choice;
+}
+
 /** A settings file as written: schema 3, holding only what the person set. */
-type RawFile = { schemaVersion: number; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; threshold?: number } };
+type RawFile = { schemaVersion: number; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; threshold?: number } };
 
 type Lists = Partial<Record<AgentId, ModelList>>;
 
@@ -163,6 +183,31 @@ function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): 
   return { ok: true, raw };
 }
 
+/** Remembered skill choices always belong to this computer, including when a PRD has its own settings. */
+export function editSkillChoice(path: string, change: SkillChange, lists: Lists): { ok: true } | Refusal {
+  return changeSettings({ defaultsPath: path }, undefined, () => editSkillChoiceLocked(path, change, lists));
+}
+
+function editSkillChoiceLocked(path: string, change: SkillChange, lists: Lists): { ok: true } | Refusal {
+  const read = readModelDefaults(path);
+  if (!read.ok) return unreadable("defaults", read);
+  const raw = heldFields(read.defaults);
+  const skills = { ...read.defaults.skills };
+  if ("forget" in change) {
+    if (!Object.hasOwn(skills, change.forget.skill)) return { ok: false, status: 422, reason: `No choice is saved for ${change.forget.skill}.` };
+    delete skills[change.forget.skill];
+  } else {
+    const { skill, choice } = change.remember;
+    if (!skill.trim()) return { ok: false, status: 400, reason: "Name the skill the choice is saved for." };
+    const checked = "family" in choice ? checkFamilyChoice(choice, lists) : checkModelChoice(choice, lists);
+    if (!checked.ok) return checked;
+    Object.defineProperty(skills, skill, { value: checked.choice, enumerable: true, configurable: true });
+  }
+  if (Object.keys(skills).length) raw.skills = skills;
+  writeJsonAtomically(path, raw);
+  return { ok: true };
+}
+
 const RESTORED_NOTICE = "Kiln's defaults are restored, and the fallback is now off.";
 
 /** A settings file that can't be read, as the refusal every surface gives for it. */
@@ -226,6 +271,7 @@ function saveSettingsLocked(paths: SettingsPaths, target: SaveTarget, change: Se
 
   const forDefaults = withChange(defaults.ok ? defaults.defaults : shippedDefaults(), change, lists);
   if (!forDefaults.ok) return own ? named("defaults", forDefaults) : forDefaults;
+  if (defaults.ok && Object.keys(defaults.defaults.skills).length) forDefaults.raw.skills = defaults.defaults.skills;
   const notice = restoringUnread ? { notice: RESTORED_NOTICE } : {};
   if (!own) { writeJsonAtomically(paths.defaultsPath, forDefaults.raw); return { ok: true, ...notice }; }
 
@@ -362,6 +408,8 @@ export interface ModelDefaultsView extends SettingsValuesView {
   source: "defaults" | "prd";
   /** The PRD the settings are in force for; absent for Model defaults read with no PRD. */
   prd?: string;
+  /** Choices remembered for every PRD against a requirements stage's skill (Kiln Requirements Stages AC-MODEL-03). */
+  skills: { skill: string; agent: string; agentId: AgentId; name: string; effort?: string; family?: string; model?: string }[];
   /** `readinessKnown` is false while Kiln hasn't read that agent's readiness; then no readiness is claimed. */
   agents: { agentId: AgentId; agent: string; installed: boolean; readinessKnown: boolean; families: FamilyOption[]; modelListError?: string; readinessErrors?: string[] }[];
   /** The settings as an empty file reads now, which Restore Kiln's defaults puts on the page. */
@@ -415,7 +463,8 @@ function settingsViewLocked(paths: SettingsPaths, context: { prd?: string; lists
     return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: { use, threshold, enabled: use !== "never" } };
   };
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
-  return { ok: true, view: {
+  const skills = Object.entries(defaults.ok ? defaults.defaults.skills : {}).map(([skill, choice]) => ({ skill, agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], name: "family" in choice ? familyName(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}), ...("family" in choice ? { family: choice.family } : { model: choice.model }) }));
+  return { ok: true, view: { skills,
     revision: settingsRevision(paths), source: inForce.source, ...(context.prd === undefined ? {} : { prd: context.prd }), ...values(inForce.read.defaults),
     agents: agents.map(agent => ({ agentId: agent.agentId, agent: AGENT_NAMES[agent.agentId], installed: agent.installed, readinessKnown: agent.readinessKnown ?? true, families: lists[agent.agentId]?.models ? familyOptions(agent.agentId, lists[agent.agentId]!.models!) : [], ...(lists[agent.agentId]?.error ? { modelListError: lists[agent.agentId]!.error! } : {}), ...(agent.readinessErrors?.length ? { readinessErrors: agent.readinessErrors } : {}) })),
     kilnChoices: values(shippedDefaults()),

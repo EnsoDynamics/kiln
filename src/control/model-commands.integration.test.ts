@@ -58,7 +58,7 @@ async function token(): Promise<string> {
 it("changes a phase that hasn't started and the Audits choice from a terminal, refusing the started phase and one Kiln doesn't build", async () => {
   await stopped();
   const status = (await cli(["status", target(), "--json"])).json();
-  expect((status.controls as { name: string; available: boolean }[]).find(control => control.name === "model")).toMatchObject({ name: "model", available: true, required_inputs: ["PRD-path", "--phase | --audits | --preflight-pr", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] });
+  expect((status.controls as { name: string; available: boolean }[]).find(control => control.name === "model")).toMatchObject({ name: "model", available: true, required_inputs: ["PRD-path", "--phase | --stage | --audits | --preflight-pr", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] });
   // Each activity carries its tier and model as the snapshot does, so a bot can read whether its phase can change.
   const progress = (key: string) => (status.plan_models as { id: string; model: { state: string; change?: { available: boolean; reason?: string } } | null }[]).find(row => row.id === key);
   expect(progress("2b")?.model).toMatchObject({ state: "will_run_on", change: { available: true } });
@@ -178,7 +178,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(fifth.json().data).toMatchObject({ rows: { preflight_pr: { first: { familyName: "Sonnet", effort: "low", set: true }, fallback: { familyName: "GPT Sol", effort: "medium", set: false } } } });
   expect((JSON.parse(readFileSync(path, "utf8")) as { rows: Record<string, unknown> }).rows.preflight_pr).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" } });
   const noRow = await cli(["model-defaults", "set", "--row", "tiny", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", "low", "--json"]);
-  expect(noRow.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "--row takes demanding, standard, mechanical, audits or preflight-pr." })]);
+  expect(noRow.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "--row takes demanding, standard, mechanical, audits, preflight-pr, requirements or refining-design." })]);
   const rows = (JSON.parse(readFileSync(path, "utf8")) as { rows: unknown }).rows;
   const saved = () => JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 
@@ -281,7 +281,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(primaryOnly.code, primaryOnly.stdout).toBe(0);
   expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [] } } });
   const help = await cli(["--help"]);
-  expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults restore,\n {2}model-defaults fallback, model-defaults mode, model-defaults one-model,\n {2}model-defaults use-defaults\nLook closer/);
+  expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");
 });
 

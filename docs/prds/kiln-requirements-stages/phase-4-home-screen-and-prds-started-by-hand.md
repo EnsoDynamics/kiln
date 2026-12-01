@@ -1,5 +1,7 @@
 # Phase 4: Home screen and PRDs started by hand
 
+**Closed:** 2026-11-27
+
 **Parent PRD:** [Kiln Requirements Stages](kiln-requirements-stages-prd.md)
 **Technical design:** [Kiln Requirements Stages technical design](kiln-requirements-stages-technical-design.md) — relevant sections: "What `kiln run` accepts" (a PRD directory with no phase documents, a branch that holds a PRD directory, a method run part-way through); "Rows" (the plan before Start while the standing will be unknown); "The Home Screen"; the "How the home screen opens a PRD", "Keeping the home list current" and "What source material counts as written from" decisions; "Interfaces" (the home server's routes and the home list, `kiln`, `kiln new`); "Data Models" (home state); "Changes to Earlier Designs"
 **Phase plan:** [Execution order](kiln-requirements-stages-phase-plan.md)
@@ -21,3 +23,7 @@ Nothing later in the plan. The changelog entry and the release wait for the PRD'
 - The branch-holding test is shared by AC-BEGIN-08 and the home screen's choice of which copy of a PRD to read.
 - HOME-004 is open with the stakeholder; build its proposed answer.
 - Real-session proof from Delivery owned here: a stage session continuing a PRD started by hand.
+
+## What Phase 3 hands Phase 4
+- The plan read lives in the PRD's Kiln: `Engine.refreshRequirementsPlan` decides when to read (fingerprint, saved failure, billing wait) and `startPlanRead` runs it. The parts with no engine in them are `src/requirements/plan.ts` (plan file, `methodOf`, `takePlanLock`) and `src/requirements/plan-read.ts` (`runPlanRead`). The home process has no engine, so it starts its read from those two modules. It never starts the read on a metered route.
+- `plannedRows(plan, state, { fromStart: true })` in `src/requirements/rows.ts` lists every entry from the first, for the plan before Start headed by `standsAt`. It is not yet called anywhere. An unknown standing already shows the `kiln:next` row first (`requirementsView` in `src/engine/snapshot.ts`).

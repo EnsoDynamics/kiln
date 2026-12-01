@@ -222,6 +222,12 @@ it("refreshes terminal recovery messages and separate observed settings on Check
   chrome = await launchChrome();
   const page = await chrome.open(server.address + "/phase/1", { width: 360 });
   await page.waitFor(`document.body.textContent.includes('Saved child review.')`);
+  const visible = () => page.evaluate<string>(`document.body.innerText`);
+  expect(await visible()).toContain("Codex conversation details");
+  expect(await visible()).not.toContain("Observed recovery turn manual-turn");
+  expect(await visible()).toContain("Independently detached");
+  await page.evaluate(`document.querySelector(".codex-facts summary").click()`);
+  await page.waitFor(`document.body.innerText.includes("Observed recovery turn manual-turn")`);
   const text = await page.evaluate<string>(`document.body.textContent`);
   for (const expected of ["Codex conversation", "Requested:", "Effective configuration:", "Observed turn", "Observed recovery turn manual-turn", "Manual recovery work is saved.", "browser-child", "[turn time]", "[recovered now; item time unavailable]", "Unobserved — no reliable activity evidence", "Activity observed; completion unobserved", "Independently detached"]) expect(text).toContain(expected);
   expect(text).not.toContain("Last message from Claude");

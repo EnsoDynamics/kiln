@@ -22,6 +22,17 @@ function schemaOne(extra: Record<string, unknown>): PrdRecord {
 }
 
 describe("migrating a schema 1 record", () => {
+  it("retains a schema 27 build-only run without introducing requirements controls or changing model choices", () => {
+    const existing = migrateRecord(schemaOne({}));
+    existing.schemaVersion = 27;
+    const settings = structuredClone(existing.settings);
+    const result = migrateRecord(existing);
+    expect(result.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(result.settings).toEqual(settings);
+    expect(result.origin).toBeUndefined();
+    expect(result.requirements).toBeUndefined();
+  });
+
   it("not started: no repository entry, the default workspace folder and no other bases", () => {
     const record = migrateRecord(schemaOne({}));
     expect(record.schemaVersion).toBe(SCHEMA_VERSION);

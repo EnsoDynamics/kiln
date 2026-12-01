@@ -68,13 +68,15 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Model defaults")).click()`);
   await page.waitFor(`document.querySelector("h1")?.textContent === "Model defaults" && document.querySelector('[data-row="standard"]')`);
   expect(await page.evaluate<string>("location.pathname")).toBe("/customer-returns/model-defaults");
-  // The five rows, each with its first choice and fallback as AC-DEFAULT-01's table and Kiln Model Modes AC-ROW-01's give them (AC-DEFAULT-02).
+  // The seven rows, each with its first choice and fallback as AC-DEFAULT-01's table and Kiln Model Modes AC-ROW-01's give them (AC-DEFAULT-02).
   const sides = (row: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${row}"] .side .choice')].map(choice => choice.textContent.trim())`);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-row]")].map(row => row.dataset.row)`)).toEqual(["demanding", "standard", "mechanical", "audits", "preflight_pr"]);
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-row]")].map(row => row.dataset.row)`)).toEqual(["demanding", "standard", "mechanical", "audits", "preflight_pr", "requirements", "refining_design"]);
   expect(await sides("demanding")).toEqual(["Claude Code · Fable · high", "Codex · GPT Astra · high"]);
   expect(await sides("standard")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · high"]);
   expect(await sides("mechanical")).toEqual(["Claude Code · Sonnet · high", "Codex · GPT Sol · high"]);
   expect(await sides("audits")).toEqual(["Claude Code · Opus · high", "Codex · GPT Sol · extra high"]);
+  expect(await sides("requirements")).toEqual(["Claude Code · Fable · high", "Codex · GPT Astra · high"]);
+  expect(await sides("refining_design")).toEqual(["Claude Code · Opus · high", "Codex · GPT Sol · extra high"]);
   expect(await sides("preflight_pr")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · medium"]);
   // The Audits row now covers the two audits only; the new row names what moved to it.
   expect(await page.evaluate<string>(`document.querySelector('[data-row="audits"] .tier').innerText`)).toMatch(/Audits\s+The delivery audit and the test audit\. Not a tier: they check the whole PRD\./);
@@ -102,6 +104,7 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   expect(saved()).toEqual({ schemaVersion: 3 });
 
   // The threshold setting, for every PRD, saved with the threshold the page shows.
+  await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
   await page.waitFor(`document.querySelector('input[name="fallback"][value="threshold"]:enabled') !== null`);
   await page.evaluate(`document.querySelector('input[name="fallback"][value="threshold"]').click()`);
   await page.waitFor(hasButton("[data-save-bar]", "Save"));
@@ -170,5 +173,64 @@ it("shows a phase's tier explanation only while the tag is pointed at, focused o
   await page.evaluate(`${button}.click()`);
   await page.waitFor(`${button}.getAttribute("aria-expanded") === "false"`);
   expect(await shown()).toBe("none");
+  expect(page.problems).toEqual([]);
+});
+
+it("remembers the requirements skill named by Change and retries it from Needs you (AC-MODEL-03, AC-MODEL-06)", async () => {
+  const plan = {
+    kilnPlan: 1,
+    stages: [
+      { skill: "prd-writing-standards", title: "Write the PRD", reaches: [] },
+      { skill: "phase-split", title: "Make a phase plan", reaches: ["requirements_finished"] },
+    ],
+    reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" },
+  };
+  h = await createHarness({
+    sourceBrief: "# Count boxes\n",
+    folder: "count-boxes",
+    planSessions: [{ actions: [{ result: "```kiln-plan\n" + JSON.stringify(plan) + "\n```" }, { exit: 0 }] }],
+    sessions: [{ noInit: true, actions: [] }, { actions: [{ result: "Still drafting." }, { exit: 0 }] }],
+  });
+  await h.engine.refreshAgents();
+  await waitFor(() => h!.engine.planView().status === "read");
+  server = await startLocalServer({ engine: h.engine, port: 0, folderName: "count-boxes", featureName: "Count boxes", token: h.engine.record.token });
+  chrome = await launchChrome();
+  const page = await chrome.open(server.address, { width: 1200 });
+
+  async function remember(skill: string, family: string, effort: string) {
+    const row = `li[data-stage="${skill}#1"]`;
+    await page.waitFor(hasButton(row, "Change"));
+    await press(page, row, "Change");
+    const checkbox = `${row} input[type=checkbox]`;
+    const control = `document.querySelector(${JSON.stringify(checkbox)})`;
+    expect(await page.evaluate<string>(`${control}.closest("label").textContent.trim()`)).toBe(`Use this for ${skill} on every PRD`);
+    await pick(page, row, 0, family);
+    await pick(page, row, 1, effort);
+    await page.evaluate(`${control}.click()`);
+    await press(page, row, "Done");
+    await page.waitFor(`document.querySelector(${JSON.stringify(row)}).textContent.includes("Saved for every PRD")`);
+    expect(JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")).skills[skill]).toEqual({ agentId: "claude_code", family, effort });
+  }
+
+  await remember("phase-split", "sonnet", "medium");
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const stopped = h.engine.stoppedPhaseKey()!;
+  const firstSession = h.engine.latestSession(stopped)!.sessionId;
+  await page.waitFor(`document.querySelector(".model-changes li[data-stage='prd-writing-standards#1']") !== null`);
+  expect(await page.evaluate<string>('document.querySelector("[data-choice-source]")?.textContent'))
+    .toMatch(/^This launch was on Claude Code · Fable(?: [\d.]+)? · high, chosen from Model defaults\. Change the Requirements stages row in Model defaults, or this stage on its row in the requirements plan\.$/);
+  await remember("prd-writing-standards", "haiku", "low");
+  const retry = "Start the requirements stage again";
+  await page.waitFor(hasButton("main", retry));
+  await press(page, "main", retry);
+  await waitFor(() => h!.engine.record.phases[stopped]?.sessionIds.length === 2);
+  await h.engine.settled();
+  expect(h.engine.stoppedPhaseKey()).toBe(stopped);
+  expect(h.engine.latestSession(stopped)?.sessionId).not.toBe(firstSession);
+  const args = h.claudeCalls()[1]!.args;
+  expect(args).not.toContain("--resume");
+  expect(args[args.indexOf("--model") + 1]).toMatch(/haiku/);
+  expect(args[args.indexOf("--effort") + 1]).toBe("low");
   expect(page.problems).toEqual([]);
 });

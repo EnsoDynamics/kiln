@@ -6,6 +6,8 @@ import * as auditWorkflow from "../audit/workflow.js";
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inspectSource } from "../requirements/source.js";
+import { newRequirements } from "../requirements/stages.js";
 import { Engine, type EngineOptions, type TerminalEvent } from "../engine/engine.js";
 import { originBranches } from "../engine/git-reads.js";
 import { defaultSettings, prdTreeAtHead } from "../engine/worktree-setup.js";
@@ -37,7 +39,10 @@ export interface Harness {
   stateDirectory: string;
   tools: { git: string; gh: string; claude: string };
   /** Every launch of the stand-in `claude`: its arguments, working directory and prompt. */
+  /** Every session launch but requirements plan reads, which take their own scripts and belong to no PRD. */
   claudeCalls(): { args: string[]; cwd: string; prompt: string }[];
+  /** The requirements plan reads launched. */
+  planReadCalls(): { args: string[]; cwd: string; prompt: string }[];
   ghCalls(): string[][];
   setPulls(pulls: unknown[] | { fail: string }): void;
   /** Sets what `gh pr view` answers, keyed "<owner>/<name>#<n>" (see recordedPullRequest), keeping the stand-in's other state. */
@@ -67,7 +72,10 @@ export interface HarnessOptions {
   /** Installs a `build-preflight` skill, so every Start runs the build preflight first (build preflight AC-PREFLIGHT-01). */
   preflight?: boolean;
   sessions: ScenarioSession[];
+  /** Requirements plan reads, each taking the next; with none, a read returns no plan. */
+  planSessions?: ScenarioSession[];
   folder?: string;
+  sourceBrief?: string;
   files?: Record<string, string>;
   /** Overrides the stand-in claude path, such as a missing executable. */
   claude?: string;
@@ -101,13 +109,16 @@ function kilnGitCalls(gitLog: string): string[] {
     .map((event) => event.argv!.slice(1).join(" "));
 }
 
+const PLAN_READ_PROMPT = /^Read the installed Enso Method's requirements plan/;
+
 export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const auditGate = options.auditCycles ? undefined : vi.spyOn(auditWorkflow, "auditNext").mockResolvedValue("final_delivery");
   const sandbox = createSandbox();
   const origin = createBareOrigin(sandbox, "acme-shop");
   const repository = createRepository(sandbox, "acme-shop", origin);
   const folder = options.folder ?? FOLDER;
-  commitFiles(sandbox, repository, `docs/prds/${folder}`, options.files ?? prdDirectoryFiles());
+  if (options.sourceBrief) commitFiles(sandbox, repository, `source-material/${folder}`, { [`${folder}-brief.md`]: options.sourceBrief });
+  else commitFiles(sandbox, repository, `docs/prds/${folder}`, options.files ?? prdDirectoryFiles());
   for (const extra of options.extraFolders ?? []) {
     const files = Object.fromEntries(Object.entries(prdDirectoryFiles()).map(([name, text]) => [name === `${FOLDER}-prd.md` ? `${extra}-prd.md` : name, text]));
     commitFiles(sandbox, repository, `docs/prds/${extra}`, files);
@@ -123,7 +134,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const standIns = installStandIns(join(sandbox.root, "bin"));
   const scenarioPath = join(sandbox.root, "scenario.json");
   const ghStatePath = join(sandbox.root, "gh-state.json");
-  writeFileSync(scenarioPath, JSON.stringify({ sessions: options.sessions }));
+  writeFileSync(scenarioPath, JSON.stringify({ sessions: options.sessions, ...(options.planSessions ? { planSessions: options.planSessions } : {}) }));
   writeFileSync(ghStatePath, JSON.stringify({ pulls: [] }));
   const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_STANDIN_VERSION: "2.1.332", KILN_STANDIN_SCENARIO: scenarioPath, KILN_STANDIN_GH_STATE: ghStatePath };
   const realGit = findExecutable("git", env)!;
@@ -135,7 +146,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const events: TerminalEvent[] = [];
 
   const newFeature = async (name: string) => {
-    const paths = { mainCheckoutPath: repository, repositoryName: "acme-shop", folderName: name, prdDirectoryFromRoot: `docs/prds/${name}`, featureName: featureNameFor(name) };
+    const paths = { mainCheckoutPath: repository, repositoryName: "acme-shop", folderName: name, prdDirectoryFromRoot: options.sourceBrief ? `source-material/${name}` : `docs/prds/${name}`, featureName: featureNameFor(name) };
     const branches = await originBranches(gitContext, repository);
     const record = newPrdRecord({
       mainCheckoutPath: repository,
@@ -145,6 +156,16 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
       featureName: paths.featureName,
       settings: defaultSettings(paths, branches.ok ? branches.value : undefined),
     });
+    if (options.sourceBrief) {
+      const source = await inspectSource(gitContext, repository, paths.prdDirectoryFromRoot);
+      if ("problem" in source) throw new Error(source.problem);
+      delete record.prdDirectory;
+      record.origin = source.origin;
+      record.requirements = newRequirements();
+      const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
+      mkdirSync(skill, { recursive: true });
+      writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+    }
     const stateDirectory = prdStateDirectory(stateRoot(env), repository, "acme-shop", paths.prdDirectoryFromRoot);
     const prdTree = await prdTreeAtHead(gitContext, repository, paths.prdDirectoryFromRoot);
     return { paths, record, stateDirectory, prdTree };
@@ -191,7 +212,8 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     ghStatePath,
     stateDirectory,
     tools,
-    claudeCalls: () => readJsonLines(`${scenarioPath}.calls.jsonl`),
+    claudeCalls: () => readJsonLines<{ args: string[]; cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`).filter(call => !PLAN_READ_PROMPT.test(call.prompt)),
+    planReadCalls: () => readJsonLines<{ args: string[]; cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`).filter(call => PLAN_READ_PROMPT.test(call.prompt)),
     ghCalls: () => readJsonLines(`${ghStatePath}.calls.jsonl`),
     setPulls: (pulls) => writeFileSync(ghStatePath, JSON.stringify(Array.isArray(pulls) ? { pulls } : pulls)),
     useGithubOrigin: () => {

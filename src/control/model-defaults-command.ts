@@ -8,7 +8,7 @@
 import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
 import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
-import { ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
+import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
 import { DEFAULTS_ROWS, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
 import { type SettingsChange } from "../models/settings-change.js";
@@ -65,6 +65,7 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
     : view.source === "prd" ? `Models for ${view.prd}: this PRD has its own settings. Every other PRD keeps your defaults.`
       : `Models for ${view.prd}: it follows Model defaults, for every PRD on this computer.`;
   return [heading,
+    ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}`),
     `How Kiln picks a model: ${oneModel ? "One model for everything" : "Recommended model for each phase"}`,
     ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Recommended model for each phase, and not used while one model runs everything:"] : []),
     ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
@@ -88,7 +89,7 @@ function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "
 }
 
 /** `--row`'s value as a row: the flag spells the fifth row `preflight-pr`. */
-function rowOfFlag(value: string): DefaultsRow { return (value === "preflight-pr" ? "preflight_pr" : value) as DefaultsRow; }
+function rowOfFlag(value: string): DefaultsRow { return (value === "preflight-pr" ? "preflight_pr" : value === "refining-design" ? "refining_design" : value) as DefaultsRow; }
 
 const USE_FLAGS = { never: "never", "at-threshold": "threshold", "for-everything": "everything", on: "threshold", off: "never" } as const;
 
@@ -101,9 +102,22 @@ const USE_FLAGS = { never: "never", "at-threshold": "threshold", "for-everything
  *   kiln model-defaults mode --one-model            // { mode: "one_model" }
  *   kiln model-defaults one-model --agent codex --model sol   // { oneModel: { agentId: "codex", family: "sol" } }
  */
-function changeOf(parsed: ParsedCommand): SettingsChange {
+function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
   const [, sub] = parsed.contract.path; const flags = parsed.flags;
   if (sub === "restore") return { restore: true };
+  if (sub === "forget") {
+    if (typeof flags.skill !== "string" || !flags.skill.trim()) throw new ControlFailure("invalid_input", "--skill names the skill whose saved choice to forget.", 2);
+    return { forget: { skill: flags.skill } };
+  }
+  if (sub === "remember") {
+    // A family is kept as the newest version each launch; anything else is an exact model value (AC-MODEL-03).
+    const { skill, agent, model, effort } = flags;
+    if (typeof skill !== "string" || !skill.trim() || typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", "Give --skill, --agent and --model.", 2);
+    if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", "--agent takes claude_code or codex.", 2);
+    const family = /^[a-z]+$/.test(model);
+    const extra = typeof effort === "string" ? { effort } : {};
+    return { remember: { skill, choice: family ? { agentId: agent, family: model, ...extra } : rememberedForm({ agentId: agent, model, ...extra }) } };
+  }
   if (sub === "mode") {
     const oneModel = sideFlags(flags, undefined);
     if (flags.recommended && oneModel) throw new ControlFailure("invalid_input", "--agent, --model and --effort go with --one-model.", 2);
@@ -120,7 +134,7 @@ function changeOf(parsed: ParsedCommand): SettingsChange {
     return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...(threshold === undefined ? {} : { threshold: Number(threshold) }) } };
   }
   const row = flags.row;
-  if (typeof row !== "string" || !DEFAULTS_ROWS.includes(rowOfFlag(row))) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical, audits or preflight-pr.", 2);
+  if (typeof row !== "string" || !DEFAULTS_ROWS.includes(rowOfFlag(row))) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical, audits, preflight-pr, requirements or refining-design.", 2);
   const first = sideFlags(flags, "first"); const fallback = sideFlags(flags, "fallback");
   const fallback2 = sideFlags(flags, "fallback-2");
   const remove = flags["remove-fallback"];
@@ -159,10 +173,11 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   const work = prdFlag === undefined ? undefined : await recordedPrd(prdFlag, cwd, env);
   const paths: SettingsPaths = { defaultsPath: modelDefaultsPath(env), ...(work ? { settingsPath: prdSettingsPath(work.directory) } : {}) };
   const current = settingsInForce(paths).read;
-  const choices = [asked?.oneModel, ...Object.values(asked?.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []])];
+  const settingsAsked = asked && !("remember" in asked) && !("forget" in asked) ? asked : undefined;
+  const choices = [settingsAsked?.oneModel, ...Object.values(settingsAsked?.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []]), ...(asked && "remember" in asked ? [asked.remember.choice] : [])];
   if (current.ok) choices.push(current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]));
   const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }));
-  const context = { ...(work ? { prd: featureNameFor(basename(work.record.prdDirectory)) } : {}), lists, agents };
+  const context = { ...(work ? { prd: work.record.prdDirectory ? featureNameFor(basename(work.record.prdDirectory)) : work.record.featureName } : {}), lists, agents };
   const facts = (path: string) => ({ path, ...(work ? { prd_path: work.canonical } : {}) });
   /** A refusal as the command reports it: a file that can't be read names its one allowed write as the next step. */
   const refused = (refusal: Refusal): { answer: Result } => {
@@ -176,6 +191,9 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   if (sub === "use-defaults") {
     const used = useDefaults(paths);
     if (!used.ok) return refused(used);
+  } else if (asked && ("remember" in asked || "forget" in asked)) {
+    const saved = editSkillChoice(paths.defaultsPath, asked, lists);
+    if (!saved.ok) return refused(saved);
   } else if (asked) {
     // A change goes with what the page shows under the choice it changes: the one model with the mode, the threshold with the threshold setting.
     const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true);

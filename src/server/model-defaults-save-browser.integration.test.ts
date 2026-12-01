@@ -59,7 +59,7 @@ it("offers the two ways to pick models, holds every change until Save, and saves
   // Two choices, the recommended one selected until the person saves the other, each showing its settings only while selected.
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="radiogroup"][aria-labelledby="pick-h"] .pick strong')].map(one => one.textContent.trim())`)).toEqual(["Recommended model for each phase", "One model for everything"]);
   expect(await chosen(page, "mode")).toBe("recommended");
-  expect(await page.evaluate<number[]>(`[document.querySelectorAll("[data-row]").length, document.querySelectorAll('input[name="fallback"]').length, document.querySelectorAll("[data-one-model]").length]`)).toEqual([5, 3, 0]);
+  expect(await page.evaluate<number[]>(`[document.querySelectorAll("[data-row]").length, document.querySelectorAll('input[name="fallback"]').length, document.querySelectorAll("[data-one-model]").length]`)).toEqual([7, 3, 0]);
   expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
   // The save bar always shows where a save would go, Every PRD on this computer first, and Save is unavailable until something changes.
   expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Save");
@@ -81,7 +81,7 @@ it("offers the two ways to pick models, holds every change until Save, and saves
 
   // The settings of the choice that isn't selected are kept on the page, and return when it is selected again.
   await choose(page, "mode", "recommended");
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 5`);
+  await page.waitFor(`document.querySelectorAll("[data-row]").length === 7`);
   // Selecting the saved choice again leaves only the one model changed, which is still a change.
   expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
   await choose(page, "mode", "one_model");
@@ -161,7 +161,7 @@ it("never loses unsaved changes silently: the button back, the Kiln mark and Use
   await press(page, "Use my defaults here");
   await page.waitFor(`document.querySelector('[data-save-bar] [role="alert"]') !== null`);
   expect(await alert()).toBe("Save or discard your changes before using your defaults here.");
-  expect(json(own)).toEqual({ schemaVersion: 2, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 3, fallback: { use: "everything" } });
   // Reloading, closing the tab or leaving Kiln's address brings up the browser's leave-page prompt.
   expect(await leavePrompt()).toBe(true);
 
@@ -264,7 +264,7 @@ it("saves for every PRD from a PRD with its own settings by putting only what ch
   expect(await sideOf(page, "audits", 1)).toBe("Codex · GPT Sol · extra high");
   expect(await chosen(page, "fallback")).toBe("never");
   expect(await page.evaluate<string>(`document.querySelector('input[aria-label="Percent of a usage limit"]').value`)).toBe("95");
-  expect(json(own)).toEqual({ schemaVersion: 2, rows: { demanding: { first: opus }, audits: { fallback: sol("medium") } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 3, rows: { demanding: { first: opus }, audits: { fallback: sol("medium") } }, fallback: { use: "everything" } });
   expect((json(defaults) as { fallback: unknown }).fallback).toEqual({ use: "threshold", threshold: 90 });
 
   // Saved for every PRD, it restores all of the defaults, the mode and the fallback setting included, and the PRD follows them again.

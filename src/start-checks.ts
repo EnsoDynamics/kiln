@@ -1,3 +1,11 @@
+import { inspectSource, inspectStartedPrd, sourcePath, type StartedPrd } from "./requirements/source.js";
+import { branchesHolding, type HoldingBranch } from "./requirements/branches.js";
+import { readGitPlan } from "./engine/completed-plan-sources.js";
+import { directoryNames } from "./engine/start-from.js";
+import { originBranches } from "./engine/git-reads.js";
+import { defaultBaseBranch } from "./engine/worktree-setup.js";
+import { existsSync } from "node:fs";
+import type { RequirementsOrigin } from "./requirements/stages.js";
 // The start checks `kiln run` runs for a feature not started (PRD AC-START-02): the documents
 // are where the Enso Method skills put them, the plan reads, every leaf cites criteria,
 // dependencies point backward, the checkout is clean, and the tools Kiln needs are there; and
@@ -30,6 +38,7 @@ export interface MissingDocument {
 }
 
 export interface StartCheckReport {
+  origin?: RequirementsOrigin;
   missingDocuments: MissingDocument[];
   /** Every other failed check, one line each, in the wording of assumptions UI-010 item 10. */
   problems: string[];
@@ -49,6 +58,12 @@ export interface StartCheckReport {
    * it give way for a selection that adopts this checkout (run restart "A reset run from the adopted worktree").
    */
   uncommitted?: string;
+  /** A PRD directory with no phase documents: the branch that holds it, if one does (AC-BEGIN-04, AC-BEGIN-08). */
+  startedByHand?: Pick<StartedPrd, "branch" | "holding">;
+  /** A PRD with phase documents that an unmerged branch holds: the newest such branch, selected under Start from (AC-BEGIN-08). */
+  holdingBranch?: HoldingBranch;
+  /** The documents read from `holdingBranch`'s tip, by repository path, when the checkout doesn't have the phase plan (AC-BEGIN-08). */
+  branchDocuments?: Record<string, string>;
 }
 
 /**
@@ -83,11 +98,56 @@ export function startChecksPassed(report: StartCheckReport): boolean {
  * Runs every start check, in the checkout the path is in, and reports all failures together
  * so the person can fix them in one pass.
  */
-export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[] } = {}): Promise<StartCheckReport> {
-  const fileNames = readdirSync(location.prdDirectory);
-  const phaseFileNames = fileNames.filter(isPhaseFileName);
-
+export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; exclude?: ReadonlySet<string>; branch?: string } = {}): Promise<StartCheckReport> {
+  const fromSource = sourcePath(location.prdDirectoryFromRoot);
+  const gitContext = { git: tools.git, env };
+  const holdingOptions = { ...(repositoryContext.exclude ? { exclude: repositoryContext.exclude } : {}), ...(repositoryContext.branch !== undefined ? { branch: repositoryContext.branch } : {}) };
+  let fileNames = fromSource || !existsSync(location.prdDirectory) ? [] : readdirSync(location.prdDirectory);
+  let phaseFileNames = fileNames.filter(isPhaseFileName);
+  // A PRD directory with no phase documents, in the checkout or only on a branch, takes the requirements start checks (AC-BEGIN-04).
+  let byHand = !fromSource && phaseFileNames.length === 0;
+  // A directory in the checkout without its PRD still names the PRD as missing.
+  const prdMissing = byHand && existsSync(location.prdDirectory) && !fileNames.includes(location.prdFileName);
+  let startedRead = byHand && !prdMissing ? await inspectStartedPrd(gitContext, location.checkoutRoot, location.mainCheckoutPath, location.prdDirectoryFromRoot, holdingOptions)
+    : undefined;
   const problems: string[] = [];
+  let holdingBranch: HoldingBranch | undefined;
+  let branchDocuments: Record<string, string> | undefined;
+  let unfollowedOnBranch: UnfollowedLink[] = [];
+  if (startedRead && "planOn" in startedRead) {
+    // The phase plan is on the branch that holds the PRD: today's checks, read from that branch's tip (AC-BEGIN-05, AC-BEGIN-08).
+    holdingBranch = startedRead.planOn;
+    startedRead = undefined;
+    byHand = false;
+    try {
+      const read = await readGitPlan(gitContext, location.checkoutRoot, location.prdDirectoryFromRoot, holdingBranch.tip);
+      branchDocuments = read.source.documents;
+      unfollowedOnBranch = read.unfollowed;
+    } catch (error) {
+      // A missing design or PRD is named by the document checks below, as for a checkout; any other failure is a problem of its own.
+      if (!/^(?:Missing technical design|Expected one governing PRD) at /.test((error as Error).message)) problems.push(`${holdingBranch.name} doesn't have this PRD's documents: ${(error as Error).message}`);
+      branchDocuments = {};
+      const names = await runHelper(tools.git, ["--literal-pathspecs", "ls-tree", "--name-only", "-z", holdingBranch.tip, "--", `${location.prdDirectoryFromRoot}/`], { cwd: location.checkoutRoot, env });
+      for (const path of names.stdout.split("\0").filter(Boolean)) {
+        const shown = await runHelper(tools.git, ["show", `${holdingBranch.tip}:${path}`], { cwd: location.checkoutRoot, env });
+        branchDocuments[path] = shown.exitCode === 0 ? shown.stdout : "";
+      }
+    }
+    fileNames = directoryNames(branchDocuments, location.prdDirectoryFromRoot);
+    phaseFileNames = fileNames.filter(isPhaseFileName);
+  } else if (!fromSource && !byHand) {
+    // Phase documents in the checkout: the newest unmerged branch that holds the PRD is selected under Start from (AC-BEGIN-08).
+    const shared = await originBranches(gitContext, location.checkoutRoot);
+    if (shared.ok) holdingBranch = (await branchesHolding(gitContext, location.checkoutRoot, location.prdDirectoryFromRoot, defaultBaseBranch(shared.value), repositoryContext.exclude))[0];
+  }
+  const source = fromSource || byHand;
+  const input = fromSource ? await inspectSource(gitContext, location.checkoutRoot, location.prdDirectoryFromRoot) : startedRead;
+  const readDocument = (fileName: string) => branchDocuments ? branchDocuments[`${location.prdDirectoryFromRoot}/${fileName}`] ?? "" : readFileSync(join(location.prdDirectory, fileName), "utf8");
+
+  if (input && "problem" in input) problems.push(input.problem);
+  const started: StartedPrd | undefined = !fromSource && input && "origin" in input ? input as StartedPrd : undefined;
+  const partWay = started?.partWay ?? [];
+  problems.push(...partWay);
   // Either name is the document; both at once leaves Kiln no way to tell which one is meant.
   const presentNames = (bareName: string, description: string): string[] => {
     const present = documentNames(location.folderName, bareName).filter((name) => fileNames.includes(name));
@@ -100,18 +160,18 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
   const assumptionsFile = assumptionsNames.length === 1 ? assumptionsNames[0] : undefined;
 
   const missingDocuments: MissingDocument[] = [];
-  if (!fileNames.includes(location.prdFileName)) missingDocuments.push({ name: location.prdFileName, description: "the PRD" });
-  if (designNames.length === 0) {
+  if ((!source || prdMissing) && !fileNames.includes(location.prdFileName)) missingDocuments.push({ name: location.prdFileName, description: "the PRD" });
+  if (!source && designNames.length === 0) {
     missingDocuments.push({ name: "technical-design.md", description: `the technical design, or ${location.folderName}-technical-design.md` });
   }
-  if (phaseFileNames.length === 0) missingDocuments.push({ name: "phase-*.md", description: "phase documents" });
+  if (!source && phaseFileNames.length === 0) missingDocuments.push({ name: "phase-*.md", description: "phase documents" });
 
   let plan: PhasePlan | undefined;
   if (phaseFileNames.length > 0) {
     const phaseFiles = [];
     for (const fileName of phaseFileNames) {
       try {
-        phaseFiles.push({ fileName, markdown: readFileSync(join(location.prdDirectory, fileName), "utf8") });
+        phaseFiles.push({ fileName, markdown: readDocument(fileName) });
       } catch (error) {
         problems.push(`Couldn't read ${location.prdDirectoryFromRoot}/${fileName}: ${(error as Error).message}`);
       }
@@ -135,7 +195,9 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     problems.push(`Couldn't read the checkout's status: ${(status.stderr || status.failure || "").trim()}`);
   } else {
     const changed = status.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").map((line) => line.slice(3));
-    if (changed.length > 0) { uncommitted = uncommittedChangesProblem(location.checkoutRoot, changed); problems.push(uncommitted); }
+    // A method run part-way through gives its own line in place of the uncommitted-changes line for its directory.
+    const counted = partWay.length ? changed.filter(file => !file.replace(/^"|"$/g, "").startsWith(`${location.prdDirectoryFromRoot}/`)) : changed;
+    if (counted.length > 0) { uncommitted = uncommittedChangesProblem(location.checkoutRoot, counted); problems.push(uncommitted); }
   }
 
   // Node.js and Git below their minimums are start problems (AC-AGENT-05). A version Kiln can't
@@ -173,12 +235,14 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
   // Only once every other check passed: Documents found lists the links Kiln won't follow, and a
   // required one it can't follow is a problem here as it would be at the first plan read (AC-LINK-02, 04).
   let unfollowedLinks: UnfollowedLink[] = [];
-  if (missingDocuments.length === 0 && problems.length === 0) {
+  if (branchDocuments) unfollowedLinks = unfollowedOnBranch;
+  else if (!source && missingDocuments.length === 0 && problems.length === 0) {
     try { unfollowedLinks = readLinkedDocuments(location.checkoutRoot, location.prdDirectoryFromRoot).unfollowed; }
     catch (error) { problems.push((error as Error).message); }
   }
 
   return {
+    ...(input && "origin" in input ? { origin: input.origin } : {}),
     missingDocuments,
     problems,
     found: { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseFileNames.length, ...(unfollowedLinks.length ? { unfollowedLinks } : {}) },
@@ -188,5 +252,8 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     named: resolved.named,
     lines,
     ...(uncommitted ? { uncommitted } : {}),
+    ...(started ? { startedByHand: { holding: started.holding, ...(started.branch ? { branch: started.branch } : {}) } } : {}),
+    ...(holdingBranch ? { holdingBranch } : {}),
+    ...(branchDocuments ? { branchDocuments } : {}),
   };
 }

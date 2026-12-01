@@ -31,7 +31,7 @@
   const audits = $derived(models.audits);
   const { change: auditChange, useDefault: auditUseDefault, changedByYou: auditChanged, ...auditModel } = $derived(audits);
   const auditsShown = $derived(!oneModel || audits.changedByYou);
-  const EVERYTHING = "Every phase, both audits, the preflight, and the pull request, merge and push sessions.";
+  const EVERYTHING = $derived(snapshot.requirements ? "Every requirements stage and build activity. Remembered skill choices apply in Recommended mode." : "Every phase, both audits, the preflight, and the pull request, merge and push sessions.");
 
   let busy = $state(false);
   let reason = $state<string | undefined>(undefined);

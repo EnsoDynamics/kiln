@@ -46,9 +46,10 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await response.json()) as Record<string, unknown>;
-    if (response.ok && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
-    if (response.status < 500) instructions.delete(key);
-    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(response.status >= 500 ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
+    const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
+    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+    if (!uncertain) instructions.delete(key);
+    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
   } catch (error) {
     return { ok: false, uncertain: true, unreachable: true, reason: `${(error as Error).message}${instruction ? ` Instruction ${instruction.id} may have been accepted; repeating this action will inspect or replay the same instruction.` : ""}` };
   }
@@ -79,7 +80,9 @@ export const changeFolderPanel = (config: PageConfig, change: { start: "base" | 
 export const startFolderSetup = (config: PageConfig, body: { commandId: string; factsId: string; previewId: string; start: "base" | "branch"; fields: Record<string, unknown> }) => folderSetup(config, "/api/folder-setup/start", body);
 export const refreshMetadata = (config: PageConfig) => send(config, "POST", "/api/metadata/refresh");
 /** One phase's model, or this PRD's Audits choice; "default" returns it to Model defaults (Kiln Phase Model Tiers AC-PICK-03, AC-OTHER-01). */
-export const changeModel = (config: PageConfig, target: { phase: string } | "audits" | "preflight_pr", choice: { agentId: string; model: string; effort?: string } | "default") => send(config, "POST", "/api/model", { target, choice });
+export const changeModel = (config: PageConfig, target: { phase: string } | { stage: string } | "audits" | "preflight_pr", choice: { agentId: string; model: string; effort?: string } | "default", remember = false) => send(config, "POST", "/api/model", { target, choice, ...(remember ? { remember: true } : {}) });
+/** Read again (Kiln Requirements Stages AC-PLAN-03). */
+export const readPlanAgain = (config: PageConfig) => send(config, "POST", "/api/requirements-plan/read");
 type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;
 /** The settings in force for this PRD, or why they can't be read: which file, and whether its one write is allowed (Kiln Model Modes, "HTTP"). */
 export type ModelDefaultsAnswer = { ok: true; view: ModelDefaultsView; notice?: string } | { ok: false; reason: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string; conflict?: boolean };
@@ -231,3 +234,8 @@ export async function newerVersion(config: PageConfig): Promise<string | undefin
 export const merge = (config: PageConfig) => send(config, "POST", "/api/merge");
 /** Exit Kiln on a finished run (Kiln After Delivery AC-EXIT-02): answered once its receipt settles; the page then hears `exited`. */
 export const exitKiln = (config: PageConfig) => send(config, "POST", "/api/exit");
+
+export const continueReview = (config: PageConfig) => send(config, "POST", "/api/review/continue");
+export const startBuild = (config: PageConfig, confirmed: boolean) => send(config, "POST", "/api/build/start", { refinementConfirmed: confirmed });
+/** Feedback to the requirements (Kiln Requirements Stages, "Feedback"): the feedback box and Send feedback at either review. */
+export const sendFeedback = (config: PageConfig, text: string, stopAgain = false) => send(config, "POST", "/api/feedback", { text, ...(stopAgain ? { stopAgain: true } : {}) });

@@ -15,10 +15,12 @@ describe("top-level text help", () => {
   });
 
   it("opens with how to start and how to see what's running", () => {
-    expect(lines.slice(0, 5)).toEqual([
+    // The home screen joins how to start (Kiln Requirements Stages AC-HOME-01).
+    expect(lines.slice(0, 6)).toEqual([
       "Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.",
       "",
       "Start:        kiln run <PRD-path>",
+      "Home screen:  kiln new, or kiln alone",
       "See work:     kiln status",
       "",
     ]);
@@ -29,7 +31,7 @@ describe("top-level text help", () => {
     const names = (group: string) => wrapNames(commandContracts.filter(c => c.group === group).map(c => c.path.join(" "))).join("\n");
     expect(text).toContain(`Answer a stopped phase\n${names("answer")}\nMessage, pause or take over\n${names("live")}\nChoose models\n${names("models")}\nLook closer\n${names("inspect")}\nStart over\n${names("reset")}\n`);
     // Choose models lists each command by its full name (Kiln Phase Model Tiers, "Command line").
-    expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults restore,\n  model-defaults fallback, model-defaults mode, model-defaults one-model,\n  model-defaults use-defaults");
+    expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults remember,\n  model-defaults forget, model-defaults restore, model-defaults fallback,\n  model-defaults mode, model-defaults one-model, model-defaults use-defaults");
     // Reset is the only command of the last group (run restart "Command line").
     expect(names("reset")).toBe("  reset");
     for (const c of commandContracts.filter(c => c.group !== "kiln-sessions")) expect(text, c.path.join(" ")).toMatch(new RegExp(`(?<![\\w-])${c.path.join(" ")}(?![\\w-])`));
@@ -55,12 +57,12 @@ describe("the command contracts", () => {
   // kiln-sessions would vanish from kiln --help behind the helper count.
   it("put each command in the group its task belongs to", () => {
     const expected: Record<string, string> = {
-      run: "start", status: "start",
+      run: "start", new: "start", status: "start",
       reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer",
-      message: "live", "take-over": "live", "request-pause": "live", "cancel-pause": "live", continue: "live",
+      message: "live", "take-over": "live", "request-pause": "live", "cancel-pause": "live", continue: "live", "start-build": "live", feedback: "live",
       logs: "inspect", handoff: "inspect", account: "inspect", settings: "inspect", "command-status": "inspect",
       reset: "reset",
-      model: "models", "model-defaults": "models", "model-defaults set": "models", "model-defaults restore": "models", "model-defaults fallback": "models", "model-defaults mode": "models", "model-defaults one-model": "models", "model-defaults use-defaults": "models",
+      model: "models", "model-defaults": "models", "model-defaults set": "models", "model-defaults remember": "models", "model-defaults forget": "models", "model-defaults restore": "models", "model-defaults fallback": "models", "model-defaults mode": "models", "model-defaults one-model": "models", "model-defaults use-defaults": "models",
     };
     for (const c of commandContracts) {
       const name = c.path.join(" ");

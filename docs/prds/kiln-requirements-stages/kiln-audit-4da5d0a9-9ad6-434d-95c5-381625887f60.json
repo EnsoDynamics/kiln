@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d2e263a0-337b-4f25-9a3d-7533ede707f0",
+  "activityId": "4da5d0a9-9ad6-434d-95c5-381625887f60",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Seven of the eight source-start and plan criteria rose to Adequate. The remaining criterion covers branch continuity and the closing pull request. Real Git now proves the branch through a folder rename and the build, but the closing pull request is observed only through a GitHub stand-in. Across the 59 criteria, 44 are Adequate and 15 are Weak. Fourteen Weak criteria are assigned to the two remaining batches.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "Earlier audits lost assessors when checkpoint admission timed out. One gate file reached 16.7 MB. The current code still reads and rewrites the entire file under a five-second admission deadline.",
+      "action": "Investigate gate file growth and the five-second admission deadline in src/live/gate.ts."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-BEGIN-06",
+      "problem": "The normal suite follows a source-started run through real Git commits but simulates the single closing pull request on GitHub. The opt-in GitHub proof starts with a preplanned PRD.",
+      "action": "Authorize a disposable GitHub repository for a repeatable source-to-pull-request test, or explicitly accept this criterion at Weak."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": [
+    "AC-BEGIN-01",
+    "AC-BEGIN-03",
+    "AC-BEGIN-02",
+    "AC-BEGIN-08",
+    "AC-PLAN-01",
+    "AC-PLAN-06",
+    "AC-PLAN-07"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-STAGE-05",
+        "AC-STAGE-03",
+        "AC-TALK-01",
+        "AC-STAGE-01",
+        "AC-NOTE-01"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-HOME-02",
+        "AC-HOME-06",
+        "AC-HOME-13",
+        "AC-HOME-11",
+        "AC-HOME-04",
+        "AC-HOME-12",
+        "AC-HOME-09",
+        "AC-HOME-07",
+        "AC-HOME-10"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "After the audits close and the pull request merges, add the Unreleased changelog entries for source-material starts, requirements stages, both reviews, feedback, and Home opening by default. Release Kiln as a minor version."
+  ]
+}

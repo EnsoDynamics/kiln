@@ -20,6 +20,8 @@ describe("Model defaults", () => {
       demanding: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
       standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
       mechanical: { first: { agentId: "claude_code", family: "sonnet", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
+      requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
+      refining_design: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
       audits: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
       preflight_pr: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
     });
@@ -67,6 +69,14 @@ describe("Model defaults", () => {
     expect(!read.ok && read.reason).toContain("same agent");
   });
 
+  it("reads named skill choices by family or exact model and refuses malformed entries", () => {
+    const skills = { refine: { agentId: "claude_code", family: "opus", effort: "high" }, draft: { agentId: "codex", model: "specialized-model" } };
+    write({ schemaVersion: 2, skills });
+    expect(readModelDefaults(path)).toMatchObject({ ok: true, defaults: { skills } });
+    write({ schemaVersion: 2, skills: { broken: { agentId: "codex", model: "" } } });
+    expect(readModelDefaults(path)).toMatchObject({ ok: false, reason: expect.stringContaining("broken") });
+  });
+
   it("says a file a newer Kiln wrote needs a newer Kiln, and can't be restored over", () => {
     write({ schemaVersion: 4, rows: {} });
     expect(readModelDefaults(path)).toEqual({ ok: false, reason: `Model defaults at ${path} was written by a newer Kiln; update Kiln.`, path, canRestore: false });
@@ -107,8 +117,13 @@ describe("a schema 2 settings file (Kiln Model Modes, \"Settings files\")", () =
     expect(read.defaults.fallback).toEqual({ use: "never", threshold: 95, useSet: false, thresholdSet: false });
   });
 
-  it("is an error naming the file for a mode, a one model or a fallback setting Kiln can't read, and for schema 1's switch in a schema 2 file", () => {
-    for (const bad of [{ schemaVersion: 2, mode: "fast" }, { schemaVersion: 2, oneModel: { agentId: "claude_code" } }, { schemaVersion: 2, fallback: { use: "sometimes" } }, { schemaVersion: 2, fallback: { enabled: true } }, { schemaVersion: 1, mode: "one_model" }, { schemaVersion: 1, rows: { preflight_pr: {} } }]) {
+  it("reads the schema 2 fallback switch saved by a requirements-stages run", () => {
+    write({ schemaVersion: 2, fallback: { enabled: true, threshold: 81 } });
+    expect(readModelDefaults(path)).toMatchObject({ ok: true, defaults: { fallback: { use: "threshold", threshold: 81 } } });
+  });
+
+  it("is an error naming the file for a mode, a one model or a fallback setting Kiln can't read", () => {
+    for (const bad of [{ schemaVersion: 2, mode: "fast" }, { schemaVersion: 2, oneModel: { agentId: "claude_code" } }, { schemaVersion: 2, fallback: { use: "sometimes" } }, { schemaVersion: 2, fallback: { enabled: true, use: "never" } }, { schemaVersion: 1, mode: "one_model" }, { schemaVersion: 1, rows: { preflight_pr: {} } }]) {
       write(bad);
       const read = readModelDefaults(path);
       expect(read.ok, JSON.stringify(bad)).toBe(false);

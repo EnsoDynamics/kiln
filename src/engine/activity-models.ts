@@ -5,9 +5,9 @@
 import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
 import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { ROW_NAMES, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
+import { ROW_NAMES, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
-import { isAfterDeliveryKey, isAuditKey, isPhaseKey } from "../state/activity-keys.js";
+import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey } from "../state/activity-keys.js";
 import { startingSession } from "../models/start-line.js";
 import { effectiveRecordedClosed } from "./waivers.js";
 import { requirement } from "../agents/tooling-minimums.js";
@@ -122,6 +122,8 @@ export interface ModelContext {
   claudeCodeInstalled: boolean;
   lists: Partial<Record<AgentId, ModelList>>;
   session(key: string, id: string): SessionRecord | undefined;
+  /** A requirements stage key's skill and whether its plan entry makes the design ready, from the plan the PRD shows (Kiln Requirements Stages, "Models"). */
+  stageInfo?(stageKey: string): { skill?: string; design?: boolean };
   /** A session's first response without reading the whole record each time; defaults to reading it. */
   firstResponse?(key: string, id: string): string | undefined;
 }
@@ -138,7 +140,8 @@ export function isPhaseActivity(key: string): boolean { return isPhaseKey(key) &
  *   activityGroup("pr")          // "preflight_pr"
  *   activityGroup("merge")       // "after_delivery"
  */
-export function activityGroup(key: string): "phase" | "audits" | "preflight_pr" | "after_delivery" {
+export function activityGroup(key: string): "phase" | "audits" | "preflight_pr" | "after_delivery" | "requirements" {
+  if (activityKeyKind(key) === "requirements") return "requirements";
   if (isPhaseActivity(key)) return "phase";
   if (isAuditKey(key)) return "audits";
   return isAfterDeliveryKey(key) ? "after_delivery" : "preflight_pr";
@@ -190,15 +193,17 @@ export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: strin
   const group = activityGroup(origin.key);
   if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, in ${settingsPage(own)}.` };
   if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it in ${settingsPage(own)}.` };
+  if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the requirements plan." };
   if (origin.from === "changed") {
-    const where = group === "phase" ? "Change it on its row in the phase plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight_pr" ? `Change it on ${PREFLIGHT_PR_ROWS}.` : "It can't be changed once the run is complete.";
+    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the requirements plan." : group === "phase" ? "Change it on its row in the phase plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight_pr" ? `Change it on ${PREFLIGHT_PR_ROWS}.` : "It can't be changed once the run is complete.";
     return { from: "a change for this PRD", where };
   }
   if (origin.from === "one_model") {
-    const onRow = group === "phase" ? ", or on its row in the phase plan" : group === "preflight_pr" ? `, or on ${PREFLIGHT_PR_ROWS}` : "";
+    const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the requirements plan" : group === "phase" ? ", or on its row in the phase plan" : group === "preflight_pr" ? `, or on ${PREFLIGHT_PR_ROWS}` : "";
     return { from: `the one model in ${settingsName(own)}`, where: `Change the one model in ${settingsPage(own)}${onRow}.` };
   }
   const from = own ? `this PRD's own settings (${row} row)` : `Model defaults (${row} row)`;
+  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row in ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the requirements plan"}.` };
   if (group === "audits") return { from, where: auditsChangePlace("model_defaults", own) };
   return { from, where: `Change the ${row} row in ${settingsPage(own)}${group === "preflight_pr" ? `, or change it for this PRD on ${PREFLIGHT_PR_ROWS}` : ""}.` };
 }
@@ -230,8 +235,16 @@ export function tierView(phase: Pick<RecordedPlanPhase, "modelTier"> | undefined
   return tier ? { value: tier.tier, ...(tier.reason ? { reason: tier.reason } : {}) } : { value: "not_rated" };
 }
 
-/** The row an activity uses: a phase's tier's, Not rated as Standard; an audit's Audits; every other activity's Preflight and pull request (AC-ROW-01). */
-export function rowOfActivity(plan: RecordedPlanPhase[], key: string): DefaultsRow {
+/** The Model defaults row an activity uses: a phase's tier's, Not rated as Standard; every other activity Audits. */
+export function rowOfActivity(plan: RecordedPlanPhase[], key: string, record?: PrdRecord, stageInfo?: ModelContext["stageInfo"]): DefaultsRow {
+  if (activityKeyKind(key) === "requirements") {
+    // Plan reads and feedback sessions always run on Requirements stages, inside the design span too (Kiln Requirements Stages, "Models").
+    if (key === PLAN_READ_KEY || record?.requirements?.stages.some(stage => key === `req-${stage.activityId}` && stage.task === "feedback")) return "requirements";
+    // A planned row shows Refining the design when its entry makes the design ready.
+    if (key.startsWith(PLANNED_STAGE_PREFIX)) return stageInfo?.(key.slice(PLANNED_STAGE_PREFIX.length)).design ? "refining_design" : "requirements";
+    // The Next stage row and a launched stage both run on Refining the design while the design span is open (AC-MODEL-01).
+    return key === "req-design" || record?.requirements?.designSpan ? "refining_design" : "requirements";
+  }
   const group = activityGroup(key);
   if (group !== "phase") return defaultsRowFor(group === "audits" ? "audits" : "preflight_pr");
   return defaultsRowFor(plan.find(phase => phase.id === key)?.modelTier?.tier);
@@ -240,8 +253,39 @@ export function rowOfActivity(plan: RecordedPlanPhase[], key: string): DefaultsR
 /** The activity's own entry (resolver step 2): a phase's, by its id; an audit's, the Audits entry; every other activity's, the Preflight and pull request entry. */
 function entryOf(record: PrdRecord, key: string) {
   const choices = record.settings.modelChoices;
+  if (activityKeyKind(key) === "requirements") {
+    const stageKey = requirementsStageKey(record, key);
+    return stageKey === undefined ? undefined : choices.stages?.[stageKey];
+  }
+
   const group = activityGroup(key);
   return group === "phase" ? choices.phases[key] : group === "audits" ? choices.audits : choices.preflightPr;
+}
+
+/** The key a plan read resolves its choice under: Requirements stages, with no entry of its own and no remembered choice. */
+export const PLAN_READ_KEY = "req-plan";
+/** A planned requirements row's key, `req-row:<stage key>`, which resolves as that stage would (Kiln Requirements Stages, "Models"). */
+export const PLANNED_STAGE_PREFIX = "req-row:";
+
+/** The stage key a requirements activity or row has its own entry under; none for a plan read or a feedback session's no-row key. */
+export function requirementsStageKey(record: Pick<PrdRecord, "requirements">, key: string): string | undefined {
+  if (key === PLAN_READ_KEY || key === "req-design") return undefined;
+  if (key.startsWith(PLANNED_STAGE_PREFIX)) return key.slice(PLANNED_STAGE_PREFIX.length);
+  const stage = record.requirements?.stages.find(stage => key === `req-${stage.activityId}`);
+  return stage?.key ?? "kiln:next";
+}
+
+/**
+ * The skill a requirements activity or row is expected to run, which a remembered choice is
+ * kept against (AC-MODEL-03): its expected stage's, or for a review row the plan's review skill.
+ * The Next stage row has none, so no remembered choice applies to it.
+ */
+export function requirementsSkill(record: Pick<PrdRecord, "requirements">, key: string, stageInfo?: ModelContext["stageInfo"]): string | undefined {
+  const stageKey = requirementsStageKey(record, key);
+  if (stageKey === undefined || stageKey === "kiln:next") return undefined;
+  const stage = record.requirements?.stages.find(one => key === `req-${one.activityId}`);
+  if (stage?.task === "feedback") return undefined;
+  return stage?.expected?.skill ?? stageInfo?.(stageKey).skill;
 }
 
 /** The session whose first response started the activity, when it has started (AC-PICK-04). */
@@ -272,23 +316,28 @@ export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settin
  */
 export function notStartedChoice(context: ModelContext, key: string, now = settingsNow(context)): ActivityChoice {
   const entry = entryOf(context.record, key);
-  const row = rowOfActivity(context.plan, key);
+  const row = rowOfActivity(context.plan, key, context.record, context.stageInfo);
   if ("problem" in now) {
     const ownSettings = now.source === "prd" ? { ownSettings: true as const } : {};
     // A choice of the PRD's own keeps its mark and names what the person picked, with the file's reason in place of its own.
-    const kept = context.record.settings.modelChoices.kept;
+    const kept = activityKeyKind(key) === "requirements" ? undefined : context.record.settings.modelChoices.kept;
     const own = entry && entry !== "default" ? entry : entry === undefined ? kept : undefined;
     if (own) return { ...resolveModel(own, context.lists[own.agentId] ?? { pending: true }), from: "changed", ...ownSettings, problem: `${now.problem} Until it reads, Kiln can't tell whether the fallback is used for everything, so nothing launches.`, settingsUnreadable: true };
     return { agentId: context.claudeCodeInstalled ? "claude_code" : "codex", modelName: "", problem: now.problem, from: "model_defaults", row, ...ownSettings };
   }
-  return resolveNotStarted({ defaults: now.defaults, source: now.source, entry, kept: context.record.settings.modelChoices.kept, row, claudeCodeInstalled: context.claudeCodeInstalled, lists: context.lists });
+  const requirements = activityKeyKind(key) === "requirements";
+  const skill = requirements && now.defaults.mode === "recommended" && entry === undefined ? requirementsSkill(context.record, key, context.stageInfo) : undefined;
+  const global = skill && now.source === "prd" ? readModelDefaults(context.defaultsPath) : undefined;
+  if (global && !global.ok) return { agentId: context.claudeCodeInstalled ? "claude_code" : "codex", modelName: "", from: "model_defaults", row, problem: global.reason, settingsUnreadable: true };
+  const saved = skill === undefined ? undefined : (global?.defaults ?? now.defaults).skills[skill];
+  return resolveNotStarted({ defaults: now.defaults, source: now.source, entry, kept: requirements ? undefined : context.record.settings.modelChoices.kept, ...(saved ? { saved } : {}), row, claudeCodeInstalled: context.claudeCodeInstalled, lists: context.lists });
 }
 
 /** The activity's fallback (AC-FALLBACK-02), none when it has none (see `fallbackFor`) or the settings in force can't be read. */
 export function activityFallback(context: ModelContext, key: string, choice: Pick<ActivityChoice, "agentId" | "everything">): ResolvedChoice | undefined {
   const now = settingsNow(context);
   if ("problem" in now) return undefined;
-  return fallbackFor({ defaults: now.defaults, row: rowOfActivity(context.plan, key), lists: context.lists }, choice);
+  return fallbackFor({ defaults: now.defaults, row: rowOfActivity(context.plan, key, context.record, context.stageInfo), lists: context.lists }, choice);
 }
 
 /** A session's recorded agent, model and effort, with the model named as its agent reported it. */

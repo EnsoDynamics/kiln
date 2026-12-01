@@ -111,7 +111,7 @@ it("keeps a phase finished before Continue closed in the build Continue started,
   expect(h.claudeCalls().map(call => call.prompt).filter(prompt => /Phase 3\b/.test(prompt))).toEqual([]);
   // Phase 9 was built by this execution: removing its Closed line stops the plan read as before.
   expect(h.engine.record.phases["10"]?.sessionIds.length).toBe(1);
-  expect(h.engine.record.planReconciliation?.check).toMatchObject({ status: "failed", problem: expect.stringContaining("Phase 9: previously completed scope was removed, reopened, split or materially changed.") });
+  expect(h.engine.record.planReconciliation?.check).toMatchObject({ status: "failed", problem: expect.stringContaining("Phase 9 (phase-9-catalog.md) was reopened.") });
   expect(h.engine.record.planReconciliation?.check?.problem).not.toContain("Phase 3");
 }, 120_000);
 

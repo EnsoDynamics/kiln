@@ -45,7 +45,7 @@
   import CheckFacts from "../components/CheckFacts.svelte";
   import MarkComplete from "../components/MarkComplete.svelte";
   import { finalMessageHtml } from "../lib/markdown.js";
-  import { activityInSentence, endingFact, needsYouCopy, PR_ID } from "../lib/progress.js";
+  import { activityInSentence, endingFact, needsYouCopy, phaseName, PR_ID } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { outputTail } from "../lib/session-view.js";
   import { clockTime, earlier } from "../lib/time.js";
@@ -117,9 +117,10 @@
   // Before a recheck the button shows, unusable, saying to check again first.
   const waiting = $derived(!offer && stop.markComplete && !stop.markComplete.offered ? stop.markComplete.awaitingRecheck : undefined);
   const connected = $derived(connection ? connection.connected : true);
+  let restartPending = $state<"carry" | "start" | "reopen" | undefined>(undefined);
   // From a press of Resume, Check again or Mark complete until the session runs again or the
   // result is shown, none can be pressed (AC-RESUME-02, AC-WAIVE-06); a disconnected page submits nothing.
-  const busy = $derived(pressing || resuming || marking || stop.checking === true || !connected);
+  const busy = $derived(pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
   const VERDICT = { passed: "Yes", waived: "Waived", failed: "Not yet" } as const;
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
@@ -127,10 +128,10 @@
   const checkedText = $derived(stop.checking ? "Checking…" : stop.checkedAt ? `${stop.checkRun?.origin === "recheck" ? stop.checkRun.finished ? "Checked again" : "Checked" : "Checked when Kiln stopped,"} ${clockTime(stop.checkedAt, nowDate, { afterWord: true })}.` : "Not yet checked");
   const runsAll = $derived(!stop.rowsAreCompletionChecks && stop.recheckRunsAll ? `Check again runs all of ${activityInSentence(stop.phaseId, snapshot)}’s completion checks.` : undefined);
   // A stopped phase's case (run restart AC-CASE-01): its own headline, first card and way forward.
-  const activity = $derived(`Phase ${stop.phaseId}`);
+  const retryStage = $derived(!!stop.startAgain && activityKeyKind(stop.phaseId) === "requirements");
+  const activity = $derived(retryStage ? "the requirements stage" : `Phase ${stop.phaseId}`);
   const agentName = $derived(ranOn);
   const restart = $derived(stop.case ? caseHeadline(stop, activity, agentName) : undefined);
-  let restartPending = $state<"carry" | "start" | "reopen" | undefined>(undefined);
   let restartReason = $state<string | undefined>(undefined);
   let carryDraft = $state("");
   // The catch-up offer covers every button here that starts or resumes the phase (AC-CURRENT-01).
@@ -195,7 +196,7 @@
       {#if reason}<span class="reason">{reason}</span>{/if}
     </div>
   </section>
-  {:else if stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn)}
+  {:else if !retryStage && stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn)}
   <div class="restart">
     {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
     <div class="headline">
@@ -280,6 +281,8 @@
             <p class="line">{limitCopy.reported} {#if limitCopy.reset}<strong>{limitCopy.reset}</strong>{/if}</p>
           {:else if itemsHeadline}
             <h2>{itemsHeadline}</h2>
+          {:else if retryStage}
+            <h2>{phaseName(stop.phaseId, snapshot)} stopped before its first response.</h2>
           {:else}
             <h2>{copy.headline}</h2>
             <p class="line">{copy.line}</p>
@@ -325,6 +328,9 @@
         </section>
       {:else}
       {#if stop.resumeOffered && stop.catchUp && !snapshot.liveControl && !(stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn))}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy} />{/if}
+      {#if retryStage && stop.startAgain}
+        <StartAgainCard {activity} requirementsStage work={stop.work} control={stop.startAgain} pending={restartPending === "start"} disabled={busy} reason={restartReason} onpress={() => restartAction("start")} />
+      {/if}
       {#if stop.resumeOffered && stop.limit && limitCopy}
         <section class="card resume">
           <span class="eyebrow">Two ways to carry on</span>

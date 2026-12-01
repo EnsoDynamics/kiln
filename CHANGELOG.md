@@ -19,6 +19,10 @@ section to the new version.
 
 ### Changed
 
+- A stopped phase shows its failed completion checks above the agent’s last message.
+  Codex conversation details expand on demand, with requests that need attention and
+  warnings still visible when collapsed.
+
 - A loop is named with its maximum, "loop 1 · max 4", wherever "loop 1 of 4" appeared: the
   phase plan, the status line, `kiln status`, the finished page and each pull request's
   description. The **Audit loops** help now says a run makes only the loops it needs.
@@ -39,6 +43,9 @@ section to the new version.
 
 - Both one-model editors keep the saved Cursor preset visible when the catalog is unavailable. The Audits line before Start and phase details show which Codex fallback stands in when Claude Code is missing.
 
+- A failed phase resume now shows the reason beside the button you pressed. When a closed
+  phase has changed, Kiln names the change and explains where to record follow-up work.
+  After correcting it, you can retry with the same reply.
 - A live session no longer gets stuck with "Kiln checkpoint unavailable: Admission lock is
   unresolved" after a checkpoint hook is killed partway through, as happens when a workflow's
   subagents are stopped. A session already stuck this way recovers the next time Kiln checks

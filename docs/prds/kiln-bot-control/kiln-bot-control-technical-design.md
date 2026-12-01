@@ -55,6 +55,8 @@ Each controller admits at most one conflicting work transition, including comple
 
 ### Outstanding-work inventory
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Run identity and Interfaces, the start path and review states).
+
 Enumerate the current OS user's Kiln state root, including every PRD state directory, not just `ports.json`: that file can lose old entries when ports are reused. Combine saved records, controller lock hints and the new authenticated capability response. A missing state root is a successful empty inventory, and a PRD state folder holding nothing is no saved work; an unreadable root or a PRD folder with files but no readable main record is an incomplete inventory with a concrete error. Never migrate, repair or delete saved state as a side effect of a read.
 
 `kiln status` includes every authenticated live controller, including not-started, paused, waiting, Needs you and complete; also every saved started-but-unfinished execution with no live controller. Exclude closed completed executions and closed never-started setup records. Report counts separately: live controllers, active working sessions, waiting/Needs you/paused controllers and stopped unfinished executions. Unknown records contribute to an explicit unknown count; do not guess completion or subtract them from a purportedly complete total. `inventory_complete`, top-level `ok` and the exit status describe the list and its counts. A stopped row's counts come only from its readable main record, so its missing session, output or stop details stay in that row's `ok: false` and `errors`. A live row's counts come from its own answer, so a failed live row makes the inventory incomplete.
@@ -96,6 +98,10 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, continue at early review and start-build at final review).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln feedback`, whose status token binds the run only, and `kiln settings --wait-at-early-review`).
+
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Bot Extension (live message/takeover commands, exact-attempt status and phase/audit message-review hand-back; existing controls and durable retry rules remain).
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Command line (adds `waive-and-advance`).
@@ -114,6 +120,8 @@ Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-tec
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §An activity that hasn't started goes on in a new session (`reply` and `resume` settle `started` for an activity that hasn't started).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (`kiln model`, and `kiln model-defaults`, whose changing commands take a new side effect, `computer_setting`, with no PRD path, controller or safety flags).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln new`, and `kiln` with no arguments).
 
 All new commands accept `--json`. Read commands need no safety arguments. Run mutations require both `--only-if-status-matches <status_token>` and `--command-id <id>`. Arguments use an argv array and HTTP JSON, never shell concatenation. Displayed commands use platform-safe quoting and also return `next_argv` arrays to bot clients.
 

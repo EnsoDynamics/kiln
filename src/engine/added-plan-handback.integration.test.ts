@@ -38,6 +38,38 @@ it("accepts an append on Verify, keeps the completed-phase choice, and automatic
   expect(h.engine.record.phases["2b"]?.stop?.kind).toBe("done_check");
   expect(buildSnapshot(h.engine).continuation?.handback).toMatchObject({ addedPhaseIds: ["4"], remainingCount: 3, source: h.engine.worktreePath });
 });
+it("rechecks the repaired plan and sends the same browser draft exactly once", async () => {
+  h = await createHarness({ sessions: [landingSession("src/intake.txt"), asking, asking] });
+  await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+  expect(h.claudeCalls()).toHaveLength(2);
+  const file = join(h.engine.worktreePath, directory, "phase-1-return-intake.md");
+  const accepted = readFileSync(file, "utf8");
+  writeFileSync(file, accepted + "\nThe next phase owns the follow-up.\n");
+
+  server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
+  const { launchChrome } = await import("../test-support/headless-chrome.js");
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.open(server.address);
+    const button = "document.querySelector('#phase-reply').closest('section').querySelector('button')";
+    const draft = "Continue with the revised open phase.";
+    await page.waitFor("document.querySelector('#phase-reply')");
+    await page.evaluate(`(() => { const input = document.querySelector('#phase-reply'); input.value = ${JSON.stringify(draft)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.waitFor(`!${button}.disabled`);
+    await page.evaluate(`${button}.click()`);
+    await page.waitFor(`${button}.closest('section').innerText.includes('phase-1-return-intake.md')`);
+    expect(await page.evaluate("document.querySelector('#phase-reply').value")).toBe(draft);
+    expect(h.claudeCalls()).toHaveLength(2);
+
+    writeFileSync(file, accepted);
+    await page.evaluate(`${button}.click()`);
+    await waitFor(() => h.claudeCalls().length === 3);
+    await h.engine.settled();
+    expect(h.claudeCalls().filter(call => call.prompt.includes(draft))).toHaveLength(1);
+    expect(h.engine.record.planReconciliation?.check?.status).toBe("accepted");
+  } finally { await chrome.close(); }
+});
+
 it("ignores shared-checkout additions until deliberately copied into the active workspace", async () => {
   h = await createHarness({ sessions: [asking, asking, asking] });
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();

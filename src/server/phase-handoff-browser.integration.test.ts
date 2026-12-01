@@ -65,6 +65,12 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
     const previousTime = await page.evaluate<string>("document.querySelector('.return .between [role=status]').textContent");
     failed = true;
+    for (const label of [`Send reply & resume Phase ${stop.phaseId}`, `Have Kiln resume Phase ${stop.phaseId}`]) {
+      await click(page, label);
+      await page.waitFor(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).closest('section').innerText.includes('Repository unavailable')`);
+      expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
+      expect(await page.evaluate("document.body.innerText.split('Repository unavailable').length - 1")).toBe(1);
+    }
     await click(page, `Check Phase ${stop.phaseId} again`); await words(page, "Repository unavailable");
     expect(JSON.parse(server.commands.at(-1)!.split(" /api/check-again ")[1]!)).toEqual({ target, intent: "verify" });
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
@@ -147,6 +153,7 @@ it("reuses the same browser instruction after an accepted response is lost and t
   const requests: { id: string; token: string }[] = []; const effects = new Set<string>();
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async (_command, _body, headers) => {
     const request = { id: String(headers["x-kiln-command-id"]), token: String(headers["x-kiln-status"]) }; requests.push(request); effects.add(request.id);
+    if (requests.length === 2) return { status: 409, body: { ok: false, code: "operation_indeterminate", reason: "The original instruction still has an unknown outcome." } };
     return { status: 200, body: { ok: true, outcome: "already_complete", target: snapshot.needsYou!.phaseRecovery!.target } };
   } });
   const page = await chrome.open(server.address);
@@ -155,9 +162,10 @@ it("reuses the same browser instruction after an accepted response is lost and t
     await page.evaluate(`(() => { const original = window.fetch; let dropped = false; window.fetch = async (...args) => { const response = await original(...args); if (args[0] === '/api/resume' && !dropped) { dropped = true; throw new Error('Simulated lost response after acceptance'); } return response; }; })()`);
     await click(page, `Send reply & resume Phase ${snapshot.needsYou!.phaseId}`); await words(page, "may have been accepted");
     snapshot.controlToken = "execution:new-token"; snapshot.needsYou!.finalMessage = "Refreshed observation"; server.send("snapshot", snapshot); await words(page, "Refreshed observation");
+    await click(page, `Send reply & resume Phase ${snapshot.needsYou!.phaseId}`); await words(page, "still has an unknown outcome");
     await click(page, `Send reply & resume Phase ${snapshot.needsYou!.phaseId}`); await words(page, "already complete");
-    expect(requests).toHaveLength(2); expect(requests[1]).toEqual(requests[0]); expect(requests[0]!.token).toBe("execution:original-token"); expect(requests[0]!.id).toMatch(/^[a-f0-9-]{36}$/); expect(effects.size).toBe(1);
-  } finally { await server.close(); }
+    expect(requests).toEqual([requests[0], requests[0], requests[0]]); expect(requests[0]!.token).toBe("execution:original-token"); expect(requests[0]!.id).toMatch(/^[a-f0-9-]{36}$/); expect(effects.size).toBe(1);
+  } finally { await page.close(); await server.close(); }
 });
 
 it("shows no workspace controls in either recovery layout", async () => {

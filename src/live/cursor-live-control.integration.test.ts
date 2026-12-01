@@ -56,7 +56,7 @@ async function post(path: string, body: unknown) {
 /** A `kiln` command from a terminal, as a person or a bot runs it. */
 async function kiln(args: string[], input?: string): Promise<{ code: number | null; body: Record<string, unknown> }> {
   const [command, ...rest] = args;
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), command!, join(h!.repository, engine.record.prdDirectory), ...rest, "--json"], { cwd: root, env: h!.env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), command!, join(h!.repository, engine.record.prdDirectory!), ...rest, "--json"], { cwd: root, env: h!.env, stdio: ["pipe", "pipe", "pipe"] });
   let output = ""; child.stdout.on("data", chunk => { output += String(chunk); }); child.stdin.on("error", () => {}); child.stdin.end(input);
   const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
   return { code, body: JSON.parse(output) as Record<string, unknown> };

@@ -5,7 +5,9 @@ import { runHelper } from "../platform/helper-process.js";
 import { CodexMetadataRpc } from "./codex-metadata-rpc.js";
 
 import { belowMinimumProblem, compareToMinimum, requirement } from "./tooling-minimums.js";
-export const METHOD_SKILLS = ["implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt", "phase-split"];
+export const METHOD_SKILLS = ["implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt"];
+// Only the skills a build session loads. Requirements stages are read from the installed
+// method's own plan (AC-PLAN-02), so no requirements-stage skill, phase-split included, is named here.
 interface CodexModel { model: string; displayName: string; description: string; hidden?: boolean; selectable?: boolean; supportedReasoningEfforts: { reasoningEffort: string; description?: string }[]; defaultReasoningEffort?: string }
 export interface AccountResult { account?: { type: string; email?: string; planType?: string; userId?: string } | null; workspaceRouting?: { chatgptAccountId?: string } }
 interface Window { usedPercent?: number | null; windowDurationMins?: number | null; resetsAt?: number | null }
@@ -133,7 +135,12 @@ export async function readCodexAccount(rpc: { call<T>(method: string, params: un
   return account;
 }
 
-export async function readCodexMetadata(options: { executable: string | undefined; cwd: string; cwds: string[]; env: NodeJS.ProcessEnv; signal?: AbortSignal; subscriptionContinuation?: boolean }): Promise<CodexMetadata> {
+/**
+ * `methodSkillsFor`: the launch directories whose enabled build skills are checked, every one of
+ * `cwds` unless given. A plan read checks none: its entry skill is resolved by its fingerprint in
+ * the repository's checkout instead (Kiln Requirements Stages, "Reading it").
+ */
+export async function readCodexMetadata(options: { executable: string | undefined; cwd: string; cwds: string[]; env: NodeJS.ProcessEnv; signal?: AbortSignal; methodSkillsFor?: string[]; subscriptionContinuation?: boolean }): Promise<CodexMetadata> {
   const startedAt = new Date().toISOString();
   const deadline = Date.now() + 30_000;
   const unavailable = (reason: string): AgentAccount => ({ agentId: "codex", startedAt, updatedAt: new Date().toISOString(), limits: [], error: reason, limitsError: "Codex usage is unavailable because account metadata could not be read." });
@@ -194,6 +201,7 @@ export async function readCodexMetadata(options: { executable: string | undefine
     else for (const cwd of options.cwds) {
       const entries = skills.value.data.find((d) => d.cwd === cwd)?.skills ?? [];
       result.skills.push({ cwd, entries });
+      if (options.methodSkillsFor && !options.methodSkillsFor.includes(cwd)) continue;
       for (const required of METHOD_SKILLS) {
         const matches = entries.filter((s) => s.enabled && (s.name === required || s.name === `enso-method:${required}`));
         if (matches.length !== 1) { result.blockers.push(`Enable one Enso Method ${required} skill for ${cwd}.`); continue; }
