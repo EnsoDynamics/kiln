@@ -29,6 +29,9 @@ describe("routes in saved order", () => {
       expect(chooseRoute("threshold", 95, unknown, [other]).choice).toBe(unknown);
       expect(chooseRoute("threshold", 95, position("codex", slot, 95), [other]).choice).toBe(other);
       expect(chooseRoute("threshold", 95, position("codex", slot, 100, "Spending declined"), [other]).problem).toBe("Spending declined");
+      // A definitive quota refusal on the substituted Codex opens the remaining position, carrying the refusal as the trigger.
+      expect(chooseRoute("threshold", 95, unknown, [other], new Map([[slot, "Codex refused: usage limit"]]))).toMatchObject({
+        choice: { slot: 3 - slot, agentId: "cursor" }, fallback: { used: true, slot: 3 - slot, first: { agentId: "codex" }, limit: { agentId: "codex", label: "Codex refused: usage limit" }, threshold: 95 } });
     }
   });
 

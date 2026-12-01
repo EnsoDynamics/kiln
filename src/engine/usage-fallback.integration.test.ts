@@ -5,7 +5,7 @@
 // to the threshold on demand, and the session the decision names runs for real on the stand-ins.
 
 import { installCursorPicker, installCursorUsageTerminal } from "../test-support/cursor-picker-fixture.js";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +24,8 @@ import { buildSnapshot, claudeCommand, codexCommand, type PhaseView } from "./sn
 import { accountFacts, cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
 import { readHistory } from "../control/history.js";
 import { readWork } from "../control/private-state.js";
-import { writePrdRecord, writeSessionRecord } from "../state/records.js";
+import { sessionDirectory, writePrdRecord, writeSessionRecord } from "../state/records.js";
+import { fallbackStory } from "../../view/src/lib/models.js";
 import { stateRoot } from "../state/state-files.js";
 
 let harness: Harness | undefined;
@@ -1017,6 +1018,90 @@ describe("ordered dispatch through Start", () => {
     expect(run.limitRefusal, name).toBeDefined();
     if (policy.enabled) expect(run.preWorkRefusal, name).toBeUndefined();
     else expect(run.preWorkRefusal, name).toMatchObject({ kind: "quota" });
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+  });
+});
+
+// AC-CHOICE-03: a run history saved before ordered fallbacks, whose phase started on its one fallback, keeps its meaning.
+// The record holds no slot, skipped positions, candidates or attempt list; reading it leaves the file as it was.
+describe("a saved run history from before ordered fallbacks (AC-CHOICE-03)", () => {
+  it("still shows the phase ran on the fallback, its first choice, limit and threshold, without rewriting the record", async () => {
+    const h = await fixture([landingSession("src/one.txt")], new SetClaude(weekly(97)), { withCodex: true });
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(true);
+    await h.engine.settled();
+    const sessionId = h.engine.record.phases["1"]!.sessionIds[0]!;
+    const file = join(sessionDirectory(h.stateDirectory, "1", sessionId), "session.json");
+    // Rewrite the session as schema 28 saved it: the fallback decision without any ordered-fallback field.
+    const saved = JSON.parse(readFileSync(file, "utf8")) as { schemaVersion: number; launch: Record<string, unknown> & { fallback: Record<string, unknown> } };
+    saved.schemaVersion = 28;
+    for (const field of ["candidates", "attemptedSlots", "decisionId", "settingsRevision"]) delete saved.launch[field];
+    for (const field of ["slot", "skipped"]) delete saved.launch.fallback[field];
+    expect(saved.launch.fallback).toEqual({ used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95, first: { agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "medium" } });
+    writeFileSync(file, JSON.stringify(saved, null, 2));
+    const before = readFileSync(file, "utf8");
+
+    const restored = h.reopenFromDisk();
+    expect(restored.startedSessionOf("1")).toMatchObject({ sessionId, agentId: "codex", model: "gpt-6.1-sol" });
+    const shown = row(restored, "1");
+    const fallback = { used: true, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95, first: { agent: "Claude Code", modelName: "Opus 5.5", effort: "medium" } };
+    expect(shown.model).toMatchObject({ choice: { agent: "Codex", model: "gpt-6.1-sol" }, fallback });
+    expect(shown.details?.fallback).toMatchObject(fallback);
+    expect(shown.details?.fallback?.slot).toBeUndefined();
+    expect(fallbackStory(shown.details?.fallback, "phase", "Codex")).toEqual({ heading: "This phase started on the fallback",
+      body: expect.stringMatching(/97% when the phase began, at or above your 95% threshold\. The first choice was Claude Code · Opus 5\.5 · medium\. The phase finishes on Codex\.$/) });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+});
+
+// AC-ROUTE-02: once every fallback is skipped or refused, the outcome is explicit. Under Threshold a blocked first choice
+// keeps its own wait or stop; once a launch was refused, exhausting the remaining positions stops with that refusal.
+describe("exhausting the configured fallbacks (AC-ROUTE-02)", () => {
+  it.each([true, false])("keeps the first choice's own usage outcome when every fallback was skipped under Threshold (resume after limit: %s)", async (resumeAfterUsageLimit) => {
+    const refused: ScenarioSession = { actions: [{ refuse: { rateLimitType: "seven_day", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
+    const h = await fixture([refused], new SetClaude(weekly(100)), { withCodex: true, codexPercent: 96 });
+    h.engine.record.settings.resumeAfterUsageLimit = resumeAfterUsageLimit;
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(true);
+    await h.engine.settled();
+    const ids = h.engine.record.phases["1"]!.sessionIds;
+    expect(ids).toHaveLength(1);
+    expect(h.engine.sessionRecord("1", ids[0]!)).toMatchObject({ agentId: "claude_code", launch: { fallback: { used: false, limit: { agentId: "claude_code", percent: 100 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): .*read 96%/) } } });
+    if (resumeAfterUsageLimit) {
+      expect(h.engine.waitingPhaseKey()).toBe("1");
+      expect(h.engine.record.phases["1"]!.stop).toBeUndefined();
+    } else {
+      expect(h.engine.waitingPhaseKey()).toBeUndefined();
+      expect(h.engine.stoppedPhaseKey()).toBe("1");
+      expect(h.engine.record.phases["1"]!.stop?.kind).not.toBe("selection");
+    }
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(codex!.calls().filter(call => call.method === "thread/start" || call.method === "turn/start")).toHaveLength(0);
+  });
+
+  it("stops with the refusal once the first choice and its only fallback were both refused before work, and relaunches neither", async () => {
+    if (process.platform === "win32") return;
+    const first: ScenarioSession = { actions: [{ replay: "usage-limit/controlled-before-work.jsonl" }, { exit: 1 }] };
+    const h = await fixture([first], new SetClaude(weekly(1)), { withCodex: true });
+    codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, mismatch: true, usage: codexUsage(10) });
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(true);
+    await h.engine.settled();
+    const ids = h.engine.record.phases["1"]!.sessionIds;
+    expect(ids).toHaveLength(2);
+    expect(h.engine.sessionRecord("1", ids[0]!)!.runs[0]).toMatchObject({ preWorkRefusal: { kind: "quota" } });
+    const codexAttempt = h.engine.sessionRecord("1", ids[1]!)!;
+    expect(codexAttempt).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [0, 1], fallback: { slot: 1 } }, runs: [{ preWorkRefusal: { kind: "selection" } }] });
+    // The refused fallback's stop stands, naming the refusal and the choice it refused, for the person to recover.
+    expect(h.engine.stoppedPhaseKey()).toBe("1");
+    const stop = h.engine.record.phases["1"]!.stop!;
+    expect(stop.kind).toBe("selection");
+    expect(stop.checks.flatMap(check => check.facts ?? []).join(" ")).toMatch(/Codex refused the recorded model.*no work was dispatched\. This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: The fallback/);
+    expect(h.engine.startedSessionOf("1")).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(1);
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });

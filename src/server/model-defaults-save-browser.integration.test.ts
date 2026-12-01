@@ -412,6 +412,47 @@ it("requires a named Cursor selection and preserves the complete second preset t
   expect(page.problems).toEqual([]);
 });
 
+// AC-CHOICE-02: Cancel restores only the row edit; another row's unsaved change stays in the page draft until Save or Discard.
+it("restores only the edited row on Cancel, keeping another row's unsaved change for Save", async () => {
+  const { page, json, defaults } = await opened(h => {
+    const codex = installCodexMetadataFixture(h.sandbox);
+    codex.set({ models: [["gpt-6.2-sol", ["high"]]] });
+    Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA });
+    Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root), codex: codex.executable });
+  });
+  const choices = (name: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${name}"] .side .choice')].map(choice => choice.textContent.trim())`);
+  const standard = '[data-row="standard"]';
+  const standardSaved = await choices("standard");
+  const mechanicalSaved = await choices("mechanical");
+  expect(standardSaved).toHaveLength(2);
+  expect(mechanicalSaved[1]).toContain("Codex");
+  // An unsaved change to the Mechanical row: its only fallback removed.
+  await press(page, "Remove", '[data-row="mechanical"]');
+  await press(page, "Done", ".row-actions");
+  await page.waitFor(`!${saveDisabled}`);
+  const mechanicalDraft = await choices("mechanical");
+  expect(mechanicalDraft).toEqual([mechanicalSaved[0]]);
+  // Add Fallback 2 to Standard, pick a Cursor preset, then Cancel.
+  await press(page, "Add Fallback 2", standard);
+  await page.waitFor(`document.querySelector('${standard} input[type="search"]') !== null`);
+  await page.evaluate(`(() => { const input = document.querySelector('${standard} input[type="search"]'); input.value = "claude-opus-4-8"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await page.waitFor(`[...document.querySelector('${standard} select').options].some(o => o.value.includes("context=1m"))`);
+  await pick(page, standard, 0, "claude-opus-4-8[context=1m,fast=false]");
+  await press(page, "Cancel", ".row-actions");
+  await page.waitFor(`document.querySelector('${standard} input[type="search"]') === null`);
+  expect(await choices("standard")).toEqual(standardSaved);
+  expect(await choices("mechanical")).toEqual(mechanicalDraft);
+  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
+  expect(existsSync(defaults)).toBe(false);
+  // Save writes the Mechanical change and nothing for Standard.
+  await press(page, "Save", "[data-save-bar]");
+  await waitFor(() => existsSync(defaults));
+  const saved = json(defaults) as { rows: Record<string, { fallbacks?: unknown[] }> };
+  expect(saved.rows.mechanical?.fallbacks).toEqual([]);
+  expect(saved.rows.standard).toBeUndefined();
+  expect(page.problems).toEqual([]);
+});
+
 it("saves a first named choice on a Cursor-only computer and restores the empty picker", async () => {
   const { page, json, defaults } = await opened(h => {
     const missing = h.sandbox.root + "/missing-agent";
