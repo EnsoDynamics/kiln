@@ -29,12 +29,22 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
     const latest = engine.latestSession("1")!;
     expect(latest.runs[1]).toMatchObject({ cause: "limit_resume", cursor: { settled: true }, limitRefusal: { agentId: "cursor" } });
     expect(engine.record.phases["1"]?.wait).toBeUndefined();
-    expect(engine.record.phases["1"]?.stop).toBeDefined();
+    // A second refusal stops with the limit as the reason, and makes no third attempt on its own.
+    expect(engine.record.phases["1"]?.stop).toMatchObject({ kind: "done_check", limit: { label: "Cursor usage", resetsAt: expect.any(String) } });
     const attempts = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
     expect(attempts.map(turn => [turn.chat, turn.model])).toEqual([[first!.cursor!.chatId, attempts[0].model], [first!.cursor!.chatId, attempts[0].model]]);
+    // The manual resume path continues the same conversation.
+    writeFileSync(scenario, JSON.stringify({ status: "success" }));
+    expect(await engine.resume({ ...recoveryRequest(engine), note: "Continue after the limit." })).toMatchObject({ ok: true });
+    await engine.settled();
+    expect(cursorTurns(root)).toHaveLength(3);
+    expect(cursorTurns(root).at(-1)).toMatchObject({ chat: first!.cursor!.chatId, resume: true, prompt: expect.stringContaining("Continue after the limit.") });
     return;
   }
   expect(engine.record.phases["1"]?.wait).toBeUndefined();
+  // With no reset instant, the stop gives the limit as the reason and offers no automatic time.
+  expect(engine.record.phases["1"]?.stop).toMatchObject({ kind: "done_check", limit: { label: "Cursor usage" } });
+  expect(engine.record.phases["1"]?.stop?.limit?.resetsAt).toBeUndefined();
   writeFileSync(scenario, JSON.stringify({ exitAfterInput: true }));
   const response = await engine.resume({ ...recoveryRequest(engine), note: "Use the earlier context." });
   expect(response, JSON.stringify(response)).toMatchObject({ ok: true });
@@ -56,6 +66,60 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(continued).toMatchObject({ chat: first!.cursor!.chatId, resume: true, cwd: initial.cwd, model: initial.model });
   expect(continued.prompt).toContain("Use the earlier context.");
   expect(engine.latestSession("1")?.runs.at(-1)).toMatchObject({ exitCode: 0, control: { delivered: true } });
+});
+
+// AC-USAGE-03: a reset instant schedules nothing when automatic recovery is off, and a
+// billing-cycle date alone schedules nothing when it is on; both stop with the limit and keep the chat.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
+  ["automatic recovery is off", false, { resetInSeconds: 1 }],
+  ["only a billing-cycle date is given", true, { error: "You've reached your monthly usage limit. Your usage resets at 2026-12-15 with your billing cycle." }],
+] as const)("makes no automatic Cursor retry when %s", async (_case, automatic, refusal) => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", ...refusal }));
+  const engine = await configureCursorOnly(h);
+  engine.record.settings.resumeAfterUsageLimit = automatic;
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const chat = engine.latestSession("1")!.cursor!.chatId;
+  expect(engine.latestSession("1")!.runs[0]?.limitRefusal).toMatchObject({ agentId: "cursor" });
+  expect(engine.record.phases["1"]?.wait).toBeUndefined();
+  expect(engine.record.phases["1"]?.stop).toMatchObject({ kind: "done_check", limit: { label: "Cursor usage" } });
+  expect(engine.record.phases["1"]?.stop?.limit?.resetsAt === undefined).toBe(automatic);
+  // Past any reset instant, still the one turn.
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  await engine.settled();
+  expect(cursorTurns(root)).toHaveLength(1);
+  expect(engine.latestSession("1")!.runs).toHaveLength(1);
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(cursorTurns(root).at(-1)).toMatchObject({ chat, resume: true });
+});
+
+// AC-USAGE-03: an access failure when the automatic retry is due holds it with the reason,
+// sends nothing, and keeps the conversation for a manual resume.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("holds the automatic Cursor retry when Cursor is signed out at the reset, keeping the chat", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", resetInSeconds: 3 }));
+  const engine = await configureCursorOnly(h);
+  engine.record.settings.resumeAfterUsageLimit = true;
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const chat = engine.latestSession("1")!.cursor!.chatId;
+  expect(engine.record.phases["1"]?.wait).toBeDefined();
+  h.env.KILN_CURSOR_FIXTURE = "signed-out";
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  await waitFor(() => engine.record.billing?.hold !== undefined, 30000);
+  await engine.settled();
+  expect(engine.record.billing?.hold).toMatchObject({ phaseKey: "1", action: "resume", reason: "Sign in to Cursor and resume this conversation." });
+  expect(cursorTurns(root)).toHaveLength(1);
+  expect(engine.latestSession("1")!.cursor!.chatId).toBe(chat);
+  h.env.KILN_CURSOR_FIXTURE = "personal";
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(cursorTurns(root).at(-1)).toMatchObject({ chat, resume: true });
 });
 
 // A long launch prompt shows in Cursor's editor as one collapsed paste, and an Enter that

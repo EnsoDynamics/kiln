@@ -515,11 +515,14 @@ it("searches named Cursor models by display name and exact ID in every editor, s
     codex.set({ models: [["gpt-6.2-sol", ["high"]]] });
     Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA });
     Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root), codex: codex.executable });
-    // A display name sharing no word with the ID, speed variants, and a family-shaped router in the catalog.
-    Object.assign(h.env, { KILN_CURSOR_FIXTURE_NAME: "Sage Writer", KILN_CURSOR_FIXTURE_SPEEDS: "1", KILN_CURSOR_FIXTURE_ROUTER: "1" });
+    // A display name sharing no word with the ID, speed variants, a named variant with its own name,
+    // two effort values, and a family-shaped router in the catalog.
+    Object.assign(h.env, { KILN_CURSOR_FIXTURE_NAME: "Sage Writer", KILN_CURSOR_FIXTURE_SPEEDS: "1", KILN_CURSOR_FIXTURE_VARIANTS: "1", KILN_CURSOR_FIXTURE_ROUTER: "1" });
   });
-  // Every verified configuration is its own result: each context at each speed.
-  const both = ["claude-opus-4-8[context=1m,fast=false]", "claude-opus-4-8[context=1m,fast=true]", "claude-opus-4-8[context=300k,fast=false]", "claude-opus-4-8[context=300k,fast=true]"];
+  // Every verified configuration is its own result: each named variant at each context, effort and speed.
+  const presets = (model: string) => ["1m", "300k"].flatMap(context => ["high", "medium"].flatMap(effort => ["false", "true"].map(fast => `${model}[context=${context},effort=${effort},fast=${fast}]`)));
+  const both = presets("claude-opus-4-8");
+  const variant = presets("claude-opus-4-8-thinking");
   const values = (scope: string) => page.evaluate<string[]>(`[...document.querySelector(${JSON.stringify(`${scope} select`)}).options].map(o => o.value).filter(Boolean).sort()`);
   const search = async (scope: string, text: string, expected: string[]) => {
     await page.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(`${scope} input[type="search"]`)}); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
@@ -533,10 +536,21 @@ it("searches named Cursor models by display name and exact ID in every editor, s
     expect(listed.length).toBeGreaterThan(0);
     expect(listed.filter(value => /^(auto|default)\b|router/i.test(value))).toEqual([]);
   };
+  // Each result's label names its model and the settings that tell it apart, effort included.
+  const labels = (scope: string) => page.evaluate<string[]>(`[...document.querySelector(${JSON.stringify(`${scope} select`)}).options].filter(o => o.value).map(o => o.textContent.trim())`);
+  const distinct = async (scope: string, name: string, count: number) => {
+    const shown = await labels(scope);
+    expect(new Set(shown).size).toBe(count);
+    for (const effort of ["effort=high", "effort=medium"]) expect(shown.filter(label => label.startsWith(name + " · ") && label.includes(effort))).toHaveLength(count / 2);
+  };
   const editors = async (scope: string) => {
     await startsEmpty(scope);
     await search(scope, "Sage Writer", both);
+    await distinct(scope, "Sage Writer", both.length);
+    await search(scope, "Quill Thinker", variant);
+    await distinct(scope, "Quill Thinker", variant.length);
     await search(scope, both[0]!, [both[0]!]);
+    await search(scope, variant[3]!, [variant[3]!]);
     await search(scope, "auto", []);
     await search(scope, "Opus Router", []);
     await search(scope, "claude-opus-4-8-router", []);

@@ -184,7 +184,9 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
   it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pushes the plan on Cursor alone, from the main checkout, and starts the build on Cursor", async () => {
     await finished([]);
     const root = h!.sandbox.root;
-    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", shell: "git push -q origin develop || true" }));
+    // The push waits for a gate, briefly, so the running Cursor session is observed.
+    const gate = join(root, "push-gate");
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", shell: `while [ ! -f "${gate}" ]; do sleep 0.05; done; git push -q origin develop || true` }));
     await configureCursorOnly(h!);
     const proposal = await offer();
     const finishedExecution = h!.engine.record.executionId!;
@@ -192,6 +194,14 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const answer = await pressContinue(proposal.id);
     expect(answer).toMatchObject({ ok: true, status: 202 });
     const key = (answer as { planPush: string }).planPush;
+    // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03: the existing restriction by activity applies on Cursor,
+    // so the push session offers no message, Pause now or pause after, for the existing reason.
+    try {
+      await waitFor(() => h!.engine.latestSession(key)?.agentId === "cursor" && h!.engine.latestSession(key)!.runs.at(-1)?.endedAt === undefined);
+      expect(h!.engine.liveTarget()).toBeUndefined();
+      const controls = h!.engine.controlView().controls;
+      for (const name of ["message", "take-over", "request-pause"]) expect(controls.find(one => one.name === name), name).toMatchObject({ available: false, reason: "Like the pull request session, the push session can’t be messaged, paused or taken over while it runs." });
+    } finally { writeFileSync(gate, ""); }
     const turns = () => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; cwd: string }) : [];
     await waitFor(() => h!.engine.stoppedPhaseKey() !== undefined || h!.engine.record.executionId !== finishedExecution && turns().some(turn => turn.prompt.includes("phase-9-lending.md") && !turn.prompt.includes("You are pushing the plan of")), 60_000);
     await h!.engine.settled();

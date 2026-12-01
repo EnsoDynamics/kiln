@@ -21,7 +21,7 @@ import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine, type EngineOptions } from "./engine.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot, claudeCommand, codexCommand, type PhaseView } from "./snapshot.js";
-import { accountFacts, cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { accountFacts, cacheSnapshot, handoffProjection, inspectionSnapshot, statusProjection } from "../control/projection.js";
 import { readHistory } from "../control/history.js";
 import { readWork } from "../control/private-state.js";
 import { sessionDirectory, writePrdRecord, writeSessionRecord } from "../state/records.js";
@@ -932,8 +932,16 @@ describe("ordered dispatch through Start", () => {
     expect(session.launch).toMatchObject({ decisionId: expect.any(String), attemptedSlots: [2], fallback: { slot: 2, skipped: [expect.stringContaining("Cursor")] } });
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
     expect(h.engine.record.phases["1"]!.sessionIds).toEqual([session.sessionId]);
+    // AC-ROUTE-04: terminal inspection (`kiln status --json`) names the agent, model, position and why Fallback 1 gave way, before and after a restart.
+    const inspected = (engine: Engine) => {
+      const snapshot = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine) as unknown as { plan_models: { id: string; model: unknown }[]; progress: { key: string; model: unknown }[] };
+      return [snapshot.plan_models.find(row => row.id === "1")?.model, snapshot.progress.find(row => row.key === "1")?.model];
+    };
+    const decided = { choice: { agentId: "codex", agent: "Codex", modelName: expect.any(String) }, fallback: { used: true, slot: 2, skipped: session.launch!.fallback!.skipped } };
+    expect(inspected(h.engine)).toMatchObject([decided, decided]);
     const restored = h.reopenFromDisk();
     expect(restored.detailsLaunchRoute("1")?.fallback).toMatchObject({ slot: 2, skipped: session.launch!.fallback!.skipped });
+    expect(inspected(restored)).toMatchObject([decided, decided]);
   });
 
   it("opens the remaining positions only after a correlated zero-token quota refusal settles", async () => {

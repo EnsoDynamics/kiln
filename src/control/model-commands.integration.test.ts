@@ -124,7 +124,9 @@ it("changes a phase that hasn't started and the Audits choice from a terminal, r
   await waitFor(() => notRated().model === "sonnet");
   expect(notRated()).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults" });
 
-  // The durable command targets an upcoming phase. Its exact choice survives a refused router.
+  // The durable command targets an upcoming phase. Its exact choice survives a refused router,
+  // including a router the catalog lists with its own preset.
+  h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
   Object.assign(h.tools, { cursor: installCursorPicker(join(h.sandbox.root, "bin")) });
   await h.engine.refreshAgents();
   const pick = (value: string, status: string, id: string) => cli(["model", target(), "--phase", "2b", "--agent", "cursor", "--model", value, "--only-if-status-matches", status, "--command-id", id, "--json"]);
@@ -134,6 +136,8 @@ it("changes a phase that hasn't started and the Audits choice from a terminal, r
   const selected = h.engine.record.settings.modelChoices.phases["2b"];
   expect(selected).toMatchObject({ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } });
   expect((await pick("default[]", await token(), "refuse-router")).code).toBe(2);
+  const listedRouter = await pick("claude-opus-4-8-router[context=300k]", await token(), "refuse-listed-router");
+  expect(listedRouter.code, listedRouter.stdout).toBe(2);
   expect(h.engine.record.settings.modelChoices.phases["2b"]).toEqual(selected);
   expect(h.engine.activityModel("1", { finished: false })).toMatchObject({ state: "running_on", choice: { agentId: "claude_code" } });
 
@@ -261,8 +265,10 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const readText = await cli(["model-defaults"]);
   expect(readText.stdout).toContain("\nStandard: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL); fallback 2 Cursor CLI · claude-opus-4-8[context=1m,fast=false] (Opus 4.8 · context=1m, fast=false)\n");
   // AC-MODEL-01: Auto, the default router and a router alias are refused as a first choice, a fallback and the one model, and nothing is saved.
+  // The catalog lists the router and its preset, so only the router rule refuses it.
+  h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
   const beforeRouters = readFileSync(path, "utf8");
-  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=1m]"]) {
+  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=300k]"]) {
     for (const flags of [["--row", "standard", "--first-agent", "cursor", "--first-model", router], ["--row", "standard", "--fallback-2-agent", "cursor", "--fallback-2-model", router]]) {
       const refused = await cli(["model-defaults", "set", ...flags, "--json"]);
       expect(refused.code, `${flags.join(" ")}: ${refused.stdout}`).toBe(2);

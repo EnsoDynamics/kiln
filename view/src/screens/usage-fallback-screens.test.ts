@@ -144,3 +144,44 @@ describe("the phase detail keeps the fallback facts (AC-FALLBACK-03) and the sto
   });
 });
 
+
+// AC-ROUTE-04: the run screen and phase details name the fallback position and why earlier
+// positions gave way, and a row before launch tells a forecast apart from its first choice.
+describe("the fallback position and the positions that gave way (AC-ROUTE-04)", () => {
+  const SKIPPED = ["Fallback 1 (Cursor CLI · composer-2.5) wasn't used: Cursor CLI isn't signed in."];
+  const SECOND: FallbackView = { ...USED, slot: 2, skipped: SKIPPED };
+
+  it("tags the running row and tells on the card which position it started on and why Fallback 1 gave way", () => {
+    const snapshot = onTheFallback();
+    snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "running_on", choice: SOL, fallback: SECOND } } as PhaseView : row);
+    snapshot.current = { ...snapshot.current!, choice: SOL, fallback: SECOND };
+    const page = running(snapshot);
+    expect(page.match(/data-fallback(="")?>Fallback 2</g)).toHaveLength(1);
+    expect(text(page)).toContain(`This phase started on the fallback (Fallback 2) Claude Code's weekly limit was at 97% when the phase began, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. The phase finishes on Codex. ${SKIPPED[0]}`);
+  });
+
+  it("keeps the position and the reasons in a finished phase's details", () => {
+    const snapshot = runningSnapshot();
+    const finished = { ...snapshot, phases: snapshot.phases.map(row => row.id === "1" ? { ...row, model: { state: "ran_on", choice: SOL, fallback: SECOND }, details: { ...row.details!, fallback: SECOND } } as PhaseView : row) };
+    const words = text(detail(finished, "1"));
+    expect(words).toContain("This phase started on the fallback (Fallback 2)");
+    expect(words).toContain(SKIPPED[0]);
+  });
+
+  it("names the forecast position, the reading's time and the skipped positions on the next row, apart from its first choice", () => {
+    expect(forecastLine({ slot: 2, skipped: SKIPPED, observedAt: "10:42 AM", choice: SOL, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 }))
+      .toBe(`Or on Codex · GPT-6.2-Sol · high (forecast: Fallback 2), if Claude Code is still at or above 95% when it launches. Usage observed 10:42 AM. ${SKIPPED[0]}`);
+    const snapshot = onTheFallback();
+    snapshot.phases = snapshot.phases.map(row => row.id === "3" ? { ...row, model: { ...(row as { model: ModelView }).model, forecast: { slot: 2, skipped: SKIPPED, choice: SOL, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 } } } as PhaseView : row);
+    expect(text(running(snapshot))).toMatch(/Returns dashboard [^]*?Will run on Claude Code · Sonnet 5\.5 · high Or on Codex · GPT-6\.2-Sol · high \(forecast: Fallback 2\), if Claude Code is still at or above 95% when it launches\. Fallback 1 \(Cursor CLI/);
+  });
+
+  it("marks a row that will start on a fallback used for everything as a forecast, with its position", () => {
+    const snapshot = onTheFallback();
+    const always: FallbackView = { used: true, forEverything: true, slot: 2, skipped: SKIPPED, first: FABLE, from: "model_defaults" };
+    snapshot.phases = snapshot.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: SOL, from: "model_defaults", fallback: always, forecastAt: "2026-12-01T15:00:00.000Z" } } as PhaseView : row);
+    const page = running(snapshot);
+    expect(text(page)).toMatch(/Will run on Codex · GPT-6\.2-Sol · high Forecast · Fallback 2/);
+    expect(page.match(/data-fallback(="")?>Forecast · Fallback 2</g)).toHaveLength(1);
+  });
+});

@@ -601,3 +601,75 @@ it.skipIf(!supported)("never answers a delete through a linked folder that leads
   expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
   expect(tools().some(tool => tool.outcome === "deleted")).toBe(false);
 });
+
+// AC-RUN-03: pause after the activity, cancelling a pending pause and continuing, from the kiln
+// commands a terminal or bot runs, on a Cursor phase. The pause takes effect: the phase finishes,
+// and the next activity waits until Continue starts it on Cursor.
+it.skipIf(!supported)("pauses after a Cursor phase, cancels and requests the pause again, and continues on the next activity from the kiln commands", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", land: true, live: { tools: [{ command: "first", waitFor: release }] } }));
+  const token = async () => String((await kiln(["status"])).body.status_token);
+  const requested = await kiln(["request-pause", "--command-id", "pause-after", "--only-if-status-matches", await token()]);
+  expect(requested.code, JSON.stringify(requested.body)).toBe(0);
+  await engine.commands.settled();
+  expect(engine.record.pause.requestedAt).toBeDefined();
+  const cancelled = await kiln(["cancel-pause", "--command-id", "cancel-pause", "--only-if-status-matches", await token()]);
+  expect(cancelled.code, JSON.stringify(cancelled.body)).toBe(0);
+  await engine.commands.settled();
+  expect(engine.record.pause.requestedAt).toBeUndefined();
+  expect((await kiln(["request-pause", "--command-id", "pause-again", "--only-if-status-matches", await token()])).code).toBe(0);
+  await engine.commands.settled();
+  writeFileSync(release, "go");
+  await engine.settled();
+  // The phase finished; the pause held the next activity, which has no session yet.
+  expect(engine.record.phases["1"]?.doneAt).toBeDefined();
+  expect(engine.record.pause.activeSince).toBeDefined();
+  expect(turns()).toHaveLength(1);
+  const paused = await kiln(["status"]);
+  expect(paused.body.pause_status).toMatch(/Paused before the next activity\./);
+  // Continue starts the next activity on Cursor, in a conversation of its own.
+  const continued = await kiln(["continue", "--command-id", "continue", "--only-if-status-matches", String(paused.body.status_token)]);
+  expect(continued.code, JSON.stringify(continued.body)).toBe(0);
+  await waitFor(() => turns().length === 2, 60_000);
+  expect(engine.record.pause.activeSince).toBeUndefined();
+  expect(turns()[1]).toMatchObject({ resume: false, model: SPEC });
+  expect(turns()[1]!.chat).not.toBe(turns()[0]!.chat);
+  // Pause after this one too, so the run stops here.
+  expect(engine.pause()).toMatchObject({ ok: true });
+  await engine.settled();
+});
+
+// AC-RUN-03: Pause now, Verify and a reply (resume with an instruction) on a Cursor phase from the
+// kiln commands, as the browser's own Pause now test does through the page's routes.
+it.skipIf(!supported)("takes over a Cursor phase, verifies it and resumes it with an instruction from the kiln commands", async () => {
+  await setup(twoTools);
+  const token = async () => String((await kiln(["status"])).body.status_token);
+  const taken = await kiln(["take-over", "--command-id", "pause-now", "--only-if-status-matches", await token()]);
+  expect(taken.code, JSON.stringify(taken.body)).toBe(0);
+  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending" });
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
+  const paused = await kiln(["status"]);
+  expect(paused.body.live_control).toMatchObject({ agent: "Cursor", pauseNow: { phase: "paused", agent: "Cursor" } });
+  // Verify runs the existing checks; the phase is unfinished, so nothing advances and the hold stays.
+  const verified = await kiln(["verify-and-advance", "--command-id", "verify", "--only-if-status-matches", String(paused.body.status_token)]);
+  expect(verified.code, JSON.stringify(verified.body)).toBe(0);
+  await waitFor(() => receipt("verify").state !== "in_progress" && receipt("verify").state !== "accepted", 60_000);
+  expect((await kiln(["command-status", "--command-id", "verify"])).body).toMatchObject({ operation: { state: "completed", outcome: "completion_checks_failed", effects: { session: "not_started", plan: "not_advanced" } } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  // A reply hands back to the same conversation, on the saved model, with the instruction.
+  scenario({ tools: [] });
+  const file = join(root, "reply.txt"); writeFileSync(file, "Pick up after the held step.");
+  const replied = await kiln(["reply", "--command-id", "reply", "--only-if-status-matches", await token(), "--message-file", file]);
+  expect(replied.code, JSON.stringify(replied.body)).toBe(0);
+  await engine.commands.settled();
+  await engine.settled();
+  const [launched, resumed, ...more] = turns();
+  expect(more).toEqual([]);
+  expect(resumed).toMatchObject({ chat: launched!.chat, resume: true, model: SPEC });
+  expect(resumed!.prompt).toContain("Pick up after the held step.");
+  expect(engine.record.liveControl).toBeUndefined();
+});

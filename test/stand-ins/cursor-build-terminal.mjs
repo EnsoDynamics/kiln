@@ -38,6 +38,19 @@ mkdirSync(dirname(transcript), { recursive: true });
 // The native CLI saves a prompt with its whitespace normalized, as recorded on 2026.11.22-e9042b2:
 // a carriage return becomes a line break, a tab two spaces, and a run of blank lines one.
 const saved = text => text.replace(/\r/g, "\n").replace(/\t/g, "  ").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+// `land`: a phase turn builds, closes, commits and pushes its phase, as implement-from-requirements does.
+function landPhase(prompt) {
+  const phaseDoc = /Use the implement-from-requirements skill to implement `([^`]+\.md)`/.exec(prompt)?.[1];
+  if (phaseDoc) {
+    const doc = join(process.cwd(), phaseDoc);
+    const lines = readFileSync(doc, "utf8").split("\n");
+    lines.splice(1, 0, "", "**Closed:** 2026-11-30");
+    writeFileSync(doc, lines.join("\n"));
+    writeFileSync(join(process.cwd(), "cursor-" + phaseDoc.split("/").at(-1).replace(/\.md$/, ".txt")), "built by Cursor\n");
+    const gitHere = (...a) => execFileSync("git", a, { cwd: process.cwd(), stdio: "pipe" });
+    gitHere("add", "-A"); gitHere("commit", "-q", "-m", "feat: " + phaseDoc.split("/").at(-1)); gitHere("push", "-q", "-u", "origin", "HEAD");
+  }
+}
 const publish = async prompt => {
   const previous = existsSync(transcript) ? readFileSync(transcript, "utf8").trim().split("\n").map(JSON.parse).filter(row => row.role) : [];
   const scenario = JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
@@ -68,17 +81,7 @@ const publish = async prompt => {
     const earlier = existsSync(turnsFile) ? readFileSync(turnsFile, "utf8").trim().split("\n").filter(line => line && JSON.parse(line).prompt.includes("Pinned CLI:")).length : 0;
     await auditReportFixture({ prompt, toolCall: () => randomUUID(), toolResult: () => {}, behavior: scenario.auditBehaviors?.[earlier] ?? {} });
   }
-  // `land`: a phase turn builds, closes, commits and pushes its phase, as implement-from-requirements does.
-  const phaseDoc = /Use the implement-from-requirements skill to implement `([^`]+\.md)`/.exec(prompt)?.[1];
-  if (scenario.land && phaseDoc) {
-    const doc = join(process.cwd(), phaseDoc);
-    const lines = readFileSync(doc, "utf8").split("\n");
-    lines.splice(1, 0, "", "**Closed:** 2026-11-30");
-    writeFileSync(doc, lines.join("\n"));
-    writeFileSync(join(process.cwd(), "cursor-" + phaseDoc.split("/").at(-1).replace(/\.md$/, ".txt")), "built by Cursor\n");
-    const gitHere = (...a) => execFileSync("git", a, { cwd: process.cwd(), stdio: "pipe" });
-    gitHere("add", "-A"); gitHere("commit", "-q", "-m", "feat: " + phaseDoc.split("/").at(-1)); gitHere("push", "-q", "-u", "origin", "HEAD");
-  }
+  if (scenario.land) landPhase(prompt);
   // `land` also opens the pull request a delivery turn asks for, in the gh stand-in's state.
   if (scenario.land && /Open one pull request/.test(prompt)) {
     const statePath = process.env.KILN_STANDIN_GH_STATE;
@@ -201,6 +204,8 @@ async function live(prompt, first) {
       const { auditReportFixture } = await import("./audit-report-fixture.mjs");
       await auditReportFixture({ prompt: text, toolCall: () => randomUUID(), toolResult: () => {} });
     }
+    // `land` in live mode: a turn that was not held lands its phase before it ends.
+    if (!held && scenarioNow().land) landPhase(text);
     if (!held) say(instruction ? "Instruction received." : "Fixture build progress.");
     save(scenario.status ?? "success");
     running = false; draw();
