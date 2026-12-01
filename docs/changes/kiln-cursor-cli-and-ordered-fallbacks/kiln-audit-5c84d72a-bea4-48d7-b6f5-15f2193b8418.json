@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "5c84d72a-bea4-48d7-b6f5-15f2193b8418",
+  "kind": "delivery_audit",
+  "outcome": "passed",
+  "summary": "This repair audit followed test audit batch 1, which changed tests, test stand-ins and the release validation note, but no runtime code. Only AC-RUN-07 and AC-RUN-04 depend on the changed note, so only those two were re-read, and both are implemented. Every label in the relabelled note matches the test or run it cites. Every other criterion keeps the status the earlier whole-PRD audits gave it. One round ran and found no new gap. The Cursor Pause now decision is still open.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running (SIGTERM, then SIGKILL). For Claude Code it waits for such a process to end. Kiln also closes a paused Cursor terminal 45 seconds after refusing its first tool, while Claude Code's adapter waits until nothing is unsettled. Only the technical design's \"Phase 5 control qualification\" records this, and no assumption entry or PRD amendment covers it. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes and close a paused terminal after 45 seconds. Record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does."
+    }
+  ],
+  "settled": []
+}
