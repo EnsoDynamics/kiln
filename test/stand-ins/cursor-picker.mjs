@@ -13,12 +13,15 @@ const configOptions = () => Object.entries(values).map(([id, currentValue]) => (
   id, currentValue, options: (id === "context" ? ["300k", "1m"] : [currentValue]).map(value => ({ value })),
 }));
 const result = data => process.stdout.write(JSON.stringify(data) + "\n");
+// KILN_CURSOR_FIXTURE_USER_FILE names a file that, once it exists, holds the signed-in user in place of KILN_CURSOR_FIXTURE_USER.
+const userFile = process.env.KILN_CURSOR_FIXTURE_USER_FILE;
+const user = userFile && existsSync(userFile) ? readFileSync(userFile, "utf8").trim() : process.env.KILN_CURSOR_FIXTURE_USER;
 // KILN_CURSOR_FIXTURE_ACCOUNT_FAILS makes every optional account read exit 1, as when the native account commands are unavailable.
 if (process.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS && ["status", "about", "team"].includes(process.argv[2])) process.exit(1);
 switch (process.argv[2]) {
   // KILN_CURSOR_FIXTURE_USER signs a different person in, as after `agent login` on another account.
-  case "status": result({ isAuthenticated: signedIn, userInfo: { userId: process.env.KILN_CURSOR_FIXTURE_USER ?? "fixture-user" } }); break;
-  case "about": result({ cliVersion: "fixture", ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: "Pro", agentHost: null, userEmail: (process.env.KILN_CURSOR_FIXTURE_USER ?? "cursor") + "@example.test" } : {}) }); break;
+  case "status": result({ isAuthenticated: signedIn, userInfo: { userId: user ?? "fixture-user" } }); break;
+  case "about": result({ cliVersion: "fixture", ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: "Pro", agentHost: null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
   // KILN_CURSOR_FIXTURE_TEAM_FAILS names a file holding how many team reads exit 1 first, as the native CLI now and then does.
   case "team": {
     const fails = process.env.KILN_CURSOR_FIXTURE_TEAM_FAILS;

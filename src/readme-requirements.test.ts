@@ -50,6 +50,20 @@ describe("the README's requirements", () => {
     expect(section("Requirements")).toMatch(/\| Platform \| macOS is validated\. Linux and Windows are best effort/);
   });
 
+  // AC-RUN-04: installation guidance names the tested Cursor prerequisites, the platform exercised and the controls.
+  it("name Cursor's tested prerequisites and platform, and the version the release note says was tested", () => {
+    const note = readFileSync(new URL("../docs/release/kiln-cursor-macos-validation.md", import.meta.url), "utf8");
+    const tested = /tested with CLI `([^`]+)`/.exec(note)?.[1];
+    expect(tested).toBeDefined();
+    const row = section("Requirements").split("\n").find(line => line.startsWith("| An agent |"));
+    expect(row).toMatch(/\[Cursor CLI\]\([^)]+\) signed in \(`agent login`\), on macOS with `tmux` on the PATH/);
+    expect(row).toContain(`tested with CLI ${tested}`);
+    const control = readme.split("\n").find(line => line.startsWith("- **Message or pause now.**"));
+    expect(control).toMatch(/\*\*Message Cursor\*\* with Cursor CLI and `tmux` on your PATH/);
+    expect(control).toMatch(/\*\*Pause now\*\*/);
+    expect(readme).toContain("[Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md)");
+  });
+
   it("agree with the package's engines field", () => {
     expect(manifest.engines.node).toBe(`>=${TOOLING_MINIMUMS.node}`);
   });

@@ -38,6 +38,9 @@
 //                                                             a request refused by a usage limit, as the Agent SDK types it:
 //                                                             the rejected rate_limit_event, the synthetic assistant message
 //                                                             with error "rate_limit", and an error result; a null field is left out
+//   { "killSelf": "SIGKILL" }                                 flushes its output, then ends on that signal, as a lost process does
+//   { "lingeringChild": 3000 }                                 leaves a silent child in its process group for that many
+//                                                             milliseconds after it exits, so the attempt has not settled
 // { "liveMessages": <n>, "malformedUuids": true } answers live inputs with user_message_uuids as one string, not a list.
 // A session may also say { "noInit": true }: a resume whose transcript is gone, as proof gate 1
 // recorded it (no init, one error result, the same line on stderr, exit 1), and
@@ -504,6 +507,12 @@ for (const action of session.actions) {
     resultSent = true;
   } else if (action.rawEvent) {
     process.stdout.write(JSON.stringify({ session_id: sessionId, ...action.rawEvent }) + (action.withNewline ? "\n" : ""));
+  } else if (action.killSelf) {
+    await new Promise((resolve) => process.stdout.write("", () => process.stderr.write("", resolve)));
+    process.kill(process.pid, action.killSelf);
+    await new Promise(() => {});
+  } else if (action.lingeringChild) {
+    spawn(process.execPath, ["-e", `setTimeout(() => {}, ${Number(action.lingeringChild)})`], { stdio: "ignore" }).unref();
   } else if (action.exitNow !== undefined) {
     await exitAfterFlush(action.exitNow);
   } else if (action.exit !== undefined) {

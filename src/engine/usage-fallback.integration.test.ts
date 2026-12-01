@@ -8,7 +8,7 @@ import { installCursorPicker, installCursorUsageTerminal } from "../test-support
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
@@ -21,7 +21,8 @@ import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine, type EngineOptions } from "./engine.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot, claudeCommand, codexCommand, type PhaseView } from "./snapshot.js";
-import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { accountFacts, cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { readHistory } from "../control/history.js";
 import { readWork } from "../control/private-state.js";
 import { writePrdRecord, writeSessionRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
@@ -829,6 +830,8 @@ describe("ordered dispatch through Start", () => {
       rows: { standard: { first, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));
     expect(await h.engine.loadCursorChoices([first])).toBeUndefined();
     await applyChoices(h.engine);
+    // The Cursor reading arrives with the billing inspection, which can still be under way when the choices settle.
+    await waitFor(() => !h.engine.billing.pending);
     const snapshot = buildSnapshot(h.engine);
     const route = snapshot.agents.find(a => a.agentId === "cursor")?.spendingRoutes?.find(r => r.activity === "Phase 1");
     expect(route?.meter, route?.billing.next?.readinessError ?? h.engine.modelsProblem)
@@ -953,5 +956,151 @@ describe("ordered dispatch through Start", () => {
     expect(refused.runs[0]).toMatchObject({ endedAt: expect.any(String), preWorkRefusal: { kind: "quota" } });
     expect(fallback).toMatchObject({ agentId: "codex", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [0, 1], fallback: { slot: 1 } } });
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+    // AC-ROUTE-03: a Start repeated after the first was accepted, and again after a restart, launches nothing new.
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: expect.stringMatching(/already started/) });
+    await h.engine.settled();
+    expect(h.engine.record.phases["1"]!.sessionIds).toEqual(ids);
+    const restored = h.reopenFromDisk();
+    await restored.refreshAgents();
+    await waitFor(() => !restored.readers.claude_code.state.pending && !restored.readers.codex.state.pending);
+    expect(await restored.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: expect.stringMatching(/already started/) });
+    await restored.settled();
+    expect(restored.record.phases["1"]!.sessionIds).toEqual(ids);
+    expect(restored.sessionRecord("1", ids[1]!)!.runs).toHaveLength(1);
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+  });
+
+  // AC-ROUTE-05: a threshold route returns to its first choice whenever a fresh reading allows. A metered first choice
+  // the person hasn't accepted may be passed over at Start, but a launch that returns to it holds for billing, unbilled.
+  it("holds a launch that returns to an unaccepted metered first choice, sending nothing to it", async () => {
+    const claude = new SetClaude(weekly(97));
+    const h = await fixture([landingSession("src/one.txt")], claude, { withCodex: true });
+    // The API payer is the organization the usage reading belongs to, so the reading applies to the first choice.
+    h.env.KILN_STANDIN_API_ORG = "org-alex"; h.env.ANTHROPIC_API_KEY = "return-billing-canary";
+    writeModelDefaults(h.env, { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } }, { enabled: true, threshold: 95 });
+    await applyChoices(h.engine);
+    await h.engine.refreshAgents(); await h.engine.refreshBilling();
+    await waitFor(() => !h.engine.billing.pending && !h.engine.readers.codex.state.pending && !h.engine.readers.claude_code.state.pending);
+    // At 97% the review passes the first choice over for billing and Start may go ahead on the fallback.
+    expect(h.engine.spendingTargets().filter(route => route.activity === "Phase 1")).toMatchObject([
+      { agentId: "claude_code", slot: 0, required: false, skipped: expect.stringMatching(/billing/i) }, { agentId: "codex", slot: 1 }]);
+    // The account is back under the threshold when Phase 1 launches: the launch returns to Claude Code and holds for billing.
+    claude.reading = weekly(20);
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await h.engine.settled();
+    expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: "1", action: "launch", observed: { agentId: "claude_code", route: "metered", approved: false },
+      checks: [{ name: "Billing approval", passed: false }] });
+    expect(h.claudeCalls()).toEqual([]);
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+  });
+
+  // AC-ROUTE-03: the remaining positions open only after a definitive refusal, before any model or tool work, on an attempt
+  // that has ended and settled, under a policy that allows them. Anything else recovers with the agent that was attempted.
+  const REFUSAL = { replay: "usage-limit/controlled-before-work.jsonl" };
+  it.each([
+    ["dies on a signal after the refusal (a lost connection)", [REFUSAL, { killSelf: "SIGKILL" }], { enabled: true, threshold: 95 }],
+    ["had a tool permission denied before the refusal", [{ rejected: { command: "rm -rf build" } }, REFUSAL, { exit: 1 }], { enabled: true, threshold: 95 }],
+    ["ran a tool before the refusal", [{ skill: "implement-from-requirements" }, REFUSAL, { exit: 1 }], { enabled: true, threshold: 95 }],
+    ["has a child still running in its process group when it exits", [REFUSAL, { lingeringChild: 4000 }, { exit: 1 }], { enabled: true, threshold: 95 }],
+    ["was refused definitively under Never", [REFUSAL, { exit: 1 }], { enabled: false, threshold: 95 }],
+  ] as const)("keeps a Claude attempt that %s, and launches no fallback", async (name, actions, policy) => {
+    if (process.platform === "win32") return;
+    const h = await fixture([{ actions: actions.map(action => ({ ...action })) }], new SetClaude(weekly(1)), { withCodex: true });
+    writeModelDefaults(h.env, {}, policy);
+    await applyChoices(h.engine);
+    expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(true);
+    await h.engine.settled();
+    const ids = h.engine.record.phases["1"]!.sessionIds;
+    expect(ids, name).toHaveLength(1);
+    const run = h.engine.sessionRecord("1", ids[0]!)!.runs[0]!;
+    expect(run.limitRefusal, name).toBeDefined();
+    if (policy.enabled) expect(run.preWorkRefusal, name).toBeUndefined();
+    else expect(run.preWorkRefusal, name).toMatchObject({ kind: "quota" });
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+  });
+});
+
+// AC-USAGE-01 and AC-USAGE-02: a Cursor first choice at Opus 4.8 Thinking High 300K with a Codex fallback under the
+// threshold policy. The controlled /usage panel reads Other Models at 97% unless the test changes it; anything Kiln can't
+// tie to this account, this model's pool and the last five minutes is unknown, which keeps the first choice.
+describe("the Cursor model pool reading behind a threshold decision", () => {
+  const FIRST = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } };
+  const POOLS = (other: string) => `Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models ${other}\nOn-Demand Disabled`;
+  afterEach(() => { vi.useRealTimers(); });
+
+  async function cursorFirst(env: Record<string, string> = {}, panel?: string) {
+    const h = await fixture([], new SetClaude(weekly(20)), { withCodex: true });
+    const bin = join(h.sandbox.root, "bin");
+    Object.assign(h.tools, { cursor: installCursorPicker(bin) });
+    installCursorUsageTerminal(bin);
+    const panelFile = join(h.sandbox.root, "usage-panel.txt");
+    if (panel !== undefined) writeFileSync(panelFile, panel);
+    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panelFile, ...env });
+    await h.engine.refreshAgents();
+    writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 3, fallback: { use: "threshold", threshold: 95 },
+      rows: { standard: { first: FIRST, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));
+    expect(await h.engine.loadCursorChoices([FIRST])).toBeUndefined();
+    await applyChoices(h.engine);
+    await waitFor(() => !h.engine.billing.pending);
+    const route = phaseRoute(h)!;
+    expect(route.skipped, "a qualified preset").toBeUndefined();
+    return { h, panelFile, spec: route.model };
+  }
+  const phaseRoute = (h: Harness) => buildSnapshot(h.engine).agents.find(a => a.agentId === "cursor")?.spendingRoutes?.find(r => r.activity === "Phase 1");
+  const decide = (h: Harness) => (h.engine as unknown as { decideLaunch(key: string, endsWait: boolean): Promise<{ choice: { agentId: string }; launch: { fallback?: { used?: boolean } } }> }).decideLaunch("1", false);
+  /** The account facts' reading for the Cursor model, as `kiln account --json` gives it. */
+  const modelUsage = (h: Harness, spec: string) => {
+    const history = readHistory(readWork(stateRoot(h.env), h.stateDirectory));
+    try {
+      const facts = accountFacts(readWork(stateRoot(h.env), h.stateDirectory), buildSnapshot(h.engine), true, history) as { agent: string; model_usage?: { model: string; usage: unknown }[]; other_agents: { agent: string; model_usage?: { model: string; usage: unknown }[] }[] };
+      const cursor = facts.agent === "cursor" ? facts : facts.other_agents.find(entry => entry.agent === "cursor");
+      return cursor?.model_usage?.find(entry => entry.model === spec)?.usage;
+    } finally { history.dispose(); }
+  };
+
+  it.each([
+    ["shows only the Included, Auto and API pools, which name no pool for this model", {}, "Monthly plan and on-demand usage\nIncluded 99% used\nAuto 20% used\nAPI 0% used\nOn-Demand Disabled"],
+    ["shows this model's pool as a dollar figure with no percentage", {}, "Monthly plan and on-demand usage\nIncluded 99% used\nAuto 20% used\nAPI 0% used\nCursor Models 0% used\nOther Models $4.20\nOn-Demand Disabled"],
+    ["can't be read", { KILN_CURSOR_USAGE_CAPTURE_FAILS: "1" }, undefined],
+  ] as const)("treats usage as unknown and keeps the Cursor first choice when the panel %s", async (_, env, panel) => {
+    const { h, spec } = await cursorFirst({ ...env }, panel);
+    expect(phaseRoute(h)?.meter).toBeUndefined();
+    expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
+    expect(modelUsage(h, spec)).toMatchObject({ value: null, observed_at: null, reason: "Applicable usage unknown." });
+    expect(await decide(h)).toMatchObject({ choice: { agentId: "cursor" } });
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+  });
+
+  it("treats usage as unknown when another account signs in while the panel is read", async () => {
+    const switched = join(tmpdir(), `kiln-cursor-switch-${process.pid}-${Date.now()}`);
+    const { h, spec } = await cursorFirst({ KILN_CURSOR_USAGE_SWITCH_USER: switched, KILN_CURSOR_FIXTURE_USER_FILE: switched }, POOLS("97% used"));
+    expect(phaseRoute(h)?.meter).toBeUndefined();
+    expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
+    expect(modelUsage(h, spec)).toMatchObject({ value: null, reason: "Applicable usage unknown." });
+  });
+
+  it("shows a known reading with its time, stops using it once it is over five minutes old, and decides on a fresh one at launch", async () => {
+    const { h, panelFile, spec } = await cursorFirst({}, POOLS("97% used"));
+    const meter = phaseRoute(h)?.meter;
+    expect(meter).toMatchObject({ label: "Other Models", percent: 97, observedAt: expect.any(String) });
+    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Other Models", percent: 97 }, observed_at: meter!.observedAt, reason: null });
+    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Other Models", percent: 97 } });
+    expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse(meter!.observedAt) + 5 * 60_000 + 1000);
+    expect(h.engine.cursorUsage(spec)).toBeUndefined();
+    expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
+    vi.useRealTimers();
+    // The account drops to 10% between the forecast and the launch: the launch reads it again and stays on Cursor.
+    writeFileSync(panelFile, POOLS("10% used"));
+    const fresh = await decide(h);
+    expect(fresh).toMatchObject({ choice: { agentId: "cursor" } });
+    expect(fresh.launch.fallback).toBeUndefined();
+    expect(phaseRoute(h)?.meter).toMatchObject({ percent: 10 });
+    // Back at 97%, the launch reads that and turns to the fallback (whose own launch checks fail outside a run here).
+    writeFileSync(panelFile, POOLS("97% used"));
+    expect(await decide(h)).toMatchObject({ launch: { fallback: { limit: { agentId: "cursor", label: "Other Models", percent: 97 }, threshold: 95 } } });
   });
 });

@@ -48,4 +48,7 @@ it("reads only the selected model's explicitly identified pool, including zero",
   expect(cursorModelMeter(pools, "unqualified")).toBeUndefined();
   expect(cursorModelMeter("Included 99% used\nAuto 20% used\nAPI 0% used", "composer-2.5")).toBeUndefined();
   expect(cursorModelMeter(pools + "\nCursor Models 78% used", "composer-2.5")).toBeUndefined();
+  // A pool shown only as spend is never turned into a percentage (AC-USAGE-01).
+  expect(cursorModelMeter("Cursor Models 0% used\nOther Models $4.20", "claude-opus-4-8")).toBeUndefined();
+  expect(cursorModelMeter("Cursor Models $4.20 / $20\nOther Models 10% used", "composer-2.5")).toBeUndefined();
 });
