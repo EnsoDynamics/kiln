@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "fa686a42-77c5-4e64-b9d5-6174f35d2d3b",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "This test-fixing session worked batch 1 of test-audit.md and raised all five of its rows, AC-SPEND-01 to AC-SPEND-04 and AC-RUN-07, from Weak to Adequate. Fresh reviewers re-graded them, and every new test was seen to fail when its code was broken. New tests drive a controlled paid transition through Start and dispatch for Claude, Codex and Cursor, with no new acknowledgement. Others cover Cursor Resume with failed account readings and after sign-out, a Claude model-access refusal on Resume, an accepted metered route through Resume and a reset, the rendered spending review, and a release-note check that ties every billing route and test-plan case to a labelled row. The release note was relabelled to match. The full suite passed (npm run verify). Twenty Weak rows remain in batches 2 to 5. The Cursor Pause now decision is still open.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running (SIGTERM, then SIGKILL). For Claude Code it waits for such a process to end. Kiln also closes a paused Cursor terminal 45 seconds after refusing its first tool, while Claude Code's adapter waits until nothing is unsettled. Only the technical design's \"Phase 5 control qualification\" records this, and no assumption entry or PRD amendment covers it. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes and close a paused terminal after 45 seconds. Record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does."
+    }
+  ],
+  "settled": [
+    {
+      "id": "item-2",
+      "how": "Controlled paid-transition tests now run through Start and dispatch for each agent, and none sees a new acknowledgement: Claude turning usage credits on between phases (billing.integration), Codex reloading credits after the first turn (codex-workflow.integration), and Cursor crossing into payable on-demand charges before launch (cursor-build.integration). The validation note's sentence is relabelled Simulated, and a Cursor top-up is labelled Missing."
+    }
+  ],
+  "changedImplementation": true,
+  "raised": ["AC-SPEND-01", "AC-SPEND-02", "AC-SPEND-03", "AC-SPEND-04", "AC-RUN-07"],
+  "fixBatches": [
+    {"criteria": ["AC-ROUTE-03", "AC-ROUTE-05", "AC-USAGE-01", "AC-USAGE-02"]},
+    {"criteria": ["AC-MODEL-02", "AC-RUN-01", "AC-RUN-02", "AC-RUN-06"]},
+    {"criteria": ["AC-CHOICE-03", "AC-CHOICE-01", "AC-CHOICE-02", "AC-MODEL-01", "AC-MODEL-05", "AC-MODEL-07"]},
+    {"criteria": ["AC-ROUTE-01", "AC-ROUTE-02", "AC-ROUTE-04", "AC-USAGE-03", "AC-RUN-03", "AC-RUN-04"]}
+  ]
+}
