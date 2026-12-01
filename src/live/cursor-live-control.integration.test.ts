@@ -32,7 +32,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -448,6 +448,22 @@ it.skipIf(!supported)("admits a delegate's own tools, which Cursor reports under
   await engine.settled();
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["child-read", "ran"], ["child-check", "ran"], ["Task", "ran"], ["after", "ran"]]);
   expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true, outstanding: {}, delegates: 1 } });
+  expect(run().cursor!.failure).toBeUndefined();
+});
+
+// AC-MODEL-02: Cursor chooses its delegates' models, so a delegate on another model still runs in a resumed conversation.
+it.skipIf(!supported)("runs a resumed conversation's delegate that reports a different model from the saved choice", async () => {
+  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  scenario({ tools: [{ task: [{ command: "child-read", model: "composer-2.5" }] }] });
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(turns().map(turn => [turn.resume, turn.model])).toEqual([[false, SPEC], [true, SPEC]]);
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["child-read", "ran"], ["Task", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true, outstanding: {} } });
   expect(run().cursor!.failure).toBeUndefined();
 });
 

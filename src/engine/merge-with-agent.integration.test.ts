@@ -14,6 +14,8 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { createBareOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
+import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
@@ -365,6 +367,27 @@ describe("the press from the page (AC-MERGE-02)", () => {
       expect(h!.engine.latestSession(MERGE_KEY)).toMatchObject({ agentId: "codex", kind: "merge" });
       expect(mergeCalls()).toEqual([]);
     } finally { await h!.engine.stop("sigint"); await f.sandbox.cleanup(); }
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: the user-directed merge runs on Cursor when Cursor is chosen.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("with Cursor chosen, the press starts one Cursor merge session that merges, and Kiln shows Merged from GitHub", async () => {
+    await finished([]);
+    const root = h!.sandbox.root;
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", finalText: SUMMARY, shell: mergeStep.bash }));
+    const engine = await configureCursorOnly(h!);
+    await engine.checkCompletedPlan();
+    expect(buildSnapshot(engine).mergeAgent).toBe("Cursor CLI");
+    expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
+    await engine.settled();
+    const turns = existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; cwd: string; model: string }) : [];
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.prompt).toContain("You are merging the finished work");
+    expect(turns[0]!.prompt).toContain("#218 (`acme/acme-shop`): `feature/customer-returns` into `develop`");
+    expect(turns[0]!.cwd).toBe(engine.worktreePath);
+    expect(engine.latestSession(MERGE_KEY)).toMatchObject({ agentId: "cursor", kind: "merge" });
+    expect(engine.record.afterDelivery!.pullRequests[0]).toMatchObject({ state: "merged", mergeCommit: featureHead() });
+    expect(engine.record.afterDelivery!.merge).toMatchObject({ pullRequests: [{ repository: "acme-shop", number: 218 }], doneAt: expect.any(String) });
+    expect(mergeCalls()).toEqual([]);
   });
 
   it("names the merge session's agent before the press from the Preflight and pull request row, whatever ran the phases (Kiln Model Modes AC-ROW-01)", async () => {

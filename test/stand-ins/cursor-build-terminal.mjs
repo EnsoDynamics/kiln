@@ -64,10 +64,37 @@ const publish = async prompt => {
     const { auditReportFixture } = await import("./audit-report-fixture.mjs");
     await auditReportFixture({ prompt, toolCall: () => randomUUID(), toolResult: () => {} });
   }
+  // `land`: a phase turn builds, closes, commits and pushes its phase, as implement-from-requirements does.
+  const phaseDoc = /Use the implement-from-requirements skill to implement `([^`]+\.md)`/.exec(prompt)?.[1];
+  if (scenario.land && phaseDoc) {
+    const doc = join(process.cwd(), phaseDoc);
+    const lines = readFileSync(doc, "utf8").split("\n");
+    lines.splice(1, 0, "", "**Closed:** 2026-11-30");
+    writeFileSync(doc, lines.join("\n"));
+    writeFileSync(join(process.cwd(), "cursor-" + phaseDoc.split("/").at(-1).replace(/\.md$/, ".txt")), "built by Cursor\n");
+    const gitHere = (...a) => execFileSync("git", a, { cwd: process.cwd(), stdio: "pipe" });
+    gitHere("add", "-A"); gitHere("commit", "-q", "-m", "feat: " + phaseDoc.split("/").at(-1)); gitHere("push", "-q", "-u", "origin", "HEAD");
+  }
+  // `land` also opens the pull request a delivery turn asks for, in the gh stand-in's state.
+  if (scenario.land && /Open one pull request/.test(prompt)) {
+    const statePath = process.env.KILN_STANDIN_GH_STATE;
+    const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { pulls: [] };
+    const head = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: process.cwd(), encoding: "utf8" }).trim();
+    const base = /into `([^`]+)`/.exec(prompt)?.[1] ?? "develop";
+    state.pulls.push({ repo: "acme/acme-shop", number: 31, title: "Customer returns", url: "https://github.com/acme/acme-shop/pull/31", isDraft: false, isCrossRepository: false, headRefName: head, baseRefName: base, additions: 12, deletions: 0, commits: [{ oid: "a" }] });
+    writeFileSync(statePath, JSON.stringify(state));
+  }
+  // `shell`: a command the turn runs with sh in its folder, such as a merge, before it ends.
+  if (scenario.shell) execFileSync("/bin/sh", ["-c", scenario.shell], { cwd: process.cwd(), stdio: "pipe" });
   appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, prompt, cwd: process.cwd(), resume }) + "\n");
+  // `toolUse` names a tool the turn shows before its text; `askQuestion` ends the turn's rows on
+  // Cursor's AskQuestion tool, which waits for a person, with no text and no end row.
+  const tool = name => ({ role: "assistant", message: { content: [{ type: "tool_use", name, input: name === "AskQuestion" ? { question: scenario.askQuestion } : { command: "git status" } }] } });
   const rows = [...previous, { role: "user", message: { content: [{ type: "text", text: "<user_query>\n" + saved(prompt) + "\n</user_query>" }] } },
+    ...(scenario.toolUse ? [tool(scenario.toolUse)] : []),
     { role: "assistant", message: { content: [{ type: "text", text: scenario.finalText ?? "Fixture build progress." }] } }, { type: "turn_ended", ...scenario }];
   if (scenario.exitAfterInput) rows.splice(-2);
+  if (scenario.askQuestion) rows.splice(-2, 2, tool("AskQuestion"));
   writeFileSync(transcript, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
   if (scenario.exitAfterInput) setTimeout(() => process.exit(1), 600);
 };
@@ -75,7 +102,7 @@ const publish = async prompt => {
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true | file } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true | file } | { task: [{ command, waitFor?, model? }], unended? } | { stray: true }], afterInstruction?: [{ command }], preSubmit?: true, swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 const scenarioNow = () => JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8"));
 async function live(prompt, first) {
   const rule = glyph => " " + glyph.repeat(60);
@@ -131,7 +158,7 @@ async function live(prompt, first) {
         const saveChild = () => { if (scenario.live.delegateUnsaved || existsSync(childFile)) return; mkdirSync(dirname(childFile), { recursive: true }); writeFileSync(childFile, JSON.stringify({ role: "user", message: { content: [{ type: "text", text: "fixture delegate" }] } }) + "\n"); };
         for (const step of tool.task) {
           if (step.waitFor) while (!existsSync(step.waitFor)) await new Promise(resolve => setTimeout(resolve, 40));
-          const event = { conversation_id: child, session_id: child, generation_id: child, model: "claude-opus-4-8", tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: step.command, cwd: "" } };
+          const event = { conversation_id: child, session_id: child, generation_id: child, model: step.model ?? "claude-opus-4-8", tool_name: "Shell", tool_use_id: randomUUID(), cwd: "", tool_input: { command: step.command, cwd: "" } };
           const admitted = hook("preToolUse", event);
           if (admitted.blocked || admitted.permission === "deny") { record({ generation: child, command: step.command, outcome: admitted.blocked ? "blocked" : "denied", notice: admitted.user_message, delegate: true }); continue; }
           hook("postToolUse", { ...event, tool_output: JSON.stringify({ exitCode: 0, output: "" }) });
@@ -165,7 +192,8 @@ async function live(prompt, first) {
       rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Shell", input: { command: tool.command } }] } }); save();
       record({ generation: id, command: tool.command, outcome: "ran", ...(after.additional_context ? { notice: after.additional_context } : {}) });
     }
-    if (scenario.audit && text.includes("Pinned CLI:")) {
+    // A turn whose step was held ends there, so it submits no audit report.
+    if (!held && scenario.audit && text.includes("Pinned CLI:")) {
       const { auditReportFixture } = await import("./audit-report-fixture.mjs");
       await auditReportFixture({ prompt: text, toolCall: () => randomUUID(), toolResult: () => {} });
     }
@@ -216,6 +244,14 @@ if (existsSync(join(root, "cursor-scenario.json")) && scenarioNow().live) {
   }
 } else if (resume) {
   if (!existsSync(transcript)) throw Error("Saved conversation missing");
+  // `resumeModelParams`: the resumed conversation's session hook reports these parent model parameters,
+  // as a CLI that substituted a setting does. A hook Kiln refuses ends the resume before any turn.
+  const reported = JSON.parse(readFileSync(join(root, "cursor-scenario.json"), "utf8")).resumeModelParams;
+  if (reported) {
+    const config = JSON.parse(readFileSync(join(arg("--plugin-dir"), "hooks/hooks.json"), "utf8"));
+    const hook = spawnSync("/bin/sh", ["-c", config.hooks.sessionStart[0].command], { input: JSON.stringify({ hook_event_name: "sessionStart", conversation_id: chat, model: "claude-opus-4-8-thinking-high", model_params: reported, workspace_roots: [process.cwd()] }) });
+    if (hook.status !== 0) await new Promise(() => process.stdout.write("Session hook refused the conversation.\n", () => process.exit(1)));
+  }
   publish(args.at(-1));
 } else {
   const [modelId, suffix] = model.split("[");

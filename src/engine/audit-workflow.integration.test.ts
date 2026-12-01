@@ -84,6 +84,38 @@ describe("automatic completion activities", () => {
     // The audit the message reached went on to its accepted result.
     expect(engine.record.completionAudits!.activities[0]!.acceptedResult).toBeTruthy();
   }, 120_000);
+  // AC-RUN-06: Pause now on a running Cursor audit, not cancelled: the running command finishes, the next is refused,
+  // the audit accepts no result while held, and Resume continues the same conversation to its accepted result.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pauses a running Cursor audit, releases its conversation, and resumes the same chat to its result", async () => {
+    const current = await fixture(undefined, [], files, {}, true);
+    const root = current.sandbox.root; const held = join(root, "release-first");
+    const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live }));
+    scenario({ tools: [{ command: "first", waitFor: held }, { command: "second" }] });
+    expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await waitFor(() => current.engine.liveView()?.input?.available === true);
+    const engine = current.engine; const target = engine.liveTarget()!;
+    const audit = () => engine.record.completionAudits!.activities[0]!;
+    const chat = engine.latestSession(auditKey(audit()))!.cursor!.chatId;
+    expect(engine.commands.submit({ command_id: "audit-pause", execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action: "take-over", inputs: { target } })).toMatchObject({ ok: true });
+    await engine.commands.settled();
+    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", activityKey: auditKey(audit()), running: [{ tool: "Shell", input: "first" }] });
+    writeFileSync(held, "go");
+    await engine.settled();
+    await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+    const tools = () => readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string; notice?: string });
+    expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
+    expect(tools()[1]!.notice).toMatch(/^Kiln paused this activity\./);
+    expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "paused", agent: "Cursor", stopped: true, running: [] });
+    expect(audit().acceptedResult).toBeFalsy();
+    expect(engine.record.completedAt).toBeUndefined();
+    scenario({ tools: [] });
+    expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+    await waitFor(() => !!audit().acceptedResult, 60_000);
+    const turns = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { chat: string; resume: boolean });
+    expect(turns.slice(0, 2).map(turn => [turn.chat, turn.resume])).toEqual([[chat, false], [chat, true]]);
+    expect(engine.latestSession(auditKey(audit()))!.cursor!.chatId).toBe(chat);
+    expect(engine.record.liveControl).toBeUndefined();
+  }, 120_000);
   it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs both completion audits on Cursor alone and applies the ordinary pull request check", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root;

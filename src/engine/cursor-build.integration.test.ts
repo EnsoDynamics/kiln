@@ -1,11 +1,12 @@
 import { afterEach, expect, it } from "vitest";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
-import { buildSnapshot } from "./snapshot.js";
+import { buildSnapshot, sessionIdentity } from "./snapshot.js";
+import { writePrdSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); });
@@ -192,4 +193,136 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
   expect(cursorTurns(root).at(-1)).toMatchObject({ chat, resume: true });
+});
+
+// AC-RUN-02: Cursor's own output reaches the phase output, its text as output and its tool steps as tool lines.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("shows a Cursor phase's text and tool steps in the phase output", async () => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", toolUse: "Shell", finalText: "Implemented the phase and ran its tests." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const session = engine.latestSession("1")!;
+  expect(session.runs[0], JSON.stringify(session.runs[0]?.cursor?.failure)).toMatchObject({ exitCode: 0 });
+  const lines = engine.outputLines(session).map(line => [line.source, line.text]);
+  expect(lines).toContainEqual(["out", "Implemented the phase and ran its tests."]);
+  expect(lines).toContainEqual(["tool", "Shell"]);
+});
+
+// AC-RUN-02: a blocking question stops the phase with the question, never marks it complete, and sends nothing more.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops at Needs you with Cursor's question when it asks one, sending no further turn", async () => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", askQuestion: "Which database should the import use?" }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const run = engine.latestSession("1")!.runs[0]!;
+  expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?") } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
+  expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: "1", agentId: "cursor", providerSessionId: engine.latestSession("1")!.cursor!.chatId, finalMessage: expect.stringContaining("Which database should the import use?"), resumeOffered: true });
+  expect(engine.latestSession("1")!.runs).toHaveLength(1);
+  expect(cursorTurns(h.sandbox.root)).toHaveLength(1);
+});
+
+// AC-MODEL-02: a saved or imported automatic Cursor choice is never launched; it must be replaced first.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
+  ["saved on the PRD's record", "auto"],
+  ["imported in the PRD's settings file", "default"],
+] as const)("refuses to start a Cursor choice of %s that names an automatic route (%s)", async (where, model) => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const engine = await configureCursorOnly(h);
+  const automatic = { agentId: "cursor" as const, model, parameters: {} };
+  if (where === "saved on the PRD's record") engine.record.settings.modelChoices.kept = automatic;
+  else { delete engine.record.settings.modelChoices.kept; writePrdSettings(engine.stateDirectory, { mode: "one_model", oneModel: automatic }); }
+  engine.modelChoicesChanged(); await engine.refreshAgents();
+  const start = await engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: false, reason: expect.stringContaining(`Cursor no longer offers ${model}[] on this account. Refresh models or choose a replacement.`) });
+  await engine.settled();
+  expect(engine.latestSession("1")).toBeUndefined();
+  expect(existsSync(join(h.sandbox.root, "cursor-turns.jsonl"))).toBe(false);
+});
+
+// AC-MODEL-02: Kiln records the model it asked for apart from the model Cursor confirmed, and a resume with no confirmation still runs.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("keeps the requested model apart from confirmed evidence, and resumes without a confirmation", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const saved = "claude-opus-4-8[context=300k,fast=false,thinking=true,effort=high]";
+  expect(sessionIdentity(engine.latestSession("1")!)).toMatchObject({ requested: { model: saved }, effective: { model: "claude-opus-4-8[thinking=true,context=300k,effort=high,fast=false]" } });
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  const resumed = engine.latestSession("1")!;
+  expect(resumed.runs.at(-1), JSON.stringify(resumed.runs.at(-1)?.cursor?.failure)).toMatchObject({ exitCode: 0 });
+  const identity = sessionIdentity(resumed);
+  expect(identity.requested).toEqual({ model: saved });
+  expect(identity).not.toHaveProperty("effective");
+  expect(cursorTurns(root).map(turn => turn.model)).toEqual(Array(2).fill("claude-opus-4-8[thinking=true,context=300k,effort=high,fast=false]"));
+});
+
+// AC-MODEL-02: a substitution Cursor reports on resume stops the work and names it, keeping the conversation.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops a resume whose session reports a substituted context, keeping the chat", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const chat = engine.latestSession("1")!.cursor!.chatId;
+  writeFileSync(scenario, JSON.stringify({ status: "success", resumeModelParams: [{ id: "context", value: "1m" }] }));
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  const session = engine.latestSession("1")!;
+  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor reported a different context setting for the parent model.") } });
+  expect(session.cursor!.chatId).toBe(chat);
+  expect(cursorTurns(root)).toHaveLength(1);
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(buildSnapshot(engine).phases.find(phase => phase.id === "1")?.details).toMatchObject({ agentId: "cursor", providerSessionId: chat, requested: { model: "claude-opus-4-8[context=300k,fast=false,thinking=true,effort=high]" }, failure: expect.stringContaining("Cursor reported a different context setting for the parent model.") });
+});
+
+// AC-RUN-01: Cursor alone builds a phase, the ordinary workspace, Git and delivery checks close it, and the next phase starts on Cursor.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("carries a Cursor-only build through each phase and the pull request, each closed by the ordinary checks", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", land: true }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const keys = ["1", "2b", "3", "pr"];
+  for (const key of keys) {
+    expect(engine.record.phases[key]?.doneAt, JSON.stringify({ key, stop: engine.record.phases[key]?.stop })).toEqual(expect.any(String));
+    expect(engine.latestSession(key)?.agentId).toBe("cursor");
+  }
+  expect(engine.record.completedAt).toEqual(expect.any(String));
+  // One conversation per activity, each started on the saved model in its own order.
+  const turns = cursorTurns(root) as { chat: string; resume?: boolean; model: string; prompt: string }[];
+  expect(turns.map(turn => turn.resume)).toEqual([false, false, false, false]);
+  expect(new Set(turns.map(turn => turn.chat)).size).toBe(4);
+  expect(turns.map(turn => /`(docs\/prds\/customer-returns\/phase-[^`]+\.md)`/.exec(turn.prompt)?.[1])).toEqual(["docs/prds/customer-returns/phase-1-return-intake.md", "docs/prds/customer-returns/phase-2b-store-credit.md", "docs/prds/customer-returns/phase-3-returns-dashboard.md", undefined]);
+  for (const turn of turns.slice(0, 3)) expect(turn.prompt).toContain(join(root, "claude-config/skills/implement-from-requirements/SKILL.md"));
+  expect(turns[3]!.prompt).toMatch(/Open one pull request/);
+  expect(JSON.parse(readFileSync(h.env.KILN_STANDIN_GH_STATE!, "utf8")).pulls).toEqual([expect.objectContaining({ number: 31, headRefName: "feature/customer-returns", baseRefName: "develop" })]);
+  expect(h.claudeCalls()).toEqual([]);
+});
+
+// AC-RUN-01: Cursor uses the required installed Enso skills, so Start waits until exactly one of each is installed.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each(["missing", "installed twice"] as const)("refuses to start a Cursor build while a required skill is %s", async state => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  const engine = await configureCursorOnly(h);
+  const skill = join(root, "claude-config/skills/implement-from-requirements");
+  if (state === "missing") rmSync(skill, { recursive: true });
+  else { mkdirSync(join(root, ".agents/skills"), { recursive: true }); cpSync(skill, join(root, ".agents/skills/implement-from-requirements"), { recursive: true }); }
+  await engine.refreshAgents();
+  const start = await engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: false, reason: expect.stringContaining("Enable exactly one installed implement-from-requirements skill for Cursor in the assigned workspace.") });
+  await engine.settled();
+  expect(engine.latestSession("1")).toBeUndefined();
+  expect(cursorTurns(root)).toEqual([]);
 });
