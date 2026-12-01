@@ -137,6 +137,9 @@ describe("Claude billing browser controls", () => {
     await page.waitFor(`${review}.querySelector('input') && !${review}.querySelector('input').checked`);
     await page.waitFor(`${panel}.innerText.includes("Anthropic API") && ${panel}.innerText.includes("ANTHROPIC_API_KEY")`);
     expect(await page.evaluate(`${panel}.innerText`)).toContain("ANTHROPIC_API_KEY");
+    // AC-SPEND-02: who bills, what triggers the charges and the limit, before the first request.
+    const terms = await page.evaluate<string>(`${review}.innerText`);
+    for (const text of ["fixture-api-payer", "API inference, including delegated work, from the first request", "Organization limit unreadable, potentially uncapped"]) expect(terms).toContain(text);
     // Change behind the displayed reading; the click must conflict, stay unticked and start nothing.
     h.env.KILN_STANDIN_API_ORG = "fixture-api-payer"; h.env.ANTHROPIC_API_KEY = "replacement-browser-canary";
     await clickChoice(page); await page.waitFor(`${review}.innerText.includes('terms changed')`);

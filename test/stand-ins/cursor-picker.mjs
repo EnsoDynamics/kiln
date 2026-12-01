@@ -13,6 +13,8 @@ const configOptions = () => Object.entries(values).map(([id, currentValue]) => (
   id, currentValue, options: (id === "context" ? ["300k", "1m"] : [currentValue]).map(value => ({ value })),
 }));
 const result = data => process.stdout.write(JSON.stringify(data) + "\n");
+// KILN_CURSOR_FIXTURE_ACCOUNT_FAILS makes every optional account read exit 1, as when the native account commands are unavailable.
+if (process.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS && ["status", "about", "team"].includes(process.argv[2])) process.exit(1);
 switch (process.argv[2]) {
   // KILN_CURSOR_FIXTURE_USER signs a different person in, as after `agent login` on another account.
   case "status": result({ isAuthenticated: signedIn, userInfo: { userId: process.env.KILN_CURSOR_FIXTURE_USER ?? "fixture-user" } }); break;

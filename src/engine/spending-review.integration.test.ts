@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, landingSession, type Harness } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "./snapshot.js";
+import { ACTIONS } from "../control/commands.js";
+import { commandContracts } from "../control/help.js";
 
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); });
@@ -18,6 +20,8 @@ it("starts on a subscription and obtains a separate metered acceptance before us
   env.ANTHROPIC_API_KEY = "fixture-billing-key";
   env.KILN_STANDIN_API_ORG = "fixture-payer";
   await engine.refreshBilling(true);
+  expect(engine.billing.view.next!.spending!.charges).toEqual([expect.objectContaining({ required: "paid", route: "Anthropic API", payer: "fixture-payer",
+    trigger: "API inference, including delegated work, from the first request", exposure: "Organization limit unreadable, potentially uncapped" })]);
   expect((await engine.start({ refinementConfirmed: true })).ok).toBe(false);
   const body = { executionId: engine.record.executionId!, readingId: engine.billing.view.next!.readingId, approved: true, kind: "paid" };
   const accepted = await engine.billingCommand("approval", body);
@@ -92,4 +96,39 @@ it("requires an identified personal Cursor route and denies unqualified external
       expect(read.evidence).toBeUndefined();
     }
   } finally { await sandbox.cleanup(); }
+});
+
+// AC-SPEND-03: an accepted metered route belongs to its execution. Nothing a person or bot can
+// call withdraws it, and the next execution, after a reset, warns again before any request.
+it("offers no way to withdraw an accepted metered route, and a new execution asks again", async () => {
+  harness = await createHarness({ reviewSpending: false, sessions: [landingSession()] });
+  const { env } = harness;
+  env.ANTHROPIC_API_KEY = "fixture-billing-key";
+  env.KILN_STANDIN_API_ORG = "fixture-payer";
+  await harness.engine.refreshBilling(true);
+  const first = harness.engine.record.executionId!;
+  const accepted = await harness.engine.billingCommand("approval", { executionId: first, readingId: harness.engine.billing.view.next!.readingId, approved: true, kind: "paid" });
+  expect(accepted.canLaunch).toBe(true);
+  // No control action and no `kiln` command clears, withdraws or revokes a spending choice.
+  const withdrawal = /clear|withdraw|revoke|spending|billing|approval/i;
+  expect(ACTIONS.filter(action => withdrawal.test(action))).toEqual([]);
+  expect(commandContracts.filter(contract => contract.path.some(part => withdrawal.test(part)))).toEqual([]);
+  for (const action of ["withdraw", "clear-billing", "revoke"]) {
+    expect(() => harness!.engine.commands.submit({ command_id: `try-${action}`, execution_id: first, status_token: harness!.engine.controlView().token, action, inputs: {} } as never, "caller", true)).toThrow(/Invalid command identity, action or inputs/);
+  }
+  expect(await harness.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await harness.engine.settled();
+  const calls = harness.claudeCalls().length;
+  expect(calls).toBeGreaterThan(0);
+  expect(harness.engine.record.billing!.spending!.decisions.map(d => d.id)).toEqual([accepted.decisionId]);
+  // A reset starts a new execution.
+  harness.engine.commands.submit({ command_id: "reset-execution", execution_id: first, status_token: harness.engine.controlView().token, action: "reset", inputs: {} }, "caller", true);
+  await harness.engine.commands.settled();
+  const next = harness.reopenFromDisk();
+  expect(next.record.executionId).not.toBe(first);
+  await next.refreshAgents(); await next.refreshBilling(true);
+  expect(next.billing.view).toMatchObject({ canLaunch: false, decisions: [], next: { canApprove: true, spending: { permitted: false, charges: [{ required: "paid", payer: "fixture-payer" }] } } });
+  expect(next.billing.view.next!.spending!.charges[0]!.paidId).toBeUndefined();
+  expect(await next.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
+  expect(harness.claudeCalls()).toHaveLength(calls);
 });

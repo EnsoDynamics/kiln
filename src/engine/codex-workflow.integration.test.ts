@@ -502,3 +502,39 @@ it("finishes already-merged Codex work before a final conversation, but never ex
   expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(count);
   h.engine.record.phases.pr!.sessionIds.push("missing-recorded-final-session");
 });
+
+// AC-SPEND-01 and AC-RUN-07: a controlled paid transition on the ChatGPT subscription. After the
+// first turn the account reloads credits and can draw them; the next activities dispatch on
+// the subscription with no Kiln spending decision or hold.
+it("dispatches every later Codex activity with no new acknowledgement after the account reloads credits", async () => {
+  const usage = (credits: Record<string, unknown>) => ({ accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 40, windowDurationMins: 300 }, credits } } });
+  const program = `
+    const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
+    const fixture=JSON.parse(fs.readFileSync(process.env.KILN_CODEX_WORK_FIXTURE,'utf8'));
+    const prd=JSON.parse(fs.readFileSync(path.join(fixture.stateDirectory,'prd.json'),'utf8'));
+    const [key]=Object.entries(prd.phases).reverse().find(([key,facts])=>facts.sessionIds.length && !facts.doneAt);
+    const dir='docs/prds/customer-returns';
+    if(key==='pr') {
+      fs.writeFileSync(process.env.KILN_STANDIN_GH_STATE,JSON.stringify({pulls:[{repo:'acme/acme-shop',number:220,title:'Codex credits',url:'https://github.com/acme/acme-shop/pull/220',isDraft:false,isCrossRepository:false,headRefName:prd.settings.featureBranch,baseRefName:'develop',additions:4,deletions:0,commits:[{oid:'proof'}]}]}));
+    } else {
+      const name=path.join(dir,fs.readdirSync(dir).find(name=>name.startsWith('phase-'+key+'-')));
+      fs.writeFileSync(name,fs.readFileSync(name,'utf8').replace(/^(#.*)\\n/,'$1\\n**Closed:** 2026-10-23\\n'));
+      const run=(...args)=>cp.execFileSync('git',args,{encoding:'utf8'});
+      run('add',name);run('commit','-m','feat(proof): land '+key);run('push','-u','origin',prd.settings.featureBranch);
+    }
+  `;
+  const command = `${JSON.stringify(process.execPath)} -e '${program.replaceAll("'", "'\\''")}'`;
+  await setup({ command, delayMs: 250, usage: usage({ hasCredits: false, balance: "0" }) });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => f.calls().some(call => call.method === "turn/start"));
+  set({ command, delayMs: 250, usage: usage({ hasCredits: true, balance: "25" }) });
+  await h.engine.settled();
+  expect(buildSnapshot(h.engine).feature.state).toBe("complete");
+  const sessions = ["1", "2b", "3", "pr"].map(key => h.engine.latestSession(key)!);
+  expect(sessions.every(session => session.agentId === "codex")).toBe(true);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(4);
+  // The later launches read the reloaded balance, and still needed nothing from the person.
+  expect(h.engine.record.billing?.lastLaunch?.codex).toMatchObject({ route: "subscription", approved: true, credits: [{ balance: "25", hasCredits: true }], spending: { permitted: true, charges: [{ required: "subscription", route: "ChatGPT personal credits" }] } });
+  expect(h.engine.record.billing?.spending?.decisions ?? []).toEqual([]);
+  expect(h.engine.record.billing?.hold).toBeUndefined();
+});

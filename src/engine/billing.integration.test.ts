@@ -386,3 +386,74 @@ describe("a billing hold on a phase holding a session's request (find repositori
     expect(buildSnapshot(h.engine).needsYou!.locate).toMatchObject([{ repository: "acme-labs/ledger" }]);
   });
 });
+
+// AC-SPEND-01 and AC-RUN-07: a controlled paid transition on the Claude subscription. Between
+// phases the account turns usage credits on with a monthly limit; the next activities dispatch
+// on the subscription's settings with no Kiln spending decision or hold.
+describe("a Claude subscription that starts drawing usage credits mid-run", () => {
+  it("dispatches every later phase and delivery with no new acknowledgement", async () => {
+    h = await createHarness({ sessions: [landingSession("one"), landingSession("two"), landingSession("three"), pullRequestSession()] });
+    const usage = join(h.sandbox.root, "usage.jsonl");
+    const base = readFileSync(new URL("../../test/fixtures/proof-gate-1/usage-report-idle.jsonl", import.meta.url), "utf8").trim().split("\n");
+    const credits = (extra: Record<string, unknown>) => writeFileSync(usage, base.map(line => { const e = JSON.parse(line); if (e.usage_report?.rate_limits) e.usage_report.rate_limits.extra_usage = extra; return JSON.stringify(e); }).join("\n"));
+    credits({ is_enabled: false, monthly_limit: null, currency: null });
+    h.env.KILN_STANDIN_USAGE = usage;
+    await ready();
+    expect(h.engine.billing.view.next?.spending).toMatchObject({ permitted: true, charges: [{ required: "subscription", route: "Claude subscription" }] });
+    let switched = false;
+    const off = h.engine.onChange(() => { if (!switched && h!.engine.record.phases["1"]?.doneAt) { switched = true; credits({ is_enabled: true, monthly_limit: 5000, currency: "USD" }); } });
+    try {
+      expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+      await h.engine.settled();
+    } finally { off(); }
+    expect(switched).toBe(true);
+    expect(h.claudeCalls()).toHaveLength(4); expect(h.engine.record.completedAt).toBeDefined();
+    expect(h.engine.record.billing!.spending?.decisions ?? []).toEqual([]);
+    expect(h.engine.record.billing!.hold).toBeUndefined();
+    const charge = (key: string) => h!.engine.latestSession(key)!.runs[0]!.billing!.spending!.charges[0]!;
+    expect(charge("1")).toMatchObject({ required: "subscription", exposure: "Monthly usage-credit limit unreadable, potentially uncapped" });
+    // Each later launch read the account again and saw the credits turned on.
+    for (const key of ["2b", "3", "pr"]) {
+      expect(h.engine.latestSession(key)!.runs[0]!.billing).toMatchObject({ route: "subscription", approved: true });
+      expect(charge(key)).toMatchObject({ required: "subscription", exposure: expect.stringMatching(/^USD\s50\.00 per month$/) });
+      expect(charge(key).paidId).toBeUndefined();
+    }
+  });
+});
+
+describe("an accepted metered route through recovery, and a model refusal on resume (AC-SPEND-03, AC-SPEND-04)", () => {
+  it("resumes a stopped phase on the route accepted for this execution, with no new decision", async () => {
+    h = await createHarness({ sessions: [{ actions: [{ write: { path: "partial", content: "saved" } }, { result: "Please finish the mapping." }] }, landingSession()] });
+    h.env.ANTHROPIC_API_KEY = "accepted-route-canary"; await ready();
+    const accepted = await h.engine.billingCommand("approval", approval(h));
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    const session = h.engine.latestSession("1")!;
+    expect(h.engine.record.phases["1"]!.stop).toBeDefined();
+    h.engine = h.reopenFromDisk(); await h.engine.refreshAgents(); await ready();
+    expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true }); await h.engine.settled();
+    expect(h.claudeCalls().length).toBeGreaterThanOrEqual(2);
+    expect(h.claudeCalls()[1]!.args).toContain("--resume");
+    expect(h.engine.latestSession("1")!.sessionId).toBe(session.sessionId);
+    expect(h.engine.latestSession("1")!.runs[1]!.billing).toMatchObject({ route: "metered", approved: true });
+    expect(h.engine.record.billing!.spending!.decisions.map(d => d.id)).toEqual([accepted.decisionId]);
+    expect(h.engine.record.billing!.hold).toBeUndefined();
+  });
+  it("honors a model-access refusal on a subscription resume: it stops on the same session and launches nothing else", async () => {
+    const refusal = "There's an issue with the selected model (claude-opus-4-8). It may not exist or you may not have access to it.";
+    h = await createHarness({ sessions: [{ actions: [{ result: "Waiting for the next instruction." }] }, { actions: [{ stderr: refusal }, { exit: 1 }] }, landingSession()] });
+    await ready();
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    const session = h.engine.latestSession("1")!;
+    const stoppedAt = h.engine.record.phases["1"]!.stop!.at;
+    await h.engine.resume(recoveryRequest(h.engine)); await h.engine.settled();
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(h.claudeCalls()[1]!.args).toContain("--resume");
+    const latest = h.engine.latestSession("1")!;
+    expect(latest.sessionId).toBe(session.sessionId);
+    expect(latest.runs[1]).toMatchObject({ exitCode: 1 });
+    expect(h.engine.record.phases["1"]!.stop!.at).not.toBe(stoppedAt);
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    // The stop offers Resume on that same session; Kiln picks no other model or agent.
+    expect(buildSnapshot(h.engine).needsYou).toMatchObject({ exitCode: 1, resumeOffered: true, sessionId: session.sessionId, agentId: "claude_code" });
+  });
+});

@@ -5,6 +5,7 @@ import { createHarness, waitFor, type Harness } from "../test-support/engine-har
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
+import { buildSnapshot } from "./snapshot.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); });
@@ -113,4 +114,82 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const activity = engine.record.preflight!.activities.at(-1)!;
   expect(activity.result).toMatchObject({ outcome: "items", headline: "Preflight: 1 item needs you", items: ["Run `gh auth login`."] });
   expect(engine.latestSession("1")).toBeUndefined();
+});
+
+// The native /usage panel the passive usage read finds, with this On-Demand row.
+const usagePanel = (root: string, onDemand: string) => writeFileSync(join(root, "cursor-usage-panel.txt"), `Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models 10% used\nOn-Demand ${onDemand}\n`);
+const cursorTurns = (root: string) => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { chat: string; resume?: boolean; model: string }) : [];
+
+// AC-SPEND-01 and AC-RUN-07: a controlled paid transition. The account crosses into payable
+// on-demand charges between the reviewed reading and the launch; Kiln asks for nothing more.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("launches a Cursor subscription that has crossed into payable on-demand charges with no Kiln spending decision", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  usagePanel(root, "Disabled");
+  const engine = await configureCursorOnly(h);
+  engine.modelChoicesChanged(); await engine.refreshBilling();
+  const route = () => buildSnapshot(engine).agents.find(a => a.agentId === "cursor")!.spendingRoutes![0]!;
+  await waitFor(() => !!route().billing.next?.spending, 20000);
+  expect(route().billing.next!.spending!.charges).toEqual([expect.objectContaining({ required: "subscription", route: "Cursor personal included pools" })]);
+  expect(route().meter).toMatchObject({ label: "Other Models", percent: 10 });
+  usagePanel(root, "$12.00 / $50");
+  engine.modelChoicesChanged(); await engine.refreshBilling();
+  await waitFor(() => route().billing.next?.spending?.charges[0]?.exposure === "USD 50 per month", 20000);
+  expect(route().billing).toMatchObject({ canLaunch: true, decisions: [], next: { canApprove: false, spending: { permitted: true, charges: [{ required: "subscription", exposure: "USD 50 per month" }] } } });
+  const start = await engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toEqual({ ok: true });
+  await engine.settled();
+  const run = engine.latestSession("1")!.runs[0]!;
+  expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 0, billing: { route: "subscription", approved: true } });
+  expect(run.billing!.spending!.charges).toEqual([expect.objectContaining({ required: "subscription", exposure: "USD 50 per month" })]);
+  expect(engine.record.billing?.spending?.decisions ?? []).toEqual([]);
+  expect(engine.record.billing?.hold).toBeUndefined();
+  expect(cursorTurns(root)).toHaveLength(1);
+});
+
+// AC-SPEND-04: a missing optional account reading never interrupts the saved conversation.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("resumes the same Cursor chat when every optional account reading fails", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
+  // A confirmed quota refusal leaves a saved conversation to resume.
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const chat = engine.latestSession("1")!.cursor!.chatId;
+  h.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS = "1";
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  const response = await engine.resume(recoveryRequest(engine));
+  expect(response, JSON.stringify(response)).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(engine.record.billing?.hold).toBeUndefined();
+  const [first, resumed, ...extra] = cursorTurns(root);
+  expect(extra).toEqual([]);
+  expect(resumed).toMatchObject({ chat, resume: true, model: first!.model });
+  expect(engine.latestSession("1")!.cursor!.chatId).toBe(chat);
+  expect(engine.latestSession("1")!.runs.at(-1)).toMatchObject({ exitCode: 0, billing: { route: "subscription" } });
+});
+
+// AC-SPEND-04: an actual sign-out is honored, and the conversation is kept for when the person signs back in.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("holds a Cursor resume after sign-out, keeping the chat, and resumes it once signed in again", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
+  // A confirmed quota refusal leaves a saved conversation to resume.
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const chat = engine.latestSession("1")!.cursor!.chatId;
+  h.env.KILN_CURSOR_FIXTURE = "signed-out";
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  await engine.resume(recoveryRequest(engine));
+  await engine.settled();
+  expect(engine.record.billing?.hold).toMatchObject({ phaseKey: "1", action: "resume", reason: expect.stringContaining("Sign in to Cursor") });
+  expect(cursorTurns(root)).toHaveLength(1);
+  expect(engine.latestSession("1")!.cursor!.chatId).toBe(chat);
+  h.env.KILN_CURSOR_FIXTURE = "personal";
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(cursorTurns(root).at(-1)).toMatchObject({ chat, resume: true });
 });

@@ -6,6 +6,24 @@ import { dirname, join, resolve } from "node:path";
 const args = process.argv.slice(2);
 const arg = name => args[args.indexOf(name) + 1];
 const root = process.env.KILN_CURSOR_TEST_ROOT;
+// The passive /usage read opens Cursor in ask mode in a disposable workspace outside the test root.
+// It shows the panel the test wrote to cursor-usage-panel.txt; with none, it exits, so usage reads as unknown.
+if (arg("--mode") === "ask" && !args.includes("--model")) {
+  const panel = join(root ?? "", "cursor-usage-panel.txt");
+  if (!root || !existsSync(panel)) process.exit(1);
+  let typed = "", shown = "Ask anything";
+  const draw = () => process.stdout.write("\x1b[2J\x1b[H" + shown + "\n");
+  process.stdin.setRawMode(true); draw();
+  process.stdin.on("data", chunk => {
+    for (const key of chunk.toString()) {
+      if (key === "\r" && typed === "/usage") shown = readFileSync(panel, "utf8");
+      else if (key !== "\r") { typed += key; if (typed === "/usage") shown = "/usage    Monthly plan and on-demand usage"; }
+      draw();
+    }
+  });
+  setInterval(() => {}, 3600000);
+  await new Promise(() => {});
+}
 if (!root || !process.cwd().startsWith(root + "/")) throw Error("This fixture requires its private test workspace.");
 const resume = args.includes("--resume");
 const chat = resume ? arg("--resume") : randomUUID();
