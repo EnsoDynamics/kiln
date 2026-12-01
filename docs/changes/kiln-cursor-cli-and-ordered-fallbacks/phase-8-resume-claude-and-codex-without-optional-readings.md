@@ -1,5 +1,7 @@
 # Phase 8: Resume Claude Code and Codex without requiring optional account readings
 
+**Closed:** 2026-12-01
+
 **Added by delivery audit:** 2026-11-30, after every planned phase closed. It builds what earlier phases left out of the criterion below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Spending authority", "Account evidence and its limits"

@@ -346,9 +346,9 @@ describe("resuming", () => {
     expect((await engine.decide()).kind).toBe("resume");
     await engine.continue();
     const runs = sessionOf(h, "1").runs;
-    // AC-RUN-01: required auth readiness fails before spawn, retaining the original run.
+    // AC-RUN-01: a missing CLI cannot report the required skills. Hold before spawning a new run.
     expect(runs).toHaveLength(1);
-    expect(engine.record.billing?.hold?.reason).toContain("authentication");
+    expect(engine.record.billing?.hold?.reason).toContain("Could not inspect enabled Claude Code skills");
     // The conversation is retained. The terminal command requires a qualified payer.
     expect(engine.record.billing?.hold?.action).toBe("resume");
     expect(buildSnapshot(engine).needsYou!.resumeCommand).toBeUndefined();

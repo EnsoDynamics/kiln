@@ -99,6 +99,16 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(buildSnapshot(h.engine).needsYou!.phaseRecovery!.attemptStartedAt).toBe(attempt.attemptStartedAt);
     expect(buildSnapshot(h.engine).needsYou!.phaseRecovery!.target.stoppedAt).not.toBe(attempt.target.stoppedAt);
     expect(existsSync(join(h.engine.worktreePath, "partial"))).toBe(true);
+    // A failed auth lookup after this hold cannot convert the last detected API route into a subscription.
+    delete h.env.ANTHROPIC_AUTH_TOKEN;
+    h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-auth");
+    writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
+    await h.engine.resume(recoveryRequest(h.engine)); await h.engine.settled();
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(h.engine.record.billing?.hold?.observed.route).toBe("metered");
+    delete h.env.KILN_STANDIN_ACCOUNT;
+    h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    await h.engine.refreshBilling();
     await h.engine.billingCommand("approval", approval(h)); expect(h.claudeCalls()).toHaveLength(1);
     await h.engine.resume(recoveryRequest(h.engine)); await h.engine.settled();
     expect(h.claudeCalls()[1]!.args).toContain("--resume"); expect(h.engine.latestSession("1")!.sessionId).toBe(session.sessionId); expect(h.engine.latestSession("1")!.runs[1]!.billing?.approved).toBe(true);
@@ -120,6 +130,41 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(h.engine.latestSession("1")!.sessionId).toBe(first.sessionId);
     expect(h.engine.latestSession("1")!.runs[1]!.billing).toMatchObject({ route: "subscription", approved: true });
     expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.engine.record.billing!.hold).toBeUndefined();
+  });
+  it("holds an explicit Claude sign-out, then resumes the same session with an unreadable account and later a missing plan", async () => {
+    const stopped = { actions: [{ result: "Waiting for the next instruction." }] };
+    h = await createHarness({ sessions: [stopped, stopped, stopped] });
+    await ready();
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await h.engine.settled();
+    const original = h.engine.latestSession("1")!;
+    const authFile = join(h.sandbox.root, "resume-auth.json");
+    h.env.KILN_STANDIN_ACCOUNT = authFile;
+    writeFileSync(authFile, JSON.stringify({ loggedIn: false }));
+    await h.engine.resume(recoveryRequest(h.engine));
+    await h.engine.settled();
+    expect(h.engine.record.billing?.hold).toMatchObject({ sessionId: original.sessionId, reason: expect.stringContaining("Not signed in") });
+    expect(h.claudeCalls()).toHaveLength(1);
+
+    writeFileSync(authFile, "unreadable");
+    h.reopenFromDisk();
+    await h.engine.resume(recoveryRequest(h.engine));
+    await h.engine.settled();
+    expect(h.engine.record.billing?.hold).toBeUndefined();
+    expect(h.claudeCalls()[1]?.args).toEqual(expect.arrayContaining(["--resume", original.sessionId]));
+    const resumed = h.engine.latestSession("1")!;
+    expect(resumed.runs[0]?.billing?.plan).toBe("Max plan");
+    expect(resumed.runs[1]?.billing?.plan).toBeUndefined();
+    expect(resumed.runs[1]?.billing?.email).toBeUndefined();
+    expect(h.engine.billing.view.canLaunch).toBe(false);
+    expect(buildSnapshot(h.engine).needsYou?.freshSessionCommand).toBe("");
+
+    writeFileSync(authFile, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "switched@example.test" }));
+    await h.engine.resume(recoveryRequest(h.engine));
+    await h.engine.settled();
+    expect(h.claudeCalls()).toHaveLength(3);
+    expect(h.claudeCalls()[2]?.args).toEqual(expect.arrayContaining(["--resume", original.sessionId]));
+    expect(h.engine.latestSession("1")!.runs[2]?.billing).toMatchObject({ email: "switched@example.test", approved: true });
   });
   it("refuses an unidentified cloud payer and tracks changes to the selected endpoint", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "2.1.312";

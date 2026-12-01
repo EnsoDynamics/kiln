@@ -150,6 +150,35 @@ it("starts with only Codex, streams/saves native output, fixes the agent, and re
   expect(codexResumeCommand("C:\\with ' quote", resumed, "win32")).toContain("with '' quote");
 });
 
+it("resumes a saved Codex thread after restart when both servers cannot read the account", async () => {
+  await setup();
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  const original = h.engine.latestSession("1")!;
+  set({ accountReadError: true, stallFirstWorkAccountRead: true });
+  h.reopenFromDisk();
+  await h.engine.refreshAgents();
+  expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const resumed = h.engine.latestSession("1")!;
+  expect(resumed.sessionId).toBe(original.sessionId);
+  expect(resumed.runs[0]?.billing?.email).toBe("proof@example.invalid");
+  expect(resumed.runs[1]?.billing?.email).toBeUndefined();
+  expect(resumed.runs[1]?.codex?.terminal?.status).toBe("completed");
+  expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(false);
+  const turns = f.calls().filter(call => call.method === "turn/start");
+  expect(turns.map(turn => turn.params?.threadId)).toEqual([original.conversation!.threadId, original.conversation!.threadId]);
+
+  // Metadata still sees ChatGPT, but the process about to submit sees API-key authentication.
+  set({ workApiKey: true });
+  expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const refused = h.engine.latestSession("1")!;
+  expect(refused.conversation?.threadId).toBe(original.conversation!.threadId);
+  expect(refused.runs.at(-1)?.codex?.failure).toContain("Sign in to Codex with ChatGPT");
+  expect(f.calls().filter(call => call.method === "turn/start")).toEqual(turns);
+});
+
 it("permits explicit resume without a confinement audit obligation", async () => {
   await setup(); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   const session = h.engine.latestSession("1")!;

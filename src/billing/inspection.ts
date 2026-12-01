@@ -39,6 +39,8 @@ export interface Inspection {
   identity: unknown;
   launchEnv: NodeJS.ProcessEnv;
   readinessError?: string;
+  /** This saved subscription conversation can proceed with an incomplete account observation. */
+  canContinueSubscription?: boolean;
 }
 /** `version` is Claude Code's as reported, or `unrecognised`; diagnostic only, never part of approval identity. */
 export interface InventoryRead { inventory: Inventory; version: string; projected: NodeJS.ProcessEnv; }

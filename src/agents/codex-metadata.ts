@@ -100,23 +100,40 @@ export function codexUsagePermission(before: AccountResult, usage: CodexLimits |
   return unknown("Codex ordinary-usage permission is unavailable. This version supplies no applicable structured reset; resume manually when ready.");
 }
 /** Read identity on either side of the credit observation, on the same provider process. */
-export async function readCodexAccount(rpc: { call<T>(method: string, params: unknown): Promise<T> }, startedAt: string): Promise<AgentAccount> {
-  const before = await rpc.call<AccountResult>("account/read", { refreshToken: false });
+export async function readCodexAccount(rpc: { call<T>(method: string, params: unknown): Promise<T> }, startedAt: string, subscriptionContinuation = false): Promise<AgentAccount> {
+  const readIdentity = async () => {
+    try {
+      const result = await rpc.call<AccountResult>("account/read", { refreshToken: false });
+      if (result?.account === null || result?.account?.type) return result;
+      throw new Error("Codex returned an unreadable account.");
+    } catch (error) {
+      if (!subscriptionContinuation) throw error;
+      return undefined;
+    }
+  };
+  const before = await readIdentity();
   let usage: CodexLimits | undefined;
   let usageObservedAt = "";
   try { usage = await rpc.call<CodexLimits>("account/rateLimits/read", {}); usageObservedAt = new Date().toISOString(); } catch { /* Missing credit and account binding remain unknown. */ }
-  const after = await rpc.call<AccountResult>("account/read", { refreshToken: false });
-  const account = codexAccount(before, usage, after, startedAt, usageObservedAt);
-  account.codexUsage = codexUsagePermission(before, usage, after);
+  const after = await readIdentity();
+  if (subscriptionContinuation && !after && (!before || before.account?.type === "chatgpt")) {
+    // Never attribute a meter or credits to an account the second read could not confirm.
+    return { agentId: "codex", startedAt, updatedAt: new Date().toISOString(), limits: [], accountReadFailed: true, limitsError: "Could not refresh Codex account. Allowance is unknown.", ...(before?.account?.planType ? { plan: before.account.planType } : {}) };
+  }
+  const first = before ?? {};
+  const latest = after ?? first;
+  const account = codexAccount(first, usage, latest, startedAt, usageObservedAt);
+  if (!before && !account.error) account.accountReadFailed = true;
+  account.codexUsage = codexUsagePermission(first, usage, latest);
   account.codexUsageObservedAt = account.updatedAt;
   account.codexUsageStale = false;
-  const credits = codexCredits(before, usage, after, usageObservedAt);
+  const credits = codexCredits(first, usage, latest, usageObservedAt);
   if (credits.length) account.credits = credits;
   if (!usage) account.limitsError = "Could not refresh Codex usage. Allowance is unknown.";
   return account;
 }
 
-export async function readCodexMetadata(options: { executable: string | undefined; cwd: string; cwds: string[]; env: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<CodexMetadata> {
+export async function readCodexMetadata(options: { executable: string | undefined; cwd: string; cwds: string[]; env: NodeJS.ProcessEnv; signal?: AbortSignal; subscriptionContinuation?: boolean }): Promise<CodexMetadata> {
   const startedAt = new Date().toISOString();
   const deadline = Date.now() + 30_000;
   const unavailable = (reason: string): AgentAccount => ({ agentId: "codex", startedAt, updatedAt: new Date().toISOString(), limits: [], error: reason, limitsError: "Codex usage is unavailable because account metadata could not be read." });
@@ -144,10 +161,10 @@ export async function readCodexMetadata(options: { executable: string | undefine
       return codexModels(models);
     };
     const [models, account, requirements, skills, configuration] = await Promise.allSettled([
-      collectModels(), readCodexAccount(rpc, startedAt),
+      collectModels(), readCodexAccount(rpc, startedAt, options.subscriptionContinuation),
       rpc.call<{ requirements: Record<string, unknown> | null }>("configRequirements/read"),
       rpc.call<{ data: { cwd: string; skills: Skill[] }[] }>("skills/list", { cwds: options.cwds, forceReload: true }),
-      rpc.call<{ config: { model_provider: string | null; hooks?: unknown } }>("config/read", { includeLayers: false }),
+      rpc.call<{ config: { model_provider: string | null; forced_login_method?: string | null; hooks?: unknown } }>("config/read", { includeLayers: false }),
     ]);
     if (models.status === "fulfilled") result.models = models.value; else result.modelListError = "Could not read Codex models. Refresh before starting a session.";
     if (account.status === "fulfilled") result.account = account.value;
@@ -169,6 +186,7 @@ export async function readCodexMetadata(options: { executable: string | undefine
       // In the pinned profile, unset/null uses built-in OpenAI (also verified by gate-1 effective settings).
       const provider = configuration.value.config.model_provider;
       if (provider !== null && provider !== "openai") result.blockers.push("Kiln's Codex candidate requires the OpenAI provider and existing ChatGPT sign-in. Change the model provider in Codex settings to OpenAI, then refresh Codex information.");
+      if (configuration.value.config.forced_login_method === "api") result.blockers.push("Codex is configured for API-only sign-in. Select ChatGPT authentication before starting or resuming Kiln work.");
       const hooks = configuration.value.config.hooks;
       if (hooks !== undefined && hooks !== null && (typeof hooks !== "object" || Object.keys(hooks).length > 0)) result.blockers.push("This Codex hook configuration has not been qualified for unattended work. Resolve interactive hook or trust requirements in a terminal; Kiln will not bypass them.");
     }

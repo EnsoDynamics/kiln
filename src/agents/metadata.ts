@@ -1,7 +1,7 @@
 import { cursorSkills } from "./cursor-skills.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { readCursorCatalog } from "./cursor-catalog.js";
-import { readAuthStatus, type AccountStatus } from "../account/claude-account.js";
+import { NOT_SIGNED_IN, readAuthStatus, type AccountStatus } from "../account/claude-account.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
@@ -23,6 +23,8 @@ async function claudeVersionBlocker(claude: string, cwd: string, env: NodeJS.Pro
 }
 
 export interface AgentAccount extends Omit<AccountView, "limits"> {
+  /** The subscription identity lookup failed without reporting a sign-out or an unsupported sign-in. */
+  accountReadFailed?: boolean;
   /** Usage is independent of auth-only readiness and retains its own reading time. */
   limitsObservedAt?: string | undefined;
   limitsStale?: boolean;
@@ -245,7 +247,7 @@ export class AgentInfo {
     this.changed();
   }
   /** Required Claude launch readiness uses the inspected auth inputs; optional usage is independent. */
-  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<AccountStatus & { delegateModels?: string[] }> {
+  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<AccountStatus & { delegateModels?: string[]; accountReadFailed?: boolean }> {
     const state = this.state;
     const startedAt = new Date().toISOString();
     let authObservedAt = startedAt;
@@ -260,11 +262,13 @@ export class AgentInfo {
     state.models = this.claude.models;
     state.modelListError = this.claude.modelListError;
     this.claudeVersionProblem = versionBlocker;
-    state.blockers = [...(versionBlocker ? [versionBlocker] : []), ...(auth.error ? [auth.error] : [])];
+    state.blockers = versionBlocker ? [versionBlocker] : [];
     for (const { result } of skills) {
       if (!result.ok) state.blockers.push("Could not inspect enabled Claude Code skills. Recheck agent information.");
       else for (const required of METHOD_SKILLS) if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code.`);
     }
+    const readinessBlocker = state.blockers.join(" ");
+    if (auth.error) state.blockers.push(auth.error);
     const previous = state.account;
     const account: AgentAccount = { ...auth, agentId: "claude_code", startedAt, updatedAt: authObservedAt, limits: [] };
     const source = this.claude.account;
@@ -284,7 +288,8 @@ export class AgentInfo {
     } else state.account = account;
     this.changed();
     const delegateModels = skills.flatMap(({ result }) => result.ok ? result.delegateModels : []);
-    if (!auth.error && skills.some(({ result }) => !result.ok)) return { ...auth, error: "Cannot establish the registered Claude delegates in this workspace. Recheck agent information." };
+    if (readinessBlocker) return { ...auth, error: readinessBlocker };
+    if (auth.error && auth.error !== NOT_SIGNED_IN) return { ...auth, accountReadFailed: true, delegateModels };
     return { ...auth, delegateModels };
   }
   private claudeChanged(): void {

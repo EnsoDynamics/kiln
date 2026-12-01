@@ -32,6 +32,26 @@ describe("execution-scoped billing approval", () => {
     expect(h.authority.stillPermitted(prepared)).toBe(true);
     expect(h.state.spending?.decisions).toEqual([]);
   });
+  it("keeps a panel refresh with an unreadable account scoped to subscription continuation and honors a later metered observation", async () => {
+    const h = harness();
+    const unknown = inspection("unreadable", "settings");
+    delete unknown.summary.plan;
+    delete unknown.summary.email;
+    delete unknown.summary.orgId;
+    unknown.summary.sources = [];
+    unknown.readinessError = "Could not read the signed-in account.";
+    unknown.canContinueSubscription = true;
+    h.next(unknown);
+    const resume = { agentId: "claude_code" as const, model: "", subscriptionContinuation: true };
+    const prepared = await h.authority.refresh("/repo", {}, [], true, resume);
+    expect(prepared.summary.spending?.permitted).toBe(true);
+    await h.read();
+    expect(h.authority.view.canLaunch).toBe(false);
+    expect(h.authority.stillPermitted(prepared.summary, resume)).toBe(true);
+    h.next(inspection("API credential"));
+    await h.read();
+    expect(h.authority.stillPermitted(prepared.summary, resume)).toBe(false);
+  });
   it("requires a current reviewed reading, never exposes HMAC material, survives unchanged readings and timestamp-only changes", async () => {
     const h = harness(); await h.read(); expect(h.authority.view.canLaunch).toBe(false);
     const body = h.body(); await h.authority.command("approval", body, "/repo", {});

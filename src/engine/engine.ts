@@ -649,14 +649,17 @@ export class Engine {
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
         if (target.agentId === "cursor") return inspectCursor(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal, target.model);
         if (target.agentId === "codex") {
-          const metadata = await readCodexMetadata({ executable: this.options.tools.codex, cwd, cwds: [cwd], env, signal: this.abort.signal });
+          const metadata = await readCodexMetadata({ executable: this.options.tools.codex, cwd, cwds: [cwd], env, signal: this.abort.signal, subscriptionContinuation: true });
           const summary = codexBillingSummary(metadata.account);
-          return { summary, identity: codexCredential(summary, env), launchEnv: env, ...(metadata.blockers.length ? { readinessError: metadata.blockers.join(" ") } : {}) };
+          const readinessError = metadata.blockers.join(" ") || (metadata.account.accountReadFailed ? "Could not read Codex account. Check codex login in a terminal." : undefined);
+          return { summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: !metadata.blockers.length, ...(readinessError ? { readinessError } : {}) };
         }
         const read = await readInventory({ executable: this.options.tools.claude, cwd, env, args, signal: this.abort.signal });
         this.abort.signal.throwIfAborted();
         const auth = await this.readers.claude_code.refreshClaudeForLaunch(cwd, read.projected, this.abort.signal);
         const result = classify({ cwd, env, read, auth, at: this.now().toISOString() });
+        result.canContinueSubscription = (!auth.error || auth.accountReadFailed === true) && read.inventory.complete
+          && (!auth.authMethod || auth.authMethod === "claude.ai") && result.summary.route !== "metered";
         if (result.summary.route === "subscription") {
           const models = this.readers.claude_code.state.models ?? [];
           const requested = target.model || (args.includes("--model") ? args[args.indexOf("--model") + 1] : undefined);
@@ -1745,18 +1748,25 @@ export class Engine {
     // Older extended-context Claude configurations have a separate first-use charge.
     return { agentId, model: agentId === "cursor" || agentId === "claude_code" && model.includes("[1m]") ? model : "" };
   }
+  private sessionBillingTarget(session: SessionRecord, cause: SessionRun["cause"]) {
+    const target = this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model);
+    const hold = this.record.billing?.hold;
+    const previous = hold?.sessionId === session.sessionId && hold.observed.route === "metered"
+      ? hold.observed : session.runs.findLast(run => run.billing)?.billing;
+    return { ...target, subscriptionContinuation: cause !== "launch" && previous?.route !== "metered" };
+  }
   async refreshBilling(fresh = false): Promise<void> {
     const targets = new Map(this.spendingTargets().map(t => { const target = this.billingTarget(t.agentId, t.model); return [JSON.stringify(target), target]; }));
     await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], fresh, target)));
   }
   private async recheckHeldSpending(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>): Promise<boolean> {
     const session = hold.sessionId ? this.sessionRecord(hold.phaseKey, hold.sessionId) : undefined;
-    const target = this.billingTarget(hold.observed.agentId, session?.cursor?.launchSpec ?? session?.model ?? "");
+    const target = session ? this.sessionBillingTarget(session, hold.action) : this.billingTarget(hold.observed.agentId, "");
     const env = this.sessionEnv();
     if (session?.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
     const args = session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [];
     const read = await this.billing.refresh(session ? this.workingDirectoryOf(session) : this.billingCwd, env, args, true, target);
-    hold.observed = structuredClone(read.summary);
+    if (read.summary.route !== "settings" || hold.observed.route !== "metered") hold.observed = structuredClone(read.summary);
     hold.reason = read.readinessError ?? read.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing.";
     return !!read.summary.spending?.permitted;
   }
@@ -7816,10 +7826,10 @@ export class Engine {
     let launchEnv = this.sessionEnv();
     if (session.agentId !== "codex") {
       try {
-        const inspection = await this.billing.refresh(cwd, launchEnv, args, true, this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model));
+        const inspection = await this.billing.refresh(cwd, launchEnv, args, true, this.sessionBillingTarget(session, cause));
         launchEnv = inspection.launchEnv;
         if (this.stopping) return;
-        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : session.cursor ? undefined : this.readers[session.agentId ?? "claude_code"].state.blockers.join(" ") || undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing." : undefined);
+        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing." : undefined);
         if (reason) { this.holdBilling(phaseKey, session, cause, inspection.summary, reason); return; }
         this.billingLaunch = structuredClone(inspection.summary);
         delete this.record.billing!.hold;
@@ -7837,7 +7847,7 @@ export class Engine {
     // Awaited only when there is something to add, so an ordinary launch reaches dispatch without yielding.
     const additions = this.hasPromptAdditions() ? await this.promptAdditions(session.sessionId) : (this.pendingTell = undefined, "");
     if (additions) prompt = `${prompt}\n\n${additions}`;
-    if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model))) {
+    if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
       this.holdBilling(phaseKey, session, cause, this.billingLaunch, "The billing route changed. Review its spending terms before resuming.");
       return;
     }
@@ -7988,7 +7998,7 @@ export class Engine {
         this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, claude_code: structuredClone(this.billingLaunch!) };
         this.save();
       }, checkSpending: () => {
-        if (this.billing.stillPermitted(this.billingLaunch!, this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model))) return;
+        if (this.billing.stillPermitted(this.billingLaunch!, this.sessionBillingTarget(session, cause))) return;
         const reason = "The billing route changed. Review its spending terms before resuming.";
         this.holdBilling(phaseKey, session, cause, this.billingLaunch!, reason);
         throw new BillingError("spending_withdrawn", reason);
@@ -8104,6 +8114,9 @@ export class Engine {
     const rows = structuredClone(facts?.stop?.checks ?? facts?.wait?.checks ?? []);
     // A hold reaches Needs you without recordStop, so it prints its own line, unless the person was already there.
     const alreadyNeedsYou = facts?.stop !== undefined || this.record.billing!.hold !== undefined;
+    // An unreadable follow-up cannot clear positive evidence of an unapproved metered route.
+    const previousHold = this.record.billing!.hold;
+    if (observed.route === "settings" && previousHold?.sessionId === session.sessionId && previousHold.observed.route === "metered") observed = previousHold.observed;
     this.record.billing!.hold = { phaseKey, action: cause === "launch" ? "launch" : "resume", sessionId: session.sessionId, reason, observed: structuredClone(observed), at: this.now().toISOString(), run: this.newRun("stop"), checks: markReasonRows(cause === "launch" ? [...rows, { name: "Billing approval", passed: false, facts: [reason] }] : rows) };
     this.checking = false; this.current = undefined; this.unwatchWait();
     this.save(); this.updateKeepAwake(); this.changed();
@@ -8163,8 +8176,8 @@ export class Engine {
           if (this.stopping || started?.() === false) throw new CodexLaunchCancelled("Codex launch authorization was withdrawn.");
           if (started) this.save();
         },
-        admitBilling: (summary, env) => {
-          const checked = this.billing.admitObserved({ summary, identity: codexCredential(summary, env), launchEnv: env }, cwd);
+        admitBilling: (summary, env, accountReadFailed) => {
+          const checked = this.billing.admitObserved({ summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: true, ...(accountReadFailed ? { readinessError: "Could not read Codex account. Check codex login in a terminal." } : {}) }, cwd, cause !== "launch");
           if (!checked.spending?.permitted) {
             this.holdBilling(current.phaseKey, session, cause, checked, checked.spending?.unavailable ?? "Review the spending terms for this ChatGPT account.");
             throw new CodexLaunchCancelled("Codex spending permission is required.");
@@ -8172,7 +8185,7 @@ export class Engine {
           return checked;
         },
         checkBilling: summary => {
-          if (!this.billing.stillPermitted(summary, { agentId: "codex", model: "" })) {
+          if (!this.billing.stillPermitted(summary, this.sessionBillingTarget(session, cause))) {
             this.holdBilling(current.phaseKey, session, cause, summary, "The billing route changed. Review its spending terms before resuming.");
             throw new CodexLaunchCancelled("The Codex billing route changed.");
           }

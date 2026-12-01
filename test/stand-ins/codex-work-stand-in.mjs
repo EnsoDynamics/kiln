@@ -12,6 +12,8 @@ if (process.argv.includes('--version')) { console.log('codex-cli ' + (read().ver
 if (process.argv.includes('sandbox')) { console.log('MXC_OK'); process.exit(0); }
 let threadId = 'work-parent';
 let turnId;
+let accountReads = 0;
+const workServer = process.argv.some(arg => arg.startsWith('shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER='));
 let tool;
 let backgroundCleaned = false;
 const threadPath = () => join(read().home, 'sessions', `${threadId}.jsonl`);
@@ -50,12 +52,15 @@ createInterface({ input: process.stdin }).on('line', async line => {
   switch (message.method) {
     case 'initialize': result = { codexHome: fixture.home, platformOs: process.platform === 'win32' ? 'windows' : 'macos', platformFamily: process.platform === 'win32' ? 'windows' : 'unix', userAgent: 'codex-cli/0.162.1' }; break;
     case 'model/list': result = { data: [model], nextCursor: null }; break;
-    case 'account/read': result = { account: fixture.signedOut ? null : { type: fixture.apiKey ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
+    case 'account/read':
+      if (++accountReads === 1 && fixture.stallFirstWorkAccountRead && workServer) return;
+      if (fixture.accountReadError) { send({ id: message.id, error: { code: -32603, message: 'Fixture account read unavailable' } }); return; }
+      result = { account: fixture.signedOut ? null : { type: fixture.apiKey || (fixture.workApiKey && workServer) ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
     case 'account/rateLimits/read':
       if (fixture.usageError) { send({ id: message.id, error: { code: -32603, message: 'Fixture usage unavailable' } }); return; }
       result = fixture.usage ?? { accountId: fixture.accountId ?? 'proof-account', ordinaryUsageAllowed: fixture.ordinaryUsageAllowed ?? null, rateLimits: {}, rateLimitsByLimitId: {} }; break;
     case 'configRequirements/read': result = { requirements: fixture.requirements ?? null }; break;
-    case 'config/read': if (fixture.configError) break; result = { config: { model_provider: fixture.provider ?? null, hooks: null } }; break;
+    case 'config/read': if (fixture.configError) break; result = { config: { model_provider: fixture.provider ?? null, forced_login_method: fixture.forcedLogin ?? null, hooks: null } }; break;
     case 'skills/list': {
       const additional = fixture.additionalSkills ?? [];
       const audits = ['delivery-audit', 'test-audit'].filter(name => !additional.includes(name) && !fixture.missingSkills?.includes(name));

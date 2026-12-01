@@ -71,6 +71,7 @@ export function parseAuthStatus(result: HelperResult): AccountStatus {
   if (status.loggedIn !== true || result.exitCode !== 0) return { error: helperError() };
   const account: AccountStatus = {};
   if (["claude.ai", "api_key", "api_key_helper", "oauth_token"].includes(String(status.authMethod))) account.authMethod = String(status.authMethod);
+  else if (typeof status.authMethod === "string" && status.authMethod) account.authMethod = "configured";
   if (["firstParty", "bedrock", "vertex", "foundry", "mantle"].includes(String(status.apiProvider))) account.apiProvider = String(status.apiProvider);
   else if (typeof status.apiProvider === "string" && status.apiProvider) account.apiProvider = "configured";
   if (typeof status.apiKeySource === "string" && status.apiKeySource && status.apiKeySource !== "none") account.apiKeySource = status.apiKeySource === "ANTHROPIC_API_KEY" ? "ANTHROPIC_API_KEY" : "configured";

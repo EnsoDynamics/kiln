@@ -21,7 +21,7 @@ export function codexAccountProvenance(account: AgentAccount): CodexAccountProve
   return { at: account.updatedAt, ...(account.accountId ? { accountId: account.accountId } : {}), ...(account.email ? { email: account.email } : {}), ...(account.plan ? { plan: account.plan } : {}) };
 }
 
-export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<PreparedCodexLaunch> {
+export async function prepareCodexLaunch(options: CodexLaunchOptions, subscriptionContinuation = false): Promise<PreparedCodexLaunch> {
   const cwd = realpathSync(options.cwd);
   const writableRoots = [...new Set(options.writableRoots.map(path => realpathSync(path)))];
   if (!writableRoots.length || !options.repositories.length) throw new Error("Codex needs assigned workspace roots and repositories.");
@@ -29,7 +29,7 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<P
   const contains = (root: string, path: string) => comparable(path) === comparable(root) || comparable(path).startsWith(comparable(root) + (process.platform === "win32" ? "\\" : "/"));
   if (paths.some(path => !writableRoots.some(root => contains(root, path))) || !writableRoots.some(root => contains(root, cwd))) throw new Error("Codex launch directory and every assigned worktree must be inside the granted roots.");
   if (options.repositories.some(repository => !repository.branch.trim())) throw new Error("Every Codex worktree needs its assigned branch.");
-  const metadata = await readCodexMetadata({ executable: options.executable, cwd, cwds: [...new Set([cwd, ...paths])], env: options.env, ...(options.signal ? { signal: options.signal } : {}) });
+  const metadata = await readCodexMetadata({ subscriptionContinuation, executable: options.executable, cwd, cwds: [...new Set([cwd, ...paths])], env: options.env, ...(options.signal ? { signal: options.signal } : {}) });
   if (metadata.blockers.length) throw new Error(metadata.blockers.join("\n"));
   const model = metadata.models?.find(model => model.value === options.choice.model);
   if (!model || metadata.modelListError) throw new Error("Codex's requested model is unavailable. Refresh and confirm a valid choice.");

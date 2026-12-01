@@ -35,7 +35,7 @@ export interface CodexSessionOptions extends Omit<CodexLaunchOptions, "choice"> 
   /** Engine checks current authorization immediately before durable attempt allocation. */
   beforeStart?(): void | Promise<void>;
   onRecordChange?(): void;
-  admitBilling?(summary: BillingSummary, env: NodeJS.ProcessEnv): BillingSummary;
+  admitBilling?(summary: BillingSummary, env: NodeJS.ProcessEnv, accountReadFailed?: boolean): BillingSummary;
   checkBilling?(summary: BillingSummary): void;
   onBilling?(summary: BillingSummary): void;
   onSubmitted?(summary: BillingSummary): void;
@@ -79,7 +79,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   if (previous?.codex?.reconciliation === "ambiguous") throw new Error("Codex's prior dispatch is ambiguous. Check its authoritative history before resuming.");
   if (previous) await stopCodexOwnedProcesses(previous);
   const env = { ...options.env, ...(record.conversation?.codexHome ? { CODEX_HOME: record.conversation.codexHome } : {}) };
-  const prepared = await prepareCodexLaunch({ ...options, env, choice: { model: record.model, ...(record.effort ? { effort: record.effort } : {}) } });
+  const subscriptionContinuation = options.cause !== "launch";
+  const prepared = await prepareCodexLaunch({ ...options, env, choice: { model: record.model, ...(record.effort ? { effort: record.effort } : {}) } }, subscriptionContinuation);
   if (options.signal?.aborted) throw new Error("Kiln is stopping.");
   // A launch at the end of a wait for an activity that hasn't started is bounded by the activity's own record (Kiln Phase Model Tiers, "A Wait Before the Start").
   const attempt = options.cause === "launch" ? options.automaticAttempt : undefined;
@@ -91,7 +92,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     throw new CodexUsageRecoveryUnavailable(automaticRelease);
   }
   const observed = codexBillingSummary(prepared.usage);
-  let billing = options.admitBilling?.(observed, env) ?? observed;
+  let billing = options.admitBilling?.(observed, env, prepared.usage.accountReadFailed) ?? observed;
   options.onBilling?.(billing);
   await options.beforeStart?.();
   const files = sessionFiles(options.stateDirectory, record);
@@ -186,7 +187,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
       if (questions.length) { facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
     }
   };
-  const rpc = new CodexWorkRpc({ executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) }, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
+  const rpc = new CodexWorkRpc({ optionalAccountReads: subscriptionContinuation, executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) }, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
   const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error));
   const abort = () => interrupt();
   try {
@@ -226,10 +227,11 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     if (prior.length) options.onHistory?.(parentId, prior);
     if (prior.some(turn => !TERMINAL.has(turn.status))) throw new Error("Codex conversation still has unsettled work. Check it before resuming.");
     if (options.admitBilling || automaticRelease) {
-      const workAccount = await readCodexAccount(rpc, now());
+      const workAccount = await readCodexAccount(rpc, now(), subscriptionContinuation);
+      if (workAccount.error) throw new Error(workAccount.error);
       facts.account = codexAccountProvenance(workAccount);
       const observed = codexBillingSummary(workAccount);
-      billing = options.admitBilling?.(observed, env) ?? observed;
+      billing = options.admitBilling?.(observed, env, workAccount.accountReadFailed) ?? observed;
       if (automaticRelease) {
         automaticRelease = releaseFor(workAccount);
         attempt?.save();
