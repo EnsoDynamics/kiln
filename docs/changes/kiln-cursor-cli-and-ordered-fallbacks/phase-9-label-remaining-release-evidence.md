@@ -1,5 +1,7 @@
 # Phase 9: Label the remaining release evidence and correct the Claude cloud route
 
+**Closed:** 2026-12-01
+
 **Added by delivery audit:** 2026-11-30, after every planned phase closed. It builds what earlier phases left out of the criterion below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Delivery and evidence", "Spending authority"
