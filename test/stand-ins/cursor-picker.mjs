@@ -5,13 +5,19 @@ import { createInterface } from "node:readline";
 
 const signedIn = process.env.KILN_CURSOR_FIXTURE !== "signed-out";
 const model = "claude-opus-4-8";
+// KILN_CURSOR_FIXTURE_NAME gives the model a display name that shares no word with its ID.
+const displayName = process.env.KILN_CURSOR_FIXTURE_NAME ?? "Opus 4.8";
 const build = !!process.env.KILN_CURSOR_TEST_ROOT;
 const values = { context: "300k", fast: "false", ...(build ? { thinking: "true", effort: "high" } : {}) };
 // The catalog as it stands since 2026-11-30 UTC, with no fast parameter for this model.
 if (process.env.KILN_CURSOR_FIXTURE_PRESET === "current") delete values.fast;
+// KILN_CURSOR_FIXTURE_SPEEDS offers fast on and off, so speed variants are separate presets.
+const speeds = !!process.env.KILN_CURSOR_FIXTURE_SPEEDS;
 const configOptions = () => Object.entries(values).map(([id, currentValue]) => ({
-  id, currentValue, options: (id === "context" ? ["300k", "1m"] : [currentValue]).map(value => ({ value })),
+  id, currentValue, options: (id === "context" ? ["300k", "1m"] : id === "fast" && speeds ? ["false", "true"] : [currentValue]).map(value => ({ value })),
 }));
+// KILN_CURSOR_FIXTURE_ROUTER also lists a family-shaped automatic router with its own presets.
+const router = process.env.KILN_CURSOR_FIXTURE_ROUTER ? "claude-opus-4-8-router" : undefined;
 const result = data => process.stdout.write(JSON.stringify(data) + "\n");
 // KILN_CURSOR_FIXTURE_USER_FILE names a file that, once it exists, holds the signed-in user in place of KILN_CURSOR_FIXTURE_USER.
 const userFile = process.env.KILN_CURSOR_FIXTURE_USER_FILE;
@@ -37,10 +43,10 @@ switch (process.argv[2]) {
         case "initialize": case "authenticate": response = {}; break;
         case "cursor/list_available_models":
           if (process.env.KILN_CURSOR_FIXTURE === "unreadable") { result({ id, error: { code: -1 } }); continue; }
-          response = { models: [{ value: "auto", name: "Auto", configOptions: [] }, ...(process.env.KILN_CURSOR_FIXTURE === "empty" ? [] : [{ value: model, name: "Opus 4.8", configOptions: configOptions() }])] };
+          response = { models: [{ value: "auto", name: "Auto", configOptions: [] }, ...(router ? [{ value: router, name: "Opus Router", configOptions: configOptions() }] : []), ...(process.env.KILN_CURSOR_FIXTURE === "empty" ? [] : [{ value: model, name: displayName, configOptions: configOptions() }])] };
           break;
         case "session/new":
-          response = { sessionId: "picker", models: { availableModels: [{ modelId: "auto[]", name: "Auto" }, { modelId: model + "[" + Object.entries(values).map(([k, v]) => k + "=" + v).join(",") + "]", name: "Opus 4.8" }] } };
+          response = { sessionId: "picker", models: { availableModels: [{ modelId: "auto[]", name: "Auto" }, ...(router ? [{ modelId: router + "[context=300k]", name: "Opus Router" }] : []), { modelId: model + "[" + Object.entries(values).map(([k, v]) => k + "=" + v).join(",") + "]", name: displayName }] } };
           break;
         case "session/set_config_option":
           if (params.configId !== "model") values[params.configId] = params.value;

@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "vitest";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
-import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { configureCursorOnly, installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { writePrdSettings } from "../test-support/model-choices.js";
@@ -134,6 +134,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await waitFor(() => !!route().billing.next?.spending, 20000);
   expect(route().billing.next!.spending!.charges).toEqual([expect.objectContaining({ required: "subscription", route: "Cursor personal included pools" })]);
   expect(route().meter).toMatchObject({ label: "Other Models", percent: 10 });
+  // AC-MODEL-01: the review names the exact configuration it reviews, not only the model ID.
+  expect(route().model).toBe("claude-opus-4-8[context=300k,fast=false,thinking=true,effort=high]");
   usagePanel(root, "$12.00 / $50");
   engine.modelChoicesChanged(); await engine.refreshBilling();
   await waitFor(() => route().billing.next?.spending?.charges[0]?.exposure === "USD 50 per month", 20000);
@@ -322,6 +324,24 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.refreshAgents();
   const start = await engine.start({ refinementConfirmed: true });
   expect(start, JSON.stringify(start)).toMatchObject({ ok: false, reason: expect.stringContaining("Enable exactly one installed implement-from-requirements skill for Cursor in the assigned workspace.") });
+  await engine.settled();
+  expect(engine.latestSession("1")).toBeUndefined();
+  expect(cursorTurns(root)).toEqual([]);
+});
+
+// AC-MODEL-07: a Cursor-only installation with no saved choice waits for a named Cursor model;
+// Start is refused with that reason and nothing reaches Cursor.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("refuses to start a Cursor-only build until a named Cursor model is chosen", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  Object.assign(h.env, { HOME: root, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal" });
+  symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
+  Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")), claude: join(root, "missing-claude"), codex: join(root, "missing-codex") });
+  const engine = h.reopenFromDisk();
+  await engine.refreshAgents();
+  const start = await engine.start({ refinementConfirmed: true });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: false, reason: expect.stringContaining("Choose a named Cursor model to finish setup.") });
   await engine.settled();
   expect(engine.latestSession("1")).toBeUndefined();
   expect(cursorTurns(root)).toEqual([]);

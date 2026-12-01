@@ -260,6 +260,17 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(readFallbacks).toHaveLength(2);
   const readText = await cli(["model-defaults"]);
   expect(readText.stdout).toContain("\nStandard: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL); fallback 2 Cursor CLI · claude-opus-4-8[context=1m,fast=false] (Opus 4.8 · context=1m, fast=false)\n");
+  // AC-MODEL-01: Auto, the default router and a router alias are refused as a first choice, a fallback and the one model, and nothing is saved.
+  const beforeRouters = readFileSync(path, "utf8");
+  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=1m]"]) {
+    for (const flags of [["--row", "standard", "--first-agent", "cursor", "--first-model", router], ["--row", "standard", "--fallback-2-agent", "cursor", "--fallback-2-model", router]]) {
+      const refused = await cli(["model-defaults", "set", ...flags, "--json"]);
+      expect(refused.code, `${flags.join(" ")}: ${refused.stdout}`).toBe(2);
+    }
+    const oneModel = await cli(["model-defaults", "one-model", "--agent", "cursor", "--model", router, "--json"]);
+    expect(oneModel.code, `one-model ${router}: ${oneModel.stdout}`).toBe(2);
+  }
+  expect(readFileSync(path, "utf8")).toBe(beforeRouters);
   const primaryOnly = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--remove-fallback", "all", "--json"]);
   expect(primaryOnly.code, primaryOnly.stdout).toBe(0);
   expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [] } } });

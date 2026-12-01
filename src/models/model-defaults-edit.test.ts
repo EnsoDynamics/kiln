@@ -374,6 +374,9 @@ describe("named Cursor choices and ordered fallbacks", () => {
     const only = { cursor: native.cursor };
     const read = () => settingsView(paths, { lists: only, agents });
     expect(read()).toMatchObject({ ok: true, view: { mode: "one_model", oneModel: { agentId: "cursor", model: "", set: false } } });
+    // AC-MODEL-07: setup on a Cursor-only computer can't finish on the empty choice; nothing is written.
+    expect(saveSettings(paths, "every_prd", { mode: "one_model" }, only)).toEqual({ ok: false, status: 422, reason: "Choose a named Cursor model to finish setup." });
+    expect(existsSync(path)).toBe(false);
     for (const invalid of [{ ...large.cursor!, parameters: {} }, { ...large.cursor!, launchSpec: normal.cursor!.launchSpec! }, { ...large.cursor!, model: "auto" }]) {
       expect(saveSettings(paths, "every_prd", { oneModel: invalid }, only)).toMatchObject({ ok: false, status: 422 });
     }
