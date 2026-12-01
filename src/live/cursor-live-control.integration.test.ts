@@ -12,6 +12,7 @@ import { afterEach, expect, it } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "../engine/engine.js";
 import { buildSnapshot } from "../engine/snapshot.js";
+import { cacheSnapshot } from "../control/projection.js";
 import { findExecutable } from "../platform/helper-process.js";
 import type { LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -441,6 +442,21 @@ it.skipIf(!supported)("takes a message, reports its receipt and shows the pause 
   expect(turns().filter(turn => turn.instruction).map(turn => JSON.parse(turn.prompt).instruction)).toEqual(["  /usage from the terminal  "]);
 });
 
+
+it.skipIf(!supported)("withholds every control on a running Cursor phase once its controller is disconnected, and says to reconnect", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
+  expect((await kiln(["status"])).body.live_control).toMatchObject({ agent: "Cursor", available: true, input: { available: true } });
+  // The controller's last saved view, then the controller goes away while Cursor's command is still held.
+  cacheSnapshot(engine, buildSnapshot(engine));
+  await server!.close(); server = undefined; unlock!(); unlock = undefined;
+  const offline = await kiln(["status"]);
+  expect(offline.body.status_token).toBeNull();
+  expect(offline.body.live_control).toMatchObject({ agent: "Cursor", state: "stale", available: false, reason: "Controller disconnected; reconnect before acting.", input: { available: false, reason: "Controller disconnected; reconnect before sending." } });
+  for (const name of ["message", "take-over", "request-pause"]) expect((offline.body.controls as { name: string }[]).find(control => control.name === name)).toMatchObject({ available: false, reason: expect.stringContaining("disconnected"), invocation: null });
+  // Nothing reached Cursor while it was unreachable.
+  expect(turns().filter(turn => turn.instruction)).toHaveLength(0);
+  writeFileSync(release, "go"); await engine.settled();
+});
 
 it.skipIf(!supported)("admits a delegate's own tools, which Cursor reports under the delegate's conversation, and settles the attempt", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }, { task: [{ command: "child-read" }, { command: "child-check" }] }, { command: "after" }] }));
