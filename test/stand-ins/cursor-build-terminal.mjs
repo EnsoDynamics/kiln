@@ -62,7 +62,11 @@ const publish = async prompt => {
   }
   if (scenario.audit && prompt.includes("Pinned CLI:")) {
     const { auditReportFixture } = await import("./audit-report-fixture.mjs");
-    await auditReportFixture({ prompt, toolCall: () => randomUUID(), toolResult: () => {} });
+    // `auditBehaviors`: the audit fixture's behavior for each audit turn in order, such as a gap
+    // that adds a completion phase; an audit turn past the list reports nothing left.
+    const turnsFile = join(root, "cursor-turns.jsonl");
+    const earlier = existsSync(turnsFile) ? readFileSync(turnsFile, "utf8").trim().split("\n").filter(line => line && JSON.parse(line).prompt.includes("Pinned CLI:")).length : 0;
+    await auditReportFixture({ prompt, toolCall: () => randomUUID(), toolResult: () => {}, behavior: scenario.auditBehaviors?.[earlier] ?? {} });
   }
   // `land`: a phase turn builds, closes, commits and pushes its phase, as implement-from-requirements does.
   const phaseDoc = /Use the implement-from-requirements skill to implement `([^`]+\.md)`/.exec(prompt)?.[1];

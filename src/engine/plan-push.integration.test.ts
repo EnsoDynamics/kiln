@@ -3,7 +3,7 @@
 // model calls. The push session "pushes" with real Git from the person's main checkout; Kiln
 // decides Done only from its own reading of origin's base branch.
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHarness, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
@@ -25,6 +25,8 @@ import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { headerState } from "../../view/src/lib/progress.js";
+import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { findExecutable } from "../platform/helper-process.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
@@ -176,6 +178,34 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const summary = h!.engine.record.continuation!.executions.find(row => row.executionId === finishedExecution)!;
     expect(summary.runningMs).toBeGreaterThanOrEqual(Date.parse(pushRun.endedAt!) - Date.parse(pushRun.startedAt));
     expect(summary.runningMs).toBeGreaterThanOrEqual(1_500);
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, the push session runs on Cursor in the main checkout and the build follows on Cursor.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pushes the plan on Cursor alone, from the main checkout, and starts the build on Cursor", async () => {
+    await finished([]);
+    const root = h!.sandbox.root;
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", shell: "git push -q origin develop || true" }));
+    await configureCursorOnly(h!);
+    const proposal = await offer();
+    const finishedExecution = h!.engine.record.executionId!;
+    const tip = localHead();
+    const answer = await pressContinue(proposal.id);
+    expect(answer).toMatchObject({ ok: true, status: 202 });
+    const key = (answer as { planPush: string }).planPush;
+    const turns = () => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; cwd: string }) : [];
+    await waitFor(() => h!.engine.stoppedPhaseKey() !== undefined || h!.engine.record.executionId !== finishedExecution && turns().some(turn => turn.prompt.includes("phase-9-lending.md") && !turn.prompt.includes("You are pushing the plan of")), 60_000);
+    await h!.engine.settled();
+    expect(h!.engine.record.executionId, JSON.stringify(buildSnapshot(h!.engine).needsYou)).not.toBe(finishedExecution);
+    const pushTurns = turns().filter(turn => turn.prompt.includes("You are pushing the plan of"));
+    expect(pushTurns).toHaveLength(1);
+    expect(realpathSync(pushTurns[0]!.cwd)).toBe(realpathSync(h!.repository));
+    expect(pushTurns[0]!.prompt).toContain("Push with a plain `git push origin develop`. Never force-push.");
+    expect(remoteHead()).toBe(tip);
+    const archived = h!.engine.historicalExecution(finishedExecution)!.record;
+    expect(archived.afterDelivery!.planPushes![0]!).toMatchObject({ operationId: key.replace("plan-push-", ""), doneAt: expect.any(String) });
+    expect(h!.engine.sessionRecord(key, archived.phases[key]!.sessionIds[0]!)).toMatchObject({ agentId: "cursor", kind: "plan_push" });
+    expect(h!.engine.latestSession("9")?.agentId).toBe("cursor");
+    expect(h!.claudeCalls()).toEqual([]);
   });
 
   it("shows the push on the finished page while it runs, with no live controls, and kiln status says so", async () => {

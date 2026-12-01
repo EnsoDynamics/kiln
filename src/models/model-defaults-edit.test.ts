@@ -322,6 +322,42 @@ describe("named Cursor choices and ordered fallbacks", () => {
     expect(save({ rows: { standard: { removeFallback: 1 } } })).toEqual({ ok: true });
     for (const file of [path, own]) expect(json(file)).toMatchObject({ rows: { standard: { fallbacks: [] } } });
   });
+  it("removes Fallback 2 while Fallback 1 stays, in both scopes, and refuses a third fallback with nothing written (AC-CHOICE-02)", () => {
+    const paths = { defaultsPath: path, settingsPath: own };
+    const save = (change: SettingsChange) => saveSettings(paths, "every_prd", change, native);
+    write(own, {});
+    expect(save({ rows: { standard: { fallbacks: [sol("high"), large.cursor!] } } })).toEqual({ ok: true });
+    expect(save({ rows: { standard: { removeFallback: 2 } } })).toEqual({ ok: true });
+    for (const file of [path, own]) expect(json(file)).toMatchObject({ rows: { standard: { fallbacks: [sol("high")] } } });
+    const stored = [readFileSync(path, "utf8"), readFileSync(own, "utf8")];
+    expect(save({ rows: { standard: { fallbacks: [sol("high"), large.cursor!, opus("high")] } } })).toEqual({ ok: false, status: 422, reason: "Model defaults: A row takes at most two fallbacks. Nothing was saved." });
+    expect([readFileSync(path, "utf8"), readFileSync(own, "utf8")]).toEqual(stored);
+  });
+  it("changes one fallback while the other stays, and refuses the first choice's CLI in Fallback 2 or Fallback 2 before Fallback 1, nothing written (AC-CHOICE-02)", () => {
+    const paths = { defaultsPath: path, settingsPath: own };
+    const save = (change: SettingsChange) => saveSettings(paths, "every_prd", change, native);
+    const both = () => [readFileSync(path, "utf8"), readFileSync(own, "utf8")];
+    write(own, {});
+    expect(save({ rows: { standard: { first: opus("high"), fallbacks: [sol("high"), large.cursor!] } } })).toEqual({ ok: true });
+    expect(save({ rows: { standard: { fallback: sol("low") } } })).toEqual({ ok: true });
+    for (const file of [path, own]) expect(json(file)).toMatchObject({ rows: { standard: { fallbacks: [sol("low"), large.cursor] } } });
+    expect(save({ rows: { standard: { fallback2: normal.cursor! } } })).toEqual({ ok: true });
+    for (const file of [path, own]) expect(json(file)).toMatchObject({ rows: { standard: { fallbacks: [sol("low"), normal.cursor] } } });
+    let stored = both();
+    expect(save({ rows: { standard: { fallbacks: [sol("high"), opus("medium")] } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("would both be on Claude Code") });
+    expect(both()).toEqual(stored);
+    expect(save({ rows: { standard: { fallbacks: [] } } })).toEqual({ ok: true });
+    stored = both();
+    expect(save({ rows: { standard: { fallback2: large.cursor! } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("Choose Fallback 1 before Fallback 2.") });
+    expect(both()).toEqual(stored);
+  });
+  it("saves one Cursor model for just this PRD, exact preset in the PRD's file and Model defaults untouched (AC-CHOICE-01)", () => {
+    write(path, { rows: { standard: { first: opus("high") } } });
+    const defaults = readFileSync(path, "utf8");
+    expect(saveSettings({ defaultsPath: path, settingsPath: own }, "this_prd", { mode: "one_model", oneModel: large.cursor! }, native)).toEqual({ ok: true });
+    expect(ownFile()).toMatchObject({ mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", launchSpec: "claude-opus-4-8[thinking=true,context=1m,effort=high,fast=false]", parameters: { thinking: true, context: "1m", effort: "high", fast: false } } });
+    expect(readFileSync(path, "utf8")).toBe(defaults);
+  });
   it("retains an explicit PRD tier mode and preserves upgraded tier settings on a Cursor-only machine", () => {
     const paths = { defaultsPath: path, settingsPath: own };
     const only = { cursor: native.cursor };

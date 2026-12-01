@@ -141,6 +141,46 @@ describe("automatic completion activities", () => {
     expect(current.engine.record.completedAt).toBeUndefined();
     expect(current.claudeCalls()).toEqual([]);
   });
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, a delivery audit that finds a gap
+  // adds a completion phase, Cursor builds it, the re-audit and test audit pass, and the pull request completes the PRD.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("builds an audit's completion phase on Cursor alone and completes the PRD after the re-audit", async () => {
+    const current = await fixture(undefined, [], files, {}, true);
+    const root = current.sandbox.root;
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, land: true, auditBehaviors: [{ gap: true }] }));
+    expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await current.engine.settled();
+    const activities = current.engine.record.completionAudits!.activities;
+    expect(activities.map(a => a.kind), JSON.stringify(buildSnapshot(current.engine).needsYou)).toEqual(["delivery_audit", "delivery_audit", "test_audit"]);
+    for (const activity of activities) {
+      expect(activity.acceptedResult).toBeTruthy();
+      expect(current.engine.latestSession(auditKey(activity))?.agentId).toBe("cursor");
+    }
+    expect(current.engine.record.phases["2"]?.doneAt, JSON.stringify(current.engine.record.phases["2"]?.stop)).toEqual(expect.any(String));
+    expect(current.engine.latestSession("2")?.agentId).toBe("cursor");
+    const turns = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string });
+    expect(turns.map(turn => turn.prompt.includes("/delivery-audit/SKILL.md") ? "delivery" : turn.prompt.includes("/test-audit/SKILL.md") ? "test" : /phase-2-repair\.md/.test(turn.prompt) ? "phase 2" : /Open one pull request/.test(turn.prompt) ? "pr" : turn.prompt.slice(0, 80))).toEqual(["delivery", "phase 2", "delivery", "test", "pr"]);
+    expect(current.engine.record.completedAt, JSON.stringify(buildSnapshot(current.engine).needsYou)).toEqual(expect.any(String));
+    expect(current.claudeCalls()).toEqual([]);
+  }, 180_000);
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, a test audit that leaves test work
+  // runs its fixing session on Cursor too, and the PRD completes after it.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs a test audit's fixing session on Cursor alone and completes the PRD", async () => {
+    const current = await fixture(undefined, [], files, {}, true);
+    const root = current.sandbox.root;
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, land: true, auditBehaviors: [{}, { continueTest: true }] }));
+    expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await current.engine.settled();
+    const activities = current.engine.record.completionAudits!.activities;
+    expect(activities.map(a => [a.kind, a.continuationIndex]), JSON.stringify(buildSnapshot(current.engine).needsYou)).toEqual([["delivery_audit", 1], ["test_audit", 1], ["test_audit", 2]]);
+    for (const activity of activities) {
+      expect(activity.acceptedResult).toBeTruthy();
+      expect(current.engine.latestSession(auditKey(activity))?.agentId).toBe("cursor");
+    }
+    const turns = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string });
+    expect(turns.map(turn => turn.prompt.includes("/delivery-audit/SKILL.md") ? "delivery" : turn.prompt.includes("/test-audit/SKILL.md") ? "test" : /Open one pull request/.test(turn.prompt) ? "pr" : turn.prompt.slice(0, 80))).toEqual(["delivery", "test", "test", "pr"]);
+    expect(current.engine.record.completedAt, JSON.stringify(buildSnapshot(current.engine).needsYou)).toEqual(expect.any(String));
+    expect(current.claudeCalls()).toEqual([]);
+  }, 180_000);
   it("keeps the controller alive and the same audit stopped when completion evidence is unavailable", async () => {
     const current = await fixture([auditSession({ noReport: true })]);
     const submit = vi.spyOn(auditAdmission, "submitAudit").mockRejectedValue(new AuditRefusal("evidence_unavailable", "Broken Codex compaction window chain.", 503));

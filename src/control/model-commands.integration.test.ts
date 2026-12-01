@@ -252,6 +252,14 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(triple.code, triple.stdout).toBe(0);
   const cursor = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } };
   expect(saved()).toMatchObject({ rows: { standard: { fallbacks: [{ agentId: "codex" }, cursor] } } });
+  // Reading the defaults back gives both fallbacks in order, the Cursor one as the exact preset (AC-CHOICE-03).
+  const readBack = await cli(["model-defaults", "--json"]);
+  expect(readBack.code, readBack.stdout).toBe(0);
+  const readFallbacks = (readBack.json() as { data: { rows: { standard: { fallbacks: unknown[] } } } }).data.rows.standard.fallbacks;
+  expect(readFallbacks).toMatchObject([{ agentId: "codex", familyName: "GPT Sol", effort: "high", set: true }, { ...cursor, set: true }]);
+  expect(readFallbacks).toHaveLength(2);
+  const readText = await cli(["model-defaults"]);
+  expect(readText.stdout).toContain("\nStandard: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL); fallback 2 Cursor CLI · claude-opus-4-8[context=1m,fast=false] (Opus 4.8 · context=1m, fast=false)\n");
   const primaryOnly = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--remove-fallback", "all", "--json"]);
   expect(primaryOnly.code, primaryOnly.stdout).toBe(0);
   expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [] } } });
