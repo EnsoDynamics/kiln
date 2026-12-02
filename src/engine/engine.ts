@@ -7437,11 +7437,18 @@ export class Engine {
     return { name: CHECK_NAMES.committed, passed: !facts.length, facts };
   }
 
-  /** Pushes the feature branch in every repository whenever the requirements move on; Git's rejection when it fails (AC-STAGE-02). */
+  /**
+   * Pushes the feature branch in every repository whenever the requirements move on; Git's rejection when it fails (AC-STAGE-02).
+   * A repository whose session already pushed its head is left alone: Git runs a pre-push hook even for a push with nothing to send.
+   */
   private async pushRequirementsBranch(): Promise<string | undefined> {
     const branch = this.record.settings.featureBranch;
     for (const entry of this.setUpRepositories) {
-      const pushed = await runGit(this.git, expandHome(entry.worktreePath), ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
+      const cwd = expandHome(entry.worktreePath);
+      const [local, remote] = await Promise.all([localBranchCommit(this.git, cwd, branch), runGit(this.git, cwd, ["ls-remote", "origin", `refs/heads/${branch}`])]);
+      const onOrigin = remote.exitCode === 0 ? remote.stdout.split(/\r?\n/).find(row => row.endsWith(`\trefs/heads/${branch}`))?.split("\t")[0] : undefined;
+      if (local && onOrigin === local) continue;
+      const pushed = await runGit(this.git, cwd, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
       if (pushed.exitCode !== 0) return this.setUpRepositories.length > 1 ? `${entry.name}: ${gitError(pushed)}` : gitError(pushed);
     }
     return undefined;

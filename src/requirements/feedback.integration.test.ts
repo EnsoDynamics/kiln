@@ -145,6 +145,11 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(calls).toHaveLength(4);
   expect(calls[2]!.prompt).toContain("Message m-1:\nStaff need to look up a count too.");
   expect(calls[2]!.prompt).toContain("every requirements document");
+  // The feedback session may push its branch, as a build phase's session does (AC-STAGE-02).
+  const branch = h.engine.record.settings.featureBranch;
+  expect(calls[2]!.prompt).toContain("Kiln created this worktree and branch for this PRD; it is not a shared checkout and not a parallel-session worktree.");
+  expect(calls[2]!.prompt).toContain(`and push it to origin (\`git push -u origin ${branch}\`)`);
+  expect(calls[2]!.prompt).not.toContain("Do not push");
   for (const field of [
     "fenced kiln-report block containing JSON", "kilnReport (1)", "skill and title of each method skill",
     "finished (true when every message is dealt with and committed)", "next (kind, skill, title, reaches",

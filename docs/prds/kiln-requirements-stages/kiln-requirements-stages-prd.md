@@ -100,7 +100,7 @@ A person sees every stage Kiln intends to run before pressing Start, as they see
 Each requirements stage runs like a build phase: one fresh session, in the feature's worktree, checked before Kiln moves on.
 
 - [ ] **AC-STAGE-01 — One fresh session for each stage.** Kiln starts a new agent session in the worktree for each requirements stage, and the session uses the installed method to run it.
-- [ ] **AC-STAGE-02 — A stage is finished only when its work is on the feature branch.** Kiln acts on the first row of the table that fits, and pushes the branch whenever it moves on.
+- [ ] **AC-STAGE-02 — A stage is finished only when its work is on the feature branch.** Kiln acts on the first row of the table that fits, and whenever it moves on the branch is pushed: by the session, or by Kiln when the session has not pushed it.
 
   | How the stage ends | What Kiln does |
   |---|---|
