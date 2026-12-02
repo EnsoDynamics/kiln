@@ -56,17 +56,58 @@ describe("the Model list", () => {
     expect(entries[1]!.supportsAutoMode).toBe(true);
   });
 
-  it("names an alias-less family from its newest variant row, and never from an older ID alone", () => {
+  it("names an alias-less family from its newest variant, and never from an older model Claude Code keeps only by ID", () => {
     const entries = modelEntries([
       { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "" },
       { value: "claude-opus-4-8[1m]", resolvedModel: "claude-opus-4-8", displayName: "Opus 4.8", description: "" },
       { value: "claude-fable-5-1[1m]", resolvedModel: "claude-fable-5-1", displayName: "Fable", description: "" },
       { value: "claude-fable-5-2[1m]", resolvedModel: "claude-fable-5-2", displayName: "Fable", description: "" },
       { value: "claude-fable-5", resolvedModel: "claude-fable-5", displayName: "Fable 5", description: "" },
-      // Sonnet's alias is gone and only an older ID remains: Sonnet is not offered.
+      // Sonnet's alias is gone and only an older model remains, kept for those who ask for it by ID: Sonnet is not offered.
+      { value: "claude-sonnet-5", resolvedModel: "claude-sonnet-5", displayName: "Sonnet 5", description: "", overflow: true },
+    ]);
+    expect(entries.map((model) => [model.value, model.displayName])).toEqual([["opus", "Opus 5.5"], ["fable", "Fable 5.2"]]);
+  });
+
+  it("never lets an older model marked overflow stand in for a family, as 2.1.334 marks them", () => {
+    // Recorded from a real account: every older model kept for people who ask for it by ID carries `overflow: true`.
+    const listed: (ModelInfo & { overflow?: boolean })[] = JSON.parse(readFileSync(new URL("../../test/fixtures/claude-model-list/claude-code-2.1.334-macos-supported-models.json", import.meta.url), "utf8")).models;
+    expect(listed.filter((model) => model.overflow).map((model) => model.value)).toContain("claude-sonnet-5");
+    expect(modelEntries(listed).map((model) => model.displayName)).toEqual(["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]);
+    // The same list without its `sonnet` row: the older Sonnets left are all marked, so Sonnet is not offered.
+    expect(modelEntries(listed.filter((model) => model.value !== "sonnet")).map((model) => model.value)).toEqual(["opus", "fable", "haiku"]);
+  });
+
+  it("never brings a family back from an older ID when a list marks no older models, as 2.1.331 lists them", () => {
+    // 2.1.331 marks nothing. The current models head the list, one per family; the same list without its `sonnet` row leaves only older Sonnets after them.
+    const listed: ModelInfo[] = JSON.parse(readFileSync(new URL("../../test/fixtures/claude-model-list/claude-code-2.1.331-linux-supported-models.json", import.meta.url), "utf8")).models;
+    const withoutSonnet = listed.filter((model) => model.value !== "sonnet");
+    expect(withoutSonnet.map((model) => model.value)).toEqual(expect.arrayContaining(["claude-sonnet-5", "claude-sonnet-4-6"]));
+    expect(modelEntries(withoutSonnet).map((model) => model.value)).toEqual(["opus", "fable", "haiku"]);
+    // A plain ID after the aliases still stands in while its family hasn't been listed yet.
+    const entries = modelEntries([
+      { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "" },
+      { value: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", displayName: "Fable 5.2", description: "" },
+      { value: "claude-fable-5-1", resolvedModel: "claude-fable-5-1", displayName: "Fable 5.1", description: "" },
       { value: "claude-sonnet-5", resolvedModel: "claude-sonnet-5", displayName: "Sonnet 5", description: "" },
     ]);
     expect(entries.map((model) => [model.value, model.displayName])).toEqual([["opus", "Opus 5.5"], ["fable", "Fable 5.2"]]);
+  });
+
+  it("keeps Fable when Claude Code lists it only by its plain full ID, as 2.1.331 on Linux does", () => {
+    // Recorded from a real account whose Claude Code runs Fable 5.2: no `fable` row, no `[1m]` variant, older Fables listed after it.
+    const listed = JSON.parse(readFileSync(new URL("../../test/fixtures/claude-model-list/claude-code-2.1.331-linux-supported-models.json", import.meta.url), "utf8")).models;
+    expect(listed.map((model: ModelInfo) => model.value)).not.toContain("fable");
+    const entries = modelEntries(listed);
+    expect(entries.map((model) => [model.value, model.resolvedModel, model.displayName])).toEqual([
+      ["opus", "claude-opus-5-5", "Opus 5.5"],
+      ["fable", "claude-fable-5-2", "Fable 5.2"],
+      ["sonnet", "claude-sonnet-5-5", "Sonnet 5.5"],
+      ["haiku", "claude-haiku-5-5", "Haiku 5.5"],
+    ]);
+    const fable = entries[1]!;
+    expect(fable.supportsAutoMode).toBe(true);
+    expect(fable.supportedEffortLevels).toContain("high");
   });
 });
 

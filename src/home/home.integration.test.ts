@@ -349,8 +349,8 @@ it("starts a planned PRD and its first build phase while its built dependency is
       { actions: [{ result: "Need sample counts." }, { exit: 0 }] },
     ] }));
     const startPage = await chrome!.open(address);
-    await startPage.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
-    await startPage.click("main.requirements > button");
+    await startPage.waitFor('document.querySelector(\'[data-action="start"]\')?.disabled === false');
+    await startPage.click('[data-action="start"]');
     await waitFor(async () => {
       const current = await run.snapshot();
       if (current.feature.state === "needs_you") throw new Error(JSON.stringify(current.needsYou));

@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeModelDefaults } from "../test-support/model-choices.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
@@ -379,6 +380,51 @@ it("moves the plan past the entries a feedback session's report at a stop puts b
   expect(view().rows.filter(row => row.state === "planned" || row.state === "next").map(row => row.key)).toEqual([
     "technical-design-writing-standards#1", "review-technical-design#1", "autonomous-design-refinement#1", "phase-split#1", "kiln:final", "build",
   ]);
+});
+
+it("with no plan, still checks the Requirements stages row at Start after the Next stage row is changed (AC-PICK-06)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+  // The Requirements stages row names a family this account's model list doesn't offer.
+  writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
+  h.engine.modelChoicesChanged();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().rows[0]!.model?.problem !== undefined, 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: false, reason: expect.stringContaining("Claude Code doesn't offer Mythos on this account.") });
+  // Changing only the first session's model leaves every later stage on the row that can't run, so Start still refuses and names that row.
+  expect(await h.engine.changeStageModel("kiln:next", { agentId: "claude_code", model: "opus", effort: "high" }, false)).toEqual({ ok: true });
+  expect(view().rows[0]!.model).toMatchObject({ from: "changed", choice: { model: "opus" } });
+  const refused = await h.engine.start();
+  expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining("Claude Code doesn't offer Mythos on this account.") });
+  expect((refused as { reason: string }).reason).toContain("Requirements stages row");
+});
+
+it("with no plan, a report that puts the technical design next leaves the early review's skill unknown, and keeps Kiln's name for the review row once it has run (AC-PLAN-01, AC-MODEL-03)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-controls-"));
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { commit: "draft" }, report(["prd-writing-standards"], "autonomous-prd-refinement", []), { exit: 0 }] },
+    // The refinement reaches the early stop, and its report names the stage after the stop: the technical design.
+    { actions: [{ touch: join(signals, "refining") }, { waitForFile: join(signals, "go") }, { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report(["autonomous-prd-refinement"], "technical-design-writing-standards", ["prd_refined"], ["design_ready"]), { exit: 0 }] },
+    { actions: [{ write: { path: review, content: "<h1>Early review</h1>" } }, { commit: "review" }, { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" }, { exit: 0 }] },
+  ] });
+  // A choice remembered for the technical design must not reach the review that runs before it.
+  writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: 1, rows: {}, skills: { "technical-design-writing-standards": { agentId: "claude_code", family: "sonnet", effort: "medium" } } }));
+  h.engine.modelChoicesChanged();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "failed", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await waitFor(() => existsSync(join(signals, "refining")), 20_000);
+  h.engine.pause();
+  writeFileSync(join(signals, "go"), "");
+  await h.engine.settled();
+  const next = view().rows.find(row => row.state === "next")!;
+  expect(next).toMatchObject({ key: "kiln:early", title: "Early stakeholder review", model: { from: "model_defaults", choice: { model: expect.stringContaining("fable") } } });
+  expect(next.skill).toBeUndefined();
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("early");
+  // The review ran on the Requirements stages default, and its row keeps Kiln's name with the skill its own report gave.
+  expect(h.claudeCalls()[2]!.args.join(" ")).toContain("fable");
+  expect(view().rows.find(row => row.key === "kiln:early")).toMatchObject({ title: "Early stakeholder review", skill: "stakeholder-review-package", state: "done", addedByKiln: "early" });
 });
 
 it("with no plan, runs the stop's review under the key and skill its row shows, with its Change and the choice remembered for that skill (AC-MODEL-01, AC-MODEL-03)", async () => {

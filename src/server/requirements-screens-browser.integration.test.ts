@@ -1,0 +1,225 @@
+// The requirements screens in real Chrome against a real engine, from the built view (Kiln
+// Requirements Stages mockups 4, 6, 8, 9, 11, 13 and 15): the screen before Start, a stage
+// running, the early review, the final review, and Needs you for a stage. Sessions are the
+// scripted stand-in; Git, the plan read, the snapshot and the page are real. Set
+// KILN_SCREENSHOT_DIR to keep a picture of every screen as it is checked, and
+// KILN_SCREENSHOT_WIDTH to take them at another width.
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { buildSnapshot } from "../engine/snapshot.js";
+import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
+import { createGithubOrigin, git } from "../test-support/git-repositories.js";
+import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { reservePortRange } from "../test-support/os-ports.js";
+import { runKilnCommand } from "../kiln-command.js";
+import { startLocalServer, type LocalServer } from "./local-server.js";
+
+let h: Harness | undefined;
+let server: LocalServer | undefined;
+let chrome: HeadlessChrome | undefined;
+afterEach(async () => { await chrome?.close(); await server?.close(); await h?.cleanup(); chrome = undefined; server = undefined; h = undefined; });
+
+const folder = "count-boxes";
+const dir = `docs/prds/${folder}`;
+const prd = `${dir}/${folder}-prd.md`;
+const review = `${dir}/${folder}-stakeholder-review.html`;
+const phase = "phase-1-return-intake.md";
+
+type Stage = [skill: string, title: string, reaches?: string[]];
+const METHOD: Stage[] = [
+  ["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", ["prd_refined"]],
+  ["technical-design-writing-standards", "Technical design"], ["review-technical-design", "Design review"],
+  ["autonomous-design-refinement", "Refine the design", ["design_ready"]], ["phase-split", "Phase plan", ["requirements_finished"]],
+];
+const titleOf = (skill: string) => METHOD.find(([one]) => one === skill)?.[1] ?? "Stakeholder review";
+const planSession = { actions: [{ result: "The method's stages:\n```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: METHOD.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ?? [] })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```" }, { exit: 0 }] };
+const report = (ran: string[], next: string, milestones: string[], more: Record<string, unknown> = {}) => ({ result: "```kiln-report\n" + JSON.stringify({
+  kilnReport: 1, ran: ran.map(skill => ({ skill, title: titleOf(skill) })), finished: true,
+  next: { kind: next === "build" ? "build" : "requirements", skill: next, title: titleOf(next), reaches: METHOD.find(([one]) => one === next)?.[2] ?? [] },
+  milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir, ...more,
+}) + "\n```" });
+const reviewReport = { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" };
+
+function hosted(harness: Harness) {
+  const remote = createGithubOrigin(harness.sandbox, "acme", "acme-shop");
+  git(harness.sandbox, harness.origin, "push", "-q", "--mirror", remote.bare);
+  git(harness.sandbox, harness.repository, "remote", "set-url", "origin", remote.url);
+  harness.env.GIT_SSH_COMMAND = harness.sandbox.env.GIT_SSH_COMMAND;
+}
+
+const shots = process.env.KILN_SCREENSHOT_DIR;
+// The window is 1280 wide unless KILN_SCREENSHOT_WIDTH gives another width, such as a phone at 390.
+const width = Number(process.env.KILN_SCREENSHOT_WIDTH ?? 1280);
+async function shot(page: BrowserPage, name: string) {
+  // No screen scrolls sideways at the width it is shown at.
+  expect(await page.evaluate<number>("document.documentElement.scrollWidth - window.innerWidth"), `${name} is wider than its window`).toBeLessThanOrEqual(0);
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  writeFileSync(join(shots, `${name}.png`), await page.screenshot());
+}
+const text = (page: BrowserPage, selector = "body") => page.evaluate<string>(`(document.querySelector(${JSON.stringify(selector)})?.innerText ?? "").replace(/\\s+/g, " ").trim()`);
+const state = () => buildSnapshot(h!.engine).feature.state;
+// Eyebrows are set in capitals by the stylesheet, so the page is compared in lower case.
+const shown = async (page: BrowserPage, selector = "body") => (await text(page, selector)).toLowerCase();
+const stageStates = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll("[data-stage]")].map(row => row.dataset.state)`);
+// A stage is never named as a phase, by its activity key or by a count of phases.
+const PHASE_WORDING = /phase req-|req-[0-9a-f]{8}|of 0\b/;
+
+async function open() {
+  server = await startLocalServer({ engine: h!.engine, port: 0, folderName: folder, featureName: folder, token: h!.engine.record.token });
+  chrome = await launchChrome();
+  return chrome.open(server.address, { width });
+}
+
+it("shows the requirements run on Kiln's own screens from before Start to the final review", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-screens-"));
+  const hold = (name: string) => [{ touch: join(signals, `${name}-running`) }, { waitForFile: join(signals, `${name}-go`) }];
+  const go = (name: string) => writeFileSync(join(signals, `${name}-go`), "");
+  const running = (name: string) => waitFor(() => existsSync(join(signals, `${name}-running`)), 30_000);
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession], sessions: [
+    { actions: [{ text: "Drafting the PRD." }, ...hold("draft"), { write: { path: prd, content: PRD } }, { commit: "draft" },
+      report(["prd-writing-standards"], "autonomous-prd-refinement", [], { draft: { statements: ["Staff count boxes at receiving on a handheld.", "A count that differs from the order is flagged for the buyer."], leftOut: ["Counting loose items.", "Counts made at the store."] } }), { exit: 0 }] },
+    { actions: [{ text: "Refining the PRD." }, ...hold("refine"), { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report(["autonomous-prd-refinement"], "technical-design-writing-standards", ["prd_refined"]), { exit: 0 }] },
+    { actions: [{ write: { path: review, content: "<h1>Early review</h1>" } }, { commit: "review" }, reviewReport, { exit: 0 }] },
+    { actions: [{ write: { path: `${dir}/technical-design.md`, content: DESIGN } }, { write: { path: `${dir}/${folder}-assumptions.md`, content: ASSUMPTIONS } }, { commit: "design" }, report(["technical-design-writing-standards", "review-technical-design", "autonomous-design-refinement"], "phase-split", ["design_ready"]), { exit: 0 }] },
+    { actions: [{ write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { commit: "plan" }, report(["phase-split"], "build", ["requirements_finished"]), { exit: 0 }] },
+    { actions: [{ write: { path: review, content: "<h1>Final review</h1>" } }, { commit: "final review" }, reviewReport, { exit: 0 }] },
+  ] });
+  hosted(h);
+  await h.engine.refreshAgents();
+  await waitFor(() => h!.engine.planView().status === "read", 20_000);
+  const page = await open();
+
+  // Before Start (mockup 4).
+  await page.waitFor(`document.querySelector("#found-h")`);
+  await shot(page, "1-before-start");
+  // Two panels as Documents found has them: what Kiln found with the plan, and how Kiln will run it, ending in Start.
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main.requirements .columns > section.panel > h2")].map(h => h.textContent)`)).toEqual(["What Kiln found", "How Kiln will run it"]);
+  expect(await stageStates(page)).toEqual(["next", "planned", "planned", "planned", "planned", "planned", "planned", "planned", "planned"]);
+  const before = await shown(page);
+  expect(before).toContain("no prd yet. review what kiln found and what it will write, then start.");
+  expect(before).toContain("r3 early stakeholder review kiln waits for you here will run stakeholder-review-package");
+  expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
+  expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
+
+  await waitFor(() => buildSnapshot(h!.engine).settings.baseCheck === "ok", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await running("draft");
+  await page.waitFor(`document.body.innerText.includes("Write the PRD")`);
+  await shot(page, "2-running-draft");
+  go("draft");
+  await running("refine");
+  await page.waitFor(`document.body.innerText.includes("Staff count boxes at receiving")`);
+  await shot(page, "3-running-refinement");
+  // The running card names the stage, its place in the plan and its skill, with no build steps (AC-STAGE-03).
+  const card = await shown(page, ".now");
+  expect(card).toContain("now · requirements stage 2 of 8");
+  expect(card).toContain("refine the prd");
+  expect(card).toContain("running autonomous-prd-refinement");
+  expect(card).not.toMatch(/implementing|deliverable review|test hardening/);
+  expect(await shown(page)).not.toMatch(PHASE_WORDING);
+  expect(await stageStates(page)).toEqual(["done", "running", "planned", "planned", "planned", "planned", "planned", "planned", "planned"]);
+  // The feedback box is a field of Kiln's own, not the browser's white default.
+  expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("#feedback-box")).backgroundColor`)).not.toBe("rgb(255, 255, 255)");
+  go("refine");
+  await waitFor(() => state() === "early_review", 60_000);
+  await page.waitFor(`document.querySelector('[data-review="early"]')`);
+  await shot(page, "4-early-review");
+  const early = await shown(page);
+  expect(early).toContain("waiting for your review the prd is written and refined, and no design work has started.");
+  expect(early).toContain("the early stakeholder review is ready");
+  // Kiln's review row keeps Kiln's name once it has run, and is the row the run waits at.
+  expect(early).toContain("r3 early stakeholder review kiln waits for you here ran stakeholder-review-package");
+  expect(await shown(page, '[data-stage="kiln:early"]')).toContain("waiting for you");
+  expect(early).not.toMatch(PHASE_WORDING);
+
+  await page.click('[data-action="continue"]');
+  await waitFor(() => state() === "final_review", 90_000);
+  await page.waitFor(`document.querySelector('[data-review="final"]')`);
+  await shot(page, "5-final-review");
+  expect(page.problems).toEqual([]);
+  const final = await shown(page);
+  expect(final).toContain("waiting for your final review the requirements are done and the phase plan is written. this is the last stop before the build.");
+  expect(final).toContain("requirements · 6 of 6 stages done");
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main.requirements .columns > section.panel > h2")].map(h => h.textContent)`)).toEqual(["What Kiln will build from", "How Kiln will deliver it"]);
+  expect(await shown(page, "main.requirements .phases")).toContain("return intake");
+  expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start-build"]').disabled`)).toBe(false);
+}, 240_000);
+
+it("shows Needs you for a requirements stage that ended without its report", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession], sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { result: "I can't finish the PRD: the brief doesn't say who counts the boxes." }, { exit: 0 }] },
+  ] });
+  hosted(h);
+  await h.engine.refreshAgents();
+  await waitFor(() => h!.engine.planView().status === "read", 20_000);
+  const page = await open();
+  await waitFor(() => buildSnapshot(h!.engine).settings.baseCheck === "ok", 20_000);
+  const started = await h.engine.start();
+  expect(started, JSON.stringify(started)).toMatchObject({ ok: true });
+  await waitFor(() => state() === "needs_you", 60_000);
+  await page.waitFor(`document.body.innerText.includes("ended before it was done")`);
+  await shot(page, "6-needs-you-stage");
+  expect(page.problems).toEqual([]);
+  const stopped = await shown(page);
+  expect(stopped).toContain("needs you requirements stage 1 of 8 · write the prd");
+  expect(stopped).toContain("write the prd ended before it was done.");
+  expect(stopped).toContain("finish this stage with claude, the way you normally would");
+  expect(stopped).toContain("mark write the prd complete");
+  expect(stopped).not.toMatch(PHASE_WORDING);
+  expect(stopped).not.toMatch(/finish the phase|requirements stage ended before/);
+  // Feedback is part of the page, not appended below it.
+  expect(await page.evaluate<boolean>(`!!document.querySelector("main.page-main [data-feedback]")`)).toBe(true);
+}, 120_000);
+
+it("shows the screen before Start when the plan couldn't be read", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+  hosted(h);
+  await h.engine.refreshAgents();
+  await h.engine.refreshRequirementsPlan();
+  await waitFor(() => h!.engine.planView().status === "failed", 20_000).catch(() => { throw new Error(JSON.stringify(h!.engine.planView())); });
+  const page = await open();
+  await page.waitFor(`document.querySelector('[data-plan="failed"]')`);
+  await shot(page, "7-before-start-plan-not-read");
+  expect(page.problems).toEqual([]);
+  const unread = await shown(page);
+  expect(unread).toContain("no prd yet. kiln couldn't read the plan, and you can still start.");
+  expect(unread).toContain("what kiln already knows");
+  expect(await stageStates(page)).toEqual(["next", "planned"]);
+}, 120_000);
+
+it("shows a PRD started by hand before Start, on the branch that holds it", async () => {
+  const hand = "docs/prds/customer-returns";
+  h = await createHarness({ files: { "customer-returns-prd.md": PRD }, sessions: [] });
+  const skill = join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  hosted(h);
+  git(h.sandbox, h.repository, "switch", "-q", "-c", "prd/customer-returns");
+  writeFileSync(join(h.repository, hand, "customer-returns-prd.md"), PRD + "\nAmended by hand.\n");
+  git(h.sandbox, h.repository, "commit", "-qam", "amend the PRD");
+  git(h.sandbox, h.repository, "push", "-q", "-u", "origin", "prd/customer-returns");
+  git(h.sandbox, h.repository, "switch", "-q", "develop");
+  const env = { ...Object.fromEntries(Object.entries(h.env).filter(([key]) => key.toUpperCase() !== "PATH")), PATH: [join(h.sandbox.root, "bin"), h.env.PATH ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: await reservePortRange() };
+  const signals = new EventEmitter();
+  let address = "";
+  let code: number | undefined;
+  const run = runKilnCommand(["run", hand], { cwd: h.repository, env, signals, stdout: { write: () => true }, stderr: { write: () => true }, openBrowser: async (url) => { address ||= url; return { kind: "opened" as const }; } });
+  void run.then(exit => (code = exit));
+  try {
+    await waitFor(() => !!address || code !== undefined, 40_000);
+    chrome = await launchChrome();
+    const page = await chrome.open(address, { width });
+    await page.waitFor(`document.querySelector("[data-stands-at]") && document.querySelector('input[name=start-from]:checked') && document.querySelector('[data-plan="failed"]')`);
+    await shot(page, "8-before-start-by-hand");
+    expect(await text(page, "[data-stands-at]")).toContain("PRD written, no technical design yet");
+    expect(await shown(page)).toContain("started by hand.");
+    expect(await page.evaluate<string>(`document.querySelector("input[name=start-from]:checked").parentElement.textContent`)).toContain("A branch that already exists");
+    expect(await page.evaluate<string>(`document.querySelector("#feature-branch").value`)).toBe("prd/customer-returns");
+    expect(page.problems).toEqual([]);
+  } finally { if (code === undefined) signals.emit("SIGINT"); await run; }
+}, 120_000);

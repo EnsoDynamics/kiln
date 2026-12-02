@@ -59,10 +59,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const saved = findFailure(file, agentId, method.fingerprint);
   if (saved) return { outcome: "failed", failure: saved.reason };
   if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return "busy";
-  const failed = (reason: string): HomePlanResult => {
-    updatePlanFile(root, one => { (one.failures[agentId] ??= {})[method.fingerprint] = { reason, at: new Date().toISOString() }; });
-    return { outcome: "failed", failure: reason };
-  };
+  // A read that couldn't launch is reported and never saved: nothing about the method was learned, so the next scan tries again (AC-PLAN-05).
+  const failed = (reason: string): HomePlanResult => ({ outcome: "failed", failure: reason });
   const info = new AgentInfo({ agentId, executable: options.tools, cwd: repository, claudeCwd: options.homeState, env });
   let launchEnv = env;
   let resolved: ReturnType<typeof resolveFamily>;

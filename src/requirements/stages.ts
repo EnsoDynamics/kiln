@@ -93,6 +93,17 @@ export function newRequirements(): RequirementsState {
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(nonempty);
+/**
+ * The PRD's directory as a session gave it: a trailing slash, a leading "./" or the PRD file's own path all name the same directory.
+ *
+ *   prdDirectoryOf("docs/prds/returns/")                 // "docs/prds/returns"
+ *   prdDirectoryOf("./docs/prds/returns/returns-prd.md")  // "docs/prds/returns"
+ */
+export function prdDirectoryOf(reported: string): string {
+  const path = reported.trim().replace(/^\.\//, "").replace(/\/+$/, "");
+  return /-prd\.md$/.test(path) && path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : path;
+}
+
 const skill = (value: unknown): value is Skill => object(value) && nonempty(value.skill) && nonempty(value.title);
 const milestone = (value: unknown): value is MilestoneName => MILESTONES.some(name => name === value);
 
@@ -116,6 +127,8 @@ export function readStageReport(message: string, task: RequirementsStage["task"]
   }
   if (strings(value.changes)) report.changes = value.changes;
   const next = value.next;
+  // The build is no skill of the method's, so a report that puts it next needn't name one.
+  if (object(next) && next.kind === "build") { if (!nonempty(next.skill)) next.skill = "build"; if (!nonempty(next.title)) next.title = "Build"; if (next.reaches === undefined) next.reaches = []; }
   if (!object(next) || !skill(next) || (next.kind !== "requirements" && next.kind !== "before_prd" && next.kind !== "build") ||
       !Array.isArray(next.reaches) || !next.reaches.every(milestone) || !Array.isArray(value.milestones)) return undefined;
   const milestones: Milestone[] = [];
@@ -128,7 +141,7 @@ export function readStageReport(message: string, task: RequirementsStage["task"]
   }
   report.next = { skill: next.skill, title: next.title, kind: next.kind, reaches: next.reaches };
   report.milestones = milestones;
-  if (nonempty(value.prdDirectory)) report.prdDirectory = value.prdDirectory;
+  if (nonempty(value.prdDirectory)) report.prdDirectory = prdDirectoryOf(value.prdDirectory);
   // A draft that gives neither statements nor items left out shows nothing (AC-NOTE-01).
   if (task === "stage" && object(value.draft) && strings(value.draft.statements) && strings(value.draft.leftOut) && (value.draft.statements.length || value.draft.leftOut.length)) {
     report.draft = { statements: value.draft.statements, leftOut: value.draft.leftOut };

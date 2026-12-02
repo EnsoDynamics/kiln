@@ -42,21 +42,38 @@ function idFamily(id: string): { family: string; version: [number, number] } | u
 /**
  * The Model list's entries from `supportedModels()`: the family-alias entries (`opus`, `fable`,
  * `sonnet`, …), one per resolved model, leaving out `default`, older IDs, and entries Claude Code
- * marks `disabled: true`. Before its model catalog loads, Claude Code can list a family only by
- * a variant of its full ID, such as `claude-fable-5-2[1m]` with no `fable` row; that family
- * still gets its alias entry, from its newest variant, and Claude Code resolves the alias at
- * launch. An older ID without a variant, such as `claude-opus-5`, never stands in for a family.
+ * marks `disabled: true`. Claude Code can list a family only by its full ID, with no alias row:
+ * `claude-fable-5-2[1m]` before its model catalog loads, and plain `claude-fable-5-2` on some
+ * versions (2.1.331 on Linux). That family still gets its alias entry, and Claude Code resolves
+ * the alias at launch. A variant row stands in for its family wherever it is listed. A plain ID
+ * stands in only among the current models: the rows at the head of the list, one per family, up
+ * to the first row whose family is already listed. Every row after that is an older model kept
+ * for people who ask for it by ID, so `claude-sonnet-5` never brings back a Sonnet whose alias
+ * Claude Code no longer lists. Neither does a row Claude Code marks `overflow` (2.1.334 marks
+ * the older models; 2.1.331 marks nothing).
  *
  *   modelEntries(recorded).map((entry) => entry.displayName)  // ["Opus 5.5", "Fable 5.1", "Sonnet 5.5", "Haiku 5.5"]
  *   modelEntries([opusRow, { value: "claude-fable-5-2[1m]", resolvedModel: "claude-fable-5-2", … }]).map((entry) => entry.value)  // ["opus", "fable"]
+ *   modelEntries([opusRow, { value: "claude-fable-5-2", … }, { value: "claude-fable-5-1", … }]).map((entry) => entry.displayName)  // ["Opus 5.5", "Fable 5.2"]
  */
-export function modelEntries(models: (ModelInfo & { disabled?: boolean })[]): ModelEntry[] {
+export function modelEntries(models: (ModelInfo & { disabled?: boolean; overflow?: boolean })[]): ModelEntry[] {
   const usable = models.filter(model => model.disabled !== true && model.value !== "default");
   const aliases = new Set(usable.map(model => model.value).filter(isAlias));
-  // Each family with no alias row: its newest variant row.
+  // The current models head the list, one per family; the first family listed twice starts the older ones.
+  const current = new Set<ModelInfo>();
+  const listed = new Set<string>();
+  for (const model of usable) {
+    const family = isAlias(model.value) ? model.value : idFamily(resolvedId(model))?.family;
+    if (family === undefined) continue;
+    if (listed.has(family)) break;
+    listed.add(family);
+    current.add(model);
+  }
+  // Each family with no alias row: its newest variant row, or its plain ID among the current models.
   const newest = new Map<string, { model: ModelInfo; version: [number, number] }>();
   for (const model of usable) {
-    const parsed = /\[[^\]]*\]$/.test(model.value) ? idFamily(resolvedId(model)) : undefined;
+    const standsIn = !isAlias(model.value) && model.overflow !== true && (/\[[^\]]*\]$/.test(model.value) || current.has(model));
+    const parsed = standsIn ? idFamily(resolvedId(model)) : undefined;
     if (!parsed || aliases.has(parsed.family)) continue;
     const held = newest.get(parsed.family)?.version;
     if (!held || parsed.version[0] > held[0] || (parsed.version[0] === held[0] && parsed.version[1] > held[1])) newest.set(parsed.family, { model, version: parsed.version });

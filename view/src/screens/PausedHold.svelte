@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   // The held screen for Pause now (Kiln Pause Now AC-PAUSE-03, 05, 06; technical design "The
   // Paused Page"; mockup frame 3). Below a planned-for-you card, in order of precedence: uncertain
   // messages to acknowledge; while pausing, the pausing panel only; when the conversation can't be
@@ -26,6 +27,7 @@
   import { carryOn, reopenCheckAgain, resumePhase } from "../lib/api.js";
   import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { capitalized, phaseName, rowAuditName, shortQuote } from "../lib/progress.js";
+  import { stageOfTotal, stagePosition } from "../lib/requirements.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -41,6 +43,9 @@
   const cardName = $derived(/^Phase /.test(live.label) ? live.label : live.label.charAt(0).toLowerCase() + live.label.slice(1));
   const row = $derived((snapshot.activities ?? snapshot.phases).find(one => one.id === id));
   const isAudit = $derived(activityKeyKind(id) === "audit");
+  // A requirements stage is named by its place in the plan, never as a phase (Kiln Requirements Stages AC-STAGE-03).
+  const isStage = $derived(activityKeyKind(id) === "requirements");
+  const stage = $derived(isStage ? stagePosition(snapshot, id) : undefined);
   // The session that ran, else the activity's own agent; Resume launches on the activity's (Kiln Phase Model Tiers AC-AGENTS-04).
   const nextAgent = $derived(activityAgent(snapshot, stop.phaseId));
   const agent = $derived(stop.agent ?? nextAgent.agent);
@@ -54,8 +59,8 @@
   const shown = $derived(reviewing ? "review" : pauseNow.phase === "pausing" ? "pausing" : heldCarryOn ? "carry" : "card");
   const busy = $derived(!!page.pending || !!stop.checking || !connected || !!live.reviewRequired?.length);
   const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId));
-  const eyebrow = $derived(isAudit ? `Paused partway · ${row && (row.kind === "delivery_audit" || row.kind === "test_audit") ? rowAuditName(row).sentence : name}` : `Paused partway · phase ${id} of ${snapshot.feature.phasesTotal}`);
-  const circle = $derived(row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : id);
+  const eyebrow = $derived(isStage ? `Paused partway · ${stageOfTotal(stage).toLowerCase()}` : isAudit ? `Paused partway · ${row && (row.kind === "delivery_audit" || row.kind === "test_audit") ? rowAuditName(row).sentence : name}` : `Paused partway · phase ${id} of ${snapshot.feature.phasesTotal}`);
+  const circle = $derived(isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : id);
   const terminalInUse = $derived(pauseNow.obstacle?.code === "terminal_in_use");
   const outputLink = $derived(phasePath(config.base, id));
   // A session's request for a repository sits below the paused facts and above the ways to resolve the stop (find repositories anywhere AC-SEE-05).
@@ -129,6 +134,8 @@
   {#if stop.sessionId}<a class="output" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined}{" "}· {stop.outputLineCount} lines{/if}</a>{/if}
   <BillingPanels {snapshot} {connected} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
 </main>
 
 {#snippet ways(alone: boolean)}

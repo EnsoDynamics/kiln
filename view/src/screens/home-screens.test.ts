@@ -37,7 +37,7 @@ const page = (shown: HomeList) => text(render(Home, { props: { config: { token: 
 
 it("lists what is under way first with each Kiln's state, then what is ready and not ready, the quieter PRDs folded, and how to bring material in", () => {
   const shown = page(list());
-  expect(shown).toContain("Repository acme-shop · Shared branch develop What are we building?");
+  expect(shown).toContain("Repository acme-shop Shared branch develop What are we building?");
   expect(shown.indexOf("Under way")).toBeLessThan(shown.indexOf("Ready to start"));
   expect(shown).toContain("Purchase approvals docs/prds/Purchase approvals/ Requirements. The early stakeholder review has been ready since 12:47 PM. Waiting for you Open");
   expect(shown).toContain("Customer returns docs/prds/Customer returns/ Build. 2 of 5 phases done. Also changes acme-admin. Working Open");
@@ -47,8 +47,8 @@ it("lists what is under way first with each Kiln's state, then what is ready and
   expect(shown).toContain("not merged yet. PRD written, no technical design yet. Not running Review and continue");
   expect(shown).toContain("Gift card balance lookup Brief source-material/gift-card-balance/gift-card-balance-brief.md Review and start");
   expect(shown).toContain("Loyalty program: Redemption Planned PRD docs/prds/Loyalty program: Redemption/ Its build waits for Points earning. Review and start");
-  expect(shown).toMatch(/Not ready yet One step from ready to start Email digest docs\/prds\/Email digest\/ A brief not yet committed on develop. Commit it there and it moves up. 1 PRDs/);
-  expect(shown).toContain("1 PRDs with requirements but no phase plan Kiln can't tell from the files whether these were built by hand or left unfinished. Newest change first.");
+  expect(shown).toMatch(/Not ready yet One step from ready to start Email digest docs\/prds\/Email digest\/ A brief not yet committed on develop. Commit it there and it moves up. 1 PRD with/);
+  expect(shown).toContain("1 PRD with requirements but no phase plan Kiln can't tell from the files whether these were built by hand or left unfinished. Newest change first.");
   expect(shown).toContain("Not listed? Bring your source material in");
   expect(shown).toContain("a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative");
   expect(shown).toContain("a conversation about what you have and what you meant, so it happens in your own agent session");
@@ -64,7 +64,7 @@ it("across a folder of repositories, names each line's repository, filters by re
     scope: { kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-infra", "acme-shop"], nothingFound: ["acme-docs", "acme-infra"] },
     underWay: [item("Supplier contacts", { repository: "acme-admin", state: "working" })],
   }));
-  expect(shown).toContain("Folder acme/ · 4 repositories directly inside it What are we building?");
+  expect(shown).toContain("Folder acme/ 4 repositories directly inside it What are we building?");
   expect(shown).toContain("This folder is not a repository, so Kiln looked in each repository inside it.");
   expect(shown).toContain("All repositories 5 acme-admin 1 acme-shop 4 Nothing found in acme-docs or acme-infra");
   expect(shown).toContain("Supplier contacts acme-admin · docs/prds/Supplier contacts/");
@@ -101,8 +101,9 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
   };
   const snapshot: Snapshot = { ...base, feature: { ...base.feature, state: "not_started" }, requirements, settings: { ...base.settings, featureBranch: "prd/return-labels" } };
   const shown = text(render(Requirements, { props: { snapshot, config: { token: "t", base: "/return-labels" }, connected: true } }).body);
-  expect(shown).toContain("Started by hand · PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.");
-  expect(shown).toContain("PRD return-labels-prd.md · committed b83d1f6 on prd/return-labels, not merged yet.");
+  expect(shown).toContain("Not started Started by hand. Review where the PRD stands and what Kiln will run, then start.");
+  expect(shown).toContain("Started by hand PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.");
+  expect(shown).toContain("PRD return-labels-prd.md Committed b83d1f60 on prd/return-labels, not merged yet");
   expect(shown).toContain("Start from");
   expect(shown).toContain("The branch that holds this PRD's documents and hasn't merged. Every stage and phase lands on it");
   expect(shown).toContain("The first session finds where the PRD stands and runs its next stage.");

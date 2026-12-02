@@ -35,14 +35,17 @@ const page = (requirements: RequirementsView, state: Snapshot["feature"]["state"
 };
 
 it("shows every stage from the installed method with its skill, model and Change, the stops marked, then the build", () => {
-  const shown = page(view());
-  expect(shown).toContain("Requirements plan 5 stages · Each stage runs on the model shown");
+  // As a snapshot lists them: Kiln's final review row follows the stage that finishes the requirements.
+  const rows = view().rows;
+  const shown = page(view({ rows: [...rows.slice(0, 5), row("kiln:final", "Final stakeholder review", { skill: "stakeholder-review-package", addedByKiln: "final" }), rows[5]!] }));
+  expect(shown).toContain("Requirements plan 6 stages · Each stage runs on the model shown");
   expect(shown).toContain("Read from the Enso Method installed on this computer, last updated Nov 19. Kiln keeps no list of its own");
   expect(shown).toContain("Read again");
-  expect(shown).toMatch(/R1 Write the PRD prd-writing-standards Claude Code · Fable · high Change Next/);
-  expect(shown).toMatch(/Refine the PRD autonomous-prd-refinement .* Kiln waits for you here R3 Early stakeholder review stakeholder-review-package Added by Kiln/);
-  expect(shown).toMatch(/Design review review-technical-design Claude Code · Sonnet · medium Saved for every PRD Change/);
-  expect(shown).toMatch(/Phase plan .* Kiln stops here, before the build B Build/);
+  expect(shown).toContain("R1 Write the PRD Will run prd-writing-standards Claude Code · Fable · high Change Next");
+  // Each stop is marked on its review row, never on the stage before it.
+  expect(shown).toContain("R2 Refine the PRD Will run autonomous-prd-refinement Claude Code · Fable · high Change Planned R3 Early stakeholder review Kiln waits for you here Will run stakeholder-review-package Added by Kiln: the method makes a review here only when asked");
+  expect(shown).toContain("R4 Design review Will run review-technical-design Claude Code · Sonnet · medium Saved for every PRD Change");
+  expect(shown).toMatch(/R5 Phase plan Will run phase-split .* Planned R6 Final stakeholder review Kiln always stops here Will run stakeholder-review-package Added by Kiln: refreshed first only if the phase plan changed what the review is made from .* Planned B Build Phases appear once the phase plan is written\. You start it from the final review\. After the plan/);
   expect(shown).not.toContain("What Kiln already knows");
 });
 
@@ -58,7 +61,7 @@ it("says the plan is being read and for how long, and what holds whatever it tur
 
 it("says why the plan couldn't be read, that Start still works, and offers Read again", () => {
   const shown = page(view({ plan: { status: "failed", agent: "Claude Code", failure: { reason: "The session reading the plan ended without returning a plan.", at: "2026-11-27T13:21:00Z" }, canReadAgain: true }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
-  expect(shown).toContain("Kiln couldn't read the plan. The session reading the plan ended without returning a plan. Read again");
+  expect(shown).toContain("Kiln couldn't read the plan The session reading the plan ended without returning a plan. Start still works. Each stage's session finds the next stage itself, and the plan fills in here as stages run. Read again");
   expect(shown).toContain("Start still works.");
   expect(shown).toContain("It never starts the build by itself.");
 });
@@ -75,8 +78,8 @@ it("shows what a method update changed, done stages with their time and commit, 
   }), "implementing", Date.parse("2026-11-27T19:28:00Z"));
   expect(shown).toContain("The plan changed at 2:10 PM The Enso Method was updated on this computer Nov 27, 2:08 PM. No longer in the plan: Design review, Refine the design. New in the plan: Review and refine the design. The plan has 5 stages where it had 6. Nothing already done is affected");
   expect(shown).toContain("Requirements plan 1 of 3 done");
-  expect(shown).toMatch(/Write the PRD .* Ran on Claude Code · Fable · high Took 12 min · Pushed 7c2e4f1 Done/);
-  expect(shown).toContain("Technical design technical-design-writing-standards Running on Claude Code · Fable · high Started 2:10 PM · 18 min Running");
+  expect(shown).toContain("R1 Write the PRD Ran prd-writing-standards Ran on Claude Code · Fable · high 12m · pushed 7c2e4f1 Done");
+  expect(shown).toContain("R2 Technical design Running technical-design-writing-standards Running on Claude Code · Fable · high Started 2:10 PM · 18m Running");
   expect(shown).toContain("A choice saved for review-technical-design no longer applies, since the plan no longer runs it. This stage runs on its default.");
 });
 

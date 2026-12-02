@@ -4,12 +4,13 @@
 // model changed and remembered for every PRD. Real engine, HTTP and disposable Git; the scripted
 // stand-in plays each session, the plan read included.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeModelDefaults } from "../test-support/model-choices.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
@@ -187,7 +188,7 @@ it("reads the plan once, shows every stage with its model before Start and while
   expect(rows()).toEqual([
     { key: "prd-writing-standards#1", title: "Write the PRD", state: "done" },
     { key: "autonomous-prd-refinement#1", title: "Refine the PRD", state: "done", stop: "early" },
-    { key: "kiln:early", title: "Stakeholder review", state: "done", addedByKiln: "early" },
+    { key: "kiln:early", title: "Early stakeholder review", state: "done", addedByKiln: "early" },
     { key: "technical-design-writing-standards#1", title: "Technical design", state: "next" },
     { key: "design-review-and-refinement#1", title: "Review and refine the design", state: "planned" },
     { key: "phase-split#1", title: "Phase plan", state: "planned", stop: "final" },
@@ -615,6 +616,43 @@ it("changes a stage's model, remembers it for every PRD and forgets it from a te
   expect(forgot.stdout).not.toContain("technical-design-writing-standards");
   expect(model("technical-design-writing-standards#1").from).toBe("changed");
   expect((await cli(["model-defaults", "forget", "--skill", "nothing-saved"])).code).toBe(2);
+});
+
+it("saves no failure for a plan read that couldn't launch, says why, and reads once the choice it needs is there (AC-PLAN-05)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY), planSession(UPDATED)], sessions: [] });
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read", 20_000);
+  // The method is updated while the Requirements stages row names a family this account's model list doesn't offer, so the new read can't launch.
+  writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
+  h.engine.modelChoicesChanged();
+  writeFileSync(methodSkill(), readFileSync(methodSkill(), "utf8") + "\nUpdated.\n");
+  await h.engine.refreshRequirementsPlan();
+  expect(h.engine.planProblem).toContain("doesn't offer");
+  // The PRD keeps showing the plan it last showed, with why the new read couldn't start.
+  expect(view().plan).toMatchObject({ status: "failed", readAt: expect.any(String), failure: { reason: expect.stringContaining("doesn't offer") }, canReadAgain: true });
+  const kept = h.engine.requirementsPlan!.stages.map(stage => stage.skill);
+  expect(kept).toContain("review-technical-design");
+  expect(kept).not.toContain("design-review-and-refinement");
+  expect(h.planReadCalls()).toHaveLength(1);
+  // Nothing about the method was learned, so nothing is saved against it: another Kiln, or this one once the choice changes, reads afresh.
+  expect(readPlanFile(stateRoot(h.env)).failures).toEqual({});
+  writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" } } });
+  h.engine.modelChoicesChanged();
+  await waitFor(() => h.planReadCalls().length === 2 && h.engine.planProblem === undefined && !!h.engine.requirementsPlan?.stages.some(stage => stage.skill === "design-review-and-refinement"), 20_000);
+  expect(readPlanFile(stateRoot(h.env)).failures).toEqual({});
+});
+
+it("saves no failure when the installed method can't be found, and keeps the plan it showed with the reason (AC-PLAN-05)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY)], sessions: [] });
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read", 20_000);
+  rmSync(methodSkill());
+  await h.engine.refreshRequirementsPlan();
+  expect(view().plan).toMatchObject({ status: "failed", readAt: expect.any(String), failure: { reason: expect.any(String) } });
+  expect(view().plan.failure!.reason).not.toBe("");
+  expect(view().rows.some(row => row.skill === "review-technical-design")).toBe(true);
+  expect(readPlanFile(stateRoot(h.env)).failures).toEqual({});
+  expect(h.planReadCalls()).toHaveLength(1);
 });
 
 it("saves no failure for a plan read Kiln stopped, so the next Kiln reads again", async () => {

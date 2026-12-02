@@ -25,7 +25,7 @@
   // The preflight has no live controls and no pause (build preflight "The Preflight Stop").
   const isPreflight = $derived(activityKeyKind(snapshot.current?.phaseId ?? "") === "preflight");
   const phaseInView = $derived(snapshot.needsYou?.phaseId ?? snapshot.waiting?.phaseId ?? snapshot.current?.phaseId);
-  const kilnText = $derived(`Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${isPr ? "the pull-request session" : "the current phase"}, and kiln run picks up where it left off.`);
+  const kilnText = $derived(`Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${isPr ? "the pull-request session" : snapshot.current?.phaseId.startsWith("req-") ? "the current stage" : "the current phase"}, and kiln run picks up where it left off.`);
   // While disconnected, times stop at the moment Kiln was last seen.
   const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
 </script>

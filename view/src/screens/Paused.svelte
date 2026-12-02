@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
   import BillingPanels from "../components/BillingPanels.svelte";
   // Paused (docs/design/mockups/kiln-screen-paused.html): Kiln holds between phases until Start
@@ -15,7 +16,8 @@
   import SettingsPanel from "../components/SettingsPanel.svelte";
   import StateHeader from "../components/StateHeader.svelte";
   import { start } from "../lib/api.js";
-  import { capitalized, nextPhase, pausedAfter, phaseName, PR_ID, rowAuditName } from "../lib/progress.js";
+  import { capitalized, nextPhase, pausedAfter, pausedStages, phaseName, PR_ID, rowAuditName } from "../lib/progress.js";
+  import { stagePosition } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -24,7 +26,10 @@
   const after = $derived(pausedAfter(snapshot));
   const next = $derived(snapshot.restartReview ? (snapshot.activities ?? snapshot.phases).find(row => row.id === snapshot.restartReview!.activityKey) : nextPhase(snapshot));
   const nextIsPr = $derived(next?.id === PR_ID);
-  const nextName = $derived(next ? phaseName(next.id, snapshot) : "");
+  // On a run still in its requirements the rows are stages, named by title and never as phases (Kiln Requirements Stages AC-STAGE-03).
+  const stages = $derived(pausedStages(snapshot));
+  const stageNext = $derived(stages ? (snapshot.restartReview ? stagePosition(snapshot, snapshot.restartReview.activityKey)?.row.title : undefined) ?? stages.next?.title ?? "the next requirements stage" : undefined);
+  const nextName = $derived(stageNext ?? (next ? phaseName(next.id, snapshot) : ""));
   // Start launches the next activity on its own agent (Kiln Phase Model Tiers AC-AGENTS-04).
   const nextAgent = $derived(activityAgent(snapshot, next?.id));
   let pressing = $state(false);
@@ -43,10 +48,11 @@
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   <section class="held" aria-labelledby="now-h">
     <div class="words">
-      <span class="eyebrow">{snapshot.restartReview ? "Ready to resume" : after ? `Paused after ${phaseName(after.id, snapshot)}` : "Paused"}</span>
-      <h2 id="now-h">{#if nextIsPr}Next: the pull request{:else if next?.kind === "preflight"}Next: the preflight{:else if next?.plannedActivity && next.fixing?.batch}Next: {rowAuditName(next).sentence}{:else if next}Next: {nextName}, {next.title}{/if}</h2>
-      <p>{snapshot.restartReview ? snapshot.restartReview.action === "resume" ? "Resume the interrupted conversation with its saved history." : snapshot.restartReview.action === "wait" ? "Resume automatic usage recovery for the saved conversation." : "Review the phase plan, then resume when you’re ready." : after ? `${capitalized(phaseName(after.id, snapshot))} finished. Paused before the next activity.` : "Paused before the next activity."}</p>
+      <span class="eyebrow">{snapshot.restartReview ? "Ready to resume" : stages?.after ? `Paused after ${stages.after.title}` : after ? `Paused after ${phaseName(after.id, snapshot)}` : "Paused"}</span>
+      <h2 id="now-h">{#if stageNext}Next: {stageNext}{:else if nextIsPr}Next: the pull request{:else if next?.kind === "preflight"}Next: the preflight{:else if next?.plannedActivity && next.fixing?.batch}Next: {rowAuditName(next).sentence}{:else if next}Next: {nextName}, {next.title}{/if}</h2>
+      <p>{snapshot.restartReview ? snapshot.restartReview.action === "resume" ? "Resume the interrupted conversation with its saved history." : snapshot.restartReview.action === "wait" ? "Resume automatic usage recovery for the saved conversation." : "Review the phase plan, then resume when you’re ready." : stages ? stages.after ? `${stages.after.title} finished. Paused before the next stage.` : "Paused before the next stage." : after ? `${capitalized(phaseName(after.id, snapshot))} finished. Paused before the next activity.` : "Paused before the next activity."}</p>
       <p>
+        {#if stages?.after?.doneAt}{stages.after.title} finished with its commit and push at {clockTime(stages.after.doneAt, new Date(now), { afterWord: true })}.{/if}
         {#if after?.doneAt}{capitalized(phaseName(after.id, snapshot))}, {after.title}, finished with its commit and push at {clockTime(after.doneAt, new Date(now), { afterWord: true })}.{/if}
         Nothing is running.
         {#if snapshot.restartReview && snapshot.restartReview.action !== "start"}The saved conversation keeps its original model and effort. Setting changes apply to later new sessions.
@@ -66,6 +72,8 @@
       <BillingPanels {snapshot} {connected} />
     </div>
   </div>
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={connected} />{/if}
 </main>
 
 <style>

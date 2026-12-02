@@ -3,7 +3,7 @@
 // holds it, continues there from where it stands, and refuses while a method run is part-way through.
 
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { agentsHoldStart } from "../../view/src/lib/documents-found.js";
@@ -16,6 +16,8 @@ import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, 
 import { reservePortRange } from "../test-support/os-ports.js";
 import { branchesHolding, documentsStand, partWayProblems } from "./branches.js";
 import { prdStateDirectory, stateRoot } from "../state/state-files.js";
+import { readPlanForHome } from "../home/home-plan.js";
+import { writeModelDefaults } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
 let sandbox: Sandbox | undefined;
@@ -118,7 +120,7 @@ async function checkSelectedBranch(address: string, selector: string, branch: st
   try {
     const screen = await chrome.open(address);
     await screen.waitFor('document.body.innerText.includes("Start from")');
-    expect(await screen.evaluate<string>('document.querySelector("input[type=radio]:checked")?.parentElement?.textContent')).toContain("A branch that already exists");
+    expect(await screen.evaluate<string>('document.querySelector("input[name=start-from]:checked")?.parentElement?.textContent')).toContain("A branch that already exists");
     expect(await screen.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.value`)).toBe(branch);
   } finally { await chrome.close(); }
 }
@@ -283,6 +285,28 @@ it("shows where a PRD started by hand stands, selects the unmerged branch holdin
   expect(git(h.sandbox, calls[0]!.cwd, "log", "--format=%s", "-3").trim().split("\n")).toEqual(["review", "refine the PRD", "amend the PRD"]);
 });
 
+it("checks the Next stage row at Start for a PRD started by hand whose plan is known (AC-BEGIN-04)", async () => {
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  h = await createHarness({ files: { "customer-returns-prd.md": PRD }, planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [] });
+  installMethod(h);
+  hostOnGithub(h);
+  // The plan is already known on this computer, read when the home screen opened.
+  expect((await readPlanForHome({ repository: h.repository, tools: { claude: h.tools.claude }, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal })).outcome).toBe("read");
+  // Then the Requirements stages row is set to a family this account's model list doesn't offer, which every row resolves to.
+  writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
+  await kilnRun(h, [dir], async (page) => {
+    await waitFor(async () => { const now = await page.snapshot(); return now.requirements?.start?.previewId !== undefined && now.requirements.plan.readAt !== undefined; }, 30_000);
+    const before = await page.snapshot();
+    expect(before.requirements!.rows[0]).toMatchObject({ key: "kiln:next", title: "Next stage" });
+    expect(before.requirements!.rows.map(row => row.skill)).toContain("phase-split");
+    // The first session runs on the Next stage row, so Start names that row, not the first planned stage after it.
+    const refused = await page.post("/api/start", { previewId: before.requirements!.start!.previewId });
+    expect(refused.status).not.toBe(200);
+    expect(String(refused.body.reason)).toContain("Claude Code doesn't offer Mythos on this account.");
+    expect(String(refused.body.reason)).toMatch(/^The next requirements stage runs on /);
+  });
+});
+
 it("lands the first build phase on the branch that holds the hand-written PRD (AC-BEGIN-08)", async () => {
   const branch = "prd/customer-returns";
   const phase = "phase-1-return-intake.md";
@@ -307,7 +331,7 @@ it("lands the first build phase on the branch that holds the hand-written PRD (A
   const run = await kilnRun(harness, [dir], async page => {
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
     const before = await page.snapshot();
-    await checkSelectedBranch(page.address, "main.requirements label select", branch);
+    await checkSelectedBranch(page.address, "main.requirements select#feature-branch", branch);
     expect(before.settings.featureBranch).toBe(branch);
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
     const start = await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId });

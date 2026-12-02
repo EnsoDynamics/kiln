@@ -1,4 +1,6 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
+  import { stagePosition } from "../lib/requirements.js";
   import ModelChanges from "../components/ModelChanges.svelte";
   import PersonItems from "../components/PersonItems.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
@@ -78,7 +80,7 @@
   const next = $derived(activityAgent(snapshot, stop.phaseId));
   const nextEntry = $derived(snapshot.agents.find((agent) => agent.agentId === next.agentId));
   const ranOn = $derived(stop.agent ?? next.agent);
-  const copy = $derived(needsYouCopy(stop, snapshot.settings, nowDate, snapshot.feature.multiRepository, snapshot.developmentDelivery?.authorization.enabled, next.agent));
+  const copy = $derived(needsYouCopy(stop, snapshot.settings, nowDate, snapshot.feature.multiRepository, snapshot.developmentDelivery?.authorization.enabled, next.agent, stagePosition(snapshot, stop.phaseId)?.row.title));
   const ending = $derived(endingFact(stop));
   const output = $derived(outputTail(stop.lastLines ?? []));
   const failure = $derived(stop.cleanupFailure ?? stop.failure);
@@ -93,6 +95,7 @@
   // Another fact beside the plan stop's questions: a failure the additions met, or another plan problem.
   const otherFacts = $derived(stop.checks.filter((check) => verdict(check) === "failed").flatMap((check) => check.facts).length > planQuestions.length);
   const phaseNumber = $derived(stop.phaseId);
+  const isStage = $derived(activityKeyKind(stop.phaseId) === "requirements");
   async function answerQuestion(repository: string, folder: string) {
     const answer = await locateRepository(config, repository, folder);
     return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
@@ -353,7 +356,7 @@
             <span class="note-label">Your reply to {accountAgent} <span class="optional">Optional</span></span>
             <textarea rows="3" placeholder={copy.notePlaceholder} maxlength={4000} bind:value={note}></textarea>
           </label>
-          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply.</p>
+          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
             <!-- The amber line never holds Resume (AC-LIMIT-03). -->
             <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
@@ -373,7 +376,7 @@
             <span class="note-label">Your reply to {accountAgent} <span class="optional">Optional</span></span>
             <textarea rows="3" placeholder={copy.notePlaceholder} maxlength={4000} bind:value={note}></textarea>
           </label>
-          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply.</p>
+          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
             <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             <span class="hint">Uses whichever {accountAgent} account is signed in now. Close the session first if you opened it in a terminal.</span>
@@ -462,6 +465,8 @@
     </div>
   </div>
   {/if}
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <!-- A merge or push stop on a finished run also offers Exit Kiln (Kiln After Delivery AC-EXIT-01). -->

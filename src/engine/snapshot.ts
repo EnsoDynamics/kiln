@@ -726,7 +726,8 @@ export function requirementsView(engine: Engine): RequirementsView {
     const skill = ran ?? (stage.task === "review" && plan ? plan.reviewSkill : undefined);
     const current = engine.current?.phaseKey === key;
     const model = engine.activityModel(key, { finished: !!stage.pushedSha, liveSession: current ? engine.current!.session : undefined, current });
-    const title = ran?.title ?? (stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review" : stage.task === "feedback" ? "Applying your feedback" : "Next stage");
+    // Kiln's own review rows keep Kiln's names for them, before and after they run, whatever the review skill calls itself.
+    const title = stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review" : ran?.title ?? (stage.task === "feedback" ? "Applying your feedback" : "Next stage");
     return { key: stage.key, activityId: stage.activityId, title, ...(stage.ran.length > 1 ? { otherSkills: stage.ran.slice(1).map(skill => skill.title) } : {}), ...(skill ? { skill: skill.skill } : {}),
       reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),

@@ -53,6 +53,10 @@ section to the new version.
 
 ### Fixed
 
+- Kiln no longer says "Claude Code doesn't offer Fable on this account" when a Claude Code
+  version lists a model only by its full ID, with no short alias. Kiln now finds the family
+  from the full ID listed among the current models.
+
 - Claude Code and Codex can resume a saved subscription conversation when the CLI cannot report the account or plan.
 
 - Both one-model editors keep the saved Cursor preset visible when the catalog is unavailable. The Audits line before Start and phase details show which Codex fallback stands in when Claude Code is missing.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import ModelChanges from "../components/ModelChanges.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
   import { tick } from "svelte";
@@ -344,6 +345,8 @@
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <BillingPanels {snapshot} {connected} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
 </main>
 
 {#snippet catchUp()}

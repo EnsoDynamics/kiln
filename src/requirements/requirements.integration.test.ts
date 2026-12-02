@@ -132,10 +132,10 @@ it("holds at both reviews and refuses a build without phase documents, including
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(address);
-      await page.waitFor('document.querySelector("h2") && document.body.innerText.includes("Final stakeholder review")');
-      expect(await page.evaluate<string>("document.body.innerText")).toContain("The requirements finished without a phase plan. Kiln builds from phase documents.");
+      await page.waitFor(`document.querySelector('[data-review="final"]')`);
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet.");
       expect(await page.evaluate<boolean>('[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Start the build")?.disabled')).toBe(true);
-      const command = await page.evaluate<string>('document.querySelector("details pre")?.textContent');
+      const command = await page.evaluate<string>('document.querySelector("[data-own-session] .command .mono")?.textContent');
       expect(command).toContain(engine.worktreePath);
       expect(command).toMatch(/\bclaude\b/);
     } finally { await chrome.close(); }
@@ -174,13 +174,12 @@ it("holds at both reviews and refuses a build without phase documents, including
   const chrome = await launchChrome();
   try {
     const page = await chrome.open(server.address);
-    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
+    await page.waitFor(`document.querySelector('[data-review="final"]')`);
     const featureBranch = "feature/count-boxes";
     const requirementsTip = git(h.sandbox, reopened.worktreePath, "rev-parse", "HEAD").trim();
     const pushedTip = () => git(h.sandbox, hosted.bare, "rev-parse", featureBranch).trim();
     expect(pushedTip()).not.toBe(requirementsTip);
-    await page.click("main.requirements details summary");
-    await page.click("main.requirements details button");
+    await page.click("main.requirements [data-resume]");
     await waitFor(() => pushedTip() === requirementsTip);
     await page.waitFor('document.body.innerText.includes("Return intake") && !document.body.innerText.includes("The requirements finished without a phase plan")');
     expect(buildSnapshot(reopened).requirements?.build?.checksFailed).toBeUndefined();
@@ -209,10 +208,10 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect((await send(earlyToken, "old-review")).status).toBe(409);
     expect(reopened.reviewStop).toBe("final");
     expect(buildSnapshot(reopened).requirements?.review?.openAssumptions).toBe(2);
-    expect(await page.evaluate<string>("document.body.innerText")).toContain("2 unconfirmed assumptions.");
-    const startButton = "main.requirements > button";
-    await page.waitFor('document.querySelector("main.requirements > button")?.textContent.trim() === "Start the build"');
-    await page.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
+    expect(await page.evaluate<string>('document.querySelector("[data-review] .fact").innerText.replace(/\\s+/g, " ")')).toContain("2 assumptions not yet confirmed. The build can go ahead on them.");
+    const startButton = 'main.requirements [data-action="start-build"]';
+    await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
+    await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
     await page.click(startButton);
     await waitFor(() => reopened.record.requirements?.phase === "closed");
     await reopened.settled();
@@ -256,7 +255,7 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
     try {
       const page = await chrome.open(server.address);
       await page.waitFor('document.body.innerText.includes("Divide the initiative")');
-      expect(await page.evaluate<string>("document.body.innerText")).toContain("Run initiative-breakdown in your own session, then reset Kiln for this PRD.");
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("The Enso Method puts initiative-breakdown next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.");
     } finally { await chrome.close(); }
   } finally { await server.close(); }
 });

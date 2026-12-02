@@ -18,6 +18,8 @@
   import StepsRow from "./StepsRow.svelte";
   import { fallbackStory, TIER_LABELS } from "../lib/models.js";
   import { inUseAgent } from "../lib/agents.js";
+  import { stageOfTotal, stagePosition } from "../lib/requirements.js";
+  import { activityKeyKind } from "../../../src/state/activity-keys.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const { config, router } = viewContext();
@@ -26,6 +28,9 @@
   const row = $derived((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === current.phaseId));
   const isPr = $derived(current.phaseId === PR_ID);
   const isPreflight = $derived(row?.kind === "preflight");
+  // A requirements stage (Kiln Requirements Stages AC-STAGE-03, mockup 6): its place in the plan, its title and the skill it runs; no build steps.
+  const isStage = $derived(activityKeyKind(current.phaseId) === "requirements");
+  const stage = $derived(isStage ? stagePosition(snapshot, current.phaseId) : undefined);
   const nowDate = $derived(new Date(now));
   const link = $derived(phasePath(config.base, current.phaseId));
   const commits = $derived(current.repositories.flatMap((repository) => repository.commits));
@@ -51,14 +56,14 @@
 <section class="now" class:lost={!connected} aria-labelledby="now-h">
   <div class="top">
     <div class="name">
-      <PhaseCircle id={row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : isPreflight ? "PF" : current.phaseId} tone={connected ? "implementing" : "amber"} />
-      <div class="words"><span class="eyebrow">{connected ? isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}{isPreflight ? "" : ` · ${phaseOfTotal(snapshot, current.phaseId)}`}</span><h2 id="now-h">{isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
+      <PhaseCircle id={isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : isPreflight ? "PF" : current.phaseId} tone={connected ? "implementing" : "amber"} />
+      <div class="words"><span class="eyebrow">{connected ? isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}{isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}</span><h2 id="now-h">{isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
     </div>
     <!-- The row's choice and, for a phase, its tier (Kiln Phase Model Tiers AC-PICK-02). -->
-    <span class="meta">{current.choice?.agent ?? current.agent ?? inUseAgent(snapshot)?.agent} · {modelAndEffort(current.choice?.modelName ?? current.model, current.choice ? current.choice.effort : current.effort)}{#if current.tier || current.startedAt}<br />{#if current.tier}{TIER_LABELS[current.tier.value]} phase{#if current.startedAt}{" · "}{/if}{/if}{#if current.startedAt}{current.tier ? "started" : "Started"} {clockTime(current.startedAt, nowDate, { afterWord: true })} · {row?.timing ? timingText(row.timing, now) : elapsed(now - Date.parse(current.startedAt))}{/if}{/if}</span>
+    <span class="meta">{current.choice?.agent ?? current.agent ?? inUseAgent(snapshot)?.agent} · {modelAndEffort(current.choice?.modelName ?? current.model, current.choice ? current.choice.effort : current.effort)}{#if current.tier || current.startedAt}<br />{#if current.tier}{TIER_LABELS[current.tier.value]} phase{#if current.startedAt}{" · "}{/if}{/if}{#if current.startedAt}{current.tier ? "started" : "Started"} {clockTime(current.startedAt, nowDate, { afterWord: true })} · {row?.timing ? timingText(row.timing, now) : elapsed(now - Date.parse(current.startedAt))}{/if}{/if}{#if stage?.row.skill}<br />running <span class="mono skill">{stage.row.skill}</span>{/if}</span>
   </div>
   {#if story}<div class="fallback" data-fallback-story><strong>{story.heading}</strong><p>{story.body}</p></div>{/if}
-  {#if !isPr && !isPreflight}<StepsRow steps={current.steps} live={connected} followUp={current.followUp} />{/if}
+  {#if !isPr && !isPreflight && !isStage}<StepsRow steps={current.steps} live={connected} followUp={current.followUp} />{/if}
   {#if current.seenInSession || connected}
     <div class="seen">
       {#if current.seenInSession}<span class="seen-text">{current.followUp ? "Previously seen" : "Seen in the session"}: <strong>{current.seenInSession.text}</strong> · {ago(current.seenInSession.at, nowDate)}</span>{:else}<span></span>{/if}
@@ -80,7 +85,8 @@
   .name { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--text); }
-  .meta { font-size: 13.5px; color: var(--dim); text-align: right; }
+  .meta { font-size: 13.5px; color: var(--dim); text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .skill { font-size: 12.5px; color: var(--muted); }
   .seen { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
   .seen-text { font-size: 14px; color: var(--muted); }
   strong { color: var(--text); font-weight: 600; }

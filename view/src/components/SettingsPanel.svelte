@@ -30,7 +30,9 @@
   const folder = $derived(folderShown(settings.workspaceFolder));
   let reason = $state<string | undefined>(undefined);
 
-  const note = $derived(connected ? "A phase that has started keeps the model it started with." : "Reconnect to Kiln before changing settings.");
+  // Until the build starts, a requirements run's activities are stages (Kiln Requirements Stages AC-MODEL-05).
+  const inRequirements = $derived(!!snapshot.requirements && snapshot.feature.phasesTotal === 0);
+  const note = $derived(connected ? `A ${inRequirements ? "stage" : "phase"} that has started keeps the model it started with.` : "Reconnect to Kiln before changing settings.");
 
   async function save(change: Partial<Settings>) {
     const answer = await changeSettings(config, change);
@@ -52,7 +54,7 @@
       <label class="awake"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
     </div>
     <div class="setting">
-      <div class="words"><dt>Resume after a usage limit</dt><dd class="help limit-help">Switch off to finish the phase yourself; Needs you then shows how.</dd></div>
+      <div class="words"><dt>Resume after a usage limit</dt><dd class="help limit-help">Switch off to finish the {inRequirements ? "stage" : "phase"} yourself; Needs you then shows how.</dd></div>
       <label class="awake"><input type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={!connected} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
     </div>
     {#if settings.waitAtEarlyReview}
@@ -99,8 +101,8 @@
       </div>
     {:else}
       <div class="fixed">
-        <dt>The same for every phase</dt>
-        <dd>{#if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if} Each phase builds on the one before, so they can’t change.</dd>
+        <dt>{inRequirements ? "The same for every stage and phase" : "The same for every phase"}</dt>
+        <dd>{#if inRequirements}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span> at the end of the build, set before the first stage. Each stage builds on the one before, so they can’t change.{:else if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if}{" "}{#if !inRequirements}Each phase builds on the one before, so they can’t change.{/if}</dd>
       </div>
     {/if}
     <!-- The commit Kiln started from, and what changed since Documents found was drawn (run restart AC-FROM-06). -->

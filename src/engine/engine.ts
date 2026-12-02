@@ -2415,7 +2415,10 @@ export class Engine {
       const last = state.stages.at(-1);
       const current = this.current && activityKeyKind(this.current.phaseKey) === "requirements" ? this.current.phaseKey : last && !this.record.phases[`req-${last.activityId}`]?.doneAt ? `req-${last.activityId}` : undefined;
       if (!plan) {
-        if (!this.isUnderway) return [{ key: "req-next", row: "Requirements stages" }, { key: "req-design", row: "Refining the design" }];
+        // The row Kiln launches next is checked first. Once the person has changed it, the Requirements stages row no longer shows through it,
+        // so that row is checked under its own key too: the stages after the first run on it (technical design, "Requirements start checks").
+        if (!this.isUnderway) return [{ key: "req-next", row: this.record.settings.modelChoices.stages?.["kiln:next"] ? "Next stage" : "Requirements stages" }, { key: "req-design", row: "Refining the design" },
+          ...(this.record.settings.modelChoices.stages?.["kiln:next"] ? [{ key: PLAN_READ_KEY, row: "Requirements stages" }] : [])];
         // The stage the latest report names resolves under its own key, as its row and its launch do.
         // A stop's review the driver runs next resolves under the key its row and launch take (AC-MODEL-06).
         const review = this.noPlanReview();
@@ -2423,7 +2426,8 @@ export class Engine {
         return [current ? { key: current, row: this.titleOf(current) } : review ? { key: `${PLANNED_STAGE_PREFIX}${review.key}`, row: review.title } : next ? { key: `${PLANNED_STAGE_PREFIX}${nextStageKey(state, next.skill)}`, row: next.title } : { key: "req-next", row: "Requirements stages" }];
       }
       const currentKey = current && state.stages.find(stage => `req-${stage.activityId}` === current)?.key;
-      const unknown = !!state.standing && "unknown" in state.standing || !!state.cursorLost;
+      // Before Start, a PRD started by hand will stand unknown, as its plan shows.
+      const unknown = !!state.standing && "unknown" in state.standing || !!state.cursorLost || this.record.startedAt === undefined && !!this.record.prdDirectory;
       return [...(current ? [{ key: current, row: this.titleOf(current) }] : unknown ? [{ key: "req-next", row: "Next stage" }] : []),
         ...plannedRowsOf(plan, state, { ...(currentKey ? { currentKey } : {}), next: false }).map(row => ({ key: `${PLANNED_STAGE_PREFIX}${row.key}`, row: row.title }))];
     }
@@ -2705,6 +2709,7 @@ export class Engine {
    */
   modelChoicesChanged(): void {
     this.syncNeededAgents();
+    this.retryHeldPlanRead();
     void this.refreshBilling().catch(() => this.changed());
     this.changed();
   }
@@ -2796,7 +2801,7 @@ export class Engine {
       this.readingArrived(reading);
     }
     // A plan read that waited for the agent's model list starts once it arrives.
-    if (this.planProblem?.startsWith("Waiting") && !this.planRun && !this.closed) { this.planProblem = undefined; void this.refreshRequirementsPlan().catch(() => this.changed()); }
+    this.retryHeldPlanRead();
     this.changed();
   }
 
@@ -3551,7 +3556,8 @@ export class Engine {
     const stopKind = this.record.phases[key]?.stop?.kind;
     const problemStop = (stopKind === "plan" || stopKind === "selection") && failing.some(check => KNOWN_PROBLEM_CHECKS.includes(check.name));
     const continueInOrder = problemStop && !(this.activityRan(key) || this.alreadyComplete(key));
-    const lower = name.charAt(0).toLowerCase() + name.slice(1);
+    // A requirements stage keeps its title as the plan shows it: "Mark Write the PRD complete".
+    const lower = activityKeyKind(key) === "requirements" ? name : name.charAt(0).toLowerCase() + name.slice(1);
     // The hold stop's offer follows its row, whether or not a pull request session has run (AC-ITEM-01).
     if (failing.some(check => check.name === HOLD_CHECK)) return { label: "Continue anyway", heading: "You’ve provided what’s listed above, and want Kiln to deliver?", continueInOrder: true };
     return {
@@ -6807,6 +6813,8 @@ export class Engine {
   planMethod: { agentId: AgentId; fingerprint: string; updatedAt: string; folder: string; skillPath: string } | undefined;
   /** Why the method couldn't be fingerprinted, or the read can't start yet (never saved). */
   planProblem: string | undefined;
+  /** The choice a read that couldn't launch resolved, while that problem stands. */
+  private planHeldOn: string | undefined;
   /** The read waits for this PRD's billing approval on a metered route (AC-PLAN-03). */
   planWaitsForBilling = false;
 
@@ -6874,8 +6882,9 @@ export class Engine {
     if (!standing || "unknown" in standing || state.feedback.some(message => message.state === "waiting")) return undefined;
     const kind = reviewDue(standing.milestones, state, this.hasRequirementsDesign());
     if (!kind) return undefined;
-    // At a standing the driver stops at, the report's next names that stop's review (technical design, "Rows").
-    const skill = standing.next.kind === "requirements" ? standing.next.skill : undefined;
+    // The report's next names that stop's review only when it reaches review_made (technical design, "Rows"). Otherwise it names the stage
+    // after the stop, and the review's skill is unknown until its session reports: no remembered choice applies to it.
+    const skill = standing.next.kind === "requirements" && standing.next.reaches.includes("review_made") ? standing.next.skill : undefined;
     return { key: `kiln:${kind}`, title: kind === "early" ? "Early stakeholder review" : "Final stakeholder review", ...(skill ? { skill } : {}) };
   }
 
@@ -6929,12 +6938,13 @@ export class Engine {
     const agentId = choice.agentId;
     const found = await resolveSkill({ name: "using-the-enso-method", agent: agentId, cwd: this.paths.mainCheckoutPath, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
     if (this.closed) return;
-    if (found.kind !== "found") { this.planProblem = found.message; this.planMethod = undefined; this.changed(); return; }
+    if (found.kind !== "found") { this.planMethod = undefined; this.planHeld(found.message); return; }
     let method: ReturnType<typeof methodOf>;
     try { method = methodOf(found.skill.path, this.options.env); }
-    catch (error) { this.planProblem = `Kiln can't read the installed method: ${(error as Error).message}`; this.changed(); return; }
+    catch (error) { this.planHeld(`Kiln can't read the installed method: ${(error as Error).message}`); return; }
     this.planMethod = { agentId, ...method, skillPath: found.skill.path };
     this.planProblem = undefined;
+    this.planHeldOn = undefined;
     const file = this.planFile();
     const known = findPlan(file, agentId, method.fingerprint);
     if (known && !options.force) {
@@ -6957,7 +6967,7 @@ export class Engine {
       // A model list still loading starts the read once it arrives; any other problem is the read's failure.
       const list = this.modelContext.lists[agentId];
       if (!list || list.pending) { this.planProblem = "Waiting for the agent's model list before reading the plan."; this.changed(); return; }
-      this.planFailed(agentId, method.fingerprint, now.problem ?? "The Requirements stages choice has no model to read the plan on.");
+      this.planHeld(now.problem ?? "The Requirements stages choice has no model to read the plan on.");
       return;
     }
     const run = this.startPlanRead(agentId, { model: now.model, modelName: now.modelName, ...(now.effort ? { effort: now.effort } : {}) }, this.planMethod);
@@ -6975,6 +6985,38 @@ export class Engine {
     this.adoptPlan();
   }
 
+  /**
+   * Starts a plan read that waited for the agent's model list, or was held because it couldn't
+   * launch, once the choice it resolved has changed: a model list that arrived or now offers its
+   * model, or a Requirements stages row the person changed.
+   */
+  private retryHeldPlanRead(): void {
+    if (!this.requirementsOpen || this.planRun || this.closed) return;
+    const heldCleared = this.planHeldOn !== undefined && this.planHeldOn !== this.planChoiceSignature();
+    if (!this.planProblem?.startsWith("Waiting") && !heldCleared) return;
+    this.planProblem = undefined;
+    this.planHeldOn = undefined;
+    void this.refreshRequirementsPlan().catch(() => this.changed());
+  }
+
+  /** The Requirements stages choice as a plan read resolves it, so a held read starts again when it changes. */
+  private planChoiceSignature(): string {
+    const choice = this.notStartedChoice(PLAN_READ_KEY);
+    return [choice.agentId, choice.model ?? "", choice.problem ?? ""].join("|");
+  }
+
+  /**
+   * A read that couldn't launch: shown as the failure it is, with Read again, and never saved,
+   * because nothing about the method was learned. It starts again when the choice it resolved
+   * changes, and the next Kiln tries afresh (technical design, "Failure"; AC-PLAN-05).
+   */
+  private planHeld(reason: string): void {
+    this.planProblem = reason;
+    this.planHeldOn = this.planChoiceSignature();
+    this.changed();
+  }
+
+  /** A read that launched and failed is saved for its agent and method, and not retried until Read again or a method update. */
   private planFailed(agentId: AgentId, fingerprint: string, reason: string): void {
     updatePlanFile(this.planRoot, file => { (file.failures[agentId] ??= {})[fingerprint] = { reason, at: this.now().toISOString() }; }, this.now());
     this.changed();
@@ -6988,11 +7030,11 @@ export class Engine {
         try {
           const inspection = await this.billing.refresh(this.billingCwd, env, launchArguments(randomUUID(), choice.model, choice.effort), true);
           if (inspection.summary.route === "metered" && !inspection.summary.approved) { this.planWaitsForBilling = true; this.planWaitSince = this.now().toISOString(); return; }
-          if (inspection.readinessError) { this.planFailed(agentId, method.fingerprint, inspection.readinessError); return; }
+          if (inspection.readinessError) { this.planHeld(inspection.readinessError); return; }
           env = inspection.launchEnv;
         } catch (error) {
           if (this.closed) return;
-          this.planFailed(agentId, method.fingerprint, error instanceof Error ? error.message : "Billing inspection failed.");
+          this.planHeld(error instanceof Error ? error.message : "Billing inspection failed.");
           return;
         }
       }
@@ -7086,7 +7128,8 @@ export class Engine {
     const read = shown ? { methodUpdatedAt: shown.methodUpdatedAt, readAt: shown.readAt } : method ? { methodUpdatedAt: method.updatedAt } : {};
     if (reading) return { status: "reading", agent, readingSince: reading, ...read, canReadAgain: false };
     if (failure) return { status: "failed", agent, failure, ...read, canReadAgain };
-    if (this.planProblem && !shown && !this.planProblem.startsWith("Waiting")) return { status: "failed", agent, failure: { reason: this.planProblem, at: this.now().toISOString() }, canReadAgain: !this.planRun };
+    // A read that couldn't launch says why, beside the plan the PRD last showed when it has one.
+    if (this.planProblem && !this.planProblem.startsWith("Waiting")) return { status: "failed", agent, failure: { reason: this.planProblem, at: this.now().toISOString() }, ...read, canReadAgain: !this.planRun };
     if (shown) return { status: "read", agent, ...read, canReadAgain };
     return { status: "none", agent, ...read, canReadAgain, ...(this.planWaitsForBilling ? { waitsForBilling: true as const } : {}) };
   }
@@ -12051,6 +12094,8 @@ export class Engine {
   titleOf(phaseId: string): string {
     if (phaseId.startsWith(PLANNED_STAGE_PREFIX)) return this.plannedStageTitle(phaseId.slice(PLANNED_STAGE_PREFIX.length)) ?? phaseId;
     const stage = this.record.requirements?.stages.find(s => phaseId === `req-${s.activityId}`);
+    // Kiln's own review rows keep Kiln's names for them, whatever the review skill calls itself.
+    if (stage?.key === "kiln:early" || stage?.key === "kiln:final") return this.plannedStageTitle(stage.key)!;
     if (stage) return stage.ran[0]?.title ?? stage.expected?.title ?? (stage.task === "review" ? "Stakeholder review" : "Next requirements stage");
     const audit = this.auditActivity(phaseId);
     if (isPreflightKey(phaseId)) return PREFLIGHT_TITLE;

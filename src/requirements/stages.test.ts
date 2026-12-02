@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { FEEDBACK_LIMIT_BYTES, feedbackProblem, newRequirements, readStageReport, reviewDue } from "./stages.js";
+import { FEEDBACK_LIMIT_BYTES, feedbackProblem, newRequirements, prdDirectoryOf, readStageReport, reviewDue } from "./stages.js";
 
 const block = (data: unknown) => "```kiln-report\n" + JSON.stringify(data) + "\n```";
 const report = { kilnReport: 1, ran: [], finished: true, next: { kind: "build", skill: "build", title: "Build", reaches: [] }, milestones: [] };
@@ -45,4 +45,14 @@ it("takes feedback up to 32 KiB of well-formed text", () => {
   expect(feedbackProblem("x".repeat(FEEDBACK_LIMIT_BYTES))).toBeUndefined();
   expect(feedbackProblem("é".repeat(FEEDBACK_LIMIT_BYTES / 2 + 1))).toMatch(/32 KiB/);
   for (const bad of ["", "  \n", "a\0b", "\ud800", 7]) expect(feedbackProblem(bad)).toBeDefined();
+});
+
+it("reads a report that puts the build next without naming a skill for it, and the PRD's directory however the session wrote it", () => {
+  const parsed = readStageReport(block({ ...report, next: { kind: "build" }, prdDirectory: "./docs/prds/count-boxes/" }), "stage");
+  expect(parsed?.next).toEqual({ kind: "build", skill: "build", title: "Build", reaches: [] });
+  expect(parsed?.prdDirectory).toBe("docs/prds/count-boxes");
+  expect(prdDirectoryOf("docs/changes/returns/returns-prd.md")).toBe("docs/changes/returns");
+  expect(prdDirectoryOf("docs/prds/count-boxes")).toBe("docs/prds/count-boxes");
+  // A requirements stage must still be named.
+  expect(readStageReport(block({ ...report, next: { kind: "requirements", reaches: [] } }), "stage")).toBeUndefined();
 });

@@ -44,19 +44,24 @@ it("keeps where the shown plan came from while the plan is read again, and after
   expect(reading).toContain("Reading the plan from the Enso Method installed here · 40 seconds so far");
   const failed = plan({ status: "failed", agent: "Claude Code", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T12:00:00Z", failure: { reason: "The session reading the plan ended without returning a plan.", at: "2026-11-27T13:21:00Z" }, canReadAgain: true });
   expect(failed).toContain(source);
-  expect(failed).toContain("Kiln couldn't read the plan.");
+  expect(failed).toContain("Kiln couldn't read the plan The session reading the plan ended without returning a plan.");
+  expect(failed).toContain("Read again");
+  // While it is read again, the three things that hold whatever the plan says are listed (AC-PLAN-04).
+  expect(reading).toContain("What Kiln already knows");
+  // A plan is still shown, so the three things that hold with no plan aren't listed.
+  expect(failed).not.toContain("What Kiln already knows");
   // With no plan shown yet, there is no source to name.
   expect(plan({ status: "reading", agent: "Claude Code", methodUpdatedAt: "2026-11-19T15:00:00Z", readingSince: "2026-11-27T13:00:00Z", canReadAgain: false })).not.toContain(source);
 });
 
 it("names the review the run waits at in the header, with the PRD total line, at both reviews (AC-STAGE-03)", () => {
-  for (const [kind, label] of [["early", "At the early stakeholder review"], ["final", "At the final stakeholder review"]] as const) {
+  for (const [kind, label] of [["early", "Waiting for your review The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."], ["final", "Waiting for your final review The requirements are done and the phase plan is written. This is the last stop before the build."]] as const) {
     const review = { kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" };
     const snapshot = withRequirements(requirements({ review }), kind === "early" ? "early_review" : "final_review");
     const body = render(Requirements, { props: { snapshot, config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") } }).body;
     const shown = text(body);
     expect(shown).toContain(label);
-    expect(shown).toContain("1 of 2 requirements stages done");
+    expect(shown).toContain(kind === "early" ? "Requirements 1 of 2 done" : "Requirements · 1 of 2 stages done");
     expect(shown).toContain("PRD total 1h 35m running · ");
     expect(buttons(body).filter(label => /^Pause (now|after)\b/i.test(label))).toEqual([]);
   }
@@ -74,6 +79,9 @@ it("offers a resumable requirements stage's reply, terminal command and Resume w
   expect(body).toContain(stop.resumeCommand);
   expect(buttons(body)).toContain("Resume");
   expect(buttons(body).filter(label => /^Pause (now|after)\b/i.test(label))).toEqual([]);
+  // A reply given when the stage's work is already done becomes feedback, never dropped as it is for a phase (AC-TALK-02).
+  expect(text(body)).toContain("Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage.");
+  expect(text(body)).not.toContain("continues without sending your reply");
 });
 
 it("takes Message Claude over 4,000 characters to a requirements session as feedback a fresh session applies (AC-TALK-01)", () => {

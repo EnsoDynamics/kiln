@@ -110,20 +110,20 @@ it("applies feedback across every document at any moment without stopping the ru
   const page = await chrome.open(server!.address);
   await page.waitFor('document.querySelector("main.page-main .column-wide")');
   expect(await page.evaluate<string>('document.querySelector("main.page-main .column-wide").textContent')).toContain("Nothing is waiting on this");
-  expect(await page.evaluate<string[]>('Array.from(document.querySelectorAll("[aria-labelledby=draft-h] li"), li => li.textContent)')).toEqual(draftNote.statements);
-  expect(await page.evaluate<string>('document.querySelector("[aria-labelledby=draft-h] p:last-child").textContent')).toBe("Accounts Export");
+  expect(await page.evaluate<string[]>('Array.from(document.querySelectorAll("[aria-labelledby=draft-h] ol.statements li"), li => li.textContent)')).toEqual(draftNote.statements);
+  expect(await page.evaluate<string>('document.querySelector("[aria-labelledby=draft-h] [data-left-out]").textContent')).toBe("Accounts Export");
   // AC-TALK-01, AC-TALK-03: feedback sent while a stage runs is accepted at once and holds nothing back.
   const sendFromScreen = async (heading: string, message: string, stopAgain = false) => {
     const running = heading === "Anything off?";
-    const screen = running ? "main.page-main #feedback-h" : "main.requirements h2";
-    await page.waitFor(`document.querySelector(${JSON.stringify(screen)})?.textContent.includes(${JSON.stringify(heading)}) && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
+    const screen = running ? "main.page-main #feedback-h" : "main.requirements #review-h";
+    await page.waitFor(`document.querySelector(${JSON.stringify(screen)})?.textContent.includes(${JSON.stringify(running ? heading : heading.toLowerCase())}) && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
     const count = feedback().length;
     await page.evaluate(`(() => {
       const input = document.querySelector('textarea[aria-label="Your feedback"]');
       input.value = ${JSON.stringify(message)};
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    const section = 'section[aria-labelledby="feedback-h"]';
+    const section = "[data-feedback]";
     expect(await page.evaluate<string>(`document.querySelector('${section} button').textContent.trim()`)).toBe(running ? "Send" : "Send feedback");
     if (stopAgain) await page.click(section + ' input[type="checkbox"]');
     await page.click(section + " button");
@@ -242,7 +242,7 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(final.phases.some(row => row.title === "Return intake and staff lookup")).toBe(true);
   expect(feedback().map(message => message.state)).toEqual(["applied", "applied", "applied", "applied"]);
   await page.waitFor('document.querySelector("main.requirements .phases")?.innerText.includes("Return intake and staff lookup")');
-  expect(await page.evaluate<string>('document.querySelector("main.requirements").innerText')).toContain("Final stakeholder review");
+  expect(await page.evaluate<string>('document.querySelector("main.requirements #review-h").textContent')).toContain("The final stakeholder review");
 
   expect((await post("feedback", { text: "Add a staff lookup example to the review." })).status).toBe(202);
   await h.engine.settled();
@@ -714,12 +714,12 @@ it("resumes the person's committed edits at both reviews and opens the current r
     const page = await chrome.open(server!.address);
     const body = () => page.evaluate<string>("document.body.innerText");
     const link = () => page.evaluate<string>('document.querySelector("main.requirements a[target=_blank]").href');
-    await page.waitFor('document.body.innerText.includes("Early stakeholder review")');
+    await page.waitFor(`document.querySelector('[data-review="early"]')`);
     const earlyText = await body();
-    expect(earlyText).toContain("before the technical design");
+    const readyText = await page.evaluate<string>(`new Date(${ready}).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })`);
+    expect((await page.evaluate<string>('document.querySelector("[data-review] .eyebrow").textContent')).replace(/\s/g, " ")).toContain("Before the technical design · ready since " + readyText.replace(/\s/g, " "));
+    expect(earlyText).toContain("The early stakeholder review is ready");
     expect(earlyText).toContain("comes back at the end as the final review");
-    const readyText = await page.evaluate<string>(`new Date(${ready}).toLocaleString()`);
-    expect(earlyText).toContain("Ready since " + readyText);
     expect(earlyText).toContain("Continue to the technical design");
     expect(earlyText).toContain("Send feedback");
     expect(new URL(await link()).pathname).toBe("/count-boxes/stakeholder-review");
@@ -727,23 +727,22 @@ it("resumes the person's committed edits at both reviews and opens the current r
 
     const editPrd = (decision: string) => writeFileSync(join(h.engine.worktreePath, prd), PRD + "\n" + decision + "\n");
     const commitPrd = () => git(h.sandbox, h.engine.worktreePath, "commit", "-qm", "record review decision", "--", prd);
-    const ownSession = "main.requirements details";
-    await page.click(ownSession + " summary");
-    const command = await page.evaluate<string>('document.querySelector("main.requirements details pre").textContent');
+    const ownSession = "main.requirements [data-own-session]";
+    const command = await page.evaluate<string>('document.querySelector("main.requirements [data-own-session] .command .mono").textContent');
     expect(command).toContain(h.engine.worktreePath);
     expect(command).toMatch(/\bclaude\b/);
     editPrd("Counts are whole boxes.");
-    await page.click(ownSession + " button");
+    await page.click(ownSession + " [data-resume]");
     await page.waitFor('document.querySelector("main.requirements [role=alert]")');
     expect(await page.evaluate<string>('document.querySelector("main.requirements [role=alert]").textContent')).toContain(prd);
     expect(h.engine.reviewStop).toBe("early");
     expect(h.claudeCalls()).toHaveLength(2);
     commitPrd();
-    await page.waitFor('document.querySelector("main.requirements details button").disabled === false');
-    await page.click(ownSession + " button");
+    await page.waitFor('document.querySelector("main.requirements [data-resume]").disabled === false');
+    await page.click(ownSession + " [data-resume]");
     await waitFor(() => opened.length === 2 || !!h.engine.stoppedPhaseKey(), 20_000);
     expect(h.engine.stoppedPhaseKey(), JSON.stringify(h.engine.record.phases)).toBeUndefined();
-    const finalReviewReady = 'document.querySelector("main.requirements > h2")?.textContent === "Final stakeholder review" && document.querySelector("main.requirements details button")?.disabled === false';
+    const finalReviewReady = 'document.querySelector(\'[data-review="final"]\') && document.querySelector("main.requirements [data-resume]")?.disabled === false';
     await page.waitFor(finalReviewReady);
     expect(opened).toEqual(["early", "final"]);
     expect(h.claudeCalls()[2]!.prompt).toContain("Make or refresh the stakeholder review");
@@ -751,8 +750,7 @@ it("resumes the person's committed edits at both reviews and opens the current r
 
     editPrd("Counts are whole boxes. The staff lead owns the count.");
     commitPrd();
-    if (!await page.evaluate<boolean>('document.querySelector("main.requirements details").open')) await page.click(ownSession + " summary");
-    await page.click(ownSession + " button");
+    await page.click(ownSession + " [data-resume]");
     await waitFor(async () => opened.length === 3 || !!await page.evaluate('document.querySelector("main.requirements [role=alert]")?.textContent'), 20_000);
     expect(await page.evaluate('document.querySelector("main.requirements [role=alert]")?.textContent')).toBeUndefined();
     await page.waitFor(finalReviewReady);
@@ -764,8 +762,8 @@ it("resumes the person's committed edits at both reviews and opens the current r
     expect(finalText).toContain("Return intake");
     expect(finalText).toContain("Send feedback");
     expect(finalText).not.toContain("Continue to the technical design");
-    expect(await page.evaluate<boolean>('document.querySelector("main.requirements > button").disabled')).toBe(false);
-    expect(await page.evaluate<string>('document.querySelector("main.requirements > button").textContent')).toContain("Start the build");
+    expect(await page.evaluate<boolean>('document.querySelector(\'[data-action="start-build"]\').disabled')).toBe(false);
+    expect(await page.evaluate<string>('document.querySelector(\'[data-action="start-build"]\').textContent')).toContain("Start the build");
     expect(finalText).not.toContain("I confirm the documents have been through requirements refinement");
     expect(buildSnapshot(h.engine).requirements!.build!.refinementConfirmation).toBe("not_needed");
     const current = await (await fetch(await link())).text();
@@ -793,13 +791,13 @@ it.each(["prd_refined", "design_ready"])("requires confirmation at Start when %s
   const chrome = await launchChrome();
   try {
     const page = await chrome.open(server!.address);
-    await page.waitFor('document.body.innerText.includes("Final stakeholder review")');
-    expect(await page.evaluate<string>('document.querySelector("main.requirements > label").textContent')).toContain("I confirm the documents have been through requirements refinement");
-    const disabled = () => page.evaluate<boolean>('document.querySelector("main.requirements > button").disabled');
+    await page.waitFor(`document.querySelector('[data-review="final"]')`);
+    expect(await page.evaluate<string>('document.querySelector("main.requirements label.refined").textContent')).toContain("I confirm the documents have been through requirements refinement");
+    const disabled = () => page.evaluate<boolean>('document.querySelector(\'[data-action="start-build"]\').disabled');
     expect(await disabled()).toBe(true);
-    await page.click('main.requirements > label input[type="checkbox"]');
+    await page.click('main.requirements label.refined input[type="checkbox"]');
     expect(await disabled()).toBe(false);
-    await page.click("main.requirements > button");
+    await page.click('main.requirements [data-action="start-build"]');
     await waitFor(() => h.engine.record.requirements?.phase === "closed");
   } finally { await chrome.close(); }
 });

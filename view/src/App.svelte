@@ -1,12 +1,13 @@
 <script lang="ts">
   import Requirements from "./screens/Requirements.svelte";
-  import RequirementsFeedback from "./components/RequirementsFeedback.svelte";
   // The browser view: the shared frame, and the screen for where the feature stands, rendered
   // from the snapshot the event stream carries (technical design, "Snapshot"), at the route the
   // address names ("HTTP API", the phase route). Once the view loses Kiln, every screen keeps
   // the last snapshot and says so ("Connection").
   import { onDestroy, onMount } from "svelte";
   import ExecutionHistory from "./components/ExecutionHistory.svelte";
+  import FeatureHeader from "./components/FeatureHeader.svelte";
+  import Pill from "./components/Pill.svelte";
   import ResetFooter from "./components/ResetFooter.svelte";
   import TopBar from "./components/TopBar.svelte";
   import { newerVersion, type PageConfig } from "./lib/api.js";
@@ -131,12 +132,16 @@
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} {now} {lastSeenAt} />
     {:else if snapshot.requirements && ["not_started", "early_review", "final_review"].includes(snapshot.feature.state)}
-      <Requirements {snapshot} {config} {connected} {now} />
+      <Requirements {snapshot} {config} {connected} {now} {lastSeenAt} />
     {:else if snapshot.feature.state === "not_started" && snapshot.documents}
       <DocumentsFound {snapshot} {config} {connected} {lastSeenAt} {now} />
     {:else if snapshot.requirements?.beforePrd}
-      <main class="page-main"><h1>{snapshot.feature.name}</h1><h2>{snapshot.requirements.beforePrd.title}</h2>
-        <p>Run <code>{snapshot.requirements.beforePrd.skill}</code> in your own session, then reset Kiln for this PRD.</p></main>
+      <!-- The method puts a step before the PRD next, which Kiln doesn't run (Kiln Requirements Stages AC-PLAN-08). -->
+      <main class="page-main">
+        <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress"><Pill tone="amber" icon="warning" large>Needs you</Pill><span class="before-prd-fact">{snapshot.requirements.beforePrd.title} comes first</span></FeatureHeader>
+        <section class="card before-prd"><h2>{snapshot.requirements.beforePrd.title} comes before the PRD.</h2>
+          <p>The Enso Method puts <span class="mono">{snapshot.requirements.beforePrd.skill}</span> next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.</p></section>
+      </main>
     {:else if snapshot.feature.state === "needs_you" && connected}
       <!-- A held Pause now gets its own screen until Resume finds the work complete, when the recovery page's advance flow takes over (Kiln Pause Now, "The Paused Page"). -->
       {#if snapshot.needsYou?.phaseRecovery && snapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold {snapshot} {now} page={recoveryPage} />
@@ -150,10 +155,6 @@
     {:else}
       <Running {snapshot} {connected} {now} {lastSeenAt} />
     {/if}
-    <!-- Feedback is taken at Needs you, during a usage wait and while paused too (Kiln Requirements Stages AC-TALK-02). -->
-    {#if snapshot.requirements && !snapshot.requirements.beforePrd && phaseScreen === undefined && router.route.screen !== "model-defaults" && ["needs_you", "waiting", "paused"].includes(snapshot.feature.state)}
-      <div class="page-main"><RequirementsFeedback {snapshot} {connected} /></div>
-    {/if}
     {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}
     <!-- The reset line comes after everything else on the page, Earlier deliveries included (run restart AC-RESET-01). -->
     {#if snapshot.reset}<ResetFooter control={snapshot.reset} {config} {connected} />{/if}
@@ -165,4 +166,8 @@
   .command-notice button { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; }
   .command-notice { overflow-wrap: anywhere; margin: 16px 28px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); display: flex; justify-content: space-between; gap: 16px; }
   .page { min-height: 100vh; }
+  .before-prd-fact { font-size: 14px; color: var(--muted); }
+  .before-prd { border-color: var(--amber-border); }
+  .before-prd h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3.4vw, 34px); line-height: 1.15; color: var(--text); }
+  .before-prd p { margin: 0; max-width: 640px; font-size: 15px; color: var(--muted); }
 </style>

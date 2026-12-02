@@ -280,7 +280,7 @@
           {/if}
         </div>
         <div class="mode" class:selected={shown.mode === "one_model"}>
-          <label class="pick"><input type="radio" name="mode" value="one_model" checked={shown.mode === "one_model"} disabled={!connected || busy} onchange={() => setMode("one_model")} /><span><strong>One model for everything</strong><span class="help">Every phase, both audits, the preflight, and the pull request, merge and push sessions.</span></span></label>
+          <label class="pick"><input type="radio" name="mode" value="one_model" checked={shown.mode === "one_model"} disabled={!connected || busy} onchange={() => setMode("one_model")} /><span><strong>One model for everything</strong><span class="help">Every requirements stage and phase, both audits, the preflight, and the pull request, merge and push sessions.</span></span></label>
           {#if shown.mode === "one_model"}
             {@const problem = problemOf(shown.oneModel, draft.restore ? view.kilnChoices.oneModel : view.oneModel)}
             <div class="one-model" data-one-model>

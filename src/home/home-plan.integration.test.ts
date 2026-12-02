@@ -9,6 +9,7 @@ import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { methodOf, readPlanFile, updatePlanFile } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { dirname } from "node:path";
+import { writeModelDefaults } from "../test-support/model-choices.js";
 import { readPlanForHome } from "./home-plan.js";
 
 let h: Harness | undefined;
@@ -51,4 +52,20 @@ it("gives the reason saved for the agent and method it read, never an older meth
   updatePlanFile(root, file => { file.failures.claude_code = { "an-earlier-method": { reason: "The earlier method's read failed.", at: "2026-11-01T00:00:00Z" }, [fingerprint]: { reason: "This method's read failed.", at: "2026-11-27T00:00:00Z" } }; });
   expect(await read(h)).toEqual({ outcome: "failed", failure: "This method's read failed." });
   expect(h.planReadCalls()).toHaveLength(0);
+});
+
+it("reports a read that couldn't launch without saving it, so the next scan reads once it can (AC-PLAN-05)", async () => {
+  h = await harness();
+  const root = dirname(modelDefaultsPath(h.env));
+  // The Requirements stages row names a family this account's model list doesn't offer.
+  writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
+  const held = await read(h);
+  expect(held.outcome).toBe("failed");
+  expect(held.failure).toContain("doesn't offer");
+  expect(h.planReadCalls()).toHaveLength(0);
+  expect(readPlanFile(root).failures).toEqual({});
+  // Nothing was saved against the method, so a scan after the choice is fixed reads the plan.
+  writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" } } });
+  expect((await read(h)).outcome).toBe("read");
+  expect(h.planReadCalls()).toHaveLength(1);
 });

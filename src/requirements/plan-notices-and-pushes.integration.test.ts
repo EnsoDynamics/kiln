@@ -212,9 +212,9 @@ it("pushes the person's own commits when Continue or Resume leaves a review and 
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(server.address);
-      await page.waitFor('document.querySelector("main.requirements > button")?.disabled === false');
-      expect(await page.evaluate<string>('document.querySelector("main.requirements > button").textContent')).toBe("Continue to the technical design");
-      await page.click("main.requirements > button");
+      await page.waitFor('document.querySelector(\'[data-action="continue"]\')?.disabled === false');
+      expect(await page.evaluate<string>('document.querySelector(\'[data-action="continue"]\').textContent')).toBe("Continue to the technical design");
+      await page.click('[data-action="continue"]');
       await waitFor(() => existsSync(join(signals, "designing")), 30_000);
       expect(onOrigin()).toBe(notes);
       expect(h.engine.record.requirements!.feedback).toEqual([]);
