@@ -12,6 +12,20 @@ section to the new version.
 
 ### Added
 
+- Kiln runs the requirements stages, not just the build. Running `kiln` opens Home, where you
+  start from a committed brief, an intake record or a planned PRD, or pick up a PRD started by
+  hand. Kiln reads the stages from the installed Enso Method and runs each in a fresh session:
+  the PRD draft and its refinement, an early review before technical design, the design and
+  its refinement, and a final review where you ask for changes or choose **Start the build**.
+  You can send feedback while a stage works, and choose the model for each stage, saved for
+  that PRD or for every PRD. Requirements and build commits stay on one feature branch.
+- Cursor CLI runs builds alongside Claude Code and Codex, for every activity or for chosen
+  ones. Pick a Cursor model by name or ID, with its effort, context and speed settings; Kiln
+  launches exactly that model, never Auto. Messages, Pause now, terminal takeover and
+  hand-back work with Cursor as they do with Claude Code.
+- Each model row takes up to two ordered fallbacks on different agents. Kiln moves to the
+  next one only when the earlier choice refuses before any work starts, and says which
+  fallback ran and why. An existing single fallback becomes Fallback 1.
 - When a test audit plans its test fixes as batches, the phase plan shows a row for each batch
   as soon as the audit ends, so you can see how many fixing sessions are coming. The audit's
   row says how many test gaps it found and how many batches it planned, each batch row names
