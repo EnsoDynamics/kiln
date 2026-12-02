@@ -118,7 +118,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <sc-if value="{{ canExit }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn quiet" onClick="{{ goHome }}" style="padding: 0 4px; color: #ede8dd">{{ summary }}</button></sc-if>
 <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span class="dot" style="background: {{ connColor }}"></span>{{ connText }}</span>
 <a class="enso" href="https://ensomethod.org"><svg class="ic" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M14.5 5.2A6.5 6.5 0 1 0 15.4 10"></path></svg>The Enso Method</a>
-<sc-if value="{{ canExit }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ askExit }}" style="min-height: 36px; padding: 0 14px; font-size: 13px">Exit Kiln</button></sc-if>
+<sc-if value="{{ showExit }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ askExit }}" style="min-height: 36px; padding: 0 14px; font-size: 13px">Exit Kiln</button></sc-if>
 </div>
 </header>
 
@@ -271,7 +271,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <span class="track" role="img" aria-label="{{ item.trackLabel }}">
 <sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
 </span>
-<span class="right"><button type="button" class="btn" onClick="{{ item.open }}">Review and start</button></span>
+<span class="right"><button type="button" class="btn quiet" onClick="{{ item.setAside }}">Set aside</button><button type="button" class="btn" onClick="{{ item.open }}">Review and start</button></span>
 </li>
 </sc-for>
 </ul>
@@ -289,6 +289,10 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if><sc-if value="{{ item.uncommitted }}" hint-placeholder-val="{{ false }}"><span class="tag warn">Not committed</span></sc-if></span>
 <span class="detail">{{ item.detail }}</span>
 </span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right"><button type="button" class="btn quiet" onClick="{{ item.setAside }}">Set aside</button></span>
 </li>
 </sc-for>
 </ul>
@@ -308,6 +312,9 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
 <span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span>{{ item.detail }}</span></span>
 </span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
 </li>
 </sc-for>
 </ul>
@@ -324,8 +331,11 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <li class="item" style="padding: 14px 0">
 <span class="names">
 <span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
-<span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span></span>
+<span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if><sc-if value="{{ item.uncommitted }}" hint-placeholder-val="{{ false }}"><span class="tag warn">Not committed</span></sc-if></span>
 <span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
 </span>
 <span class="right"><button type="button" class="btn" onClick="{{ item.putBack }}">Put back</button></span>
 </li>
@@ -335,26 +345,6 @@ a{color:#e2694f}a:hover{color:#f0866e}
 </section>
 </sc-if>
 
-<sc-if value="{{ hasNoPlan }}" hint-placeholder-val="{{ true }}">
-<section style="display: flex; flex-direction: column">
-<button type="button" class="fold" onClick="{{ toggleNoPlan }}" aria-expanded="{{ noPlanOpen }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" style="transform: rotate({{ noPlanTurn }})"><path d="M4 2l4 4-4 4"></path></svg>No phase plan <span class="count">{{ noPlanCount }}</span></button>
-<sc-if value="{{ noPlanOpen }}" hint-placeholder-val="{{ false }}">
-<p style="margin: 0 0 8px; font-size: 12.5px; color: #8c8577">Kiln can't tell from the files whether these were built by hand or left unfinished. Newest change first.</p>
-<ul class="list">
-<sc-for list="{{ noPlan }}" as="item" hint-placeholder-count="2">
-<li class="item" style="padding: 14px 0">
-<span class="names">
-<span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
-<span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span></span>
-<span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
-</span>
-<span class="right"><button type="button" class="btn" onClick="{{ item.open }}">Open</button></span>
-</li>
-</sc-for>
-</ul>
-</sc-if>
-</section>
-</sc-if>
 
 </div>
 
@@ -374,7 +364,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <button type="button" class="back" onClick="{{ goHome }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</button>
 
 <div class="standin">
-<p class="standin-cap">The run's own page, as it is today. This change adds only the All work link above and the header.</p>
+<p class="standin-cap">A stand-in for the run's own page. Drawn here: the All work link and the header. The billing cards are in the billing mockup; a finished run's own Exit Kiln and the Needs you page are not drawn.</p>
 <div style="display: flex; flex-direction: column; gap: 16px">
 <h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">{{ run.title }}</h1>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px">
@@ -448,11 +438,14 @@ a{color:#e2694f}a:hover{color:#f0866e}
 
 <sc-if value="{{ isExited }}" hint-placeholder-val="{{ false }}">
 <main style="max-width: 820px; margin: 0 auto; padding: 72px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
-<h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">Kiln has exited.</h1>
+<h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">The home screen has exited.</h1>
 <sc-if value="{{ hasInterrupted }}" hint-placeholder-val="{{ false }}">
 <div style="border-top: 1px solid rgba(237,232,221,.12)">
 <sc-for list="{{ interrupted }}" as="item" hint-placeholder-count="1"><div class="xrow"><span class="xt"><span class="t">{{ item.title }}</span><span class="d">{{ item.note }}</span></span></div></sc-for>
 </div>
+</sc-if>
+<sc-if value="{{ hasKeeps }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 13.5px; color: #8c8577"><span style="color: #bdb6a8; font-weight: 600">Not affected.</span> {{ keepsText }}</p>
 </sc-if>
 <p style="margin: 0; font-size: 16px; color: #bdb6a8">To open it again, run <span class="mono" style="color: #ede8dd">kiln</span> in <span class="mono" style="color: #ede8dd">acme/</span>.</p>
 </main>
@@ -515,7 +508,6 @@ finishedOpen: false,
 asideOpen: false,
 fetching: true,
 unreachable: false,
-noPlanOpen: false,
 jump: 'home',
 toast: null,
 exiting: false,
@@ -525,14 +517,14 @@ items: [
 { id: 'data-audit-viewer', kind: 'run', title: 'Data audit viewer', repo: 'acme-shop', branch: 'prd/data-audit-viewer', unmerged: true, path: 'docs/prds/data-audit-viewer/', at: 8, state: 'waiting', detail: 'Phase plan of 4 written. The final stakeholder review has been ready since yesterday, 6:32 PM.', age: '' },
 { id: 'saved-carts', kind: 'run', title: 'Saved carts', repo: 'acme-shop', branch: 'prd/saved-carts', unmerged: true, path: 'docs/changes/saved-carts/', at: 9, done: 2, total: 4, state: 'missing', detail: 'Build stopped with 2 of 4 phases done. The folder Kiln set this run up in is gone.', age: '' },
 { id: 'tax-rule-editor', kind: 'run', title: 'Tax rule editor', repo: 'acme-admin', branch: 'prd/tax-rule-editor', unmerged: true, path: 'docs/changes/tax-rule-editor/', at: 9, done: 1, total: 3, state: 'stopped', detail: 'Build stopped in phase 2 of 3. Kiln could not confirm the phase was done.', age: '' },
-{ id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: 'Build. 2 of 5 phases done. Also changes acme-admin.', age: '', doing: 'Implementing phase 3 of 5', since: '42 min on this phase' },
-{ id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done.', age: '', doing: 'PRD refinement, round 2', since: '18 min on this stage' },
+{ id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3 of 5', since: '42 min on this phase' },
+{ id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done. Next: early stakeholder review.', age: '', doing: 'PRD refinement, round 2', since: '18 min on this stage' },
 { id: 'push-notification-settings', kind: 'run', title: 'Push notification settings', repo: 'acme-mobile', branch: 'prd/push-notification-settings', unmerged: true, path: 'docs/changes/push-notification-settings/', at: 4, state: 'idle', detail: 'PRD written and refined. Next: technical design.', age: 'Changed 2 days ago.' },
-{ id: 'return-labels', kind: 'run', title: 'Return labels', repo: 'acme-shop', branch: 'prd/return-labels', unmerged: true, path: 'docs/changes/return-labels/', at: 9, done: 3, total: 3, built: true, state: 'idle', detail: 'Build done, 3 of 3 phases. Its pull request is not merged yet.', age: 'Changed yesterday.' },
-{ id: 'wishlist-sharing', kind: 'run', title: 'Wishlist sharing', repo: 'acme-shop', branch: 'develop', path: 'docs/prds/wishlist-sharing/', at: 6, state: 'idle', detail: 'Technical design reviewed. Design refinement is part-way through.', age: 'Changed 4 days ago.' },
-{ id: 'refund-matcher-correction', kind: 'run', title: 'Refund matcher correction', repo: 'acme-shop', branch: 'feature/refund-matcher-correction', unmerged: true, originOnly: true, path: 'docs/changes/refund-matcher-correction/', at: 2, state: 'idle', detail: 'PRD written. Next: PRD refinement.', age: 'No change in 3 weeks.' },
-{ id: 'review-moderation', kind: 'run', title: 'Product review moderation for marketplace sellers and partner storefronts', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/review-moderation/', at: 9, done: 11, total: 12, state: 'idle', detail: 'Build. 11 of 12 phases done.', age: 'No change in 5 weeks.' },
-{ id: 'order-export', kind: 'run', title: 'Order export', repo: 'acme-admin', branch: 'main', path: 'docs/prds/order-export/', at: 9, done: 5, total: 6, state: 'idle', detail: 'Build. 5 of 6 phases done.', age: 'No change in 9 weeks.' },
+{ id: 'return-labels', kind: 'run', title: 'Return labels', repo: 'acme-shop', branch: 'prd/return-labels', unmerged: true, path: 'docs/changes/return-labels/', at: 9, done: 3, total: 3, built: true, state: 'idle', detail: 'All 3 phases built and both audits done. Its branch is not merged yet.', age: '' },
+{ id: 'wishlist-sharing', kind: 'run', title: 'Wishlist sharing', repo: 'acme-shop', branch: 'develop', path: 'docs/prds/wishlist-sharing/', at: 6, state: 'idle', detail: 'Design refinement is part-way through. Next: phase plan.', age: 'Changed 4 days ago.' },
+{ id: 'refund-matcher-correction', kind: 'run', title: 'Refund matcher correction', repo: 'acme-shop', branch: 'feature/refund-matcher-correction', unmerged: true, originOnly: true, path: 'docs/changes/refund-matcher-correction/', at: 2, state: 'idle', detail: 'PRD written. Next: PRD refinement.', age: 'Changed 3 weeks ago.' },
+{ id: 'review-moderation', kind: 'run', title: 'Product review moderation for marketplace sellers and partner storefronts', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/review-moderation/', at: 9, done: 11, total: 12, state: 'idle', detail: '11 of 12 phases built. Next: phase 12.', age: 'Changed 5 weeks ago.' },
+{ id: 'order-export', kind: 'run', title: 'Order export', repo: 'acme-admin', branch: 'main', path: 'docs/prds/order-export/', at: 9, done: 5, total: 6, state: 'idle', detail: '5 of 6 phases built. Next: phase 6.', age: 'Changed 9 weeks ago.' },
 { id: 'bulk-price-update', kind: 'run', title: 'Bulk price update', repo: 'acme-admin', branch: 'prd/bulk-price-update', unmerged: true, path: 'docs/changes/bulk-price-update/', at: 5, state: 'unread', detail: 'Technical design written. Kiln could not read this run\'s state. Its Kiln is at http://127.0.0.1:4714/bulk-price-update.', age: '' },
 { id: 'gift-card-balance', kind: 'ready', kindLabel: 'Brief', title: 'Gift card balance lookup', repo: 'acme-shop', branch: 'develop', path: 'source-material/gift-card-balance/', at: 1, state: 'idle', detail: 'A brief of 1,240 words, with a prototype of 6 screens beside it.', age: '' },
 { id: 'wholesale-price-lists', kind: 'ready', kindLabel: 'Intake record', title: 'Wholesale price lists', repo: 'acme-admin', branch: 'main', path: 'source-material/wholesale-price-lists/', at: 1, state: 'idle', detail: '38 decisions recorded from 4 meeting transcripts.', age: '' },
@@ -540,8 +532,8 @@ items: [
 { id: 'loyalty-redemption', kind: 'ready', kindLabel: 'Planned PRD', title: 'Loyalty program: Redemption', repo: 'acme-shop', branch: 'develop', path: 'docs/initiatives/loyalty-program/', at: 1, state: 'idle', detail: 'Third of 4. Its build waits for Points earning.', age: '' },
 { id: 'store-locator', kind: 'notready', kindLabel: 'Brief', title: 'Store locator', repo: 'acme-shop', branch: 'develop', uncommitted: true, path: 'source-material/store-locator/', at: 0, state: 'idle', detail: 'Commit source-material/store-locator/ on develop and it moves up.', age: '' },
 { id: 'tablet-checkout', kind: 'notready', kindLabel: 'Intake record', title: 'Tablet checkout', repo: 'acme-mobile', branch: 'main', originOnly: true, path: 'source-material/tablet-checkout/', at: 0, state: 'idle', detail: 'Pull main on this machine and it moves up.', age: '' },
-{ id: 'printable-packing-slips', kind: 'noplan', title: 'Printable packing slips', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/printable-packing-slips/', at: 4, state: 'idle', detail: 'PRD and technical design written, no phase plan.', age: 'Last changed Oct 3.' },
-{ id: 'login-rate-limit', kind: 'noplan', title: 'Login rate limit', repo: 'acme-admin', branch: 'main', path: 'docs/changes/login-rate-limit/', at: 2, state: 'idle', detail: 'PRD written, no technical design yet.', age: 'Last changed Sep 12.' },
+{ id: 'printable-packing-slips', kind: 'run', title: 'Printable packing slips', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/printable-packing-slips/', at: 4, state: 'idle', detail: 'PRD and technical design written. Kiln continues from there.', age: 'Changed 8 weeks ago.' },
+{ id: 'login-rate-limit', kind: 'run', title: 'Login rate limit', repo: 'acme-admin', branch: 'main', path: 'docs/changes/login-rate-limit/', at: 2, state: 'idle', detail: 'PRD written. Kiln continues from there.', age: 'Changed 11 weeks ago.' },
 { id: 'order-history-filters', kind: 'finished', title: 'Order history filters', repo: 'acme-shop', detail: '5 phases, merged to develop on Nov 28' },
 { id: 'tax-exemption-certificates', kind: 'finished', title: 'Tax exemption certificates', repo: 'acme-admin', detail: '9 phases, merged to main on Nov 24' },
 { id: 'guest-checkout', kind: 'finished', title: 'Guest checkout', repo: 'acme-shop', detail: '7 phases, merged to develop on Nov 16' },
@@ -567,28 +559,30 @@ return [
 ['fetching', 'Fetching origin', 'The top line while Kiln fetches origin by itself (AC-FETCH-01, AC-FETCH-02).'],
 ['unreachable', 'Origin not reached', 'One repository\'s origin could not be reached; its local work is still listed (AC-FETCH-04).'],
 ['bring', 'Bring in something new', 'The panel for bringing source material in, opened from its button (AC-NAV-06).'],
-['aside', 'Set aside', 'A line just set aside, with Undo, and the Set aside group with Put back (AC-ASIDE-01, AC-ASIDE-02).'],
-['folds', 'Folded groups open', 'Finished, and the PRDs with no phase plan (AC-DONE-01, AC-GROUP-01).'],
-['run', 'A run opened', 'A run in the same tab, with All work and the header counts (AC-NAV-01 to 03, AC-EXIT-01).'],
+['aside', 'Set aside', 'A line just set aside, with Undo, and the Set aside group with Put back, holding a PRD and source material, each with its steps and branch (AC-ASIDE-01, AC-ASIDE-02, AC-TRACK-01, AC-BRANCH-02).'],
+['folds', 'Finished open', 'Finished, newest merge first, every step filled and no buttons (AC-TRACK-01, AC-DONE-01).'],
+['run', 'A run opened', 'A run the home screen started, in its tab, with All work, the header counts and Exit Kiln (AC-NAV-01 to 03, AC-EXIT-01).'],
+['own-tab', 'A run started with kiln run', 'A run started with kiln run, while a home screen lists it, in either tab: All work and the counts, no Exit Kiln in the header (AC-NAV-02, AC-NAV-03, AC-NAV-05, AC-EXIT-01).'],
 ['exit', 'Exit page', 'What Exit Kiln stops, and the two ways to exit (AC-EXIT-02 to 04).'],
 ['exit-idle', 'Exit page, nothing working', 'Exiting when nothing the home screen started is working (AC-EXIT-06).'],
-['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says Kiln is exiting (AC-EXIT-05).'],
-['exited', 'Exited', 'After Exit now: what was interrupted and how to come back (AC-EXIT-07).']
+['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says it is exiting (AC-EXIT-05).'],
+['exited', 'Exited', 'After the home screen\'s Exit now: what exited, what was interrupted, what keeps running and how to come back (AC-EXIT-07).']
 ];
 }
 
 jumpTo(name) {
 clearTimeout(this.fetchTimer);
 let items = JSON.parse(JSON.stringify(this.initial));
-const patch = { jump: name, view: 'home', openId: null, repo: '', bringOpen: false, copied: false, finishedOpen: false, asideOpen: false, noPlanOpen: false, fetching: false, unreachable: false, toast: null, exiting: false, interrupted: [] };
+const patch = { jump: name, view: 'home', openId: null, repo: '', bringOpen: false, copied: false, finishedOpen: false, asideOpen: false, fetching: false, unreachable: false, toast: null, exiting: false, interrupted: [] };
 if (name === 'fetching') patch.fetching = true;
 if (name === 'unreachable') patch.unreachable = true;
 if (name === 'bring') patch.bringOpen = true;
-if (name === 'aside') { items = items.map((it) => (it.id === 'order-export' ? Object.assign({}, it, { aside: true }) : it)); patch.asideOpen = true; patch.toast = { id: 'order-export', text: 'Order export set aside.' }; }
-if (name === 'folds') { patch.finishedOpen = true; patch.noPlanOpen = true; }
+if (name === 'aside') { items = items.map((it) => (it.id === 'order-export' || it.id === 'tablet-checkout' ? Object.assign({}, it, { aside: true }) : it)); patch.asideOpen = true; patch.toast = { id: 'order-export', text: 'Order export set aside.' }; }
+if (name === 'folds') patch.finishedOpen = true;
 if (name === 'run') { patch.view = 'run'; patch.openId = 'customer-returns'; }
+if (name === 'own-tab') { patch.view = 'run'; patch.openId = 'staff-schedule-import'; }
 if (name === 'exit') patch.view = 'exit';
-if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: 'Paused part-way through ' + this.stepName(it) + '.', doing: '', since: '' }) : it)); patch.view = 'exit'; }
+if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it)); patch.view = 'exit'; }
 if (name === 'exiting') patch.exiting = true;
 patch.items = items;
 this.setState(patch);
@@ -611,28 +605,39 @@ if (at === 9) return 'Implementing phase ' + Math.min((it.done || 0) + 1, it.tot
 return fine[at][1];
 }
 
-stands(it, at) {
-const fine = this.fine();
-if (at === 9) return 'Build. ' + (it.done || 0) + ' of ' + (it.total || 1) + ' phases done.';
-return fine[at - 1][1] + ' done.';
+nextAfter(it, at, working) {
+if (at === 9) {
+const next = (it.done || 0) + (working ? 2 : 1);
+return next <= (it.total || 1) ? 'phase ' + next : 'delivery audit';
 }
+const after = this.fine()[working ? at + 1 : at];
+return after ? this.lower(after[1]) : 'merge';
+}
+
+stands(it, at, working) {
+const done = at === 9 ? (it.done || 0) + ' of ' + (it.total || 1) + ' phases built' : this.fine()[at - 1][1] + ' done';
+return done + '. Next: ' + this.nextAfter(it, at, working) + '.';
+}
+
+// A line stopped part-way through its current step, by Pause or by Exit now (AC-TRACK-03).
+partWay(it, word) { return word + ' part-way through ' + this.stepName(it) + '. Next: ' + this.nextAfter(it, it.at, true) + '.'; }
 
 act(it) {
 const fine = this.fine();
-if (it.kind === 'ready') return this.change(it.id, { kind: 'run', state: 'working', at: 1, branch: 'prd/' + it.id, unmerged: true, detail: 'Source material committed.', age: '', doing: 'PRD draft', since: 'Just started' });
+if (it.kind === 'ready') return this.change(it.id, { kind: 'run', state: 'working', at: 1, branch: 'prd/' + it.id, unmerged: true, detail: 'Source material committed. Next: PRD refinement.', age: '', doing: 'PRD draft', since: 'Just started' });
 if (it.state === 'waiting') {
 const at = it.at + 1;
 const patch = { state: 'working', at: at, age: '', since: 'Just started' };
 if (at === 9 && !it.total) { patch.done = 0; patch.total = 4; }
 const next = Object.assign({}, it, patch);
 patch.doing = this.working(next, at);
-patch.detail = this.stands(next, at);
+patch.detail = this.stands(next, at, true);
 return this.change(it.id, patch);
 }
-if (it.state === 'missing') return this.change(it.id, { state: 'working', detail: this.stands(it, it.at) + ' Set up again in a new folder.', age: '', doing: this.working(it, it.at), since: 'Just started' });
-if (it.state === 'stopped') return this.change(it.id, { state: 'working', detail: this.stands(it, it.at), age: '', doing: this.working(it, it.at), since: 'Just resumed' });
-if (it.state === 'working') return this.change(it.id, { state: 'paused', detail: 'Paused part-way through ' + this.stepName(it) + '.', age: '' });
-return this.change(it.id, { state: 'working', detail: this.stands(it, it.at), age: '', doing: this.working(it, it.at), since: it.state === 'paused' ? 'Just resumed' : 'Just started' });
+if (it.state === 'missing') return this.change(it.id, { state: 'working', detail: this.stands(it, it.at, true) + ' Set up again in a new folder.', age: '', doing: this.working(it, it.at), since: 'Just started' });
+if (it.state === 'stopped') return this.change(it.id, { state: 'working', detail: this.stands(it, it.at, true), age: '', doing: this.working(it, it.at), since: 'Just resumed' });
+if (it.state === 'working') return this.change(it.id, { state: 'paused', detail: this.partWay(it, 'Paused'), age: '' });
+return this.change(it.id, { state: 'working', detail: this.stands(it, it.at, true), age: '', doing: this.working(it, it.at), since: it.state === 'paused' ? 'Just resumed' : 'Just started' });
 }
 
 actLabel(it) {
@@ -648,9 +653,10 @@ return it.at === 9 ? 'Continue the build' : 'Continue with the ' + this.lower(fi
 
 pill(it) {
 if (it.kind === 'ready') return ['Not started', 'dash'];
-if (it.state === 'waiting') return ['Waiting for your review', 'now'];
 if (it.state === 'missing') return ['Folder missing', 'now'];
+if (it.state === 'waiting') return ['Waiting for your review', 'now'];
 if (it.state === 'stopped') return ['Needs you', 'now'];
+if (it.built && it.state !== 'working') return ['Ready to merge', 'now'];
 if (it.state === 'unread') return ['State not read', 'dash'];
 if (it.state === 'working') return ['Working', 'work'];
 if (it.state === 'paused') return ['Paused', 'out'];
@@ -674,18 +680,18 @@ decorate(it) {
 const fine = this.fine();
 const pill = this.pill(it);
 const out = Object.assign({}, it, {
-steps: it.kind === 'finished' ? [] : this.steps(it),
+steps: this.steps(it.kind === 'finished' ? Object.assign({}, it, { at: fine.length }) : it),
 pillText: pill[0],
 pillCls: pill[1],
 isWorking: it.state === 'working',
 unmerged: !!it.unmerged,
 originOnly: !!it.originOnly,
 uncommitted: !!it.uncommitted,
-canSetAside: it.kind === 'run' && (it.state === 'idle' || it.state === 'paused' || it.state === 'unread'),
+canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused')),
 doing: it.doing || '',
-sinceText: this.state.exiting && it.state === 'working' && !it.ownTerminal ? 'Kiln exits after this' : (it.since || ''),
+sinceText: this.state.exiting && it.state === 'working' && !it.ownTerminal ? 'Home screen exits after this' : (it.since || ''),
 doingLine: (it.doing || '') + (it.since ? ' · ' + it.since : ''),
-trackLabel: it.kind === 'finished' ? '' : 'Stage: ' + fine[it.at][1],
+trackLabel: it.kind === 'finished' ? 'Finished: every step done' : 'Stage: ' + fine[it.at][1],
 open: () => this.setState({ view: 'run', openId: it.id, toast: null }),
 setAside: () => { this.change(it.id, { aside: true }); this.setState({ toast: { id: it.id, text: it.title + ' set aside.' } }); },
 putBack: () => { this.change(it.id, { aside: false }); this.setState({ toast: null }); }
@@ -709,7 +715,7 @@ const fine = this.fine();
 const all = s.items.map((it) => this.decorate(it));
 const open = all.filter((it) => !it.aside);
 const inRepo = (it) => !s.repo || it.repo === s.repo;
-const isNeed = (it) => it.kind === 'run' && (it.state === 'waiting' || it.state === 'missing' || it.state === 'stopped');
+const isNeed = (it) => it.kind === 'run' && (it.state === 'waiting' || it.state === 'missing' || it.state === 'stopped' || (it.built && it.state !== 'working'));
 const needsAll = open.filter(isNeed);
 const workingAll = open.filter((it) => it.kind === 'run' && it.state === 'working');
 const needs = needsAll.filter(inRepo);
@@ -720,7 +726,6 @@ const keeps = workingAll.filter((it) => it.ownTerminal);
 const ready = open.filter((it) => it.kind === 'ready').filter(inRepo);
 const notReady = open.filter((it) => it.kind === 'notready').filter(inRepo);
 const finished = all.filter((it) => it.kind === 'finished').filter(inRepo);
-const noPlan = all.filter((it) => it.kind === 'noplan').filter(inRepo);
 const aside = all.filter((it) => it.aside).filter(inRepo);
 const live = open.filter((it) => it.kind !== 'finished');
 const repos = ['acme-shop', 'acme-admin', 'acme-mobile'];
@@ -750,18 +755,16 @@ return {
 jumps: this.jumpList().map((j) => ({ label: j[1], cls: s.jump === j[0] ? 'on' : '', go: () => this.jumpTo(j[0]) })),
 stateNote: jumpNote ? jumpNote[2] : '',
 unreachable: s.unreachable && !s.fetching,
-noPlan: noPlan, hasNoPlan: noPlan.length > 0, noPlanCount: String(noPlan.length),
-noPlanOpen: s.noPlanOpen, noPlanTurn: s.noPlanOpen ? '90deg' : '0deg',
-toggleNoPlan: () => this.setState({ noPlanOpen: !s.noPlanOpen }),
 isHome: s.view === 'home',
 isExit: s.view === 'exit',
 isExited: s.view === 'exited',
 canExit: s.view !== 'exited',
-connText: s.view === 'exited' ? 'Kiln is not running' : 'Connected to Kiln',
+showExit: s.view !== 'exited' && !(s.view === 'run' && current && current.ownTerminal),
+connText: s.view !== 'exited' ? 'Connected to Kiln' : 'Home screen exited',
 connColor: s.view === 'exited' ? '#8c8577' : '#9cc49a',
 askExit: () => this.setState({ view: 'exit', toast: null }),
 exiting: s.exiting && stops.length > 0,
-exitingText: stops.length === 1 ? 'Kiln exits when ' + stops[0].title + ' finishes ' + this.stepName(stops[0]) + '.' : 'Kiln exits when ' + stops.length + ' runs finish their current step.',
+exitingText: stops.length === 1 ? 'The home screen exits when ' + stops[0].title + ' finishes ' + this.stepName(stops[0]) + '.' : 'The home screen exits when ' + stops.length + ' runs finish their current step.',
 keepOpen: () => this.setState({ exiting: false }),
 exitTitle: stops.length ? 'Exit Kiln and stop ' + this.plural(stops.length, 'run', 'runs') + '?' : 'Exit Kiln?',
 stops: stops, hasStops: stops.length > 0, noStops: stops.length === 0, stopsCount: String(stops.length),
@@ -775,13 +778,13 @@ const ids = stops.map((it) => it.id);
 this.setState({
 view: 'exited', exiting: false, toast: null,
 interrupted: stops.map((it) => ({ title: it.title, note: 'Interrupted part-way through ' + this.stepName(it) + '. It picks up there next time.' })),
-items: s.items.map((it) => (ids.indexOf(it.id) < 0 ? it : Object.assign({}, it, { state: 'idle', detail: 'Interrupted part-way through ' + this.stepName(it) + '.', age: '', doing: '', since: '' })))
+items: s.items.map((it) => (ids.indexOf(it.id) < 0 ? it : Object.assign({}, it, { state: 'idle', detail: this.partWay(it, 'Interrupted'), age: '', doing: '', since: '' })))
 });
 },
 interrupted: s.interrupted, hasInterrupted: s.interrupted.length > 0,
 isRun: s.view === 'run' && !!current,
 goHome: () => this.setState({ view: 'home', interrupted: [] }),
-summary: parts.length ? parts.join(' · ') : 'Nothing running',
+summary: parts.length ? parts.join(' · ') : 'Nothing needs you or is working',
 fetching: s.fetching,
 fetched: !s.fetching,
 fetchNow: () => this.fetchOrigin(),

@@ -85,17 +85,32 @@ main{max-width:1080px;margin:0 auto;padding:36px 32px 96px;box-sizing:border-box
 <section class="state">
 <div class="state-head">
 <h2>2. A run that can use a separately billed route</h2>
-<p>The card of the account that would be charged carries the warning and the tick. The other cards are as in state 1 (AC-BILL-02).</p>
+<p>Claude Code signs in with an Anthropic API key, so its card is the one that would be charged and carries the warning and the tick. Codex's card is as in state 1; Cursor CLI's also says which route Kiln can't use (AC-BILL-02, AC-BILL-04, AC-BILL-06).</p>
 </div>
 <div class="cards">
-<section class="card" aria-label="Claude billing">
+<section class="card" aria-label="Codex billing">
 <h3 class="eyebrow">Billing for the next run</h3>
-<strong>Claude subscription</strong>
+<strong>ChatGPT account</strong>
 <span class="identity">sam@acme.example</span>
-<p>Billing follows your Claude account settings.</p>
-<button type="button" class="btn">Recheck billing</button>
+<p class="source">Plan: Pro</p>
+<p>Billing follows your ChatGPT account settings.</p>
+<p><a href="#">Open ChatGPT usage settings ↗</a></p>
+<button type="button" class="btn">Refresh Codex information</button>
 </section>
-<section class="card held" aria-label="Anthropic API billing">
+<section class="card" aria-label="Cursor billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Cursor account</strong>
+<span class="identity">sam@acme.example</span>
+<p class="source">Plan: Pro</p>
+<p>Billing follows your Cursor account settings.</p>
+<div class="limit"><span>Included usage</span><span>42%</span></div>
+<div class="meter" role="meter" aria-label="Included usage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42"><span style="width:42%"></span></div>
+<p class="source">Read at 2:14 PM</p>
+<p>Kiln can't tell who pays for Sonnet in Cursor, so Phase 1 won't use it.</p>
+<p><a href="#">Open Cursor usage settings ↗</a></p>
+<button type="button" class="btn">Refresh Cursor information</button>
+</section>
+<section class="card held" aria-label="Claude billing">
 <h3 class="eyebrow">Billing for the next run</h3>
 <strong>Anthropic API</strong>
 <span class="identity">Organization acme-engineering</span>
@@ -114,10 +129,10 @@ main{max-width:1080px;margin:0 auto;padding:36px 32px 96px;box-sizing:border-box
 <section class="state">
 <div class="state-head">
 <h2>3. The same card once the route is allowed</h2>
-<p>The tick is kept for the run and can't be withdrawn (AC-BILL-02).</p>
+<p>The same card says the route is accepted (AC-BILL-02), kept for the run with no way to withdraw it (AC-SPEND-03 of Kiln Cursor CLI and Ordered Fallbacks).</p>
 </div>
 <div class="cards">
-<section class="card" aria-label="Anthropic API billing">
+<section class="card" aria-label="Claude billing">
 <h3 class="eyebrow">Billing for the next run</h3>
 <strong>Anthropic API</strong>
 <span class="identity">Organization acme-engineering</span>
@@ -163,28 +178,28 @@ main{max-width:1080px;margin:0 auto;padding:36px 32px 96px;box-sizing:border-box
 <section class="state">
 <div class="state-head">
 <h2>5. Each activity's choices, on its own row in the plan</h2>
-<p>Before Start, a row shows its first choice and its fallbacks in order, and says which are alternatives and which are skipped. Nothing repeats this for each account (AC-BILL-05).</p>
+<p>The run of states 2 and 3. Before Start, an activity's row shows its first choice and its fallbacks in order, and says of each whether it will be used, is an alternative or will be skipped, and why. Nothing repeats this for each account (AC-BILL-05).</p>
 </div>
 <div class="rows">
 <div class="row">
-<span class="name">Demanding</span>
+<span class="name">Phase 1</span>
 <span class="choices">
-<span><b>Claude Code · Opus</b> <span class="tag">First choice</span></span>
-<span>Cursor CLI · Sonnet <span class="tag">Fallback 1</span> Alternative, used when Claude Code is at 95% of its limit.</span>
-<span>Codex · GPT <span class="tag dash">Fallback 2</span> Skipped. Codex isn't signed in.</span>
+<span><b>Codex · GPT</b> <span class="tag">First choice</span> Used.</span>
+<span>Cursor CLI · Composer 2.5 <span class="tag">Fallback 1</span> Alternative, used if Codex reaches 95% of its limit.</span>
+<span>Cursor CLI · Sonnet <span class="tag dash">Fallback 2</span> Skipped. Kiln can't tell who pays for this model in Cursor.</span>
+</span>
+</div>
+<div class="row">
+<span class="name">Phase 2</span>
+<span class="choices">
+<span><b>Cursor CLI · Composer 2.5</b> <span class="tag">First choice</span> Used.</span>
 </span>
 </div>
 <div class="row">
 <span class="name">Audits</span>
 <span class="choices">
-<span><b>Claude Code · Opus</b> <span class="tag">First choice</span></span>
-<span>Claude Code · Opus on the Anthropic API <span class="tag">Fallback 1</span> Alternative, once separate charges are allowed in the Anthropic API card.</span>
-</span>
-</div>
-<div class="row">
-<span class="name">Mechanical</span>
-<span class="choices">
-<span><b>Cursor CLI · Sonnet</b> <span class="tag">First choice</span></span>
+<span><b>Codex · GPT</b> <span class="tag">First choice</span> Used.</span>
+<span>Claude Code · Opus <span class="tag">Fallback 1</span> Alternative, used if Codex reaches 95% of its limit, once separate charges are allowed in the Anthropic API card.</span>
 </span>
 </div>
 </div>

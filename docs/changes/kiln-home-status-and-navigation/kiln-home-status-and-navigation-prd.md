@@ -2,7 +2,7 @@
 
 **Source:** The product owner's first use of the home screen and the decisions that followed, 2026-12-02.
 
-**Changes:** the home screen of [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md), Exit Kiln from [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), the spending card of [Kiln Cursor CLI and Ordered Fallbacks](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md), and the Needs you page of [Kiln Checks at a Stop](../kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md).
+**Changes:** the home screen, and the heading of a stage's Needs you page, of [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md), Exit Kiln and its command from [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), the spending card of [Kiln Cursor CLI and Ordered Fallbacks](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md), the Needs you page of [Kiln Checks at a Stop](../kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md), and the commands of [Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md).
 
 **Assumptions:** [Kiln Home Status and Navigation assumptions](kiln-home-status-and-navigation-assumptions.md)
 
@@ -12,9 +12,9 @@
 
 Kiln's home screen shows where every piece of work stands without an explanation. Each line carries the same five steps, a sentence naming the exact stage, and the branch its documents are on. The list is grouped by what the person does next: what needs them, what is working now, what is idle, and what is ready to start. Finished work folds away by itself, and work that is going nowhere can be set aside.
 
-Opening a run no longer opens a new tab. The run shows in the same tab, every run page leads back to the list, and the header of every page says how many runs need the person and how many are working. The header also carries Exit Kiln, which first says exactly which runs it stops.
+Opening a run no longer opens a new tab. The run shows in the same tab, its pages lead back to the list while a home screen lists it, and the header counts what needs the person and what is working. On the home screen and the pages of the runs it started, the header also carries Exit Kiln, which first says exactly which runs it stops. The home screen's list, and setting work aside, fetching and exiting, can also be reached from a terminal.
 
-On a run's own pages, the card headed "Spending for this execution" goes away. The warning before separate charges moves into the card of the account that would be charged.
+On a run's own pages, the card headed "Spending for this execution" goes away. The warning before separate charges moves into the card of the account that would be charged, and Cursor CLI gets an account card like Claude Code's and Codex's.
 
 When Kiln stops a run because a step of its own failed, such as a push Git refused, the run's Needs you page says that first. It no longer says the session ended before it was done.
 
@@ -32,8 +32,10 @@ Terms used below:
 
 - The **home screen** is the page `kiln` opens when no PRD is named. It lists the work in one repository, or in each repository directly inside a folder.
 - A **line** is one piece of work on the home screen: a PRD, or source material a PRD has not been written from yet.
-- A **run** is one piece of work open in Kiln, whether it is working, paused, waiting or not started. Each run is still a Kiln of its own; the home screen and the run pages are views of them.
-- A run's **current step** is the phase, requirements stage or audit its session is working on.
+- A **run** is one piece of work open in Kiln, whether it is working, paused, waiting for the person or open with Start not yet pressed. Each run is still a Kiln of its own; the home screen and the run pages are views of them.
+- A run is **working** while a session works on it or while it waits for a usage limit to reset.
+- The **home screen's tab** is the browser tab the home screen is in; every run opened from the home screen shows there. A run started with `kiln run` in its own terminal also has **its own tab**, which that command opens.
+- A run's **current step** is what its session is working on: a phase, a requirements stage, an audit, or the pull request, merge or push. It is smaller than the five steps of AC-TRACK-01.
 - The **shared branch** is the branch new work is cut from, such as `develop`.
 - An **account card** is the card on a run's pages that names one signed-in account and says how it is billed.
 
@@ -43,8 +45,8 @@ Terms used below:
 
 Every line shows the same five steps, so a person sees how far the work has got at a glance. A sentence beside the steps gives the detail.
 
-- [ ] **AC-TRACK-01 — Every line shows the same five steps.** Each line under Needs you, Working now, Idle and Ready to start shows Source, PRD, Design, Plan and Build, in that order (TRACK-001). Finished steps are filled, the current step is marked and part-filled, and later steps are empty. During the build, the Build step is filled by the share of phases built.
-- [ ] **AC-TRACK-02 — The current step is the first one not finished.** A step is finished as the table says. Kiln reads this from the documents that exist, the milestones the work has reached and the phases built, and holds no list of the method's stages (AC-PLAN-02 and AC-PLAN-08 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`). Where the documents can't tell whether a step is finished, such as a PRD drafted or refined by hand, that step stays current.
+- [ ] **AC-TRACK-01 — Every line shows the same five steps.** Every line, in the folded groups too, shows Source, PRD, Design, Plan and Build, in that order (TRACK-001). Finished steps are filled, the step the work is on is marked and part-filled, and later steps are empty. During the build, the Build step is filled by the share of phases built.
+- [ ] **AC-TRACK-02 — The step the work is on is the first one not finished.** A step is finished as the table says. Kiln reads this from the documents that exist, the milestones recorded for the work and the phases built, and holds no list of the method's stages (AC-PLAN-02 and AC-PLAN-08 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`). A milestone reached outside Kiln counts once a Kiln session has found it reached. Until then, a step the documents can't show finished, such as a PRD's refinement, stays the step the work is on, whoever did the work.
 
   | Step | Finished when |
   |---|---|
@@ -54,8 +56,8 @@ Every line shows the same five steps, so a person sees how far the work has got 
   | Plan | The requirements are finished and no final review is waiting, or a phase is started or built |
   | Build | Every phase is built and merged, when the line moves to Finished |
 
-- [ ] **AC-TRACK-03 — One sentence says the stage and what comes next.** Each line says the exact stage the work has reached, in the installed method's name for it where Kiln ran that stage, and what comes next where Kiln knows it. During the build it says how many phases are built out of how many. Where the documents can't tell two stages apart, the sentence names the documents that exist.
-- [ ] **AC-TRACK-04 — How the work was started doesn't show.** No line says whether the work was started by hand or by Kiln. Work that has a PRD has one button, **Open**. Source material with no PRD keeps **Review and start**. **Review and continue** goes away.
+- [ ] **AC-TRACK-03 — One sentence says the stage and what comes next.** Outside Finished, the line of every PRD or run says the exact stage the work has reached, in the installed method's name for it, and what comes next. During the build it says how many phases are built out of how many. Where Kiln can't tell which stage within a step the work has reached (AC-TRACK-02), the sentence names the documents that exist, as in "PRD written", and says Kiln continues from there. Source material nothing was written from keeps the sentence AC-HOME-02 and AC-HOME-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` give its line.
+- [ ] **AC-TRACK-04 — How the work was started doesn't show.** No line says whether the work was started by hand or by Kiln. A line with a PRD or a run has one button, **Open**. Source material under Ready to start keeps **Review and start**. **Review and continue** goes away.
   - Replaces in part: AC-HOME-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (no line says whether the PRD was started by hand).
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the button names).
 
@@ -63,31 +65,45 @@ Every line shows the same five steps, so a person sees how far the work has got 
 
 The list is ordered by who has to act. Work waiting for the person comes first, because it is stalled until they act; work that is running comes second, and idle work third.
 
-- [ ] **AC-GROUP-01 — Each piece of work is in one group.** Kiln places each by the first row that fits. Groups appear in the order Needs you, Working now, Idle, Ready to start, Not ready yet, then the three folded groups. Each heading shows how many lines it holds, and a group with none is not shown.
+- [ ] **AC-GROUP-01 — Each piece of work is in one group.** Kiln places each by the first row that fits. Groups appear in the order Needs you, Working now, Idle, Ready to start, Not ready yet, then the two folded groups, Finished and Set aside. Each heading shows how many lines it holds, and a group with none is not shown.
 
   | What is true of the work | Group |
   |---|---|
-  | Every phase in its plan is built, its work is merged into the shared branch, and no refinement or feedback round is part-way through | Finished, folded (AC-DONE-01) |
-  | It is stopped for the person: a review is ready, Kiln stopped at Needs you, or the folder Kiln set the run up in is missing | Needs you |
-  | A session is working on it, or waiting for a usage limit to reset | Working now |
+  | Its run's Kiln is running but the run's state can't be read | Idle (AC-GROUP-04) |
+  | Every phase in its plan is built and merged into the shared branch, its run is neither working nor stopped at Needs you, and no round of refinement or feedback is part-way through | Finished, folded (AC-DONE-01) |
+  | It waits for the person: a review is ready, every phase is built and only the merge is left while its run isn't working (LIST-002), Kiln stopped at Needs you, or the folder Kiln set the run up in is missing | Needs you |
+  | Its run is working | Working now |
   | The person set it aside | Set aside, folded (AC-ASIDE-01) |
-  | Any other work that AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` places under way, including a finished build that is only waiting to be merged (LIST-002) | Idle |
-  | Any other PRD | The folded group of PRDs with no phase plan, as AC-HOME-12 there describes it (LIST-001) |
-  | Source material nothing was written from | Ready to start or Not ready yet, as AC-HOME-13 there places it |
+  | Any other PRD (LIST-001), or a Kiln run from source material whose PRD isn't written yet | Idle |
+  | Source material nothing was written from | Ready to start or Not ready yet, as AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` places it |
 
-  - Replaces in part: AC-HOME-04 and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Under way becomes Needs you, Working now and Idle; a PRD with every phase built and merged is listed under Finished).
-- [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it says "Waiting for your review", "Needs you" or "Folder missing". Its sentence says since when a review has been ready, or where the work stopped and, where Kiln recorded a check that failed, which one, as in "Draft PRD is committed. Kiln couldn't push the branch." A run whose folder is missing says so on its line, before it is opened.
-- [ ] **AC-GROUP-03 — A working line shows what it is doing, where the eye lands.** In the place where other lines carry a state, a working line names the phase or stage being worked on, such as "Implementing phase 3 of 5", and under it how long the run has been on it. Beside the activity is the same moving mark Kiln's run pages show on a phase being implemented, and the line's current step moves too. For a person who has asked for reduced motion nothing moves, and the words remain.
-- [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused or not running, and how long ago its documents last changed. A run whose Kiln is running but whose state can't be read is listed here, and its line says so and gives the address.
-- [ ] **AC-GROUP-05 — Opening a line moves nothing.** A line changes group only when work on it starts, stops or finishes, never because it was opened.
+  - Replaces in part: AC-HOME-04 and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Under way becomes Needs you, Working now and Idle; a PRD with every phase built is listed, under Finished once merged).
+  - Replaces: AC-HOME-12 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the folded group of PRDs with nothing showing live work goes; those PRDs are under Idle).
+- [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it carries the state of the first row that fits, and its sentence says what that row says.
+
+  | It waits for | State | Its sentence says |
+  |---|---|---|
+  | A missing folder | Folder missing | That the folder Kiln set the run up in is gone, before the run is opened |
+  | A review | Waiting for your review | Since when the review has been ready |
+  | The person, after Kiln stopped at Needs you | Needs you | Where the work stopped and, where Kiln recorded a check that failed, which one, as in "Draft PRD is committed. Kiln couldn't push the branch." |
+  | A merge (LIST-002) | Ready to merge | That every phase is built, and any audit Kiln runs after them is done, and that its branch is not merged yet |
+
+  The run's own page keeps its header for the merge, **PR ready for review**, as AC-WAIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` has it (LIST-002).
+
+  - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the state a Needs you line carries in place of "waiting for the person").
+- [ ] **AC-GROUP-03 — A working line shows what its run is doing, where the eye lands.** In the place where other lines carry a state, a working line says what its run is doing: the phase or stage its session is on, such as "Implementing phase 3 of 5", or the usage limit it waits for and when that resets, as the run's own page says. Under it is how long the run has been at it. While a session works, the moving mark Kiln's run pages show on a phase being implemented sits beside the words, and the step the work is on moves too. Nothing moves while the run waits, or for a person who has asked for reduced motion.
+  - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a working line names what it is doing in place of the state "working").
+- [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused, open with Start not yet pressed, or not running, and how long ago its documents last changed. A line whose run's state can't be read says so and gives the address.
+  - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the states an Idle line carries).
+- [ ] **AC-GROUP-05 — Opening a line moves nothing.** Opening a line never moves it to another group.
 
 ### Let finished work leave the list by itself
 
 Work that is built and merged needs nothing, so it is out of the way without anyone tidying up.
 
-- [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had, the branch it merged into and the date. These lines carry no steps and no buttons.
-- [ ] **AC-DONE-02 — Finished is read from the phase documents and Git.** Work that fits AC-GROUP-01's first row is under Finished whatever Kiln's own record of the run says, including a run Kiln never recorded as complete and a run whose folder is gone. It is never listed as under way or as missing its folder.
-  - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed under Finished instead of not listed).
+- [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had, the branch it merged into and the date. These lines have every step filled and no buttons.
+- [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists.
+  - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed, under Finished once merged and as Ready to merge before that, instead of not listed).
 
 ### Show which branches Kiln read
 
@@ -106,17 +122,17 @@ A person should see where Kiln looked, and where each line's documents are, with
 
 The list is current without the person thinking about it, and Kiln never changes their branches to get there.
 
-- [ ] **AC-FETCH-01 — Kiln fetches each repository's origin when the home screen opens.** The fetch runs in the background. The list shows at once from what is already on this machine, and updates when the fetch brings something new.
+- [ ] **AC-FETCH-01 — Kiln fetches each repository's origin whenever the home screen is shown.** That is when it opens and each time the person comes back to it. The fetch runs in the background. The list shows at once from what is already on this machine, and updates when the fetch brings something new.
 - [ ] **AC-FETCH-02 — The top line says the fetch happened.** It says "Fetching origin" while a fetch runs, and afterwards how long ago origin was fetched. A **Fetch** link in that line fetches again. It is a link in the line, not a button of its own.
 - [ ] **AC-FETCH-03 — Fetching changes nothing local.** Kiln never pulls, merges or changes a local branch, the checkout or a worktree. What the fetch finds shows in the list: work that is only on origin is marked On origin only, and source material the local shared branch lacks is under Not ready yet, saying to pull that branch.
-- [ ] **AC-FETCH-04 — An origin that can't be reached doesn't hold the list back.** The top line names each repository whose origin could not be reached. That repository's work on this machine is listed as usual.
+- [ ] **AC-FETCH-04 — An origin that can't be reached doesn't hold the list back.** The top line names each repository that has an origin Kiln could not reach. That repository's work on this machine is listed as usual.
 
 ### Set aside work that is going nowhere
 
 Kiln can't know that unfinished work was abandoned. The person can move it out of the way, and get it back.
 
-- [ ] **AC-ASIDE-01 — An Idle line can be set aside.** Each Idle line has **Set aside**. Pressed, the line moves to a Set aside group, folded shut at the end of the page. Lines in other groups have no Set aside (SET-001).
-- [ ] **AC-ASIDE-02 — Setting aside can be undone at once, and later.** Right after a line is set aside the page offers **Undo**. Each line in the Set aside group has **Put back**. Either returns the line to its group.
+- [ ] **AC-ASIDE-01 — A line known not to be working or waiting for the person can be set aside.** Each line under Idle, Ready to start and Not ready yet has **Set aside**. Pressed, the line moves to a Set aside group, folded shut at the end of the page. Lines under Needs you and Working now, Finished lines, and a line whose run's state can't be read have none.
+- [ ] **AC-ASIDE-02 — Setting aside can be undone at once, and later.** Right after a line is set aside the page offers **Undo**. Each line in the Set aside group has only **Put back**. Either returns the line to its group.
 - [ ] **AC-ASIDE-03 — Set aside is remembered on this machine only.** It holds after Kiln restarts, on every home screen on the machine that lists the work. Kiln writes nothing into a repository for it and changes no run.
 - [ ] **AC-ASIDE-04 — Work that becomes active comes back.** A set-aside line that starts working, or comes to need the person, is listed in that group and is no longer set aside.
 
@@ -126,53 +142,78 @@ One tab serves every run. The person opens a run, comes back to the list and ope
 
 - [ ] **AC-NAV-01 — Opening a line shows the run in the same tab.** **Open** and **Review and start** show the run in the tab the home screen is in. No other tab or window opens, blank or otherwise.
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the run takes the home screen's tab, and **All work** returns to the home screen).
-- [ ] **AC-NAV-02 — Every run page has a way back.** While a home screen that lists the run is running, each of the run's pages shows **All work**, which leads to that home screen (NAV-001).
-- [ ] **AC-NAV-03 — The header counts what needs the person and what is working.** On the home screen, and on a run's pages while a home screen lists the run, the header says how many runs need the person and how many are working, as in "2 need you · 2 working". It counts everything that home screen lists, whatever repository filter is chosen, and pressing it shows the home screen. With neither, it says nothing is running.
+- [ ] **AC-NAV-02 — Every run page has a way back.** While a home screen that lists the run is running, each of the run's pages shows **All work**, which leads to that home screen, in whichever tab the page is (NAV-001).
+- [ ] **AC-NAV-03 — The header counts what needs the person and what is working.** On the home screen, and on a run's pages while a home screen lists the run, the header says how many lines are under Needs you and how many under Working now, as in "2 need you · 2 working". It counts everything that home screen lists, whatever repository filter is chosen, and pressing it shows the home screen. When both counts are zero, it says nothing needs the person or is working. AC-EXIT-07 says what it shows after an exit.
 - [ ] **AC-NAV-04 — Runs keep working wherever the person is.** Moving between pages, returning to the home screen and closing the tab neither pause nor stop any run.
 - [ ] **AC-NAV-05 — Both ways of starting stay.** `kiln run` in its own terminal opens the run in a tab of its own, as today. That run is also listed on the home screen of a folder that holds it, and opened from there it shows in the home screen's tab.
 - [ ] **AC-NAV-06 — Bringing source material in is behind a button.** When anything is listed, the panel that explains how to bring source material in opens from **Bring in something new** beside the heading, and closes again. It says what it says today. With nothing found it is still the page's main content.
   - Replaces in part: AC-HOME-06 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the panel opens on request instead of always showing beside the list).
 
-### Exit Kiln from any page, knowing what stops
+### Exit Kiln from the home screen, knowing what stops
 
 The home screen can stop Kiln and the runs it started. Before anything stops, one short page says exactly which runs that is.
 
-- [ ] **AC-EXIT-01 — Exit Kiln is in the header.** The home screen's header carries **Exit Kiln**, and so does the header of a run's pages while a home screen lists the run. Pressing it stops nothing: it opens the exit page, which also offers **Keep Kiln open**.
+- [ ] **AC-EXIT-01 — Exit Kiln is in the header of the home screen and of the runs it started, and no page has two.** Each page shows only the Exit Kiln the table gives it (EXIT-001). Pressing the header's stops nothing: it opens the exit page, which also offers **Keep Kiln open**.
+
+  | Page | Exit Kiln in its header | A finished run's own Exit Kiln | What exiting with it stops |
+  |---|---|---|---|
+  | The home screen, and any page of a run it started | Yes | None | The home screen and every run it started |
+  | Any page of a run started with `kiln run`, in either tab | None | Where AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` puts it | That run alone |
+
+  - Replaces in part: AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (on the pages of a run the home screen started, the header's Exit Kiln takes the place of the finished run's own).
 - [ ] **AC-EXIT-02 — The exit page lists exactly the runs it will stop.** Its heading says how many runs stop. Under it are the runs this home screen started that are working, each by name with what it is in the middle of and for how long. Each is marked with an X that is not a control, so nobody takes the list for a choice of runs. A long list scrolls by itself, so the choices under it stay in view.
 - [ ] **AC-EXIT-03 — The page lists nothing that isn't interrupted.** Runs the home screen started that are not working end with it and are not listed, including runs waiting for the person. A run started in its own terminal is not stopped. When one of those is working, one quiet line under the list, set apart from it, names it and says it keeps running.
 - [ ] **AC-EXIT-04 — With runs working, there are two ways to exit.** The page offers the choices in the table.
 
   | Choice | What happens |
   |---|---|
-  | Exit after the current step | Each listed run finishes its current step and starts nothing more. Kiln exits once none of the runs it started is working |
-  | Exit now | Each listed run is interrupted as Ctrl+C in its terminal would interrupt it, keeping its work so it picks up there next time. Kiln exits at once |
+  | Exit after the current step | Each listed run finishes its current step, waiting out any usage limit, and nothing more starts from this home screen, in a listed run or any other. The home screen exits once none of the runs it started is working |
+  | Exit now | Each listed run is interrupted as Ctrl+C in its terminal would interrupt it, with the interruption recorded so the run picks up there next time. The home screen exits at once |
 
-- [ ] **AC-EXIT-05 — While Kiln waits to exit, the home screen says so.** After **Exit after the current step**, the home screen says Kiln is exiting and what it is waiting for, and each run it waits for says on its line that Kiln exits after this. **Keep Kiln open** there cancels the exit, and the runs carry on past their current step.
-- [ ] **AC-EXIT-06 — With nothing working, exiting is one press.** The page says nothing is interrupted and offers one **Exit Kiln**.
-- [ ] **AC-EXIT-07 — After exiting, the page says how to come back.** It says Kiln has exited, lists each run that was interrupted with where, and gives the command that opens the home screen again. The header says Kiln is not running and offers no Exit Kiln. The terminal's last line says Kiln was exited from the page. Exiting leaves no agent process behind for the runs it stopped, and changes no pull request, branch, worktree or saved record.
-- [ ] **AC-EXIT-08 — A run the home screen started has one Exit Kiln.** On the finished page of such a run, the page's own Exit Kiln is not shown; the header's is the only one (EXIT-001). A run started in its own terminal keeps the finished page's Exit Kiln, which stops that run alone.
-  - Replaces in part: AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (for a run a home screen started, the header's Exit Kiln takes the place of the finished page's).
+  However the home screen exits, here or by AC-EXIT-06, no agent process is left behind for the runs it stops, and no pull request, branch or worktree changes. The terminal's last line says where it was exited from, as today.
+
+- [ ] **AC-EXIT-05 — While the home screen waits to exit, it says so.** After **Exit after the current step**, the home screen says it is exiting and what it is waiting for, and each run it waits for says on its line that the home screen exits after this. **Keep Kiln open** there cancels the exit, and the runs carry on past their current step.
+- [ ] **AC-EXIT-06 — With nothing working, the exit page offers one way out.** The page says nothing is interrupted and offers one **Exit Kiln**.
+- [ ] **AC-EXIT-07 — After an exit, the page and its header name what exited.** That is the home screen, or a finished run by its name; neither says Kiln has exited or that nothing is running. The header shows no counts and no Exit Kiln.
+
+  | Exited with | The page also says |
+  |---|---|
+  | The home screen's Exit Kiln | Each run interrupted, with where; each run started in its own terminal that is working and keeps running (AC-EXIT-03); and the command that opens the home screen again |
+  | A finished run's own Exit Kiln (AC-EXIT-01) | That it no longer updates, as today. Where a home screen listed the run, it keeps All work as it was at the exit |
+
+  - Replaces in part: AC-EXIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the page and header name the run instead of saying Kiln has exited, and the page keeps All work where a home screen listed the run; the rest remains).
 
 ### Say why Kiln stopped when Kiln knows
 
 A page that blames the session when the session did its job sends the person looking for a problem that isn't there.
 
-- [ ] **AC-WHY-01 — A stop caused by Kiln's own step is headed by that step.** When a session reported its work finished, everything is committed, and Kiln stopped only because a step Kiln takes itself failed, such as a push of the feature branch that Git refused, the Needs you page's heading names that step, as in "Kiln couldn't push the feature branch", with what Git said under it. The page does not say the session ended before it was done, or that Kiln doesn't try to interpret why. The session's last message still shows, after the reason. What the page says is Kiln's own recorded check fact, never an inferred cause (AC-STOP-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` is unaffected).
+- [ ] **AC-WHY-01 — A stop caused by Kiln's own step is headed by that step.** When a session reported its work finished, everything is committed, and Kiln stopped only because a step Kiln takes itself failed, such as a push of the feature branch that Git refused, the Needs you page's heading names that step, as in "Kiln couldn't push the feature branch", with what Git said under it. The page does not say the session ended before it was done, or that Kiln doesn't try to interpret why. The session's last message still shows, after the reason. The page says only what Kiln recorded about its own step, never a guessed cause (AC-STOP-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` is unaffected).
   - Replaces in part: AC-STAGE-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the heading of a stage's Needs you page when its session finished and only a step of Kiln's failed; the controls are unchanged).
 - [ ] **AC-WHY-02 — The reason is in view before the session's last message.** On the Needs you page, the failing rows under **Why Kiln stopped** show without scrolling past the session's last message: beside it in a wide window, and above it in a narrow one.
-  - Replaces in part: AC-STOPCHECK-01 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (where the failing rows show in a narrow window; what they say is unchanged).
+  - Replaces in part: AC-STOPCHECK-01 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (where the failing rows show: no longer in the side panel that a narrow window puts at the foot of the page; what they say is unchanged).
 
 ### Take the spending card off a run's pages
 
 A run's pages say how each account is billed in that account's card. A second card repeating every stage for every agent told the person nothing more, so it goes.
 
-- [ ] **AC-BILL-01 — The spending card is gone.** A run's pages no longer show the card headed "Spending for this execution" or its **Recheck spending** button. The rules for what may start are unchanged.
+- [ ] **AC-BILL-01 — The spending card is gone.** A run's pages no longer show the card headed "Spending for this execution" or its **Recheck spending** button, and nothing on them, such as the reason Start is held, sends the person to review spending. The rules for what may start are unchanged.
   - Replaces in part: AC-ROUTE-05, AC-SPEND-02 and AC-SPEND-03 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (where the choices, the warning and the acceptance are shown; what they require is unchanged).
-- [ ] **AC-BILL-02 — Separate charges are warned about in the card of the account that pays (BILL-001).** When the run's plan can use a route billed separately from a subscription, such as an API or cloud account, the card of the account that would be charged shows the warning: that charges are separate, who bills them, what triggers them and the limit if known. It names the activities that would use the route, and carries the tick that allows the route for this run. Once ticked, it says the route is accepted for this run.
+- [ ] **AC-BILL-02 — Separate charges are warned about in the card of the account that pays (BILL-001).** The warning, the choice and the acceptance that AC-SPEND-02 and AC-SPEND-03 of Kiln Cursor CLI and Ordered Fallbacks require for a route billed separately from a subscription show in the card of the account that would be charged, which also names the activities that would use the route.
 - [ ] **AC-BILL-03 — A run on subscriptions shows no spending wording.** When every activity in the plan runs on a subscription, no page of the run shows a separate-charges warning, a tick or a spending list. Each account card says how that account is billed, as today.
-- [ ] **AC-BILL-04 — Cursor CLI has an account card like the others.** It names the signed-in account and plan, says how the account is billed, and shows the usage reading with the time it was read, telling a reading Kiln couldn't get apart from 0%.
-- [ ] **AC-BILL-05 — Each activity's choices are on its own row.** Before Start, an activity's row in the plan shows its first choice and its fallbacks in order, and says of each fallback whether it is an alternative or will be skipped and why. Each activity says this once, on its row, and no card repeats it for each account.
+- [ ] **AC-BILL-04 — Cursor CLI has an account card like the others.** Wherever a run's pages show Claude Code's and Codex's account cards, a run whose plan uses Cursor CLI shows one for it too. It names the signed-in account and plan, says how the account is billed, and shows the usage reading with the time it was read, telling a reading Kiln couldn't get apart from 0%. Once Cursor CLI has run, it also shows the billing used at its last launch, as the others do.
+- [ ] **AC-BILL-05 — Each activity's choices are on its own row.** Before Start, an activity's row in the plan shows its first choice and its fallbacks in order, and says of each choice whether it will be used, is an alternative or will be skipped, and why. Each activity says this once, on its row, and no card repeats it for each account.
 - [ ] **AC-BILL-06 — A route Kiln can't use says why in its account's card.** When Kiln can't identify a route's charges, or is still checking them, the card of that route's account says so.
+
+### Do the same from a terminal
+
+A script or chat bot can do what a person can click, so the home screen's new controls have commands too.
+
+- [ ] **AC-CLI-01 — The home screen's controls have commands.** **Set aside**, **Put back**, **Fetch**, and the exit choices (**Exit after the current step**, **Exit now**, the one **Exit Kiln** of AC-EXIT-06, and **Keep Kiln open**) have a command with the control's effect and eligibility, for the home screen of the folder the command is run in. A command names a line by the path `kiln run` takes for it. Opening a line has no command: it only changes what the tab shows. `kiln exit` naming a run the home screen started stops nothing and says to exit the home screen instead (AC-EXIT-01).
+  - Replaces in part: AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (the home screen's commands join the commands; the rest remains).
+  - Replaces in part: AC-BOT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (`kiln exit` no longer stops a run the home screen started).
+  - Added in refinement.
+- [ ] **AC-CLI-02 — A caller can see the home screen's list and what each line allows now.** A command lists what the home screen of the folder it is run in lists: each line's group, state and branch, and which of its controls are available now, with the reason one is not, as AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` has run detail do. The list, Set aside, Put back and Fetch work whether or not a home screen is running there. With none running, the exit commands stop nothing and say so.
+  - Added in refinement.
 
 ### Explain it where people install Kiln
 
@@ -181,12 +222,10 @@ A run's pages say how each account is billed in that account's card. A second ca
 ## Out of Scope
 
 - Showing a run's output, sessions or cost on the home screen. They stay on the run's own pages; the home screen shows only what is needed to decide whether to open a run.
-- Setting aside source material under Ready to start or Not ready yet (SET-001).
 - Choosing which runs to stop on the exit page. It stops every run the home screen started, or none.
 - Stopping a run that was started in its own terminal from the home screen.
-- Any change to a run's own pages beyond the header, the All work link, the billing cards, the choices on each plan row (AC-BILL-05), the finished page's Exit Kiln (AC-EXIT-08), and the Needs you page's heading and where its reason shows (AC-WHY-01, AC-WHY-02).
+- Any change to a run's own pages beyond the header, the All work link, the billing cards and the wording that sent the person to the spending card (AC-BILL-01), the choices on each plan row (AC-BILL-05), a finished run's Exit Kiln and the page after it (AC-EXIT-01, AC-EXIT-07), nothing starting from them while the home screen waits to exit (AC-EXIT-04), and the Needs you page's heading and where its reason shows (AC-WHY-01, AC-WHY-02).
 - Changing when Kiln pushes, or what it does when a push is refused. Kiln still stops at Needs you (AC-STAGE-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`); only what the page says changes.
-- Terminal commands for Set aside, Fetch and exiting after the current step (SCOPE-001). Ctrl+C in the home screen's terminal still stops it and the runs it started.
 - Changing what the billing rules allow or when Start is held. Only where the warning and the choices are shown changes.
 - Waiting for the test audit of Kiln Cursor CLI and Ordered Fallbacks to finish before the billing cards change. That audit holds tests on the spending card's wording and was still running on 2026-12-02. It goes to the technical design's Delivery section, "Before the build".
 - Changes to the Enso Method. Set aside is remembered by Kiln on the person's machine, and nothing here writes into a repository.
