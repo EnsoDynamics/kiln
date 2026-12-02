@@ -3,7 +3,7 @@
 // shared with usage-limit recovery's "before any response", so the two lines can't drift apart.
 
 import { readJsonLines } from "../state/state-files.js";
-import type { PhaseFacts, SessionRecord } from "../state/records.js";
+import type { PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
 import { isModelResponse, type SavedEvent } from "../session/run-verdict.js";
 import { sessionFiles } from "../session/claude-session.js";
 
@@ -60,4 +60,17 @@ export function startingSession(facts: Pick<PhaseFacts, "sessionIds">, session: 
     if (one?.firstResponseAt) return one;
   }
   return undefined;
+}
+
+/** A completed cleanup before submission proves that a Codex turn did not start. */
+export function codexNotDispatched(run: SessionRun): boolean {
+  return !!run.endedAt && !!run.codex && !run.codex.dispatch && run.codex.reconciliation !== "ambiguous" && run.codex.cleanup === "tracked_processes_stopped";
+}
+
+/** Whether recovery must keep the conversation even without a recorded model response. */
+export function retainsAttempt(session: SessionRecord | undefined): boolean {
+  const run = session?.runs.at(-1);
+  if (!session?.launch?.decisionId || !run || run.spawnError || !run.pid) return false;
+  if (codexNotDispatched(run) || run.endedAt && run.preWorkRefusal) return false;
+  return !run.endedAt || !!run.interruptedBy || !!run.limitRefusal || !run.result || run.result.isError === true;
 }

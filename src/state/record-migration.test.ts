@@ -27,7 +27,7 @@ describe("migrating a schema 1 record", () => {
     existing.schemaVersion = 27;
     const settings = structuredClone(existing.settings);
     const result = migrateRecord(existing);
-    expect(result.schemaVersion).toBe(29);
+    expect(result.schemaVersion).toBe(SCHEMA_VERSION);
     expect(result.settings).toEqual(settings);
     expect(result.origin).toBeUndefined();
     expect(result.requirements).toBeUndefined();
@@ -91,7 +91,20 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(29);
+    expect(SCHEMA_VERSION).toBe(30);
+  });
+
+  it("retires legacy spending permission while retaining launch evidence and the execution", () => {
+    const old = migrateRecord(schemaOne({}));
+    old.schemaVersion = 29;
+    const billing = old.billing!;
+    billing.approval = { executionId: old.executionId!, contextFingerprint: "a".repeat(64), approvedAt: "2026-10-01", contractVersion: "legacy" };
+    billing.lastLaunch = { claude_code: { agentId: "claude_code", route: "metered", approved: true, sources: [], diagnostics: [], observedAt: "2026-10-01" } };
+    const migrated = migrateRecord(old);
+    expect(migrated.billing?.approval).toBeUndefined();
+    expect(migrated.billing?.spending?.decisions ?? []).toEqual([]);
+    expect(migrated.billing?.lastLaunch?.claude_code).toMatchObject({ approved: true, route: "metered" });
+    expect(migrated.executionId).toBe(billing.executionId);
   });
 
   it("gives a schema 26 record, written before model tiers, each activity's model choices (Kiln Phase Model Tiers AC-KEEP-02)", () => {

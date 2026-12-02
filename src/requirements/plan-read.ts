@@ -37,6 +37,8 @@ export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill
  *   // { ok: true, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, …], reviewSkill: { … }, sessionId }
  */
 export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadResult> {
+  // The plan read has a Claude Code and a Codex launch only; a Cursor choice fails here rather than launching Claude Code with a Cursor model.
+  if (options.agentId === "cursor") return { ok: false, reason: "Kiln reads the requirements plan with Claude Code or Codex, not Cursor CLI. Choose one of them for the Requirements stages row." };
   const sessionId = randomUUID();
   const directory = join(options.root, PLAN_SESSIONS, sessionId, "work");
   ensurePrivateDirectory(directory);

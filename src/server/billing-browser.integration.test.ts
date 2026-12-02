@@ -18,7 +18,9 @@ async function open(width = 1280) {
   await page.waitFor(`document.querySelector('[aria-label="Claude billing"]')`); return page;
 }
 const panel = `document.querySelector('[aria-label="Claude billing"]')`;
-const choiceBox = `${panel}?.querySelector('input[type=checkbox]')`;
+const review = `document.querySelector('[aria-label="Spending review"]')`;
+const activePaid = () => h?.engine.record.billing?.spending?.decisions.some(d => d.kind === "paid" && !d.withdrawnAt);
+const choiceBox = `${review}?.querySelector('input[type=checkbox]')`;
 // The choice renders only while billing is connected and approvable, and is disabled while a billing
 // read or a save is in flight; a click in either window is lost, so wait for a usable box first.
 async function clickChoice(page: Awaited<ReturnType<typeof open>>) { await page.waitFor(`${choiceBox} && !${choiceBox}.disabled`); await page.evaluate(`${choiceBox}.click()`); }
@@ -36,20 +38,16 @@ describe("Claude billing browser controls", () => {
     writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: example.provider, email: "subscription@example.test" }));
     h.env.KILN_STANDIN_ACCOUNT = account;
     await h.engine.refreshAgents(); await h.engine.refreshBilling(); const page = await open();
-    await page.waitFor(`${panel}.querySelector('input[type=checkbox]')`);
+    await page.waitFor(`${review}.innerText.includes('cannot identify')`);
     expect(await page.evaluate(`${panel}.querySelector('.billing-title').textContent`)).toBe(example.title);
-    expect(await page.evaluate(`${panel}.querySelector('label.choice').textContent.trim()`)).toBe(example.choice);
-    expect(await page.evaluate(`${panel}.querySelector('input').checked`)).toBe(false);
+    expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
     const text = await page.evaluate<string>(`${panel}.innerText`);
     expect(text).toContain(example.source); expect(text).toContain(example.explanation);
-    expect(text).toContain("To use your subscription instead, change the detected source and recheck.");
-    expect(text).toContain("For inherited environment overrides, restart Kiln from the corrected environment.");
-    expect(text).toContain("Applies to this PRD execution, including restarts, while the billing context stays the same.");
     expect(text).toContain("API payer identity unavailable");
     expect(text).not.toContain("subscription@example.test"); expect(text).not.toContain("presentation-secret-canary");
     expect(h.engine.billing.view.canLaunch).toBe(false); expect(h.claudeCalls()).toHaveLength(0);
     await page.evaluate(`${recheck}.click()`); await page.waitFor(`!${recheck}.disabled`);
-    expect(await page.evaluate(`${panel}.querySelector('input').checked`)).toBe(false);
+    expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
     expect(h.claudeCalls()).toHaveLength(0); expect(page.problems).toEqual([]);
   });
   it("shows enabled overflow without usage meters, omits unknown/disabled notices, and records the attributed launch fact", async () => {
@@ -64,6 +62,7 @@ describe("Claude billing browser controls", () => {
     expect(await page.evaluate(`getComputedStyle(${panel}.querySelector('.overflow')).color`)).toBe("rgb(230, 180, 80)");
     expect(await page.evaluate(`${panel}.querySelectorAll('input,[role=meter]').length`)).toBe(0);
     expect(h.engine.billing.view.canLaunch).toBe(true); expect(h.engine.billing.view.next?.overflow?.enabled).toBe(true);
+    expect(await page.evaluate(choiceBox)).toBeNull();
     writeFileSync("/tmp/kiln-billing-no-meters-360.png", await page.screenshot());
     for (const enabled of [false, undefined]) {
       report(enabled); await h.engine.refreshAgents(); await h.engine.refreshBilling();
@@ -74,7 +73,7 @@ describe("Claude billing browser controls", () => {
     report(true); await h.engine.refreshAgents(); await h.engine.refreshBilling();
     await waitFor(() => h!.engine.baseCheck === "ok");
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled();
-    expect(h.engine.latestSession("1")!.runs[0]!.billing).toMatchObject({ route: "subscription", approved: false, overflow: { enabled: true, observedAt: expect.any(String) } });
+    expect(h.engine.latestSession("1")!.runs[0]!.billing).toMatchObject({ route: "subscription", approved: true, overflow: { enabled: true, observedAt: expect.any(String) } });
     expect(h.engine.record.billing!.approval).toBeUndefined();
   });
 
@@ -83,7 +82,7 @@ describe("Claude billing browser controls", () => {
     h.env.KILN_STANDIN_VERSION = "2.1.312"; await h.engine.refreshBilling();
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled();
     const original = h.engine.latestSession("1")!;
-    h.env.ANTHROPIC_API_KEY = "manual-recovery-private-canary"; await h.engine.refreshBilling();
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-payer"; h.env.ANTHROPIC_API_KEY = "manual-recovery-private-canary"; await h.engine.refreshBilling();
     h.engine.record.pause.requestedAt = new Date().toISOString(); // Existing pending pause is part of the displayed control token.
     const page = await open(mode === "verify" ? 360 : 1280);
     const button = (label: string) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
@@ -110,8 +109,8 @@ describe("Claude billing browser controls", () => {
       await page.evaluate(`${resume}.click()`); await page.waitFor(`document.body.textContent.includes('Phase 1 is already complete.')`);
       expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
     }
-    await clickChoice(page); await page.waitFor(`!${panel}.querySelector('input').checked`);
-    // The box unticks in the browser at once; the engine hears of it when the request lands.
+    expect(await page.evaluate(`${choiceBox}.disabled && ${choiceBox}.checked`)).toBe(true);
+    h.env.KILN_STANDIN_API_ORG = "another-api-payer"; await h.engine.refreshBilling();
     await waitFor(() => !h!.engine.billing.view.canLaunch);
     const accept = mode === "verify" ? verify : button("Advance without sending reply");
     expect(await page.evaluate(`${accept}.disabled`)).toBe(false); await page.evaluate(`${accept}.click()`);
@@ -119,7 +118,7 @@ describe("Claude billing browser controls", () => {
     expect(h.engine.record.phases["1"]!.finishedByPerson).toBe(true); expect(h.engine.record.pause.activeSince).toBeDefined();
     expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   });
-  it("shows subscription email, attributed overflow and existing usage; handles API choice, stale click, clear and disconnect", async () => {
+  it("shows subscription email, attributed overflow and existing usage; handles API choice, stale click, read-only acceptance and disconnect", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "2.1.312";
     const usage = join(h.sandbox.root, "usage.jsonl");
     const base = readFileSync(new URL("../../test/fixtures/proof-gate-1/usage-report-idle.jsonl", import.meta.url), "utf8");
@@ -134,20 +133,29 @@ describe("Claude billing browser controls", () => {
     expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBe(0);
     expect(await page.evaluate(`document.body.innerText.includes('Fable')`)).toBe(true);
     expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
-    h.env.ANTHROPIC_API_KEY = "private-browser-canary"; await h.engine.refreshBilling();
-    await page.waitFor(`${panel}.querySelector('input') && !${panel}.querySelector('input').checked`);
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-payer"; h.env.ANTHROPIC_API_KEY = "private-browser-canary"; await h.engine.refreshBilling();
+    await page.waitFor(`${review}.querySelector('input') && !${review}.querySelector('input').checked`);
+    await page.waitFor(`${panel}.innerText.includes("Anthropic API") && ${panel}.innerText.includes("ANTHROPIC_API_KEY")`);
     expect(await page.evaluate(`${panel}.innerText`)).toContain("ANTHROPIC_API_KEY");
+    // AC-SPEND-02: who bills, what triggers the charges and the limit, before the first request.
+    const terms = await page.evaluate<string>(`${review}.innerText`);
+    for (const text of ["fixture-api-payer", "API inference, including delegated work, from the first request", "Organization limit unreadable, potentially uncapped"]) expect(terms).toContain(text);
     // Change behind the displayed reading; the click must conflict, stay unticked and start nothing.
-    h.env.ANTHROPIC_API_KEY = "replacement-browser-canary";
-    await clickChoice(page); await page.waitFor(`${panel}.innerText.includes('Billing changed')`);
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-payer"; h.env.ANTHROPIC_API_KEY = "replacement-browser-canary";
+    await clickChoice(page); await page.waitFor(`${review}.innerText.includes('terms changed')`);
     expect(h.engine.record.billing!.approval).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(0);
-    await page.waitFor(`!${panel}.querySelector('input').checked`);
-    await clickChoice(page); await waitFor(() => !!h!.engine.record.billing!.approval);
-    await page.waitFor(`${panel}.querySelector('input').checked`); expect(h.claudeCalls()).toHaveLength(0);
-    await clickChoice(page); await waitFor(() => !h!.engine.record.billing!.approval); await page.waitFor(`!${panel}.querySelector('input').checked`);
+    await page.waitFor(`!${review}.querySelector('input').checked`);
+    await clickChoice(page); await waitFor(() => activePaid() === true);
+    await page.waitFor(`${review}.querySelector('input').checked`); expect(h.claudeCalls()).toHaveLength(0);
+    expect(await page.evaluate(`${choiceBox}.disabled && ${choiceBox}.checked`)).toBe(true);
+    expect(await page.evaluate(`${review}.innerText`)).not.toContain("Withdraw");
+    const origin = new URL(server!.address).origin;
+    const rejected = await fetch(origin + "/api/billing/clear", { method: "POST", headers: { origin, "X-Kiln-Token": h.engine.record.token } });
+    expect(rejected.status).toBe(404);
+    expect(activePaid()).toBe(true);
     expect(await page.evaluate(`document.body.innerText`)).not.toContain("private-browser-canary");
     // Resize via a second actual browser page to prove the narrow layout too.
-    const narrow = await chrome!.open(server!.address, { width: 360 }); await narrow.waitFor(`${panel}.querySelector('input')`);
+    const narrow = await chrome!.open(server!.address, { width: 360 }); await narrow.waitFor(`${review}.querySelector('input')`);
     expect(await narrow.evaluate(`${panel}.scrollWidth <= ${panel}.clientWidth`)).toBe(true);
     writeFileSync("/tmp/kiln-billing-api-360.png", await narrow.screenshot());
     writeFileSync("/tmp/kiln-billing-api-1280.png", await page.screenshot());
@@ -159,7 +167,7 @@ describe("Claude billing browser controls", () => {
     expect(await page.evaluate(`document.querySelector('#refined').disabled`)).toBe(true);
   });
   it("keeps unavailable optional billing neutral and recheck separate from approval, with bounded API validation", async () => {
-    h = await createHarness({ sessions: [] }); await h.engine.refreshBilling(); const page = await open();
+    h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "unrecognised"; await h.engine.refreshBilling(); const page = await open();
     await page.waitFor(`${panel}.innerText.includes('Claude Code settings')`);
     expect(await page.evaluate(`${panel}.innerText`)).toContain("Billing follows your Claude Code settings.");
     expect(await page.evaluate(`${panel}.classList.contains('held')`)).toBe(false);
@@ -189,9 +197,9 @@ describe("Claude billing browser controls", () => {
     expect(JSON.stringify(h.engine.record)).not.toContain("metadata-secret-canary");
     expect(h.claudeCalls()).toHaveLength(0);
   });
-  it.each(["subscription", "settings"] as const)("labels active launch history on %s separately from a different next route and never offers approval during a running session", async route => {
+  it("labels a subscription launch separately from changed terms and blocks new approval during work", async () => {
     h = await createHarness({ sessions: [{ actions: [{ waitForFile: "release-session" }, { result: "Stopped" }] }], engineOptions: { stopWaitMs: 50, killGraceMs: 50 } });
-    if (route === "subscription") h.env.KILN_STANDIN_VERSION = "2.1.312";
+    h.env.KILN_STANDIN_VERSION = "2.1.312";
     await h.engine.refreshBilling();
     const page = await open(); await waitFor(() => h!.engine.baseCheck === "ok"); expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await waitFor(() => h!.engine.current?.processRunning === true && h!.claudeCalls().length === 1);
@@ -202,9 +210,9 @@ describe("Claude billing browser controls", () => {
     h.env.KILN_STANDIN_USAGE = usage; h.env.KILN_STANDIN_VERSION = "2.1.312";
     await h.engine.refreshAgents(); await h.engine.refreshBilling();
     await page.waitFor(`${panel}.textContent.includes('Billing for the next run') && ${panel}.textContent.includes('Paid usage is enabled')`);
-    const historicalTitle = route === "subscription" ? "Claude subscription" : "Claude Code settings";
+    const historicalTitle = "Claude subscription";
     expect(await page.evaluate(`${panel}.querySelector('.billing-title').textContent`)).toBe(historicalTitle);
-    expect(h.engine.record.billing!.lastLaunch!.claude_code!.overflow?.enabled).toBe(route === "subscription" ? false : undefined);
+    expect(h.engine.record.billing!.lastLaunch!.claude_code!.overflow?.enabled).toBe(false);
     expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
     const launchBeforeChange = structuredClone(h.engine.record.billing!.lastLaunch?.claude_code);
     h.env.ANTHROPIC_BASE_URL = "https://next-route.example.test"; await h.engine.refreshBilling();
@@ -215,7 +223,7 @@ describe("Claude billing browser controls", () => {
     await page.waitFor(`${panel}.textContent.includes('Configured provider')`);
     const text = await page.evaluate<string>(`${panel}.innerText`);
     expect(text).toContain(historicalTitle); expect(text).toContain("Configured provider");
-    if (route === "settings") expect(text).toContain("Billing follows your Claude Code settings.");
+    expect(await page.evaluate(`${review}.querySelectorAll("input:not(:disabled):not(:checked)").length`)).toBe(0);
     expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
     writeFileSync("/tmp/kiln-billing-running-1280.png", await page.screenshot());
     await server!.close(); server = undefined; await page.waitFor(`${panel}.textContent.includes('Last known billing for this session')`);
@@ -225,6 +233,7 @@ describe("Claude billing browser controls", () => {
   });
   it("shows neutral account and organization-only subscription identity at desktop and narrow widths without treating inactive endpoints as overrides", async () => {
     h = await createHarness({ sessions: [] });
+    h.env.KILN_STANDIN_VERSION = "unrecognised";
     const account = join(h.sandbox.root, "identity-account.json"); h.env.KILN_STANDIN_ACCOUNT = account;
     const writeAccount = (email?: string) => writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "reliable-org", ...(email ? { email } : {}) }));
     writeAccount("neutral@example.test"); await h.engine.refreshAgents(); await h.engine.refreshBilling();
@@ -243,7 +252,7 @@ describe("Claude billing browser controls", () => {
     await page.waitFor(`${panel}.textContent.includes('Claude subscription') && !${panel}.textContent.includes('neutral@example.test')`);
     expect(await page.evaluate(`${panel}.querySelector('.billing-title').nextElementSibling.textContent`)).toBe("Account identity unavailable");
     expect(await page.evaluate(`${panel}.innerText`)).toContain("Organization: reliable-org");
-    expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull(); expect(h.engine.billing.view.canLaunch).toBe(true);
+    expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull(); expect(h.engine.billing.view.canLaunch).toBe(false);
     for (const width of [1280, 360]) {
       const current = width === 1280 ? page : await chrome!.open(server!.address, { width });
       await current.waitFor(`${panel}.textContent.includes('Organization: reliable-org')`);
@@ -254,21 +263,22 @@ describe("Claude billing browser controls", () => {
     h.env.ANTHROPIC_BASE_URL = "https://direct.example.test"; await h.engine.refreshBilling();
     await page.waitFor(`${panel}.textContent.includes('API payer identity unavailable')`);
     expect(await page.evaluate(`${panel}.innerText`)).not.toContain("reliable-org");
-    expect(await page.evaluate(`${panel}.querySelector('input').checked`)).toBe(false);
+    expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
     expect(h.engine.billing.view.canLaunch).toBe(false); expect(h.claudeCalls()).toHaveLength(0); expect(page.problems).toEqual([]);
   });
   it("renders a post-setup billing hold at Needs you, keeps local checks available and requires an explicit continuation after approval", async () => {
     h = await createHarness({ sessions: [{ actions: [{ result: "Saved conversation." }] }] }); await h.engine.refreshBilling();
     const page = await open(360); await waitFor(() => h!.engine.baseCheck === "ok");
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-payer";
     const off = h.engine.onChange(() => { if (h!.engine.record.setupCompletedAt) h!.env.ANTHROPIC_API_KEY = "held-browser-canary"; });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled(); off();
-    await page.waitFor(`document.body.textContent.includes('The next AI launch is held for review') && ${panel}.querySelector('input')`);
+    await page.waitFor(`document.body.textContent.includes('The next AI launch is held for review') && ${review}.querySelector('input')`);
     expect(h.claudeCalls()).toHaveLength(0);
     expect(await page.evaluate(`document.body.textContent`)).not.toContain("Pick it up yourself");
     expect(await page.evaluate(`document.querySelector('main h1').getBoundingClientRect().top < ${panel}.getBoundingClientRect().top`)).toBe(true);
     expect(await page.evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Check again' && !b.disabled)`)).toBe(true);
     writeFileSync("/tmp/kiln-billing-held-360.png", await page.screenshot());
-    await clickChoice(page); await waitFor(() => !!h!.engine.record.billing!.approval); await page.waitFor(`${panel}.querySelector('input').checked`);
+    await clickChoice(page); await waitFor(() => activePaid() === true); await page.waitFor(`${review}.querySelector('input').checked`);
     expect(h.claudeCalls()).toHaveLength(0);
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Check again').click()`);
     await waitFor(() => h!.claudeCalls().length === 1); await h.engine.settled();

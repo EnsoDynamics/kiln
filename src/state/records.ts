@@ -28,12 +28,13 @@ import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedg
 
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
-export const SCHEMA_VERSION = 29;
+// Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
+export const SCHEMA_VERSION = 30;
 
 export type Effort = string;
-export type AgentId = "claude_code" | "codex";
-export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex" };
-export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex"];
+export type AgentId = "claude_code" | "codex" | "cursor";
+export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI" };
+export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex", "cursor"];
 export interface AgentChoice { model: string; effort?: string }
 export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -80,7 +81,7 @@ export function agentSettings(settings: Omit<Settings, "modelChoices"> & { model
 }
 
 export function assertAgent(agent: unknown): asserts agent is AgentId {
-  if (agent !== "claude_code" && agent !== "codex") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
+  if (agent !== "claude_code" && agent !== "codex" && agent !== "cursor") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
 }
 
 /** `preflight`: a preflight that reported items stops on its key (build preflight "The Preflight Stop"). */
@@ -458,13 +459,15 @@ export interface PrdRecord {
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
 
 /**
- * A Claude attempt eligible for live control (technical design, Live control eligibility).
+ * An attempt eligible for live control (technical design, Live control eligibility).
  * `profile` is `claude-code-<version>/darwin` for new attempts, recorded for diagnostics and
  * never compared; older values stay as saved. The contracts are additive: a record without
  * them reads as unproven.
  */
 export interface LiveRunFacts {
   attemptId: string; gateDirectory: string; configRoot: string; profile: string;
+  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter. */
+  agentId?: "cursor";
   /** The message contract was offered at launch (`--replay-user-messages`). */
   literalInput?: boolean;
   /** Claude Code's `--version` as reported, or `unrecognised`; notices name it. */
@@ -476,7 +479,41 @@ export interface LiveRunFacts {
 }
 export type LiveContract = "unproven" | "unrecognised";
 
+export interface CursorRunFacts {
+  commands?: import("./development-delivery.js").CommandEvidence[];
+  attemptId: string;
+  processOwner: string;
+  ownedProcesses?: { pid: number; startTime: string }[];
+  /** The generation admitted last; `generations` lists every one this attempt admitted. */
+  generation?: string;
+  generations?: string[];
+  /**
+   * Live instructions for this attempt's terminal, in the order Kiln accepted them (technical
+   * design, "Delivering a literal instruction"). The text stays in the command journal: `digest`
+   * is of the single-line JSON written. `generation` is the one that answers it, once known,
+   * and `workedAt` when that generation was first seen at work.
+   */
+  inputs?: { id: string; digest: string; attemptedAt: string; generation?: string; workedAt?: string; writtenAt?: string; outcome?: "not_sent" | "uncertain"; seenAt?: string; answeredAt?: string; endedAt?: string }[];
+  outstanding: Record<string, string>;
+  delegates: number;
+  previousDelegates?: string[];
+  priorMessages?: number;
+  priorDigest?: string;
+  inputAttemptedAt?: string;
+  /** A fresh launch whose prompt Cursor kept unsent in its editor, with no saved conversation: nothing reached the model. */
+  promptUnsentAt?: string;
+  /** Delegate transcripts with no end row when this attempt's processes were stopped: cut off, not running. */
+  interruptedDelegates?: string[];
+  /** Delegate conversations whose tools this attempt admitted; each must be saved under the chat's subagents/ by settlement. */
+  delegateChats?: string[];
+  confirmedModel?: string;
+  terminal?: boolean;
+  settled?: boolean;
+  failure?: string;
+}
+
 export interface SessionRun {
+  cursor?: CursorRunFacts;
   live?: LiveRunFacts;
   control?: { operationId: string; attemptId: string; submitted?: boolean; promptDigest: string; delivered?: boolean };
   billing?: BillingSummary;
@@ -496,6 +533,7 @@ export interface SessionRun {
   cause: "launch" | "resume" | "person_resume" | "limit_resume";
   /** Set at the run's end when a usage limit refused it (AC-AUTO-01). */
   limitRefusal?: LimitRefusal;
+  preWorkRefusal?: { kind: "quota" | "selection"; reason: string };
   /** The account the reading just before a resume found signed in. */
   account?: AccountIdentity;
   /** The note the person sent with Resume, trimmed, as the session got it (AC-RESUME-03). */
@@ -577,6 +615,7 @@ export const STEP_NAMES = ["Build", "Deliverable review", "Test hardening", "Com
 export type StepName = (typeof STEP_NAMES)[number];
 
 export interface SessionRecord {
+  cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };
   /** Changes before any replacement of saved output; ordinary appends retain the generation. */
   outputGeneration?: string;
   /** Explicit binding for inspection; older records require retained controller migration evidence. */
@@ -598,7 +637,7 @@ export interface SessionRecord {
   /** When the session got its first response from the model (Kiln Phase Model Tiers, "When an Activity Starts"). */
   firstResponseAt?: string;
   /** The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before the Start"). */
-  relaunchOf?: { sessionId: string; run: number };
+  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" };
   /**
    * The launch decision this session was launched on (Kiln Phase Model Tiers, "The launch
    * decision"; Kiln Model Modes, "Data Models"), saved before its process starts: where the choice
@@ -610,7 +649,15 @@ export interface SessionRecord {
     from: "model_defaults" | "changed" | "one_model" | "saved";
     claudeCodeMissing?: true;
     ownSettings?: true;
-    fallback?: { used: boolean; forEverything?: true; limit?: { agentId: AgentId; label: string; percent?: number }; threshold?: number; first?: { agentId: AgentId; model: string; modelName: string; effort?: string }; reason?: string };
+    decisionId?: string;
+    executionId?: string;
+    reviewedTerms?: string[];
+    attemptedSlots?: number[];
+    settingsRevision?: string;
+    candidates?: (import("../models/launch-decision.js").DecisionChoice & { slot: number })[];
+    substituteSlot?: number;
+    savedPrimary?: import("../models/model-defaults.js").FamilyChoice;
+    fallback?: { slot?: number; skipped?: string[]; used: boolean; forEverything?: true; limit?: { agentId: AgentId; label: string; percent?: number }; threshold?: number; first?: { agentId: AgentId; model: string; modelName: string; effort?: string }; reason?: string };
   };
   modelDisplayName: string;
   /** The --effort Kiln passed; absent when it passed none. */
@@ -736,6 +783,7 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.schemaVersion < 27) migrateModelChoices(record, stateDirectory);
   // Schema 28: the preflight, the pull request session, the merge and the plan push get an entry of their own, filled from the Audits entry (Kiln Model Modes AC-CARRY-01).
   if (record.schemaVersion < 28 || record.schemaVersion === 28 && record.requirements) migratePreflightPrChoice(record.settings.modelChoices);
+  if (record.schemaVersion < 30 && record.billing) delete record.billing.approval;
   assertBillingState(record.billing, record.executionId);
   assertModelChoices(record.settings.modelChoices);
   // Retire only the old confinement predicate; keep every independent recovery obligation.

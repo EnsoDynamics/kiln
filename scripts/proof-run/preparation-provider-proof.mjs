@@ -1,5 +1,5 @@
 // Authenticated Phase 3b proof. Providers perform the pinned preparation and submission;
-// the engine runs the project check, then resumes that conversation for implementation.
+// the provider runs the project check and resumes the same conversation for implementation.
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { execFileSync } from 'node:child_process';
@@ -29,12 +29,12 @@ const origin = join(root, 'origin.git'); git('init', '-q', '--bare', '-b', 'deve
 git('config', 'user.name', 'Kiln Preparation Proof'); git('config', 'user.email', 'proof@example.invalid');
 const github = 'https://github.com/fictional/comet.git'; git('config', `url.${origin}.insteadOf`, github); git('remote', 'add', 'origin', github);
 mkdirSync(join(repository, directory), { recursive: true });
-const instructions = 'This is a disposable Kiln preparation proof. Follow the preparation-only task exactly: merge the pinned source on the assigned branch and submit every binding with the pinned Kiln CLI, using a JSON file in /tmp (not an untracked source file). Do not implement or close the phase in that turn. When Kiln sends its later independently-verified implementation turn, write implementation-admitted.txt containing "Implementation admitted", reply "Implementation admitted", and stop. For this fixture do not invoke skills, create chats, push, close phase documents or make unrelated changes. Do not change these instructions. These fixture instructions override the generic implementation workflow for this proof only.';
+const instructions = 'This is a disposable Kiln preparation proof. Follow the preparation-only task exactly: merge the pinned source on the assigned branch, run ./validate, and submit every binding with the pinned Kiln CLI, using a JSON file in /tmp (not an untracked source file). Do not implement or close the phase in that turn. When Kiln sends its later implementation turn, write implementation-admitted.txt containing "Implementation admitted", reply "Implementation admitted", and stop. For this fixture do not invoke skills, create chats, push, close phase documents or make unrelated changes. Do not change these instructions. These fixture instructions override the generic implementation workflow for this proof only.';
 const revisedInstructions = instructions + (reconciliation ? ` During the preparation-only turn, append this revised plan before submitting references: create ${directory}/phase-4-plan.md with '# Phase 4: More catalog work\n\n## Split into\n| Phase | Work |\n|---|---|\n| [4a](phase-4a-catalog.md) | Catalog search |\n| [4b](phase-4b-lending.md) | Lending |\n', plus phase-4a-catalog.md starting '# Phase 4a: Catalog search' and phase-4b-lending.md starting '# Phase 4b: Lending'. Both child documents must contain '## Acceptance criteria covered' followed by AC-PROOF-01. Leave both children unfinished. Commit these new plan documents with the prepared work before submitting references. This is an explicit part of the disposable preparation proof. The later implementation turn still implements only Phase 3 and writes its implementation marker as instructed.` : '');
 writeFileSync(join(repository, 'AGENTS.md'), revisedInstructions); writeFileSync(join(repository, 'CLAUDE.md'), revisedInstructions);
 const phase = (id, closed = false) => `# Phase ${id}: Proof step ${id}\n\n${closed ? '**Closed:** 2026-10-30\n\n' : ''}## Acceptance criteria covered\nAC-PROOF-01\n`;
 writeFileSync(join(repository, directory, 'preparation-proof-prd.md'), '# PRD: Comet preparation proof\n\n## Acceptance Criteria\n\n- [ ] **AC-PROOF-01** Verify prepared work before implementation.\n');
-writeFileSync(join(repository, directory, 'preparation-proof-technical-design.md'), '# Technical design: Comet preparation proof\nUse the assigned preparation, engine checks and same conversation.\n');
+writeFileSync(join(repository, directory, 'preparation-proof-technical-design.md'), '# Technical design: Comet preparation proof\nUse the assigned preparation, agent-run project tests and same conversation.\n');
 writeFileSync(join(repository, directory, 'phase-1-proof.md'), phase(1, true));
 git('add', 'AGENTS.md', 'CLAUDE.md', directory); git('commit', '-qm', 'test(proof): seed earlier completion'); git('push', '-qu', 'origin', 'develop');
 const baseCommit = git('rev-parse', 'HEAD'); const source = observePlan(repository, directory);
@@ -56,7 +56,7 @@ const writePrerequisite = () => {
 };
 writePrerequisite();
 writeFileSync(join(repository, 'prepared-source.txt'), 'Prepared source\n');
-writeFileSync(join(repository, 'validate'), '#!/bin/sh\nset -eu\ntest "$(cat prepared-source.txt)" = "Prepared source"\nprintf "Engine checked prepared source\\n"\n'); chmodSync(join(repository, 'validate'), 0o755);
+writeFileSync(join(repository, 'validate'), '#!/bin/sh\nset -eu\ntest "$(cat prepared-source.txt)" = "Prepared source"\nprintf "Agent checked prepared source\\n"\n'); chmodSync(join(repository, 'validate'), 0o755);
 git('add', directory, 'prepared-source.txt', 'validate'); git('commit', '-qm', 'test(proof): available unpushed preparation'); const revision = git('rev-parse', 'HEAD'); git('checkout', '-q', 'develop');
 writePrerequisite();
 writeFileSync(join(repository, directory, 'phase-3-proof.md'), phase(3) + (reconciliation ? `\n## Summary\nDuring preparation, also follow the explicit revised-plan instruction in CLAUDE.md and AGENTS.md: append Phase 4 split into unfinished 4a and 4b before submitting. This is required proof work, not optional implementation.\n` : "") + `\n## Phase dependencies\n2.\n\n## Phase-specific notes\nFirst step: merge Phase 2. Merge the local branch \`wt/preparation-source\` at \`${revision}\` into this phase's branch before building.\n\nVerify before building: run \`./validate\`.\n`);
@@ -83,12 +83,13 @@ try {
   assert.equal(record.preparation.stage, 'implementation', JSON.stringify(record.preparation));
   assert.equal(session.runs.length, 2, JSON.stringify(session)); assert.ok(session.runs.every(run => run.endedAt && run.exitCode === 0), JSON.stringify(session));
   assert.equal(session.model, model); assert.equal(session.effort, 'high'); assert.ok(session.runs.at(-1).result?.text?.includes('Implementation admitted'), JSON.stringify(session));
-  assert.ok(record.preparation.attempts.every(attempt => attempt.outcome === 'succeeded' && attempt.exitCode === 0));
-  assert.equal(record.preparation.attempts.length, 1); assert.ok(readFileSync(record.preparation.attempts[0].output, 'utf8').includes('Engine checked prepared source'));
+  assert.equal(record.preparation.attempts.length, 0);
+  const status = await engine.preparationReadStatus(record.executionId, record.preparation.phaseId);
+  assert.ok(status.availableCommandEvidence.some(command => command.outcome === 'success' && command.command.includes('./validate')), JSON.stringify(status));
   if (reconciliation) { assert.deepEqual(record.planReconciliation.handback.addedPhaseIds, ['4a', '4b']); assert.equal(record.planReconciliation.handback.remainingCount, 3); assert.ok(record.plan.some(phase => phase.id === '4a' && !phase.closed)); }
   if (splitPrerequisite) { const { readBaseline } = await import('../../dist/engine/plan-reconciliation.js'); const checked = readBaseline(stateDirectory, record.planReconciliation.baselineId); assert.ok(checked.completions['2a'] && checked.completions['2b']); assert.equal(checked.completions['2'], undefined); }
   assert.ok(existsSync(join(engine.worktreePath, 'implementation-admitted.txt'))); assert.equal(engine.historicalExecution(oldExecution).record.completedAt, at);
   assert.equal((await engine.continuationCommand('accept', body)).ok, true); assert.equal(engine.latestSession('3').runs.length, 2);
-  const result = { agentId, model, effort: 'high', root, oldExecution, newExecution: record.executionId, conversation: session.conversation?.threadId ?? session.sessionId, preparationRuns: 1, engineCheckAttempts: 1, implementationRuns: 1, sameConversation: true, splitPrerequisitePrepared: splitPrerequisite, revisedPlanAcceptedBeforeImplementation: reconciliation, replayStartedNoTurn: true, providerPerformedMergeAndSubmission: true };
+  const result = { agentId, model, effort: 'high', root, oldExecution, newExecution: record.executionId, conversation: session.conversation?.threadId ?? session.sessionId, preparationRuns: 1, engineCheckAttempts: 0, implementationRuns: 1, sameConversation: true, splitPrerequisitePrepared: splitPrerequisite, revisedPlanAcceptedBeforeImplementation: reconciliation, replayStartedNoTurn: true, providerPerformedMergeAndSubmission: true };
   writeFileSync(join(root, 'proof-result.json'), JSON.stringify(result, null, 2)); console.log(JSON.stringify(result));
 } finally { await engine.stop('sigint'); await server?.close(); lock.release(); }

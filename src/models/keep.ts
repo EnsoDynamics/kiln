@@ -1,6 +1,7 @@
 // A choice saved before this change (Kiln Phase Model Tiers AC-KEEP-02, KEEP-001, KEEP-003;
 // technical design "Data Models"): the migration to schema 27 and the continuation's conversion.
 
+import { cursorChoice } from "./cursor-choice.js";
 import type { ModelChoice } from "./model-defaults.js";
 import { codexFamilyOf } from "./resolver.js";
 import { firstResponseInSavedEvents, startingSession } from "./start-line.js";
@@ -106,6 +107,7 @@ export function continuedModelChoices(choices: ModelChoices): ModelChoices {
 function validChoice(value: unknown): value is ModelChoice {
   if (typeof value !== "object" || value === null) return false;
   const choice = value as Record<string, unknown>;
+  if (choice.agentId === "cursor") return cursorChoice(value) !== undefined;
   return (choice.agentId === "claude_code" || choice.agentId === "codex") && typeof choice.model === "string" && choice.model !== "" && (choice.effort === undefined || typeof choice.effort === "string" && choice.effort !== "") && Object.keys(choice).every(key => ["agentId", "model", "effort"].includes(key));
 }
 

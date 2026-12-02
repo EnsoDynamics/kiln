@@ -19,7 +19,11 @@ export interface CodexLaunchOptions {
 }
 export const codexServerArguments = (owner?: string): string[] => [...(process.platform === "win32" ? ["-c", "windows.sandbox=mxc"] : []), ...(owner ? ["-c", `shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER='${owner}'`] : []), "app-server", "--listen", "stdio://"];
 
-export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<PreparedCodexLaunch> {
+export function codexAccountProvenance(account: AgentAccount): CodexAccountProvenance {
+  return { at: account.updatedAt, ...(account.accountId ? { accountId: account.accountId } : {}), ...(account.email ? { email: account.email } : {}), ...(account.plan ? { plan: account.plan } : {}) };
+}
+
+export async function prepareCodexLaunch(options: CodexLaunchOptions, subscriptionContinuation = false): Promise<PreparedCodexLaunch> {
   const cwd = realpathSync(options.cwd);
   const writableRoots = [...new Set(options.writableRoots.map(path => realpathSync(path)))];
   if (!writableRoots.length || !options.repositories.length && !options.planRead) throw new Error("Codex needs assigned workspace roots and repositories.");
@@ -27,7 +31,7 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<P
   const contains = (root: string, path: string) => comparable(path) === comparable(root) || comparable(path).startsWith(comparable(root) + (process.platform === "win32" ? "\\" : "/"));
   if (paths.some(path => !writableRoots.some(root => contains(root, path))) || !writableRoots.some(root => contains(root, cwd))) throw new Error("Codex launch directory and every assigned worktree must be inside the granted roots.");
   if (options.repositories.some(repository => !repository.branch.trim())) throw new Error("Every Codex worktree needs its assigned branch.");
-  const metadata = await readCodexMetadata({ executable: options.executable, cwd, cwds: [...new Set([cwd, ...paths])], env: options.env, ...(options.signal ? { signal: options.signal } : {}), ...(options.planRead ? { methodSkillsFor: [] } : {}) });
+  const metadata = await readCodexMetadata({ subscriptionContinuation, executable: options.executable, cwd, cwds: [...new Set([cwd, ...paths])], env: options.env, ...(options.signal ? { signal: options.signal } : {}), ...(options.planRead ? { methodSkillsFor: [] } : {}) });
   if (metadata.blockers.length) throw new Error(metadata.blockers.join("\n"));
   const model = metadata.models?.find(model => model.value === options.choice.model);
   if (!model || metadata.modelListError) throw new Error("Codex's requested model is unavailable. Refresh and confirm a valid choice.");
@@ -50,7 +54,7 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions): Promise<P
     if (supervised.exitCode !== 0 || supervised.stdout.trim() !== metadata.versionOutput) throw new Error("Codex Windows Job Object startup failed. Resolve PowerShell/application restrictions in a terminal before work; Kiln will not bypass them.");
     profile.powerShell = { executable, version: powerShellVersion };
   }
-  return { profile, choice: { ...options.choice }, usage: metadata.account, account: { at: metadata.account.updatedAt, ...(metadata.account.accountId ? { accountId: metadata.account.accountId } : {}), ...(metadata.account.email ? { email: metadata.account.email } : {}), ...(metadata.account.plan ? { plan: metadata.account.plan } : {}) } };
+  return { profile, choice: { ...options.choice }, usage: metadata.account, account: codexAccountProvenance(metadata.account) };
 }
 
 /**

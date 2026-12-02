@@ -17,7 +17,7 @@ describe("top-level text help", () => {
   it("opens with how to start and how to see what's running", () => {
     // The home screen joins how to start (Kiln Requirements Stages AC-HOME-01).
     expect(lines.slice(0, 6)).toEqual([
-      "Kiln runs an Enso Method phase plan with Claude Code or Codex.",
+      "Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.",
       "",
       "Start:        kiln run <PRD-path>",
       "Home screen:  kiln new, or kiln alone",

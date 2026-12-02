@@ -1,6 +1,5 @@
 import { writtenDirectory } from "../requirements/run-path.js";
-import { newPreparationState, preparesPhase } from "./preparation-state.js";
-import { preparationPermissions } from "./preparation-permissions.js";
+import { preparesPhase } from "./preparation-state.js";
 /** Read-only proposal evaluation. Acceptance and setup remain owned by the continuation command. */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -57,9 +56,6 @@ export interface ReadinessInput {
    * and `executionFinished` the phases the finished execution itself completed.
    */
   delivery?: { merged: Record<string, string>; closed: { repository: string; number: number }[]; executionFinished: ReadonlySet<string> };
-  /** The agent a preparation turn runs on (Kiln Phase Model Tiers AC-AGENTS-04). */
-  agentId: import("../state/records.js").AgentId;
-  codex?: string | undefined;
   record: PrdRecord; baseline: PlanBaseline; candidate: PlanSource; accounting: Omit<CompletionAccounting, "id">;
   git: GitContext; shared: string; directory: string; problems: string[];
   observeInput?: (observation: ContinuationInputObservation) => void;
@@ -175,16 +171,6 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     if (revision !== binding.sourceRevision) throw new Error(`source_changed: preparation source ${binding.sourceRef} moved. Check again.`);
   }
   const body: Omit<ContinuationProposal, "id"> = { formatVersion: 1, completedExecutionId: record.executionId, baselineId: baseline.id, candidateDigest: candidate.digest, ...(input.source ? { source: input.source } : {}), ...(input.commits ? { commits: input.commits } : {}), added, ...(first ? { firstEligiblePhase: first.id } : {}), readiness: problems.length ? "blocked" : "ready", problems: [...new Set(problems)], prerequisites, repositories, preparation, settingsDigest: authorityDigest(record.settings) };
-  const permissionInputs: NonNullable<ContinuationProposal["permissionInputs"]> = [];
-  if (preparation.length && preparation.every(binding => binding.valid)) {
-    const proposed = { ...body, id: authorityDigest(body) };
-    const permissionRecord: PrdRecord = { ...record, preparation: newPreparationState(proposed), repositories: repositories.map(repo => ({ name: repo.name, kind: repo.name === record.repository.name ? "prd" : "named", github: repo.identity, mainCheckoutPath: repo.path, worktreePath: repo.path, baseBranch: repo.baseBranch, baseCommit: repo.baseRevision })) };
-    let observedPermissionDigest: string | undefined;
-    try { body.permissionDigest = await preparationPermissions({ agentId: input.agentId, record: permissionRecord, stateDirectory: input.directory, git, env: git.env ?? process.env, signal: git.signal ?? AbortSignal.timeout(30_000), codex: input.codex, save: () => {}, now: () => new Date().toISOString() }, true, (repository, digest) => { permissionInputs.push({ repository, digest }); }, digest => { observedPermissionDigest = digest; }); }
-    catch (error) { body.permissionDigest = authorityDigest((error as Error).message); problems.push((error as Error).message); body.problems.push((error as Error).message); }
-    for (const observation of permissionInputs) input.observeInput?.({ kind: "provider_settings", ...observation });
-    if (observedPermissionDigest) input.observeInput?.({ kind: "permissions", digest: observedPermissionDigest });
-  }
   const scopeDigest = authorityDigest(body);
   const retained = readPendingAuthority(input.directory, record);
   const pending = pendingForProposal(retained, { scopeDigest, completedExecutionId: record.executionId });
@@ -192,7 +178,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     const target = { repository: `github.com/${binding.repositoryIdentity}`.toLowerCase(), baseBranch: binding.baseBranch };
     return [mergeTargetKey(target), target];
   })).values()].map(target => ({ target, granted: !!pending?.authorization.grants.some(grant => mergeTargetKey(grant.target) === mergeTargetKey(target)) }));
-  const bound = { ...body, ...(permissionInputs.length ? { permissionInputs } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
+  const bound = { ...body, scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
   for (const { target, granted } of targets) if (!granted) bound.problems.push(`${target.repository}/${target.baseBranch} needs an explicit early-merge target grant for the proposed fresh run. Earlier execution grants do not apply; existing CI/CD may run before the PRD finishes.`);
   bound.readiness = bound.problems.length ? "blocked" : "ready";
   return { ...bound, id: authorityDigest(bound) };

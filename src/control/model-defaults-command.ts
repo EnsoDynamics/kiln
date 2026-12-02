@@ -5,13 +5,14 @@
 // needs no controller and neither safety flag. Each installed agent's model list and readiness are
 // read on demand, as the page reads them.
 
+import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
 import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
 import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
-import { DEFAULTS_ROWS, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
+import { DEFAULTS_ROWS, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
-import { carried, type SettingsChange } from "../models/settings-change.js";
-import { executableAvailable, findExecutable } from "../platform/helper-process.js";
+import { type SettingsChange } from "../models/settings-change.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { featureNameFor } from "../prd-location.js";
 import { AGENT_IDS, type AgentId } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
@@ -20,11 +21,13 @@ import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 
 /** Each installed agent's model list and readiness, read now. */
-async function readAgents(env: NodeJS.ProcessEnv, cwd: string): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
+async function readAgents(env: NodeJS.ProcessEnv, cwd: string, cursorChoices: CursorChoice[]): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
   const claude = findExecutable("claude", env); const codex = findExecutable("codex", env);
-  const installed = AGENT_IDS.filter(id => id === "claude_code" ? !!claude && executableAvailable(claude, env) : !!codex && executableAvailable(codex, env));
-  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}) };
-  const readers = installed.map(agentId => new AgentInfo({ agentId, executable, cwd, claudeCwd: stateRoot(env), env }));
+  const cursor = findExecutable("agent", env);
+  const programs = { claude_code: claude, codex, cursor };
+  const installed = AGENT_IDS.filter(id => programs[id] !== undefined);
+  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}) };
+  const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd: stateRoot(env), env }));
   try {
     await Promise.all(readers.map(reader => reader.refresh()));
     const lists: Partial<Record<AgentId, ModelList>> = {};
@@ -65,18 +68,23 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
     ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}`),
     `How Kiln picks a model: ${oneModel ? "One model for everything" : "Recommended model for each phase"}`,
     ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Recommended model for each phase, and not used while one model runs everything:"] : []),
-    ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}; fallback ${sideLine(view.rows[row].fallback)}`),
+    ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
     `Use the fallback: ${fallbackWords(view.fallback)}`,
     ...(oneModel ? [] : [`One model for everything, not selected: ${sideLine(view.oneModel)}`])].join("\n");
 }
 
 /** A side from `--first-agent`, `--first-model`, `--first-effort` (or the fallback's, or the one model's unprefixed flags): agent and model go together. */
-function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | undefined): FamilyChoice | undefined {
+function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "fallback-2" | undefined): FamilyChoice | undefined {
   const name = (flag: string) => side ? `${side}-${flag}` : flag;
   const agent = flags[name("agent")]; const model = flags[name("model")]; const effort = flags[name("effort")];
   if (agent === undefined && model === undefined && effort === undefined) return undefined;
   if (typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", `--${name("agent")} and --${name("model")} go together.`, 2);
-  if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", `--${name("agent")} takes claude_code or codex.`, 2);
+  if (agent === "cursor") {
+    const choice = parseCursorSpec(model);
+    if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
+    return choice;
+  }
+  if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", `--${name("agent")} takes claude_code, codex or cursor.`, 2);
   return { agentId: agent, family: model, ...(typeof effort === "string" ? { effort } : {}) };
 }
 
@@ -128,8 +136,12 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
   const row = flags.row;
   if (typeof row !== "string" || !DEFAULTS_ROWS.includes(rowOfFlag(row))) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical, audits, preflight-pr, requirements or refining-design.", 2);
   const first = sideFlags(flags, "first"); const fallback = sideFlags(flags, "fallback");
-  if (!first && !fallback) throw new ControlFailure("invalid_input", "Give the first choice, the fallback or both: --first-agent with --first-model, or --fallback-agent with --fallback-model.", 2);
-  return { rows: { [rowOfFlag(row)]: { ...(first ? { first } : {}), ...(fallback ? { fallback } : {}) } } };
+  const fallback2 = sideFlags(flags, "fallback-2");
+  const remove = flags["remove-fallback"];
+  if (remove !== undefined && remove !== "1" && remove !== "2" && remove !== "all") throw new ControlFailure("invalid_input", "--remove-fallback takes 1, 2 or all.", 2);
+  if (remove === "all" && (fallback || fallback2)) throw new ControlFailure("invalid_input", "Remove all fallbacks or set a fallback position.", 2);
+  if (!first && !fallback && !fallback2 && !remove) throw new ControlFailure("invalid_input", "Give the first choice, the fallback or both: --first-agent with --first-model, or --fallback-agent with --fallback-model.", 2);
+  return { rows: { [rowOfFlag(row)]: { ...(first ? { first } : {}), ...(fallback ? { fallback } : {}), ...(fallback2 ? { fallback2 } : {}), ...(remove === "all" ? { fallbacks: [] } : remove ? { removeFallback: remove === "1" ? 1 : 2 } : {}) } } };
 }
 
 /**
@@ -160,13 +172,17 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   const asked = sub && sub !== "use-defaults" ? changeOf(parsed) : undefined;
   const work = prdFlag === undefined ? undefined : await recordedPrd(prdFlag, cwd, env);
   const paths: SettingsPaths = { defaultsPath: modelDefaultsPath(env), ...(work ? { settingsPath: prdSettingsPath(work.directory) } : {}) };
-  const { lists, agents } = await readAgents(env, cwd);
+  const current = settingsInForce(paths).read;
+  const settingsAsked = asked && !("remember" in asked) && !("forget" in asked) ? asked : undefined;
+  const choices = [settingsAsked?.oneModel, ...Object.values(settingsAsked?.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []]), ...(asked && "remember" in asked ? [asked.remember.choice] : [])];
+  if (current.ok) choices.push(current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]));
+  const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }));
   const context = { ...(work ? { prd: work.record.prdDirectory ? featureNameFor(basename(work.record.prdDirectory)) : work.record.featureName } : {}), lists, agents };
   const facts = (path: string) => ({ path, ...(work ? { prd_path: work.canonical } : {}) });
   /** A refusal as the command reports it: a file that can't be read names its one allowed write as the next step. */
   const refused = (refusal: Refusal): { answer: Result } => {
     // A save with --prd goes to the PRD's own settings, so that is the file a refused save was for.
-    if (refusal.status !== 409) return { answer: result(facts(paths.settingsPath ?? paths.defaultsPath), [errorFact(refusal.status === 500 ? "state_unavailable" : "invalid_input", refusal.reason)]) };
+    if (refusal.status !== 409) return { answer: result({ ...facts(paths.settingsPath ?? paths.defaultsPath), ...(refusal.committed ? { committed: true, transactionId: refusal.transactionId } : {}) }, [errorFact(refusal.status === 500 ? "state_unavailable" : "invalid_input", refusal.reason)]) };
     const next = !refusal.canRestore ? null : refusal.source === "prd" ? ["kiln", "model-defaults", "use-defaults", "--prd", work!.canonical] : ["kiln", "model-defaults", "restore"];
     return { answer: result({ ...facts(refusal.path ?? paths.defaultsPath), source: refusal.source, can_restore: refusal.canRestore }, [errorFact("state_unavailable", refusal.reason, next)]) };
   };
@@ -180,9 +196,7 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
     if (!saved.ok) return refused(saved);
   } else if (asked) {
     // A change goes with what the page shows under the choice it changes: the one model with the mode, the threshold with the threshold setting.
-    const shown = asked.mode === "one_model" && !asked.oneModel || asked.fallback?.use === "threshold" && asked.fallback.threshold === undefined ? settingsView(paths, context) : undefined;
-    if (shown && !shown.ok) return refused(shown);
-    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", shown ? carried(asked, shown.view) : asked, lists);
+    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true);
     if (!saved.ok) return refused(saved);
     notice = saved.notice;
   }

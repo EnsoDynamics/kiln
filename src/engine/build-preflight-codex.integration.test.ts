@@ -10,7 +10,7 @@ import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
-import { runPrdOn, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, runPrdOn, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
 let f: ReturnType<typeof codexWorkFixture> | undefined;
@@ -52,7 +52,7 @@ describe("an older method under Codex is not an error (AC-PREFLIGHT-05)", () => 
     expect(h.engine.readers.codex.state.optionalSkills).toEqual({ buildPreflight: true });
     // With no Documents found passed, the planned row has no activity to sit above.
     // It reads Will run on with the PRD's Codex choice (Kiln Phase Model Tiers AC-PICK-02).
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: { state: "will_run_on", from: "changed", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, change: { available: true }, useDefault: true } } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: { state: "will_run_on", from: "changed", fallbacks: [], choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" }, change: { available: true }, useDefault: true } } });
     h.engine.start({ refinementConfirmed: true }).catch(() => {});
     await waitFor(() => turns(f).length >= 1);
     expect(turns(f)[0]).toContain("Run the Enso Method's build preflight");
@@ -85,6 +85,7 @@ async function mixedRun(phases: "claude_code" | "codex", skillIn: "claude_code" 
   if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  await reviewCodexFixtureWarning(h.engine, h.env);
   expect(h.engine.selectionError).toBeUndefined();
   return { h, f };
 }
@@ -140,6 +141,7 @@ async function rowsRun(audits: "claude_code" | "codex", preflightPr: "claude_cod
   if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  await reviewCodexFixtureWarning(h.engine, h.env);
   expect(h.engine.selectionError).toBeUndefined();
   expect([h.engine.auditsAgent, h.engine.preflightPrAgent]).toEqual([audits, preflightPr]);
   return { h, f };

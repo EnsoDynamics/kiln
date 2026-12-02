@@ -64,6 +64,8 @@ export interface Harness {
 }
 
 export interface HarnessOptions {
+  /** Existing workflow scenarios start after the test user has reviewed the personal subscription. */
+  reviewSpending?: boolean;
   /** Existing boundary tests isolate audits as an already-current gate. Audit workflow
    * tests opt into real routing; installed-provider proofs cover the actual boundary. */
   auditCycles?: boolean;
@@ -134,7 +136,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const ghStatePath = join(sandbox.root, "gh-state.json");
   writeFileSync(scenarioPath, JSON.stringify({ sessions: options.sessions, ...(options.planSessions ? { planSessions: options.planSessions } : {}) }));
   writeFileSync(ghStatePath, JSON.stringify({ pulls: [] }));
-  const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_STANDIN_SCENARIO: scenarioPath, KILN_STANDIN_GH_STATE: ghStatePath };
+  const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_STANDIN_VERSION: "2.1.332", KILN_STANDIN_SCENARIO: scenarioPath, KILN_STANDIN_GH_STATE: ghStatePath };
   const realGit = findExecutable("git", env)!;
   // The harness's own git calls aren't Kiln's, so they run without the trace.
   const gitContext = { git: realGit, env: { ...env } };
@@ -190,6 +192,15 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const make = () => engineOver(feature, harness.engine?.record ?? feature.record);
   const stateDirectory = feature.stateDirectory;
 
+  async function prepareFixtureAgent(engine: Engine) {
+    await engine.refreshAgents();
+    if (options.reviewSpending !== false && !options.claude) {
+      const next = engine.billing.view.next;
+      if (next?.spending?.charges[0]?.required === "warning") {
+        await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: next.readingId, kind: "warning", approved: true });
+      }
+    }
+  }
   const harness: Harness = {
     sandbox,
     repository,
@@ -212,7 +223,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     setPullRequestViews: (views) => writeFileSync(ghStatePath, JSON.stringify({ ...JSON.parse(readFileSync(ghStatePath, "utf8")) as object, views })),
     reopen: () => { harness.engine.close(); return harness.engine = make(); },
     reopenFromDisk: () => { harness.engine.close(); return harness.engine = engineOver(feature, readPrdRecord(feature.stateDirectory)!); },
-    engineFor: async (name) => { const engine = engineOver(await newFeature(name)); await engine.refreshAgents(); return engine; },
+    engineFor: async (name) => { const engine = engineOver(await newFeature(name)); await prepareFixtureAgent(engine); return engine; },
     kilnGitCalls: () => kilnGitCalls(gitLog),
     cleanup: async () => {
       // close() releases watchers; stop() also drains the sessions and Git helpers that
@@ -223,7 +234,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     },
   };
   harness.engine = make();
-  await harness.engine.refreshAgents();
+  await prepareFixtureAgent(harness.engine);
   return harness;
 }
 

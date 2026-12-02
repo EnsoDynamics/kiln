@@ -21,3 +21,9 @@ export function continuationFixture(current: () => Harness, keep: (h: Harness) =
   function request(proposalId: string, commandId: string) { const h = current(); return { proposalId, commandId, executionId: h.engine.record.executionId!, statusToken: h.engine.controlView().token }; }
   return { fixture, request };
 }
+
+/** A new execution continues on its signed-in subscription without another spending action. */
+export async function reviewContinuationSpending(engine: Engine, waitForWork = true): Promise<void> {
+  if (waitForWork) await engine.settled();
+  if (engine.record.billing?.hold) throw new Error(engine.record.billing.hold.reason);
+}

@@ -79,7 +79,7 @@
         <p>Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command.</p>
         <button type="button" class="button solid wide" disabled={!connected || pressing || submitting || !snapshot.liveControl?.available} onclick={() => press("now")}>Pause now</button>
         {#if submitting}<p>Wait for this message submission’s outcome before pausing.</p>{/if}
-        {#if !snapshot.liveControl?.available}<p>{snapshot.liveControl?.reason ?? "Pause now is available for running Claude phases and audits."}</p>{/if}
+        {#if !snapshot.liveControl?.available}<p>{snapshot.liveControl?.reason ?? "Pause now is available for running Claude and Cursor phases and audits."}</p>{/if}
       </section>
       <section>
         <h3>After {name}</h3>

@@ -62,7 +62,8 @@ describe("Running on while a started activity waits on a usage limit (AC-PICK-02
   it("reads Running on and the choice phase 1 started on, Claude Code · Fable 5.1 · high, through the wait", async () => {
     const now = () => new Date();
     const claude = new ScriptedClaude(now);
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    const initial = signedIn([usageRow("session", 40)]);
+    claude.queue(initial, initial, initial, initial);
     const reset = Math.floor(now().getTime() / 1000) + 3_600;
     // It responds, so it starts, then a usage limit refuses it.
     const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { write: { path: "src/partial.txt", content: "half done\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] };

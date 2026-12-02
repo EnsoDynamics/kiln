@@ -8,10 +8,11 @@
   // row whose choice is the PRD's own is marked Changed by you, Change or not (AC-PICK-03,
   // AC-KEEP-02). While the fallback is used for everything, a row that hasn't started shows its
   // fallback with the Fallback tag, or says why it has none (AC-WHEN-02, AC-WHEN-03).
+  import { parseCursorSpec, cursorKey } from "../../../src/models/cursor-choice.js";
   import type { ModelView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
-  import { CLAUDE_CODE_MISSING_NOTE, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
+  import { codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
@@ -34,7 +35,7 @@
   let draft = $state<{ agentId: string; value: string; effort?: string }>({ agentId: "", value: "" });
 
   function start() {
-    draft = { agentId: model.choice?.agentId ?? "claude_code", value: model.choice?.model ?? "", ...(model.choice?.effort ? { effort: model.choice.effort } : {}) };
+    draft = { agentId: model.choice?.agentId ?? "claude_code", value: model.choice?.agentId === "cursor" && model.choice.parameters ? cursorKey({ agentId: "cursor", model: model.choice.model, parameters: model.choice.parameters }) : model.choice?.model ?? "", ...(model.choice?.effort ? { effort: model.choice.effort } : {}) };
     reason = undefined;
     open = true;
   }
@@ -44,7 +45,7 @@
     // Done with nothing changed leaves a row that follows Model defaults following them.
     const current = model.choice;
     // A row showing its fallback, used for everything, saves only a choice that differs from that fallback.
-    if (!remember && choice !== "default" && (model.from !== "changed" || model.fallback?.forEverything) && current && choice.agentId === current.agentId && choice.model === current.model && choice.effort === current.effort) { open = false; reason = undefined; return; }
+    if (!remember && choice !== "default" && (model.from !== "changed" || model.fallback?.forEverything) && current && choice.agentId === current.agentId && choice.model === current.model && (choice.agentId !== "cursor" || current.parameters && draft.value === cursorKey({ agentId: "cursor", model: current.model, parameters: current.parameters })) && choice.effort === current.effort) { open = false; reason = undefined; return; }
     busy = true;
     const answer = await changeModel(config, target, choice, remember && choice !== "default");
     remember = false;
@@ -56,16 +57,19 @@
 {#if line || model.problem || offered || headsUp}
   <span class="model-line">
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
-    {#if model.fallback?.used}<span class="tag" data-fallback>Fallback</span>{/if}
-    {#if model.claudeCodeMissing && !noFallback}<span class="note">{CLAUDE_CODE_MISSING_NOTE}</span>{/if}
+    {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}
+    {#if model.claudeCodeMissing && !noFallback}<span class="note">{codexStandInNote(model, model.state === "running_on" || model.state === "ran_on")}</span>{/if}
     {#if model.from === "saved"}<span class="changed">Saved for every PRD{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
     {#if model.from === "changed"}<span class="changed">Changed by you{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
     {#if offered && !open}<button type="button" class="link" disabled={!connected || busy || !model.change!.available} onclick={start}>Change</button>{/if}
-    {#if offered && open}<button type="button" class="link" disabled={!connected || busy} onclick={() => save({ agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button><button type="button" class="link quiet" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>{/if}
+    {#if offered && open}<button type="button" class="link" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button><button type="button" class="link quiet" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>{/if}
     {#if offered && model.change && !model.change.available && model.change.reason}<span class="note">{model.change.reason}</span>{/if}
     {#if model.problem}<span class="problem">{model.problem}</span>{/if}
     {#if noFallback}<span class="full note" data-no-fallback>{noFallback}</span>{/if}
     {#if notUsed}<span class="full note" data-fallback-not-used>{notUsed}</span>{/if}
+    {#if model.forecastAt && model.fallback?.first}
+      <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {model.fallback.skipped?.join(" ") ?? ""}</span>
+    {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
     {#if open}<span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} disabled={!connected || busy} onchange={(choice) => (draft = choice)} /></span>{/if}
     {#if open && rememberSkill}<label class="full note"><input type="checkbox" bind:checked={remember} disabled={!connected || busy} /> Use this for <code>{rememberSkill}</code> on every PRD</label>{/if}
@@ -78,7 +82,7 @@
   .model { font-size: 13.5px; color: var(--muted); }
   .note, .changed { font-size: 12.5px; color: var(--dim); }
   .tag { font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); }
-  .problem, .full { flex-basis: 100%; }
+  .problem, .full { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
   .problem { font-size: 12.5px; color: var(--amber); line-height: 1.5; }
   .link { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .changed .link { font-size: 12.5px; }

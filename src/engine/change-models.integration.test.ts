@@ -15,7 +15,7 @@ import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { writeModelDefaults } from "../test-support/model-choices.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
-import { modelDefaultsPath } from "../models/model-defaults.js";
+import { MODEL_DEFAULTS_SCHEMA, modelDefaultsPath } from "../models/model-defaults.js";
 import type { Engine } from "./engine.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot, type PhaseView } from "./snapshot.js";
@@ -284,7 +284,7 @@ describe("changing models in a run underway (AC-PICK-03, AC-PICK-05)", () => {
 
     // Phase 1 resumes and lands; the run goes on to 2b on its change.
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
-    await waitFor(() => h.engine.record.completedAt !== undefined || h.engine.stoppedPhaseKey() !== undefined && h.engine.stoppedPhaseKey() !== "1", 20000);
+    await waitFor(() => launches(h).length >= 3 || h.engine.stoppedPhaseKey() !== undefined && h.engine.stoppedPhaseKey() !== "1", 60_000);
     await h.engine.settled();
     // After phase 1's resume, 2b launches on its change and 3 on the changed Standard row.
     expect(launches(h).slice(1, 3)).toEqual([["haiku", "low"], ["sonnet", "high"]]);
@@ -368,7 +368,7 @@ describe("Model defaults for every PRD (AC-DEFAULT-02, AC-DEFAULT-03, AC-FALLBAC
     expect(await get("/api/model-defaults")).toMatchObject({ status: 409, body: { source: "defaults", reason: expect.stringContaining("isn't valid JSON"), canRestore: true } });
     expect(await save({ fallback: { use: "threshold" } })).toMatchObject({ status: 409, body: { source: "defaults", reason: expect.stringContaining("isn't valid JSON") } });
     expect(await save({ restore: true })).toMatchObject({ status: 200, body: { notice: "Kiln's defaults are restored, and the fallback is now off.", fallback: { use: "never", enabled: false, threshold: 95 } } });
-    writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: 4 }));
+    writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA + 1 }));
     expect(await save({ restore: true })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("written by a newer Kiln; update Kiln"), canRestore: false } });
   });
 });

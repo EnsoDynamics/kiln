@@ -1,5 +1,6 @@
+import { controlModelChoice } from "../models/cursor-choice.js";
 import { startPath } from "../requirements/run-path.js";
-import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { AGENT_NAMES } from "../state/records.js";
 import { spoolResult, releaseResult } from "./spool.js";
 import { strictJson } from "../audit/storage.js";
 /** Versioned inspection and durable control API, behind the local server's unchanged authentication middleware. */
@@ -144,13 +145,15 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         if (command.action === "model" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
           const target: import("../engine/engine.js").ModelTarget = typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight_pr === true ? "preflight_pr" : "audits";
-          const choice = inputs.use_default === true ? "default" as const : typeof inputs.agent_id === "string" && typeof inputs.model === "string" ? { agentId: inputs.agent_id as AgentId, model: inputs.model, ...(typeof inputs.effort === "string" ? { effort: inputs.effort } : {}) } : undefined;
+          const choice = inputs.use_default === true ? "default" as const : controlModelChoice(inputs);
           if (choice && typeof inputs.stage === "string") {
             // A requirements stage (Kiln Requirements Stages AC-MODEL-05): checked as `POST /api/model` checks `{ stage }`.
             const checked = current().checkStageModelChange(inputs.stage, choice, inputs.remember === true);
             if (!checked.ok) throw new ControlFailure(checked.status === 409 ? "control_unavailable" : /isn't a requirements stage/.test(checked.reason) ? "target_not_found" : "invalid_input", checked.reason, checked.status === 409 ? 3 : 2);
           } else if (choice) {
             const engine = current();
+            const lookup = await engine.loadCursorChoices([choice]);
+            if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
             const checked = engine.checkModelChange(target, choice);
             if (!checked.ok) {
               // The Preflight and pull request choice is refused once the run is complete, as a phase that can't change now is.
@@ -175,7 +178,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : current().liveTarget();
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
-            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude attempt is available. Refresh status.", 3);
+            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude or Cursor attempt is available. Refresh status.", 3);
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;
           }

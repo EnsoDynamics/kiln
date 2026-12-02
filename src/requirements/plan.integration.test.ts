@@ -428,7 +428,7 @@ it("waits to read the plan until billing is approved on a metered route", async 
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: "No plan." }, { exit: 0 }] }, planSession(TODAY)], sessions: [] });
   await h.engine.refreshAgents();
   await waitFor(() => view().plan.status === "failed", 20_000);
-  h.env.ANTHROPIC_API_KEY = "plan-read-canary";
+  h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_API_KEY = "plan-read-canary";
   await h.engine.refreshBilling();
   expect(await h.engine.readPlanAgain()).toEqual({ ok: true });
   await waitFor(() => h.engine.planWaitsForBilling, 20_000);
@@ -436,7 +436,7 @@ it("waits to read the plan until billing is approved on a metered route", async 
   expect(await h.engine.readPlanAgain()).toMatchObject({ ok: false });
   const post = await serve();
   expect(await post("requirements-plan/read", {})).toMatchObject({ status: 409 });
-  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, approved: true });
+  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: "paid", approved: true });
   await waitFor(() => view().plan.status === "read", 20_000);
   expect(h.planReadCalls()).toHaveLength(2);
 });
@@ -445,7 +445,7 @@ it("reads nothing more on billing approval once another Kiln's read gave the met
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: "No plan." }, { exit: 0 }] }, planSession(TODAY)], sessions: [] });
   await h.engine.refreshAgents();
   await waitFor(() => view().plan.status === "failed", 20_000);
-  h.env.ANTHROPIC_API_KEY = "plan-read-canary";
+  h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_API_KEY = "plan-read-canary";
   await h.engine.refreshBilling();
   expect(await h.engine.readPlanAgain()).toEqual({ ok: true });
   await waitFor(() => h.engine.planWaitsForBilling, 20_000);
@@ -457,18 +457,18 @@ it("reads nothing more on billing approval once another Kiln's read gave the met
       stages: TODAY.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ?? [] })) as never, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } };
     delete file.failures[method.agentId]?.[method.fingerprint];
   });
-  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, approved: true });
+  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: "paid", approved: true });
   await new Promise(resolve => setTimeout(resolve, 1_000));
   // Only the failed read ran: the approval started no second, paid read, and the PRD shows the plan that landed.
   expect(h.planReadCalls()).toHaveLength(1);
   expect(h.engine.planWaitsForBilling).toBe(false);
   expect(view().plan.status).toBe("read");
   // Read again of the plan already known still reads it once billing is approved.
-  h.env.ANTHROPIC_API_KEY = "plan-read-canary-2";
+  h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_API_KEY = "plan-read-canary-2";
   await h.engine.refreshBilling();
   expect(await h.engine.readPlanAgain()).toEqual({ ok: true });
   await waitFor(() => h.engine.planWaitsForBilling, 20_000);
-  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, approved: true });
+  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: "paid", approved: true });
   await waitFor(() => h.planReadCalls().length === 2, 20_000);
 });
 

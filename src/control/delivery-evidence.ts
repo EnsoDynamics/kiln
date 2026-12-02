@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { jsonLines } from "../platform/json-lines.js";
 import { claudeConfigFolder, findTranscripts } from "../session/transcripts.js";
+import { recordedCursorTurn } from "../session/cursor-transcript.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
 import type { SessionRecord, SessionRun } from "../state/records.js";
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -14,6 +15,9 @@ function textContent(value: unknown): string | undefined {
 }
 export async function deliveredInHistory(session: SessionRecord, run: SessionRun, env: NodeJS.ProcessEnv): Promise<boolean> {
   if (!run.control) return false;
+  if (session.agentId === "cursor") {
+    return !!(run.cursor && session.cursor?.transcript && recordedCursorTurn(session.cursor.transcript, run.cursor, run.control));
+  }
   const signal = AbortSignal.timeout(5000);
   if (session.agentId === "codex") {
     if (!session.conversation?.threadId || !run.codex?.turnId || !session.workingDirectory) return false;

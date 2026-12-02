@@ -5,13 +5,15 @@
 // A save is a set of changes for every PRD or for one (Kiln Model Modes, "Saving"; AC-SAVE-01 to
 // AC-SAVE-05): every write re-reads the file, applies the changes and replaces it atomically.
 
+import { cursorKey, editorKey, type CursorChoice } from "./cursor-choice.js";
+import { commitSettingsPair, olderSettingsWriter, SettingsRecoveryPending, withSettingsLock } from "./settings-transaction.js";
 import { rmSync } from "node:fs";
 import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
-import { DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, oneModelOf, ROW_NAMES, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
-import { codexFamilyOf, familyName, newestOfFamily, type ModelList } from "./resolver.js";
-import { carried, sameChoice, type SaveTarget, type SettingsChange } from "./settings-change.js";
+import { DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
+import { cursorOnlyInstallation, codexFamilyOf, familyName, newestOfFamily, type ModelList } from "./resolver.js";
+import { carried, sameChoice, sameFallbacks, type SaveTarget, type SettingsChange } from "./settings-change.js";
 
 /**
  * A refusal: 400 malformed, 409 the settings in force can't be read (`source` says which file,
@@ -19,7 +21,7 @@ import { carried, sameChoice, type SaveTarget, type SettingsChange } from "./set
  * here over a PRD's own settings), 422 a choice or value Kiln won't save, 500 a save to two files
  * whose second write failed.
  */
-export interface Refusal { ok: false; status: 400 | 409 | 422 | 500; reason: string; path?: string; canRestore?: boolean; source?: "defaults" | "prd" }
+export interface Refusal { ok: false; status: 400 | 409 | 422 | 500; reason: string; path?: string; canRestore?: boolean; source?: "defaults" | "prd"; transactionId?: string; committed?: true; revision?: string }
 
 export { ROW_NAMES };
 
@@ -40,6 +42,8 @@ export function effortToSave(entry: ModelEntry, effort: string | undefined): { e
 }
 
 function listRefusal(agentId: AgentId, list: ModelList | undefined): string | undefined {
+  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then refresh models.";
+  if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access and refresh models.";
   if (list?.models) return undefined;
   if (list?.pending) return `Reading ${AGENT_NAMES[agentId]} models… Try again in a moment.`;
   return list?.error ?? `${AGENT_NAMES[agentId]}'s model list can't be read.`;
@@ -55,6 +59,7 @@ export function checkModelChoice(choice: ModelChoice, lists: Partial<Record<Agen
   const list = lists[choice.agentId];
   const unreadable = listRefusal(choice.agentId, list);
   if (unreadable) return { ok: false, status: 422, reason: unreadable };
+  if (choice.agentId === "cursor") return checkedCursor(choice, list!.models!);
   const entry = list!.models!.find(one => one.value === choice.model);
   if (!entry) return { ok: false, status: 422, reason: `${AGENT_NAMES[choice.agentId]} doesn't offer ${choice.model} on this account.` };
   const effort = effortToSave(entry, choice.effort);
@@ -69,6 +74,7 @@ export function checkFamilyChoice(choice: FamilyChoice, lists: Partial<Record<Ag
   const list = lists[choice.agentId];
   const unreadable = listRefusal(choice.agentId, list);
   if (unreadable) return { ok: false, status: 422, reason: unreadable };
+  if (choice.agentId === "cursor") return checkedCursor(choice, list!.models!);
   const found = newestOfFamily(choice, list!.models!);
   if (!found.entry) return { ok: false, status: 422, reason: found.problem! };
   const effort = effortToSave(found.entry, choice.effort);
@@ -76,6 +82,12 @@ export function checkFamilyChoice(choice: FamilyChoice, lists: Partial<Record<Ag
   const auto = choice.agentId === "claude_code" ? autoModeError(found.entry) : undefined;
   if (auto) return { ok: false, status: 422, reason: auto };
   return { ok: true, choice: { agentId: choice.agentId, family: choice.family.toLowerCase(), ...effort } };
+}
+
+function checkedCursor(choice: CursorChoice, models: ModelEntry[]): { ok: true; choice: CursorChoice } | Refusal {
+  const found = newestOfFamily(choice, models);
+  if (!found.entry?.cursor || choice.launchSpec !== undefined && found.entry.cursor.launchSpec !== choice.launchSpec) return { ok: false, status: 422, reason: found.problem ?? "Refresh the Cursor catalog and choose this preset again." };
+  return { ok: true, choice: found.entry.cursor };
 }
 
 export type SkillChange =
@@ -99,7 +111,7 @@ export function rememberedForm(choice: ModelChoice): FamilyChoice | ModelChoice 
 }
 
 /** A settings file as written: schema 3, holding only what the person set. */
-type RawFile = { schemaVersion: number; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallback?: FamilyChoice }>>; fallback?: { use?: FallbackUse; threshold?: number } };
+type RawFile = { schemaVersion: number; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; threshold?: number } };
 
 type Lists = Partial<Record<AgentId, ModelList>>;
 
@@ -118,6 +130,7 @@ function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): 
   const settings = change.restore ? shippedDefaults() : held;
   const raw = heldFields(settings);
   if (change.mode !== undefined) raw.mode = change.mode;
+  if (change.mode === "one_model" && !change.oneModel && !settings.oneModel && cursorOnlyInstallation(lists)) return { ok: false, status: 422, reason: "Choose a named Cursor model to finish setup." };
   if (change.oneModel) {
     const checked = checkFamilyChoice(change.oneModel, lists);
     if (!checked.ok) return checked;
@@ -126,17 +139,41 @@ function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): 
   for (const row of DEFAULTS_ROWS) {
     const given = change.rows?.[row];
     if (!given) continue;
-    const sides: { first?: FamilyChoice; fallback?: FamilyChoice } = {};
-    for (const side of ["first", "fallback"] as const) {
-      if (!given[side]) continue;
-      const checked = checkFamilyChoice(given[side], lists);
-      if (!checked.ok) return checked;
-      sides[side] = checked.choice;
-    }
     const current = settings.rows[row];
-    const agent = (sides.first ?? current.first).agentId;
-    if (agent === (sides.fallback ?? current.fallback).agentId) return { ok: false, status: 422, reason: `The ${ROW_NAMES[row]} row's first choice and fallback would both be on ${AGENT_NAMES[agent]}. To move the row to ${AGENT_NAMES[agent]}, change both sides in one save.` };
-    raw.rows = { ...raw.rows, [row]: { ...raw.rows?.[row], ...sides } };
+    let first = current.first;
+    if (given.first) {
+      const checked = checkFamilyChoice(given.first, lists);
+      if (!checked.ok) return checked;
+      first = checked.choice;
+    }
+    if ((given.fallback || given.fallback2 || given.removeFallback) && given.fallbacks) return { ok: false, status: 400, reason: "Choose fallback or fallbacks in a row." };
+    let effective = current.fallbacks;
+    if (given.fallbacks !== undefined) {
+      if (given.fallbacks.length > 2) return { ok: false, status: 422, reason: "A row takes at most two fallbacks." };
+      effective = [];
+      for (const item of given.fallbacks) {
+        const checked = checkFamilyChoice(item, lists);
+        if (!checked.ok) return checked;
+        effective.push(checked.choice);
+      }
+    } else if (given.fallback || given.fallback2 || given.removeFallback) {
+      effective = [...current.fallbacks];
+      if (given.removeFallback && (given.removeFallback === 1 ? given.fallback : given.fallback2)) return { ok: false, status: 400, reason: "Cannot set and remove the same fallback position." };
+      for (const [index, item] of [given.fallback, given.fallback2].entries()) {
+        if (!item) continue;
+        if (index > effective.length) return { ok: false, status: 422, reason: "Choose Fallback 1 before Fallback 2." };
+        const checked = checkFamilyChoice(item, lists);
+        if (!checked.ok) return checked;
+        effective[index] = checked.choice;
+      }
+      if (given.removeFallback) {
+        if (given.removeFallback > effective.length) return { ok: false, status: 422, reason: "There is no fallback in that position." };
+        effective.splice(given.removeFallback - 1, 1);
+      }
+    }
+    if (effective.some(choice => choice.agentId === first.agentId)) return { ok: false, status: 422, reason: `The ${ROW_NAMES[row]} row's first choice and fallback would both be on ${AGENT_NAMES[first.agentId]}. To move the row to ${AGENT_NAMES[first.agentId]}, change both sides in one save.` };
+    if (effective.length === 2 && effective[0]!.agentId === effective[1]!.agentId) return { ok: false, status: 422, reason: "Each fallback must use a different CLI." };
+    raw.rows = { ...raw.rows, [row]: { ...raw.rows?.[row], ...(given.first ? { first } : {}), ...(effective !== current.fallbacks ? { fallbacks: effective } : {}) } };
   }
   if (change.fallback) {
     const { use, threshold } = change.fallback;
@@ -148,6 +185,10 @@ function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): 
 
 /** Remembered skill choices always belong to this computer, including when a PRD has its own settings. */
 export function editSkillChoice(path: string, change: SkillChange, lists: Lists): { ok: true } | Refusal {
+  return changeSettings({ defaultsPath: path }, undefined, () => editSkillChoiceLocked(path, change, lists));
+}
+
+function editSkillChoiceLocked(path: string, change: SkillChange, lists: Lists): { ok: true } | Refusal {
   const read = readModelDefaults(path);
   if (!read.ok) return unreadable("defaults", read);
   const raw = heldFields(read.defaults);
@@ -174,6 +215,24 @@ function unreadable(source: "defaults" | "prd", read: Extract<ModelDefaultsRead,
   return { ok: false, status: 409, reason: read.reason, path: read.path, canRestore: read.canRestore, source };
 }
 
+function changeSettings<T>(paths: SettingsPaths, revision: string | undefined, work: () => T, writing = true): T | Refusal {
+  try {
+    return withSettingsLock(paths.defaultsPath, () => {
+      const older = writing && olderSettingsWriter(paths.defaultsPath);
+      if (older) return { ok: false, status: 409, reason: older } as Refusal;
+      if (revision !== undefined && revision !== settingsRevision(paths)) {
+        return { ok: false, status: 409, reason: "Model settings changed. Refresh and reapply your edits." } as Refusal;
+      }
+      const answer = work();
+      if (answer && typeof answer === "object" && "canRestore" in answer) return { ...answer, revision: settingsRevision(paths) };
+      return answer;
+    });
+  } catch (error) {
+    if (error instanceof SettingsRecoveryPending) return { ok: false, status: 500, reason: error.message, committed: true, transactionId: error.transactionId };
+    return { ok: false, status: 500, reason: `Could not access model settings: ${(error as Error).message}` };
+  }
+}
+
 /**
  * Saves a set of changes for every PRD on this computer or for one PRD only (AC-SAVE-01,
  * AC-SAVE-03, AC-SAVE-04; Kiln Model Modes, "Saving"). Where they go follows the PRD the save
@@ -192,9 +251,14 @@ function unreadable(source: "defaults" | "prd", read: Extract<ModelDefaultsRead,
  *
  *   saveSettings({ defaultsPath }, "every_prd", { fallback: { use: "everything" } }, lists)  // { ok: true }
  */
-export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: SettingsChange, lists: Lists): { ok: true; notice?: string } | Refusal {
+export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: SettingsChange, lists: Lists, revision?: string, includeShown = false): { ok: true; notice?: string } | Refusal {
+  return changeSettings(paths, revision, () => saveSettingsLocked(paths, target, change, lists, includeShown));
+}
+
+function saveSettingsLocked(paths: SettingsPaths, target: SaveTarget, change: SettingsChange, lists: Lists, includeShown: boolean): { ok: true; notice?: string } | Refusal {
   const inForce = settingsInForce(paths);
   const own = inForce.source === "prd";
+  if (includeShown && inForce.read.ok) change = carried(change, { oneModel: oneModelOf(inForce.read.defaults, lists.claude_code !== undefined && lists.claude_code.installed !== false, cursorOnlyInstallation(lists)), fallback: inForce.read.defaults.fallback });
   if (target === "this_prd" && paths.settingsPath === undefined) throw new Error("A save for one PRD needs that PRD's state directory.");
   // The settings in force can't be read: only Restore for every PRD, over Model defaults that don't parse, is allowed.
   if (!inForce.read.ok && (own || !(target === "every_prd" && change.restore && inForce.read.canRestore))) return unreadable(inForce.source, inForce.read);
@@ -202,7 +266,7 @@ export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: S
 
   const defaults = own ? readModelDefaults(paths.defaultsPath) : inForce.read;
   const restoringUnread = !defaults.ok;
-  if (!defaults.ok && !(change.restore && defaults.canRestore)) return { ok: false, status: 422, reason: defaults.reason };
+  if (!defaults.ok && !(change.restore && defaults.canRestore)) return unreadable("defaults", defaults);
   if (!own && target === "this_prd") return write(paths.settingsPath!, defaults, change, lists);
 
   const forDefaults = withChange(defaults.ok ? defaults.defaults : shippedDefaults(), change, lists);
@@ -214,12 +278,7 @@ export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: S
   // Both files: the same changes can pass in one and fail in the other, so both are checked before either is written.
   const forOwn = change.restore ? undefined : withChange((inForce.read as Extract<ModelDefaultsRead, { ok: true }>).defaults, change, lists);
   if (forOwn && !forOwn.ok) return named("prd", forOwn);
-  writeJsonAtomically(paths.defaultsPath, forDefaults.raw);
-  try {
-    if (forOwn) writeJsonAtomically(paths.settingsPath!, forOwn.raw); else rmSync(paths.settingsPath!, { force: true });
-  } catch (error) {
-    return { ok: false, status: 500, reason: `Model defaults were saved, but this PRD's own settings at ${paths.settingsPath!} were not: ${(error as Error).message} Save again to finish.` };
-  }
+  commitSettingsPair(paths.defaultsPath, forDefaults.raw, paths.settingsPath!, forOwn?.raw ?? null, settingsRevision(paths));
   return { ok: true, ...notice };
 }
 
@@ -244,7 +303,11 @@ function named(file: keyof typeof FILE_NAMES, refusal: Refusal): Refusal {
  *
  *   useDefaults({ defaultsPath, settingsPath })  // { ok: true }
  */
-export function useDefaults(paths: SettingsPaths): { ok: true } | Refusal {
+export function useDefaults(paths: SettingsPaths, revision?: string): { ok: true } | Refusal {
+  return changeSettings(paths, revision, () => useDefaultsLocked(paths));
+}
+
+function useDefaultsLocked(paths: SettingsPaths): { ok: true } | Refusal {
   if (paths.settingsPath === undefined) throw new Error("Use my defaults here needs the PRD's state directory.");
   const inForce = settingsInForce(paths);
   if (inForce.source !== "prd") return { ok: true };
@@ -267,15 +330,19 @@ export type ModelsBlockChoice = Pick<SettingsChange, "mode" | "oneModel">;
  *   chooseForPrd(paths, { mode: "one_model" }, lists, true)   // { ok: true }: own settings with Claude Code · Opus · high
  *   chooseForPrd(paths, { mode: "recommended" }, lists, true) // { ok: true }: equal to the defaults again, so removed
  */
-export function chooseForPrd(paths: SettingsPaths, choice: ModelsBlockChoice, lists: Lists, claudeCodeInstalled: boolean): { ok: true } | Refusal {
+export function chooseForPrd(paths: SettingsPaths, choice: ModelsBlockChoice, lists: Lists, claudeCodeInstalled: boolean, revision?: string): { ok: true } | Refusal {
+  return changeSettings(paths, revision, () => chooseForPrdLocked(paths, choice, lists, claudeCodeInstalled));
+}
+
+function chooseForPrdLocked(paths: SettingsPaths, choice: ModelsBlockChoice, lists: Lists, claudeCodeInstalled: boolean): { ok: true } | Refusal {
   if (paths.settingsPath === undefined) throw new Error("A choice for one PRD needs that PRD's state directory.");
   const inForce = settingsInForce(paths);
-  const shown = inForce.read.ok ? { oneModel: oneModelOf(inForce.read.defaults, claudeCodeInstalled), fallback: inForce.read.defaults.fallback } : undefined;
+  const shown = inForce.read.ok ? { oneModel: oneModelOf(inForce.read.defaults, claudeCodeInstalled, cursorOnlyInstallation(lists)), fallback: inForce.read.defaults.fallback } : undefined;
   const saved = saveSettings(paths, "this_prd", shown ? carried(choice, shown) : choice, lists);
   if (!saved.ok) return saved;
-  const own = readModelDefaults(paths.settingsPath);
+  const own = settingsInForce(paths).read;
   const defaults = readModelDefaults(paths.defaultsPath);
-  if (own.ok && defaults.ok && sameSettings(own.defaults, defaults.defaults, claudeCodeInstalled)) rmSync(paths.settingsPath, { force: true });
+  if (own.ok && defaults.ok && sameSettings(own.defaults, defaults.defaults, claudeCodeInstalled, cursorOnlyInstallation(lists))) rmSync(paths.settingsPath, { force: true });
   return { ok: true };
 }
 
@@ -285,15 +352,16 @@ export function chooseForPrd(paths: SettingsPaths, choice: ModelsBlockChoice, li
  * one model unless the mode is the recommended model for each phase. Only values count, not
  * whether a file holds a field.
  */
-function sameSettings(one: ModelDefaults, other: ModelDefaults, claudeCodeInstalled: boolean): boolean {
-  if (one.mode !== other.mode) return false;
+function sameSettings(one: ModelDefaults, other: ModelDefaults, claudeCodeInstalled: boolean, cursorOnly: boolean): boolean {
+  const mode = modelModeOf(one, cursorOnly);
+  if (mode !== modelModeOf(other, cursorOnly)) return false;
   if (one.fallback.use !== other.fallback.use || one.fallback.threshold !== other.fallback.threshold) return false;
-  if (DEFAULTS_ROWS.some(row => !sameChoice(one.rows[row].first, other.rows[row].first) || !sameChoice(one.rows[row].fallback, other.rows[row].fallback))) return false;
-  return one.mode === "recommended" || sameChoice(oneModelOf(one, claudeCodeInstalled), oneModelOf(other, claudeCodeInstalled));
+  if (DEFAULTS_ROWS.some(row => !sameChoice(one.rows[row].first, other.rows[row].first) || !sameFallbacks(one.rows[row].fallbacks, other.rows[row].fallbacks))) return false;
+  return mode === "recommended" || sameChoice(oneModelOf(one, claudeCodeInstalled, cursorOnly), oneModelOf(other, claudeCodeInstalled, cursorOnly));
 }
 
 /**
- * The fields a settings file holds, as schema 2 writes them, from how it read: only what the
+ * The fields a settings file holds, as schema 3 writes them, from how it read: only what the
  * person set, with a schema 1 file's switch and carried Preflight and pull request row included.
  *
  *   heldFields(shippedDefaults())  // { schemaVersion: 3 }
@@ -302,7 +370,7 @@ export function heldFields(settings: ModelDefaults): RawFile {
   const rows: NonNullable<RawFile["rows"]> = {};
   for (const row of DEFAULTS_ROWS) {
     const one = settings.rows[row];
-    if (one.firstSet || one.fallbackSet) rows[row] = { ...(one.firstSet ? { first: one.first } : {}), ...(one.fallbackSet ? { fallback: one.fallback } : {}) };
+    if (one.firstSet || one.fallbackSet) rows[row] = { ...(one.firstSet ? { first: one.first } : {}), ...(one.fallbackSet ? { fallbacks: one.fallbacks } : {}) };
   }
   const { use, threshold, useSet, thresholdSet } = settings.fallback;
   return {
@@ -315,17 +383,17 @@ export function heldFields(settings: ModelDefaults): RawFile {
 }
 
 /** A side as the page shows it: its agent, family, effort, the model it resolves to now, and whether the person set it. */
-export interface DefaultsSideView { agentId: AgentId; agent: string; family: string; familyName: string; effort?: string; modelName?: string; problem?: string; set: boolean }
+export interface DefaultsSideView { model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; effort?: string; modelName?: string; problem?: string; set: boolean }
 
 /** A family an agent offers, for the page's editor: its newest model and the efforts it takes. */
-export interface FamilyOption { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string }
+export interface FamilyOption { model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string }
 
 /** The settings a page or command shows, each choice with the model it resolves to now. */
 export interface SettingsValuesView {
   mode: ModelMode;
   /** The one model: the one the person picked, else Kiln's for this computer. */
   oneModel: DefaultsSideView;
-  rows: Record<DefaultsRow, { first: DefaultsSideView; fallback: DefaultsSideView }>;
+  rows: Record<DefaultsRow, { first: DefaultsSideView; fallback?: DefaultsSideView; fallbacks: DefaultsSideView[] }>;
   /** `enabled` is true unless the setting is Never, so a reader of the switch keeps its meaning. */
   fallback: { use: FallbackUse; threshold: number; enabled: boolean };
 }
@@ -336,6 +404,7 @@ export interface SettingsValuesView {
  * PRD. Each choice's `set` says whether the file in force holds it.
  */
 export interface ModelDefaultsView extends SettingsValuesView {
+  revision?: string;
   source: "defaults" | "prd";
   /** The PRD the settings are in force for; absent for Model defaults read with no PRD. */
   prd?: string;
@@ -351,6 +420,7 @@ export interface ModelDefaultsView extends SettingsValuesView {
 
 /** The families each agent's list offers: Claude Code's aliases, Codex's `gpt-<version>-<family>` names, each at its newest version. */
 export function familyOptions(agentId: AgentId, models: ModelEntry[]): FamilyOption[] {
+  if (agentId === "cursor") return models.flatMap(entry => entry.cursor ? [{ ...entry.cursor, family: cursorKey(entry.cursor), familyName: entry.displayName, modelName: entry.displayName, efforts: [] }] : []);
   const families = agentId === "claude_code" ? models.map(entry => entry.value) : [...new Set(models.flatMap(entry => { const parsed = codexFamilyOf(entry.value); return parsed ? [parsed.family] : []; }))];
   return families.flatMap(family => {
     const found = newestOfFamily({ agentId, family }, models);
@@ -373,24 +443,29 @@ function holdsAny(settings: ModelDefaults): boolean {
  *   // { ok: true, view: { source: "prd", prd: "Customer returns", mode: "recommended", rows: { standard: { first: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "medium", set: false }, … } }, … } }
  */
 export function settingsView(paths: SettingsPaths, context: { prd?: string; lists: Lists; agents: { agentId: AgentId; installed: boolean; readinessKnown?: boolean; readinessErrors?: string[] }[]; claudeCodeInstalled?: boolean }): { ok: true; view: ModelDefaultsView } | Refusal {
+  return changeSettings(paths, undefined, () => settingsViewLocked(paths, context), false);
+}
+
+function settingsViewLocked(paths: SettingsPaths, context: { prd?: string; lists: Lists; agents: { agentId: AgentId; installed: boolean; readinessKnown?: boolean; readinessErrors?: string[] }[]; claudeCodeInstalled?: boolean }): { ok: true; view: ModelDefaultsView } | Refusal {
   const inForce = settingsInForce(paths);
   if (!inForce.read.ok) return unreadable(inForce.source, inForce.read);
   const { lists, agents } = context;
   const claudeCodeInstalled = context.claudeCodeInstalled ?? agents.some(agent => agent.agentId === "claude_code" && agent.installed);
+  const cursorOnly = agents.some(agent => agent.agentId === "cursor" && agent.installed) && !agents.some(agent => agent.agentId !== "cursor" && agent.installed);
   const side = (choice: FamilyChoice, set: boolean): DefaultsSideView => {
     const list = lists[choice.agentId];
     const found = list?.models ? newestOfFamily(choice, list.models) : undefined;
-    return { agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], family: choice.family, familyName: familyName(choice), ...(choice.effort ? { effort: choice.effort } : {}), ...(found?.entry ? { modelName: found.entry.displayName } : {}), ...(found?.problem ? { problem: found.problem } : !list?.models ? { problem: listRefusal(choice.agentId, list)! } : {}), set };
+    return { ...(choice.agentId === "cursor" ? choice : {}), agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], family: editorKey(choice), familyName: familyName(choice), ...(choice.effort ? { effort: choice.effort } : {}), ...(found?.entry ? { modelName: found.entry.displayName } : {}), ...(found?.problem ? { problem: found.problem } : !list?.models ? { problem: listRefusal(choice.agentId, list)! } : {}), set };
   };
   const values = (settings: ModelDefaults): SettingsValuesView => {
-    const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; return [row, { first: side(one.first, one.firstSet), fallback: side(one.fallback, one.fallbackSet) }]; })) as SettingsValuesView["rows"];
+    const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; const fallbacks = one.fallbacks.map(item => side(item, one.fallbackSet)); return [row, { first: side(one.first, one.firstSet), fallback: fallbacks[0], fallbacks }]; })) as SettingsValuesView["rows"];
     const { use, threshold } = settings.fallback;
-    return { mode: settings.mode, oneModel: side(oneModelOf(settings, claudeCodeInstalled), settings.oneModel !== undefined), rows, fallback: { use, threshold, enabled: use !== "never" } };
+    return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: { use, threshold, enabled: use !== "never" } };
   };
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
   const skills = Object.entries(defaults.ok ? defaults.defaults.skills : {}).map(([skill, choice]) => ({ skill, agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], name: "family" in choice ? familyName(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}), ...("family" in choice ? { family: choice.family } : { model: choice.model }) }));
   return { ok: true, view: { skills,
-    source: inForce.source, ...(context.prd === undefined ? {} : { prd: context.prd }), ...values(inForce.read.defaults),
+    revision: settingsRevision(paths), source: inForce.source, ...(context.prd === undefined ? {} : { prd: context.prd }), ...values(inForce.read.defaults),
     agents: agents.map(agent => ({ agentId: agent.agentId, agent: AGENT_NAMES[agent.agentId], installed: agent.installed, readinessKnown: agent.readinessKnown ?? true, families: lists[agent.agentId]?.models ? familyOptions(agent.agentId, lists[agent.agentId]!.models!) : [], ...(lists[agent.agentId]?.error ? { modelListError: lists[agent.agentId]!.error! } : {}), ...(agent.readinessErrors?.length ? { readinessErrors: agent.readinessErrors } : {}) })),
     kilnChoices: values(shippedDefaults()),
     holdsSettings: holdsAny(inForce.read.defaults) || !defaults.ok || holdsAny(defaults.defaults),

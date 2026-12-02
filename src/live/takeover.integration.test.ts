@@ -286,20 +286,13 @@ it.skipIf(process.platform !== "darwin")("offers takeover on a newer Claude Code
   expect(h.engine.liveView()).toMatchObject({ available: true, input: { available: true } });
   expect(h.engine.latestSession("1")!.runs.at(-1)!.live).toMatchObject({ profile: "claude-code-2.1.999/darwin", agentVersion: "2.1.999", messageContract: "unproven", hookContract: "unproven" });
   writeFileSync(newer.release, "done"); await h.engine.settled(); await server?.close(); server = undefined; await h.cleanup();
-  const { release, target } = await setup("stand-in");
-  // Version comparison: an unreadable version turns live control off with a notice per feature (AC-AGENT-04).
-  const detail = "its --version output is not a version Kiln recognises";
-  expect(h.engine.liveView()).toMatchObject({ available: false, reason: `Pause now unavailable with Claude Code unrecognised: ${detail}.`, input: { available: false, reason: `Message Claude unavailable with Claude Code unrecognised: ${detail}.` } });
-  expect(h.engine.latestSession("1")!.runs.at(-1)!.live).toBeUndefined();
-  const attemptId = h.engine.latestSession("1")!.runs.at(-1)!.control!.attemptId;
-  expect(h.engine.record.compatibility).toEqual([
-    expect.objectContaining({ feature: "live_messages", agentId: "claude_code", agentVersion: "unrecognised", detail, attemptId }),
-    expect.objectContaining({ feature: "takeover", agentId: "claude_code", agentVersion: "unrecognised", detail, attemptId }),
-  ]);
-  expect(buildSnapshot(h.engine).compatibility).toEqual([`Message Claude unavailable with Claude Code unrecognised: ${detail}`, `Pause now unavailable with Claude Code unrecognised: ${detail}`]);
-  expect((await post("live/take-over", { instructionId: "unsupported", target })).status).toBe(409);
+  h = await createHarness({ sessions: [] });
+  h.env.KILN_STANDIN_VERSION = "stand-in";
+  await h.engine.refreshBilling(true);
+  expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(false);
+  expect(h.engine.billing.view.next?.diagnostics).toContain("inventory_claude_version_unrecognised");
   expect(h.engine.record.liveControl).toBeUndefined();
-  writeFileSync(release, "done"); await h.engine.settled();
+  expect(h.claudeCalls()).toHaveLength(0);
 });
 
 // Kiln Pause Now AC-PAUSE-02: the withheld reasons name Pause now.
@@ -313,7 +306,7 @@ it.skipIf(process.platform !== "darwin")("names Pause now when withholding it of
   finally { Object.defineProperty(process, "platform", platform); }
   writeFileSync(release, "done"); await h.engine.settled();
   expect(h.engine.liveTarget()).toBeUndefined();
-  expect(h.engine.controlView().controls.find(c => c.name === "take-over")).toMatchObject({ available: false, reason: "Pause now needs an active supported Claude phase or audit." });
+  expect(h.engine.controlView().controls.find(c => c.name === "take-over")).toMatchObject({ available: false, reason: "Pause now needs an active supported Claude or Cursor phase or audit." });
 });
 
 it.skipIf(process.platform !== "darwin")("keeps an accepted takeover through actual controller death while the old operation remains running", async () => {

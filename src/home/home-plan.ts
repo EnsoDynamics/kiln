@@ -48,7 +48,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const defaults = readModelDefaults(defaultsFile);
   if (!defaults.ok) return "unavailable";
   const row = defaults.defaults.rows.requirements;
-  const choice = row.first.agentId === "claude_code" && !executableAvailable(options.tools.claude, env) ? row.fallback : row.first;
+  const choice = row.first.agentId === "claude_code" && !executableAvailable(options.tools.claude, env) ? row.fallbacks.find(fallback => fallback.agentId !== "claude_code") ?? row.first : row.first;
   const agentId = choice.agentId;
   const found = await resolveSkill({ name: "using-the-enso-method", agent: agentId, cwd: repository, claude: options.tools.claude, ...(options.tools.codex ? { codex: options.tools.codex } : {}), env, signal });
   if (found.kind !== "found") return "unavailable";

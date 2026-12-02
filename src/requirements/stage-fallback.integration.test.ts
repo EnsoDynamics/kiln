@@ -193,7 +193,7 @@ it("names the requirements stage in the terminal line when it starts on the fall
   const stage = rows().find(row => row.activityId)!;
   expect(stage.model).toMatchObject({ choice: { agent: "Claude Code", model: "claude-fable-5-1", effort: "high" }, fallback: { used: true, limit: { agent: "Codex", percent: 97 }, threshold: 95 } });
   const lines = h.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback"));
-  expect(lines).toEqual([{ kind: "message", text: expect.stringMatching(/^Next requirements stage started on the fallback, Claude Code · Fable [0-9.]* · high: Codex's .* read 97%, at or above the 95% threshold/) }]);
+  expect(lines).toEqual([{ kind: "message", text: expect.stringMatching(/^Next requirements stage started on the fallback \(Fallback 1\), Claude Code · Fable [0-9.]* · high: Codex's .* read 97%, at or above the 95% threshold/) }]);
 });
 
 it("with no plan, puts the heads-up on the stop's review row when the review is Kiln's next launch (Phase Model Tiers AC-FALLBACK-04, AC-PICK-06)", async () => {

@@ -1,0 +1,24 @@
+# Phase 7: Show saved choices and stand-in positions, and correct the published Cursor guidance
+
+**Closed:** 2026-11-30
+
+**Added by delivery audit:** 2026-11-30, after every planned phase closed. It builds what earlier phases left out of the criteria below.
+**Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
+**Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Choosing and saving a model", "Forecast, dispatch and recovery", "Delivery and evidence"
+**Model tier:** standard
+
+## Summary
+A saved Cursor model stays on screen while Cursor can't be reached. When Codex stands in for a missing Claude Code, the Audits line before Start and the phase details say which fallback position it came from and why. The README and command help stop describing the live controls as Claude-only. The published Cursor evidence labels every route Kiln accepts and every case the test plan names.
+
+## Acceptance criteria covered
+AC-MODEL-05 (completes it; owned by phase 1), AC-ROUTE-01 (completes it; owned by phase 3), AC-ROUTE-04 (completes it; owned by phase 3), AC-RUN-04 (completes it; owned by phase 6), AC-RUN-07 (completes it; owned by phase 6)
+
+## What the audit found missing
+- **AC-MODEL-05:** in one-model mode the saved Cursor choice disappears while the Cursor CLI is missing, sign-in failed, or the catalog is unreadable or empty. `familyEditorAgents` (`view/src/lib/models.ts`) gives the Cursor agent a `problem`, and `view/src/components/ModelEditor.svelte` then renders only that problem, never the saved value. Affects the one-model editor on the Model defaults page (`view/src/screens/ModelDefaults.svelte`, "One model for everything") and in the PRD Models block (`view/src/components/ModelsBlock.svelte`, "One model for this PRD"). The problem text beside it (`listRefusal` in `src/models/model-defaults-edit.ts`) names no model.
+- **AC-ROUTE-01:** before Start, the Audits line in the Models block says Codex stands in for a missing Claude Code but not the Fallback position it came from or the saved Claude first choice. `auditsChoice` and `AuditsChoiceView` (`src/engine/snapshot.ts`) copy only `claudeCodeMissing`, dropping `substituteSlot` and `savedPrimary`, and `ModelsBlock.svelte` passes only that flag to `RowModel`.
+- **AC-ROUTE-04:** phase details for an activity launched on the Codex stand-in show neither its saved position nor the reason. `Engine.detailsFallback` (`src/engine/engine.ts`) and `addFallbackDetails` (`src/engine/snapshot.ts`) carry only `launch.fallback`, never `launch.substituteSlot`, `claudeCodeMissing` or `savedPrimary`, and `view/src/screens/PhaseDetail.svelte` renders nothing for them. The run screen's plan rows and `kiln status` already carry these facts (`launchMarks`, `launchSource` in `src/engine/activity-models.ts`).
+- **AC-RUN-04:** published guidance still says the live controls need Claude Code: the "Message or pause now" bullet in `README.md` names only **Message Claude** and "Claude Code 2.1.311 or later"; in `prompts/kiln-command-contracts.json` the `message` contract says "Send exact plain text to the active Claude attempt", "Live messages and take-over need a supported Claude Code on macOS" and "Received by Claude", and the `take-over` contract says "Open Claude only once kiln handoff reports…". Each should name Cursor's support and its macOS and `tmux` requirement, as `docs/release/kiln-cursor-macos-validation.md` does. Search: grep `README.md`, `docs/` and `prompts/kiln-command-contracts.json` for "Message Claude", "Claude attempt", "Received by Claude", "Open Claude" and "supported Claude Code". Done when no site the search returns describes a control Cursor supports as Claude-only.
+- **AC-RUN-07:** `docs/release/kiln-cursor-macos-validation.md`, "What has been proven", gives no documented / observed live / simulated / missing label for: the personal Cursor Pro route with on-demand usage enabled, which `inspectCursor` (`src/billing/cursor.ts`) accepts while the only Cursor Pro row says "on-demand disabled"; and these cases from the [test plan](kiln-cursor-cli-and-ordered-fallbacks-provider-comparison.md#test-plan): "Model selection and identity", "Every launch surface", Cursor's case in "Subscription use across all three agents" (switching subscriptions, a hidden optional account reading, restart and resume), the full run's blocking-question and permission prompts and worktree isolation, and the control cases for a blocked command, outstanding delegates and competing owners. Each needs its label, "missing" included where nothing proves it.
+
+## Phase dependencies
+1 (model choice and its editors); 3 (the stand-in choice, forecast and phase details); 6 (the published evidence)

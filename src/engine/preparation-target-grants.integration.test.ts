@@ -1,8 +1,8 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Preparation execution: early-merge target grants, how a scope change supersedes them, and how
 // they survive faults and restarts. The shared fixture is src/test-support/preparation-execution-fixture.ts.
 import { afterEach, expect, vi } from "vitest";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { readPrdRecord } from "../state/records.js";
 import { COMET_DIRECTORY } from "../test-support/comet-continuation-fixture.js";
@@ -26,7 +26,8 @@ nativeIt("records an exact pending target grant without setup, adopts it once an
   expect(await h.engine.authorizeContinuationTarget({ ...body, proposalId: ready.id, commandId: "grant-other-id", authorizationRevision: 1, statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
   expect(h.engine.record.completedPlanCheck!.result!.proposal!.authorization?.revision).toBe(1);
   expect(await h.engine.continuationCommand("accept", { proposalId: ready.id, executionId: oldId!, commandId: "accept-granted", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
-  await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
+  await reviewContinuationSpending(h.engine, false);
+    await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
   expect(h.engine.record.executionId).toBe(reserved);
   expect(h.engine.record.developmentAuthorization?.grants).toEqual([{ target, confirmedAt: expect.any(String), source: "continuation" }]);
   expect(await h.engine.authorizeContinuationTarget(body)).toMatchObject({ ok: true }); expect(h.claudeCalls()).toHaveLength(1);
@@ -49,7 +50,7 @@ nativeIt("permanently supersedes a target grant when scope moves, even if the ea
   expect(h.claudeCalls()).toHaveLength(0);
 });
 
-nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source", "provider_settings", "permissions_unavailable", "unavailable"])("retains irreversible grant decisions after incomplete %s discovery and restart", async change => {
+nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source", "provider_settings", "unavailable"])("retains irreversible grant decisions after incomplete %s discovery and restart", async change => {
   const f = await fixture("exit 0", "branch `develop`");
   const check = await h.engine.checkCompletedPlan(); const proposal = check.result!.proposal!;
   const grantBody = { executionId: h.engine.record.executionId!, proposalId: proposal.id, authorizationRevision: 0, target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" }, commandId: "partial-observation-grant", statusToken: h.engine.controlView().token };
@@ -64,21 +65,19 @@ nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source",
   if (change === "base" || change === "fetch") { git(h.sandbox, h.repository, "commit", "--allow-empty", "-qm", "test: move disposable base"); f.publish(); }
   if (change === "source") git(h.sandbox, h.repository, "update-ref", "refs/heads/wt/catalog-accessibility", base, f.sha);
   if (change === "provider_settings") writeFileSync(permissionFile, JSON.stringify({ env: { KILN_FICTIONAL_PERMISSION_INPUT: "changed" } }));
-  const permissions = await import("./preparation-permissions.js");
   const originalOrigin = git(h.sandbox, h.repository, "config", "--get", "remote.origin.url").trim();
   const accounting = await import("./completed-plan-accounting.js"); const account = accounting.accountCompletedLeaves;
   const identityFailure = change === "repository" ? vi.spyOn(accounting, "accountCompletedLeaves").mockImplementation(input => { git(h.sandbox, h.repository, "config", "remote.origin.url", "unrecognized-disposable-origin"); return account(input); }) : undefined;
   const gitReads = await import("./git-reads.js"); const readGit = gitReads.runGit;
   const fetchFailure = change === "fetch" ? vi.spyOn(gitReads, "runGit").mockImplementation((context, path, args) => args[0] === "fetch" ? Promise.reject(new Error("Synthetic object fetch failure after positive base read")) : readGit(context, path, args)) : undefined;
-  const permissionFailure = change === "permissions_unavailable" ? vi.spyOn(permissions, "preparationPermissions").mockRejectedValue(new Error("Synthetic unavailable permission reader")) : undefined;
   // Fail only after readiness has read real Git/settings facts. The failure
   // supplies no changed input itself and cannot create a replacement proposal.
   const readiness = await import("./continuation-readiness.js"); const original = readiness.evaluateContinuationReadiness;
   const failure = vi.spyOn(readiness, "evaluateContinuationReadiness").mockImplementation(async input => { await original(input); throw new Error("Synthetic incomplete discovery after observations"); });
-  const failed = await h.engine.checkCompletedPlan(); failure.mockRestore(); permissionFailure?.mockRestore(); fetchFailure?.mockRestore(); identityFailure?.mockRestore();
+  const failed = await h.engine.checkCompletedPlan(); failure.mockRestore(); fetchFailure?.mockRestore(); identityFailure?.mockRestore();
   expect(failed.status).toBe("failed"); expect(failed.result).toBeUndefined();
   const { readPendingAuthority } = await import("./continuation-authority.js");
-  const unchanged = change === "unavailable" || change === "permissions_unavailable";
+  const unchanged = change === "unavailable" || change === "provider_settings";
   expect(readPendingAuthority(h.stateDirectory, h.engine.record)?.state).toBe(unchanged ? "pending" : "superseded");
   writeFileSync(file, text); h.engine.record.settings = settings;
   if (change === "repository") git(h.sandbox, h.repository, "config", "remote.origin.url", originalOrigin);
@@ -91,33 +90,6 @@ nativeIt.each(["candidate", "base", "fetch", "repository", "settings", "source",
   const restored = h.engine.record.completedPlanCheck!.result!.proposal!;
   expect(restored.readiness).toBe(unchanged ? "ready" : "blocked");
   expect(await h.engine.authorizeContinuationTarget(grantBody)).toMatchObject({ ok: true, grant: { valid: unchanged, executionId: approved.authorization!.executionId } });
-  expect(h.claudeCalls()).toHaveLength(0);
-});
-
-nativeIt("supersedes a legacy aggregate-only approval after known denied settings, preserving unknown-read retry", async () => {
-  const f = await fixture("exit 0", "branch `develop`");
-  const readiness = await import("./continuation-readiness.js"); const original = readiness.evaluateContinuationReadiness;
-  // Genuine prior-format sidecars: their content hash predates component evidence.
-  const oldFormat = vi.spyOn(readiness, "evaluateContinuationReadiness").mockImplementation(async input => {
-    const { id: _id, permissionInputs: _inputs, ...body } = await original(input); void _id; void _inputs;
-    return { ...body, id: createHash("sha256").update(JSON.stringify(body)).digest("hex") };
-  });
-  const check = await h.engine.checkCompletedPlan(); const proposal = check.result!.proposal!;
-  const grantBody = { executionId: h.engine.record.executionId!, proposalId: proposal.id, authorizationRevision: 0, target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" }, commandId: "legacy-permission-grant", statusToken: h.engine.controlView().token };
-  expect(await h.engine.authorizeContinuationTarget(grantBody)).toMatchObject({ ok: true }); oldFormat.mockRestore();
-  const { readPendingAuthority, writePendingAuthority } = await import("./continuation-authority.js");
-  const pending = readPendingAuthority(h.stateDirectory, h.engine.record)!; delete pending.proposalId; writePendingAuthority(h.stateDirectory, pending);
-  const permissions = await import("./preparation-permissions.js");
-  const unknown = vi.spyOn(permissions, "preparationPermissions").mockRejectedValue(new Error("Synthetic unavailable permission reader"));
-  await h.engine.checkCompletedPlan(); unknown.mockRestore(); expect(readPendingAuthority(h.stateDirectory, h.engine.record)?.state).toBe("pending");
-  const settingsFile = join(h.env.CLAUDE_CONFIG_DIR!, "settings.json"); const previous = existsSync(settingsFile) ? readFileSync(settingsFile, "utf8") : undefined;
-  writeFileSync(settingsFile, JSON.stringify({ permissions: { ask: ["Bash"] } }));
-  const denied = await h.engine.checkCompletedPlan(); expect(denied.status).toBe("blocked"); expect(denied.result!.proposal!.grantEligible).toBe(false);
-  expect(readPendingAuthority(h.stateDirectory, h.engine.record)?.state).toBe("superseded");
-  if (previous === undefined) unlinkSync(settingsFile); else writeFileSync(settingsFile, previous);
-  h.engine.close(); h.engine = f.make(); await h.engine.prepare();
-  expect(h.engine.record.completedPlanCheck!.result!.proposal!.readiness).toBe("blocked");
-  expect(await h.engine.authorizeContinuationTarget(grantBody)).toMatchObject({ ok: true, grant: { valid: false, executionId: pending.executionId } });
   expect(h.claudeCalls()).toHaveLength(0);
 });
 
@@ -196,6 +168,7 @@ nativeIt("shows the preparation offer, unavailable source, failed check, target 
         if (width === 1200) { publish(original); await page.evaluate(`${button("Check for new phases")}.click()`); await settled(); }
         else {
           await page.evaluate(`${button("Continue with 7 phases")}.click()`); await page.waitFor("document.body.innerText.includes('Preparing prerequisites') && document.body.innerText.includes('Earlier deliveries')", CHECK_MS);
+          await reviewContinuationSpending(h.engine, false);
           await waitFor(() => h.claudeCalls().length === 1); writeFileSync(`/tmp/kiln-preparation-continuing-${width}.png`, await page.screenshot());
           expect(h.engine.latestSession("9")!.runs).toHaveLength(1);
         }
@@ -209,6 +182,6 @@ nativeIt("verifies the exact granted delivery target before admitting implementa
   expect(await h.engine.authorizeContinuationTarget({ executionId: h.engine.record.executionId!, proposalId: check.result!.proposal!.id, authorizationRevision: 0, target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" }, commandId: "grant-real-preparation-target", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
   await f.accept(); git(h.sandbox, h.repository, "merge", "--no-edit", f.sha); f.publish();
   git(h.sandbox, h.engine.worktreePath, "merge", "--no-edit", "origin/develop"); await f.submit();
-  expect(h.engine.record.preparation!.stage).toBe("implementation"); expect(h.engine.record.preparation!.attempts.map(row => row.outcome)).toEqual(["succeeded"]);
+  expect(h.engine.record.preparation!.stage).toBe("implementation"); expect(h.engine.record.preparation!.attempts.map(row => row.outcome)).toEqual([]);
   expect(h.engine.latestSession("9")!.runs).toHaveLength(2); expect(h.engine.record.developmentAuthorization?.grants).toMatchObject([{ target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" }, source: "continuation" }]);
 });

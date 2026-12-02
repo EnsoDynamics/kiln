@@ -40,6 +40,8 @@ const view = () => buildSnapshot(h.engine).requirements!;
 
 it.each(["review", "feedback"] as const)("checks billing again before launching a %s session (AC-STAGE-04)", async task => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+  // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
+  h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
   const started = join(h.sandbox.root, "stage-started");
   const finish = join(h.sandbox.root, "stage-finish");
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
@@ -51,14 +53,14 @@ it.each(["review", "feedback"] as const)("checks billing again before launching 
   expect(await engine.start()).toMatchObject({ ok: true });
   await waitFor(() => existsSync(started));
   if (task === "feedback") expect(await engine.addFeedback("Count crates too.")).toMatchObject({ ok: true });
-  h.env.ANTHROPIC_API_KEY = "changed-billing-route-canary";
+  h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_API_KEY = "changed-billing-route-canary";
   writeFileSync(finish, "");
   await engine.settled();
   const stage = engine.record.requirements?.stages.at(-1);
   expect(stage?.task).toBe(task);
   expect(engine.record.billing?.hold).toMatchObject({ phaseKey: `req-${stage?.activityId}` });
   expect(h.claudeCalls()).toHaveLength(1);
-  await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: engine.billing.view.next!.readingId, approved: true });
+  await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: engine.billing.view.next!.readingId, kind: "paid", approved: true });
   expect(await engine.checkAgain(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
   expect(h.claudeCalls()).toHaveLength(2);
@@ -67,6 +69,8 @@ it.each(["review", "feedback"] as const)("checks billing again before launching 
 
 it("uses billing approval given before Start for the later feedback session (AC-STAGE-04)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+  // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
+  h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
   await waitFor(() => view().plan.status === "failed");
   const started = join(h.sandbox.root, "stage-started");
   const finish = join(h.sandbox.root, "stage-finish");
@@ -78,11 +82,11 @@ it("uses billing approval given before Start for the later feedback session (AC-
     { actions: [{ result: "Not finished." }, { exit: 0 }] },
   ] }));
   const engine = h.engine;
-  h.env.ANTHROPIC_API_KEY = "approval-before-start-canary";
+  h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_API_KEY = "approval-before-start-canary";
   await engine.refreshBilling();
   expect(await engine.start()).toMatchObject({ ok: false });
   expect(h.claudeCalls()).toHaveLength(0);
-  await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: engine.billing.view.next!.readingId, approved: true });
+  await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: engine.billing.view.next!.readingId, kind: "paid", approved: true });
   expect(await engine.start()).toMatchObject({ ok: true });
   await waitFor(() => existsSync(started));
   expect(await engine.addFeedback("Count crates too.")).toMatchObject({ ok: true });
@@ -95,6 +99,8 @@ it("uses billing approval given before Start for the later feedback session (AC-
 
 it("pushes the current stage before Pause after holds a waiting feedback session (AC-STAGE-04)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+  // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
+  h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
   const started = join(h.sandbox.root, "stage-started");
   const finish = join(h.sandbox.root, "stage-finish");
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
@@ -192,7 +198,7 @@ it("rechecks a billing hold on a stage by Everything committed, pushes and moves
   const key = h.engine.stoppedPhaseKey()!;
   expect(key).toMatch(/^req-/);
   // A changed credential holds Resume before the session runs again: a resume hold on a session with runs.
-  h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+  h.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
   expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: key });
@@ -229,7 +235,7 @@ it("rechecks a billing hold on a stage by Everything committed, pushes and moves
   // Once billing is approved, Check again at the next launch hold clears it and the stage launches.
   const third = `req-${h.engine.record.requirements!.stages[2]!.activityId}`;
   expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: third });
-  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, approved: true });
+  await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: "paid", approved: true });
   expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.claudeCalls()).toHaveLength(2);

@@ -7,8 +7,9 @@
 // (AC-DEFAULT-01, AC-ROW-01). Every resolution reads the files as they are.
 
 import { readFileSync, statSync } from "node:fs";
+import { SettingsRecoveryPending, withSettingsLock } from "./settings-transaction.js";
 import { join } from "node:path";
-import type { AgentId } from "../state/records.js";
+import { cursorChoice, type CursorChoice } from "./cursor-choice.js";
 import { stateRoot } from "../state/state-files.js";
 
 export const MODEL_DEFAULTS_FILE = "model-defaults.json";
@@ -27,9 +28,9 @@ export type ModelMode = "recommended" | "one_model";
 export type FallbackUse = "never" | "threshold" | "everything";
 
 /** A Model defaults side: a model family, resolved to the newest version its agent offers at launch. */
-export interface FamilyChoice { agentId: AgentId; family: string; effort?: string }
+export type FamilyChoice = { agentId: "claude_code" | "codex"; family: string; effort?: string } | CursorChoice;
 /** A choice for one activity: the agent's model-list value. */
-export interface ModelChoice { agentId: AgentId; model: string; effort?: string }
+export type ModelChoice = { agentId: "claude_code" | "codex"; model: string; effort?: string } | CursorChoice;
 
 /** AC-DEFAULT-01's table (DEF-001, DEF-002) with AC-ROW-01's fifth row. */
 export const SHIPPED_DEFAULTS: Record<DefaultsRow, { first: FamilyChoice; fallback: FamilyChoice }> = {
@@ -53,7 +54,13 @@ export function shippedOneModel(claudeCodeInstalled: boolean): FamilyChoice {
   return claudeCodeInstalled ? { agentId: "claude_code", family: "opus", effort: "high" } : { agentId: "codex", family: "sol", effort: "high" };
 }
 
-export interface DefaultsRowView { first: FamilyChoice; fallback: FamilyChoice; firstSet: boolean; fallbackSet: boolean }
+/** Only a fresh installation with no saved model settings starts in the empty Cursor picker. */
+export function modelModeOf(settings: ModelDefaults, cursorOnly: boolean): ModelMode {
+  if (!cursorOnly || settings.modeSet || settings.oneModel || settings.fallback.useSet || settings.fallback.thresholdSet) return settings.mode;
+  return DEFAULTS_ROWS.some(row => settings.rows[row].firstSet || settings.rows[row].fallbackSet) ? settings.mode : "one_model";
+}
+
+export interface DefaultsRowView { first: FamilyChoice; fallbacks: FamilyChoice[]; firstSet: boolean; fallbackSet: boolean }
 /** One settings file as read, shipped choices filled in, with whether the file holds each field. */
 export interface ModelDefaults {
   mode: ModelMode; modeSet: boolean;
@@ -77,13 +84,13 @@ export function prdSettingsPath(stateDirectory: string): string {
 
 /** Kiln's shipped choices, as a missing file reads. */
 export function shippedDefaults(): ModelDefaults {
-  const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => [row, { first: { ...SHIPPED_DEFAULTS[row].first }, fallback: { ...SHIPPED_DEFAULTS[row].fallback }, firstSet: false, fallbackSet: false }])) as Record<DefaultsRow, DefaultsRowView>;
+  const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => [row, { first: { ...SHIPPED_DEFAULTS[row].first }, fallbacks: [{ ...SHIPPED_DEFAULTS[row].fallback }], firstSet: false, fallbackSet: false }])) as Record<DefaultsRow, DefaultsRowView>;
   return { skills: Object.create(null), mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholdSet: false } };
 }
 
 /** The one model in force: the one the file holds, else Kiln's for this computer. */
-export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCodeInstalled: boolean): FamilyChoice {
-  return settings.oneModel ?? shippedOneModel(claudeCodeInstalled);
+export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCodeInstalled: boolean, cursorOnly = false): FamilyChoice {
+  return settings.oneModel ?? (cursorOnly ? { agentId: "cursor", model: "", parameters: {} } : shippedOneModel(claudeCodeInstalled));
 }
 
 /**
@@ -126,14 +133,16 @@ function readSettingsFile(path: string, kind: FileKind): ModelDefaultsRead | "mi
 
 /**
  * Model defaults as the file now says. A missing file is all of Kiln's choices; a file that
- * doesn't parse, or fits neither schema 1 nor 2, is an error naming the file, never Kiln's
+ * doesn't parse, or uses an unsupported schema, is an error naming the file, never Kiln's
  * choices in its place.
  *
  *   readModelDefaults(modelDefaultsPath(process.env))  // { ok: true, defaults: { mode: "recommended", rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, … } }, fallback: { use: "never", threshold: 95, … } } }
  */
 export function readModelDefaults(path: string): ModelDefaultsRead {
-  const read = readSettingsFile(path, "defaults");
-  return read === "missing" ? { ok: true, defaults: shippedDefaults() } : read;
+  try {
+    const read = withSettingsLock(path, () => readSettingsFile(path, "defaults"));
+    return read === "missing" ? { ok: true, defaults: shippedDefaults() } : read;
+  } catch (error) { return { ok: false, path, canRestore: false, reason: (error as Error).message }; }
 }
 
 /** Where the settings an activity resolves against live: Model defaults, and the PRD's own settings when its state directory is known. */
@@ -150,6 +159,13 @@ export interface SettingsInForce { source: "defaults" | "prd"; path: string; rea
  *   settingsInForce({ defaultsPath, settingsPath })  // { source: "prd", path: "…/model-settings.json", read: { ok: true, defaults: { mode: "one_model", … } } }
  */
 export function settingsInForce(paths: SettingsPaths): SettingsInForce {
+  try { return withSettingsLock(paths.defaultsPath, () => readInForce(paths)); }
+  catch (error) {
+    return { source: "defaults", path: paths.defaultsPath, read: { ok: false, path: paths.defaultsPath, canRestore: false, reason: (error as Error).message } };
+  }
+}
+
+function readInForce(paths: SettingsPaths): SettingsInForce {
   if (paths.settingsPath !== undefined) {
     const own = readSettingsFile(paths.settingsPath, "prd");
     if (own !== "missing") return { source: "prd", path: paths.settingsPath, read: own };
@@ -165,7 +181,8 @@ export function settingsInForce(paths: SettingsPaths): SettingsInForce {
  */
 export function settingsRevision(paths: SettingsPaths): string {
   const one = (path: string | undefined) => { if (path === undefined) return "missing"; try { return statKey(path); } catch { return "missing"; } };
-  return `${one(paths.defaultsPath)}|${one(paths.settingsPath)}`;
+  try { return withSettingsLock(paths.defaultsPath, () => `${one(paths.defaultsPath)}|${one(paths.settingsPath)}`); }
+  catch (error) { return error instanceof SettingsRecoveryPending ? `pending:${error.transactionId}` : `unreadable:${(error as Error).message}`; }
 }
 
 function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
@@ -210,16 +227,27 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
     for (const [name, value] of Object.entries(raw.rows)) {
       // Schema 1 had no Preflight and pull request row: it is carried from the Audits row below.
       if (!DEFAULTS_ROWS.includes(name as DefaultsRow) || legacy && name === "preflight_pr") return unreadable(`has a row Kiln doesn't know: ${name}`);
-      if (!isObject(value) || Object.keys(value).some(side => side !== "first" && side !== "fallback")) return unreadable(`has a ${name} row Kiln can't read`);
+      // Schema 3 writes the ordered `fallbacks` list. A development build of Kiln Requirements Stages wrote
+      // schema 3 with one `fallback`, read here as a list of one; a row never holds both.
+      const plural = raw.schemaVersion === MODEL_DEFAULTS_SCHEMA && !(isObject(value) && "fallback" in value && !("fallbacks" in value));
+      if (!isObject(value) || Object.keys(value).some(side => side !== "first" && side !== (plural ? "fallbacks" : "fallback"))) return unreadable(`has a ${name} row Kiln can't read`);
       const row = defaults.rows[name as DefaultsRow];
-      for (const side of ["first", "fallback"] as const) {
-        if (value[side] === undefined) continue;
-        const choice = familyChoice(value[side]);
-        if (!choice) return unreadable(`has a ${name} ${side === "first" ? "first choice" : "fallback"} Kiln can't read`);
-        row[side] = choice;
-        row[side === "first" ? "firstSet" : "fallbackSet"] = true;
+      if (value.first !== undefined) {
+        const first = familyChoice(value.first);
+        if (!first) return unreadable(`has a ${name} first choice Kiln can't read`);
+        row.first = first;
+        row.firstSet = true;
       }
-      if (row.first.agentId === row.fallback.agentId) return unreadable(`has the ${name} row's first choice and fallback on the same agent`);
+      const saved = plural ? value.fallbacks : value.fallback === undefined ? undefined : [value.fallback];
+      if (saved !== undefined) {
+        if (!Array.isArray(saved) || saved.length > 2) return unreadable(`has a ${name} fallback list Kiln can't read`);
+        const choices = saved.map(familyChoice);
+        if (!choices.every((choice): choice is FamilyChoice => choice !== undefined)) return unreadable(`has a ${name} fallback Kiln can't read`);
+        row.fallbacks = choices;
+        row.fallbackSet = true;
+      }
+      const agents = [row.first, ...row.fallbacks].map(choice => choice.agentId);
+      if (new Set(agents).size !== agents.length) return unreadable(`has the ${name} row's first choice and fallback on the same agent, or repeated fallback agents`);
     }
   }
   if (raw.fallback !== undefined) {
@@ -247,10 +275,11 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
 function carryAuditsRow(defaults: ModelDefaults): void {
   const audits = defaults.rows.audits;
   if (!audits.firstSet && !audits.fallbackSet) return;
-  defaults.rows.preflight_pr = { first: { ...audits.first }, fallback: { ...audits.fallback }, firstSet: true, fallbackSet: true };
+  defaults.rows.preflight_pr = { first: { ...audits.first }, fallbacks: audits.fallbacks.map(choice => ({ ...choice })), firstSet: true, fallbackSet: true };
 }
 
 function familyChoice(value: unknown): FamilyChoice | undefined {
+  if (isObject(value) && value.agentId === "cursor") return cursorChoice(value);
   if (!isObject(value) || Object.keys(value).some(key => !["agentId", "family", "effort"].includes(key))) return undefined;
   if (value.agentId !== "claude_code" && value.agentId !== "codex") return undefined;
   if (typeof value.family !== "string" || value.family.trim() === "") return undefined;
@@ -262,7 +291,7 @@ function exactChoice(value: unknown): ModelChoice | undefined {
   if (!isObject(value) || "family" in value || !("model" in value)) return undefined;
   const { model, ...rest } = value;
   const parsed = familyChoice({ ...rest, family: model });
-  return parsed && { agentId: parsed.agentId, model: parsed.family, ...(parsed.effort ? { effort: parsed.effort } : {}) };
+  return parsed && "family" in parsed && parsed.agentId !== "cursor" ? { agentId: parsed.agentId, model: parsed.family, ...(parsed.effort ? { effort: parsed.effort } : {}) } : undefined;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

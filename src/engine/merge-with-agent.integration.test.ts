@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
-import { CODEX_CHOICE } from "../test-support/model-choices.js";
+import { CODEX_CHOICE, reviewCodexFixtureWarning, runPrdOn } from "../test-support/model-choices.js";
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -14,9 +14,12 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { createBareOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
+import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
+import { writeSessionRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
@@ -40,7 +43,7 @@ async function finished(after: ScenarioSession[], view: "open" | "conflicting" =
   h.useGithubOrigin();
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
-  expect(h.engine.record.completedAt).toBeDefined();
+  expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();
   show(view);
   // The page's load reads GitHub before the card offers anything (AC-MERGE-07).
   expect((await h.engine.checkCompletedPlan()).status).toBe("awaiting_merge");
@@ -81,6 +84,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     // The run's effort changed after the build: the merge session takes the run's model and effort as they are now (AC-MERGE-05).
     // It runs on the Preflight and pull request choice (Kiln Model Modes AC-ROW-01), changed here the way the page changes it.
     const choice = h!.engine.launchChoice(MERGE_KEY);
+    if (choice.agentId !== "claude_code") throw new Error("Expected the installed Claude Code choice.");
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
     h!.engine.record.settings.modelChoices.preflightPr = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
 
@@ -140,13 +144,13 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude Code starts one more session/) });
     expect(await control("merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
-    expect(mergeCalls()).toHaveLength(1);
+    expect(mergeCalls(), h!.engine.record.billing?.hold?.reason).toHaveLength(1);
     const launch = mergeCalls()[0]!.args;
     expect(launch.slice(launch.indexOf("--model"), launch.indexOf("--model") + 4)).toEqual(["--model", "opus", "--effort", "low"]);
-    // It takes no launch decision, yet saves the same record: the setting, the first choice, and no limit or threshold.
+    // Its launch decision records the setting, the first choice, and no limit or threshold.
     expect(h!.engine.latestSession(MERGE_KEY)).toMatchObject({ kind: "merge", agentId: "claude_code", model: "opus", effort: "low" });
-    expect(h!.engine.latestSession(MERGE_KEY)!.launch).toEqual({ from: "model_defaults", fallback: { used: true, forEverything: true, first: { agentId: "codex", model: "", modelName: "GPT Sol", effort: "high" } } });
-    expect(h!.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback")).map(event => (event as { text: string }).text)).toEqual([expect.stringMatching(/^The merge session started on the fallback, Claude Code · Opus[^·]* · low: the fallback is used for everything, so it didn't start on Codex · GPT Sol · high\. It finishes on Claude Code\.$/)]);
+    expect(h!.engine.latestSession(MERGE_KEY)!.launch).toMatchObject({ from: "model_defaults", fallback: { slot: 1, used: true, forEverything: true, first: { agentId: "codex", model: "", modelName: "GPT Sol", effort: "high" } } });
+    expect(h!.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback")).map(event => (event as { text: string }).text)).toEqual([expect.stringMatching(/^The merge session started on the fallback \(Fallback 1\), Claude Code · Opus[^·]* · low: the fallback is used for everything, so it didn't start on Codex · GPT Sol · high\. It finishes on Claude Code\.$/)]);
     // The phase detail keeps the same facts.
     const row = buildSnapshot(h!.engine).phases.find(one => one.id === MERGE_KEY) ?? (buildSnapshot(h!.engine).activities ?? []).find(one => one.id === MERGE_KEY);
     expect(row?.details?.fallback).toMatchObject({ used: true, forEverything: true, first: { agent: "Codex" } });
@@ -257,6 +261,20 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(h!.engine.record.afterDelivery!.merge).toMatchObject({ summary: SUMMARY, closedAt: expect.any(String) });
   });
 
+  it("holds a merged pull request until the Cursor attempt accounts for its last tool", async () => {
+    await finished([stopping("Waiting on a review.")]);
+    await control("merge");
+    const engine = h!.engine;
+    const session = engine.latestSession(MERGE_KEY)!;
+    session.agentId = "cursor";
+    session.runs.at(-1)!.cursor = { attemptId: "pending-tool", processOwner: "fixture-owner-merge", outstanding: { shell: "Shell" }, delegates: 0 };
+    writeSessionRecord(h!.stateDirectory, session);
+    mergeByHand();
+    expect(await control("check-again")).toMatchObject({ outcome: "completion_checks_failed" });
+    expect(engine.record.afterDelivery!.merge!.closedAt).toBeUndefined();
+    expect(engine.record.phases[MERGE_KEY]!.stop!.checks).toContainEqual(expect.objectContaining({ name: "Agent process cleanup and dispatch", passed: false }));
+  });
+
   it("closes the activity without resuming when Resume finds every pull request merged, and refuses Resume when GitHub can't be read", async () => {
     await finished([stopping("Waiting on a review.")]);
     await control("merge");
@@ -333,14 +351,14 @@ describe("the press from the page (AC-MERGE-02)", () => {
       Object.assign(h!.tools, { codex: f.options.executable });
       f.configureEnvironment(h!.env);
       f.set({ dynamicRecord: true, stateDirectory: h!.stateDirectory });
-      h!.engine.record.settings.modelChoices.kept = { ...CODEX_CHOICE };
-      h!.reopen(); await h!.engine.refreshAgents();
+      h!.reopen(); await runPrdOn(h!.engine);
       expect(h!.engine.selectionError).toBeUndefined();
       await h!.engine.checkCompletedPlan();
       // Before the press, Merge with {agent} names the agent the session will launch on (Kiln Model Modes AC-ROW-01).
       expect(buildSnapshot(h!.engine).mergeAgent).toBe("Codex");
       expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
       await h!.engine.settled();
+      expect(h!.engine.record.billing!.hold).toBeUndefined();
       const starts = f.calls().filter(call => call.method === "turn/start");
       expect(starts).toHaveLength(1);
       const input = JSON.stringify(starts[0]!.params!.input);
@@ -349,6 +367,27 @@ describe("the press from the page (AC-MERGE-02)", () => {
       expect(h!.engine.latestSession(MERGE_KEY)).toMatchObject({ agentId: "codex", kind: "merge" });
       expect(mergeCalls()).toEqual([]);
     } finally { await h!.engine.stop("sigint"); await f.sandbox.cleanup(); }
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: the user-directed merge runs on Cursor when Cursor is chosen.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("with Cursor chosen, the press starts one Cursor merge session that merges, and Kiln shows Merged from GitHub", async () => {
+    await finished([]);
+    const root = h!.sandbox.root;
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", finalText: SUMMARY, shell: mergeStep.bash }));
+    const engine = await configureCursorOnly(h!);
+    await engine.checkCompletedPlan();
+    expect(buildSnapshot(engine).mergeAgent).toBe("Cursor CLI");
+    expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
+    await engine.settled();
+    const turns = existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; cwd: string; model: string }) : [];
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.prompt).toContain("You are merging the finished work");
+    expect(turns[0]!.prompt).toContain("#218 (`acme/acme-shop`): `feature/customer-returns` into `develop`");
+    expect(turns[0]!.cwd).toBe(engine.worktreePath);
+    expect(engine.latestSession(MERGE_KEY)).toMatchObject({ agentId: "cursor", kind: "merge" });
+    expect(engine.record.afterDelivery!.pullRequests[0]).toMatchObject({ state: "merged", mergeCommit: featureHead() });
+    expect(engine.record.afterDelivery!.merge).toMatchObject({ pullRequests: [{ repository: "acme-shop", number: 218 }], doneAt: expect.any(String) });
+    expect(mergeCalls()).toEqual([]);
   });
 
   it("names the merge session's agent before the press from the Preflight and pull request row, whatever ran the phases (Kiln Model Modes AC-ROW-01)", async () => {
@@ -375,7 +414,14 @@ describe("the press from the page (AC-MERGE-02)", () => {
       // For everything puts the merge on its row's fallback.
       writeSettings(h!.env, { fallback: { use: "everything" } });
       h!.engine.modelChoicesChanged();
-      expect(named()).toEqual(["Codex", "Merge with Codex"]);
+      expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ available: false, reason: expect.stringContaining("doesn't offer medium effort") });
+      writeSettings(h!.env, { fallback: { use: "everything" }, rows: { preflight_pr: {
+        first: { agentId: "claude_code", family: "opus", effort: "high" },
+        fallback: { agentId: "codex", family: "sol", effort: "high" },
+      } } });
+      h!.engine.modelChoicesChanged();
+      await reviewCodexFixtureWarning(h!.engine, h!.env);
+      expect(named(), h!.engine.mergeControl().reason).toEqual(["Codex", "Merge with Codex"]);
       // One model on Codex, over Kiln's Claude Code row.
       writeSettings(h!.env, { mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "high" } });
       h!.engine.modelChoicesChanged();

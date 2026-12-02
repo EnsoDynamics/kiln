@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelEntry } from "../account/model-list.js";
 import { codexModels } from "../agents/codex-metadata.js";
 import { shippedDefaults, type ModelDefaults } from "./model-defaults.js";
-import { defaultsRowFor, familyName, fallbackFor, newestOfFamily, resolveFamily, resolveModel, resolveNotStarted } from "./resolver.js";
+import { configuredFallbacks, defaultsRowFor, familyName, fallbackFor, newestOfFamily, resolveFamily, resolveModel, resolveNotStarted } from "./resolver.js";
 
 const claude = (value: string, resolved: string, displayName: string, levels = ["low", "medium", "high", "xhigh", "max"], autoMode = true): ModelEntry => ({ value, resolvedModel: resolved, displayName, description: "", supportsEffort: levels.length > 0, supportedEffortLevels: levels, supportsAutoMode: autoMode });
 const CLAUDE = [claude("opus", "claude-opus-5-5", "Opus 5.5"), claude("fable", "claude-fable-5-2", "Fable 5.2"), claude("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"), claude("haiku", "claude-haiku-5-5", "Haiku 5.5", [])];
@@ -140,7 +140,7 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
 
   it("makes each row's fallback its choice, keeps what it would have run on as its first choice, and leaves it no fallback", () => {
     const choice = resolveNotStarted(base);
-    expect(choice).toEqual({ agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "model_defaults", row: "demanding", everything: { first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } } });
+    expect(choice).toEqual({ slot: 1, agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "model_defaults", row: "demanding", everything: { first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } } });
     expect(fallbackFor({ defaults: everything, row: "demanding", lists }, choice)).toBeUndefined();
     // Each tier keeps the fallback that fits it: the stronger one for a demanding phase, the lighter for the rest.
     expect(resolveNotStarted({ ...base, row: "standard" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high", row: "standard" });
@@ -152,7 +152,7 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
     const entry = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
     for (const inputs of [{ entry }, { kept: entry }]) {
       const choice = resolveNotStarted({ ...base, ...inputs });
-      expect(choice).toEqual({ agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "changed", row: "demanding", everything: { first: { agentId: "claude_code", model: "sonnet", modelName: "Sonnet 5.5", effort: "low" } } });
+      expect(choice).toEqual({ slot: 1, agentId: "codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high", from: "changed", row: "demanding", everything: { first: { agentId: "claude_code", model: "sonnet", modelName: "Sonnet 5.5", effort: "low" } } });
     }
   });
 
@@ -161,10 +161,10 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
     expect(choice).toEqual({ agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "low", from: "changed", noFallback: true });
   });
 
-  it("keeps the Codex choice of a row on a computer without Claude Code, which has no fallback", () => {
+  it("uses the saved Codex fallback under Always when Claude Code is absent", () => {
     const choice = resolveNotStarted({ ...base, claudeCodeInstalled: false });
-    expect(choice).toMatchObject({ agentId: "codex", model: "gpt-6-astra", from: "model_defaults", claudeCodeMissing: true, noFallback: true });
-    expect(choice.everything).toBeUndefined();
+    expect(choice).toMatchObject({ agentId: "codex", model: "gpt-6-astra", from: "model_defaults", everything: { first: { agentId: "claude_code" } } });
+    expect(choice.claudeCodeMissing).toBeUndefined();
   });
 
   it("never yields to the first choice when the fallback can't be used: the fallback, with its problem, is the choice", () => {
@@ -174,7 +174,7 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
   });
 
   it("follows a row whose sides the person swapped, and says the settings in force are the PRD's own", () => {
-    const swapped: ModelDefaults = { ...everything, rows: { ...everything.rows, demanding: { first: { agentId: "codex", family: "astra", effort: "high" }, fallback: { agentId: "claude_code", family: "fable", effort: "high" }, firstSet: true, fallbackSet: true } } };
+    const swapped: ModelDefaults = { ...everything, rows: { ...everything.rows, demanding: { first: { agentId: "codex", family: "astra", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "fable", effort: "high" }], firstSet: true, fallbackSet: true } } };
     expect(resolveNotStarted({ ...base, defaults: swapped, source: "prd" })).toMatchObject({ agentId: "claude_code", model: "fable", from: "model_defaults", ownSettings: true, everything: { first: { agentId: "codex", model: "gpt-6-astra" } } });
     expect(resolveNotStarted({ ...base, defaults: shippedDefaults(), source: "prd" })).toMatchObject({ agentId: "claude_code", model: "fable", ownSettings: true });
     expect(resolveNotStarted({ ...base, defaults: shippedDefaults() }).ownSettings).toBeUndefined();
@@ -185,5 +185,38 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
       const choice = resolveNotStarted({ ...base, defaults: { ...everything, fallback: { ...everything.fallback, use } } });
       expect(choice, use).toEqual({ agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high", from: "model_defaults", row: "demanding" });
     }
+  });
+});
+
+// AC-ROUTE-01 (Kiln Cursor CLI and Ordered Fallbacks): with Claude Code absent, Never and Threshold start an inherited
+// Claude choice on the row's Codex position, keep its saved slot and leave the other configured positions to the route.
+describe("an inherited Claude Code choice with Claude Code absent, under ordered fallbacks (AC-ROUTE-01)", () => {
+  const cursor = { agentId: "cursor" as const, model: "composer-2.5", parameters: { fast: false } };
+  const codexChoice = { agentId: "codex" as const, family: "sol", effort: "high" };
+  const settings = (use: "never" | "threshold" | "everything"): ModelDefaults => {
+    const defaults = shippedDefaults();
+    return { ...defaults, fallback: { use, threshold: 95, useSet: true, thresholdSet: true },
+      rows: { ...defaults.rows, standard: { ...defaults.rows.standard, fallbacks: [cursor, codexChoice], fallbackSet: true } } };
+  };
+
+  it("starts Never and Threshold on the Codex position in its saved slot, leaving the other positions in saved order", () => {
+    for (const use of ["never", "threshold"] as const) {
+      const inputs = { defaults: settings(use), row: "standard" as const, claudeCodeInstalled: false, lists };
+      const choice = resolveNotStarted(inputs);
+      expect(choice, use).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high", from: "model_defaults", claudeCodeMissing: true, substituteSlot: 2, savedPrimary: { agentId: "claude_code", family: "opus" } });
+      expect(configuredFallbacks(inputs, choice).map(position => [position.slot, position.agentId]), use).toEqual([[1, "cursor"]]);
+    }
+    // With Claude Code installed the saved first choice stands, and both fallbacks keep their slots.
+    const installed = { defaults: settings("threshold"), row: "standard" as const, claudeCodeInstalled: true, lists };
+    const own = resolveNotStarted(installed);
+    expect(own).toMatchObject({ agentId: "claude_code", model: "opus" });
+    expect(own.claudeCodeMissing).toBeUndefined();
+    expect(configuredFallbacks(installed, own).map(position => [position.slot, position.agentId])).toEqual([[1, "cursor"], [2, "codex"]]);
+  });
+
+  it("leaves Always starting with Fallback 1, not the Codex substitute", () => {
+    const choice = resolveNotStarted({ defaults: settings("everything"), row: "standard", claudeCodeInstalled: false, lists });
+    expect(choice).toMatchObject({ agentId: "cursor", slot: 1, everything: { first: { agentId: "claude_code" } } });
+    expect(choice.claudeCodeMissing).toBeUndefined();
   });
 });

@@ -5,6 +5,7 @@
  * that create a harness or number a command come from `folderSetupRuns`, which hands each new
  * harness to `keep` and draws each number from `nextCommand`.
  */
+import { withGate } from "../live/gate.js";
 import { createHash } from "node:crypto";
 import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,10 +64,15 @@ export function storeCreditWork(h: Harness): void {
 /** The git commands the existing limits forbid during Start; merge-base and similar reads don't match (AC-SAFE-03). */
 export const FORBIDDEN_GIT = /^(merge|reset|rebase|worktree prune)( |$)|^branch .*(-D|-d|--delete)( |$)|^push .*(--force\S*|-f|--delete|--mirror)( |$)|^push .* \+\S|^update-ref -d /;
 
-export const heldBy = (h: Harness, key = "2b") => {
+export const heldBy = async (h: Harness, key = "2b") => {
   const session = h.engine.latestSession(key)!;
   const target = { executionId: h.engine.record.executionId!, activityId: key, activityKey: key, sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: session.runs.at(-1)!.control?.attemptId ?? createHash("sha256").update(`${h.engine.record.executionId}:${session.sessionId}:${session.runs.length - 1}`).digest("hex") };
   const at = new Date().toISOString();
+  const gate = session.runs.at(-1)!.live?.gateDirectory;
+  if (gate) await withGate(gate, state => {
+    Object.assign(target, state.target);
+    state.held = { operationId: "take-over", instructionId: "take-over", requestedAt: at };
+  });
   return { version: 1 as const, revision: 1, takeover: { target, operationId: "take-over", instructionId: "take-over", requestedAt: at, releasedAt: at, state: "released" as const, observedAt: at, reason: "Paused." } };
 };
 

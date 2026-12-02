@@ -278,12 +278,12 @@ describe("waits and holds (AC-MERGE-05)", () => {
 
   it("launches the merge session once the person approves billing and presses Check again", async () => {
     await finished([merging()]);
-    h!.env.ANTHROPIC_API_KEY = "merge-billing-canary";
+    h!.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h!.env.ANTHROPIC_API_KEY = "merge-billing-canary";
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY });
     // An approval can be given again while the merge activity is open (technical design, "Gates").
-    await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, approved: true });
+    await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");
     await waitFor(() => !!h!.engine.record.afterDelivery!.merge!.closedAt);
     expect(h!.engine.record.billing?.hold).toBeUndefined();
@@ -295,7 +295,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
   it("shows Needs you at a billing hold, and Check again reads GitHub: a hand merge closes the activity", async () => {
     await finished([merging()]);
     // The launch environment changed after the run finished: the merge session's launch is held for billing.
-    h!.env.ANTHROPIC_API_KEY = "merge-billing-canary";
+    h!.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h!.env.ANTHROPIC_API_KEY = "merge-billing-canary";
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY, action: "launch" });

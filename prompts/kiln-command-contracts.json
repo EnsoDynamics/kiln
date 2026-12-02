@@ -594,7 +594,7 @@
         "message"
       ],
       "group": "live",
-      "purpose": "Send exact plain text to the active Claude attempt. Claude reads this at its next opportunity. The current tool may finish first.",
+      "purpose": "Send exact plain text to the active Claude Code or Cursor phase or audit. The agent reads this at its next opportunity. The current tool may finish first.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -651,7 +651,7 @@
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Exactly one UTF-8 file/stdin source, at most 32 KiB within 5 seconds. Nonempty plain text, at most 4,000 UTF-16 code units BEFORE normalization; outer whitespace is preserved. Reject malformed UTF-8, Unicode, NUL and oversize input; never truncate. No restart, new conversation, tool interruption or shell interpretation.",
-        "message sends to running Claude; reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. Live messages and take-over need a supported Claude Code on macOS; Kiln can't guarantee how Claude handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
+        "message sends to a running Claude Code or Cursor attempt. reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. On macOS, live messages and take-over support Claude Code and Cursor CLI. Cursor requires tmux on PATH and accepts one pending message at a time. Kiln can't guarantee how every Claude version handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
         "Delivery uncertain holds progression. Inspect command-status and session output; never automatically resend or interpret receipt acceptance as compliance."
       ],
       "result_fields": {
@@ -676,10 +676,10 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: Received by Claude only with correlated provider evidence. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
+        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude or Cursor. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
         "operation.effects.message": "not_sent | submitted | received | unknown. A live message keeps session not_started and plan not_advanced.",
         "operation.live_target": "Exact execution/activity/conversation/attempt; the controller resolves it from guarded status, or the retained original receipt on retry.",
-        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
+        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
       },
       "errors": [
         "invalid_input",
@@ -1643,7 +1643,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Acceptance immediately holds progression but is not terminal readiness. Open Claude only once kiln handoff reports reconciled release and readable saved history. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
+        "Acceptance immediately holds progression but is not terminal readiness. On macOS, open the Claude Code or Cursor conversation using the command from kiln handoff after it reports safe release and readable history. Cursor requires tmux on PATH. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
         "request-pause lets the whole phase/audit, commits, pushes and required checks finish. cancel-pause only cancels that independent end-of-activity pause. reply resumes stopped work; message sends to a running attempt."
       ],
       "result_fields": {
@@ -2347,7 +2347,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller with the model feature, in a run underway that isn't complete; status reports current eligibility, and each activity's model.change says whether its phase can change.",
-      "usage": "kiln model <PRD-path> (--phase <id> | --stage <row key or id> [--remember] | --audits | --preflight-pr) (--agent <claude_code|codex> --model <value> [--effort <value>] | --use-default) --only-if-status-matches <token> --command-id <id> [--json]",
+      "usage": "kiln model <PRD-path> (--phase <id> | --stage <row key or id> [--remember] | --audits | --preflight-pr) (--agent <claude_code|codex|cursor> --model <value> [--effort <value>] | --use-default) --only-if-status-matches <token> --command-id <id> [--json]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -2385,12 +2385,12 @@
           "source": "This PRD's Preflight and pull request choice, which the preflight, the pull request session, and the merge and push sessions after delivery run on. Never refused for an activity's state: it reaches every such activity that hasn't started, and one launching or running takes it only if it ends with no response. Refused once the run is complete."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The agent to run on."
         },
         "model": {
           "value": "value",
-          "source": "A model value from that agent's list, as kiln status reports in each activity's model.choice.model."
+          "source": "A model value from that agent's list, as kiln status reports in each activity's model.choice.model. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -2645,7 +2645,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults set --row <demanding|standard|mechanical|audits|preflight-pr|requirements|refining-design> [--first-agent <agent> --first-model <family> [--first-effort <value>]] [--fallback-agent <agent> --fallback-model <family> [--fallback-effort <value>]] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults set --row <demanding|standard|mechanical|audits|preflight-pr|requirements|refining-design> [--first-agent <agent> --first-model <family> [--first-effort <value>]] [--fallback-agent <agent> --fallback-model <family> [--fallback-effort <value>]] [--fallback-2-agent <agent> --fallback-2-model <model> [--fallback-2-effort <value>]] [--remove-fallback <1|2|all>] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -2657,24 +2657,24 @@
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
         },
         "first-agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The first choice's agent; goes with --first-model."
         },
         "first-model": {
           "value": "family",
-          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "first-effort": {
           "value": "value",
           "source": "The first choice's effort. Omitted: none for a model that takes no effort, otherwise the default the agent reports for the family's newest model, refused when it reports none (Claude Code reports none)."
         },
         "fallback-agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The fallback's agent; goes with --fallback-model."
         },
         "fallback-model": {
           "value": "family",
-          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "fallback-effort": {
           "value": "value",
@@ -2687,6 +2687,22 @@
         "prd": {
           "value": "PRD-path",
           "source": "A PRD file or directory Kiln has a record of, as kiln status lists it. The command then reads the settings in force for that PRD, or saves for that PRD only, which gives it settings of its own when it has none; every other PRD keeps Model defaults."
+        },
+        "fallback-2-agent": {
+          "value": "claude_code|codex|cursor",
+          "source": "The CLI in Fallback 2."
+        },
+        "fallback-2-model": {
+          "value": "model",
+          "source": "The family or complete Cursor preset in Fallback 2."
+        },
+        "fallback-2-effort": {
+          "value": "value",
+          "source": "The effort in Fallback 2 for Claude Code or Codex."
+        },
+        "remove-fallback": {
+          "value": "1|2|all",
+          "source": "Remove one position and move any later choice up, or remove all fallbacks."
         }
       },
       "required_exclusive_groups": [
@@ -3128,7 +3144,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults mode (--recommended | --one-model [--agent <claude_code|codex> --model <family> [--effort <value>]]) [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults mode (--recommended | --one-model [--agent <claude_code|codex|cursor> --model <family> [--effort <value>]]) [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -3148,12 +3164,12 @@
           "source": "One model for everything: every phase, both audits, the preflight, and the pull request, merge and push sessions that haven't started run on one agent, model and effort, with no fallback."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The one model's agent; goes with --model and --one-model."
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -3245,7 +3261,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults one-model --agent <claude_code|codex> --model <family> [--effort <value>] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults one-model --agent <claude_code|codex|cursor> --model <family> [--effort <value>] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -3257,12 +3273,12 @@
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor",
           "source": "The one model's agent; goes with --model."
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",

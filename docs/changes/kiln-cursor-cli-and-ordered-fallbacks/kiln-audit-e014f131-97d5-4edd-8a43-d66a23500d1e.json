@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "e014f131-97d5-4edd-8a43-d66a23500d1e",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Six of the 24 acceptance criteria are not fully built: AC-MODEL-05, AC-ROUTE-01, AC-ROUTE-04, AC-SPEND-04, AC-RUN-04 and AC-RUN-07. The gaps are a saved Cursor model hidden while Cursor is unreachable, the Codex stand-in's fallback position missing from the pre-Start Audits line and from phase details, Claude Code and Codex resumes that stop when an optional account reading fails, published help that still calls the live controls Claude-only, and release evidence with unlabelled routes and test-plan cases. Phases 7 and 8 were added to build them. Three assessment rounds ran; the third found nothing new. Cursor's Pause now also stops leftover background processes where Claude Code waits for them. Only the technical design records this, so it needs a product decision.",
+  "completionPhases": ["7", "8"],
+  "needsYou": [
+    {
+      "kind": "other",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running, while for Claude Code it waits for such a process to end. Only the technical design's \"Phase 5 control qualification\" records this. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes, and record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does.",
+      "criterion": "AC-RUN-03"
+    }
+  ],
+  "settled": []
+}

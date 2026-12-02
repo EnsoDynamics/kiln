@@ -64,7 +64,7 @@ darwin("cancels during a running command: the session carries on with no denied 
   await waitFor(() => !!h.engine.latestSession("1")?.runs.at(-1)?.live && Object.values(gateOf().operations).some(o => o.label?.input === "npm test -- src/refunds"));
 
   // `kiln pause` is still admitted before Claude exits (technical design, surface table); it is the separately requested end-of-activity pause Cancel must leave alone.
-  expect(h.engine.controlView().controls.find(c => c.name === "request-pause")).toMatchObject({ available: true });
+  await waitFor(() => h.engine.controlView().controls.some(c => c.name === "request-pause" && c.available));
   expect(h.engine.pause().ok).toBe(true);
   const attempt = h.engine.liveTarget()!.attemptId; const runs = h.engine.latestSession("1")!.runs.length;
   const target = await pressPauseNow("first");

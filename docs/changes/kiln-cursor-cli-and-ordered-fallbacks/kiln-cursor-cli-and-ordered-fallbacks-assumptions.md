@@ -18,14 +18,14 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-11-28
-**Status**: Proceeding with one provisional release-scope assumption. Two technical assumptions require provider qualification before implementation.
+**Last Updated**: 2026-11-30
+**Status**: Proceeding with two provisional assumptions.
 
 ## Release scope
 
 ### BILLING-001. Which managed accounts must work in the first release?
 
-**Assumption**: Release with the managed accounts for which Kiln can establish who pays, what the member’s seat includes and what could cost extra. Show other managed routes as unavailable and explain why. A customer may still use a different qualified route. The existing spending review applies across all three agents.
+**Assumption**: Release with the managed account types qualified for subscription sign-in or for a disclosed, separately billed API or cloud route. Show other managed routes as unavailable and explain why. A customer may still use a different qualified route. Qualified subscriptions follow provider settings across all three agents, including after an account switch.
 
 **If they choose otherwise**: Requiring a particular seat at launch makes proving coverage for that seat a release condition, even if other seats already work.
 
@@ -39,44 +39,31 @@
 
 **Confidence**: 80% | **Impact**: 🔴 HIGH
 
-## Technical Assumptions
+## Live controls
 
-### MODEL-001. Can Cursor enforce the selected configuration before each request?
+### CONTROL-003. Accept one live message to Cursor at a time, and refuse the next until the last has been received? — ⏳ PENDING (Added 2026-11-30 — new question; 85% confidence)
 
-**Assumption**: On a qualified CLI version, an isolated profile and admission check can bind the requested named model and every parameter to the effective configuration on launch and same-chat resume. Until that property is demonstrated, a choice that depends on it cannot start work.
+**Assumption**: Yes: while Cursor is still taking in a message, **Message Cursor is unavailable** and says “Cursor is still taking in your last message. Send the next one once it shows as received.” The typed text stays in the box and **nothing is sent**. With Claude Code a person can send further messages while earlier ones wait, up to 32.
 
-**Evidence**: Two Opus 4.8 presets produced different saved contexts and badges while the pre-submit hook reported the same ID. Cursor identifies the post-turn context reading as the server-allocated window.
+**If they choose otherwise**: Kiln would accept further messages while one waits, show each as queued, and write them to Cursor one after another. A queued message that Pause now arrives ahead of would be reported as not sent.
 
-**Blocked by**: Both test requests were vetoed. Neither produced a server allocation, and there is no current-build paired result for the resumed conversation.
+**Basis**: Cursor holds a message entered during a turn in its own follow-up list and submits it when the turn ends. On an installation with no hook file of the person's own, Kiln can confirm a delivery only from the conversation Cursor saves, so it keeps one message in Cursor at a time to tie each confirmation to one receipt. This arose while building the control, as the simplest way to keep that rule. It follows CONTROL-001, under which a difference from the existing controls comes back for a product decision.
 
-**Would settle it**: Before implementation, compare the guarded choice with the actual allocation after an authorized 300K and 1M turn and a fresh resumed turn for each. Check that a mismatched choice is refused before inference. If the native path fails, qualify another interface for the same contract. Exact selection remains required by SETUP-001.
-
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — the observed behavior is: _______________
-
-**Confidence**: 30% | **Impact**: 🔴 HIGH
-
-### CONTROL-002. Can one owner account for a named child through hand-back?
-
-**Assumption**: A supported interface can enforce one writer on the retained conversation, establish the effective model of each named child and observe its exit before ownership transfers. Until demonstrated, hold takeover and hand-back.
-
-**Evidence**: Two native terminals reached pre-submit on the same chat. A named child returned its marker, but the tested path exposed only the parent’s Task events.
-
-**Blocked by**: The observations do not establish exclusive admission across independent terminals or the child’s effective configuration and lifetime.
-
-**Would settle it**: Before implementation, challenge the retained chat with an ordinary second terminal during active delegated work. Require the competing submission to be refused, evidence of the child’s effective selection and exit, and a successful same-chat transfer to one new owner. If the interface cannot enforce these boundaries, qualify another interface or apply CONTROL-001 before claiming support.
+**Researched**: 2026-11-30; live runs on CLI `2026.11.22-e9042b2` with and without a user hook file, the technical design's delivery rules, the stakeholder rulings in the validated table.
 
 **Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — the observed behavior is: _______________
+- [ ] Correct — one message at a time, with the reason shown
+- [ ] Wrong — accept and queue further messages
+- [ ] Wrong — different approach: _______________
 
-**Confidence**: 25% | **Impact**: 🔴 HIGH
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
 
 ## Validated Assumptions
 
 | ID | Decision | Validated | Where it applies |
 |---|---|---|---|
 | SETUP-001 | Require explicit named-model selection on every installation. Exclude automatic routing. | 2026-11-28 | AC-MODEL-01, AC-MODEL-02 and AC-MODEL-05 to AC-MODEL-08. AC-MODEL-03 is retired, split into AC-MODEL-05 and AC-MODEL-06; AC-MODEL-04 is retired, split into AC-MODEL-07 and AC-MODEL-08. Stakeholder: “We should never ever use auto mode.” |
-| USAGE-001 | Use the selected model’s applicable allowance for routing. Review spending up front for Claude Code, Codex and Cursor CLI. When Kiln cannot enforce a subscription limit, a user can acknowledge the account-managed risk after seeing setup instructions. Known paid use requires separate permission. | 2026-11-28 | AC-USAGE-01, AC-SPEND-01 to AC-SPEND-04 and AC-RUN-07. Doug: “it should make sure that the user has checked off some sort of warning up front on that” and “This should be the case, really, with all three.” |
-| CONTROL-001 | Full existing control coverage is a release requirement. A demonstrated Cursor limitation comes back for a product decision. | 2026-11-28 | AC-RUN-03 and AC-RUN-05 to AC-RUN-07. Stakeholder: “it has to have full support of all the existing functionality.” |
+| USAGE-001 | Use the applicable allowance for routing. Use the supplied subscription and its credit settings across all three CLIs. Warn before separately billed API or cloud use. Accepted metered choices last for the run with no withdrawal control. | 2026-11-29 | AC-USAGE-01 and AC-SPEND-01 to AC-SPEND-04. [Doug’s ruling](../../../source-material/kiln-cursor-cli-and-ordered-fallbacks/received/2026-11-29-kiln-subscription-switching-and-api-warning.txt). |
+| CONTROL-001 | Resume the saved native chat with the explicit selected configuration. No user-installed hook or fresh model or account attestation is required. Report actual provider errors and preserve ownership checks. Other demonstrated control limitations still require a product decision. | 2026-11-29 | AC-MODEL-02, AC-RUN-03 and AC-RUN-05 to AC-RUN-07. [Doug’s ruling](../../../source-material/kiln-cursor-cli-and-ordered-fallbacks/received/2026-11-29-kiln-subscription-switching-and-api-warning.txt). |
+| MODEL-001 | The two native Opus 4.8 parent presets passed the guarded launch, allocated-window and same-chat resume tests on CLI `2026.11.22-e9042b2`. The guard vetoed a mismatched context. On 2026-11-30 Doug added `composer-2.5[fast=false]` (“Okay, yes, that sounds like a good plan to me.”); it passed launch, same-chat resume and every control on the same CLI, and the guard refused a substituted `fast=true` preset. | 2026-11-29; widened 2026-11-30 | [Qualification and decisions before implementation](kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#qualification-and-decisions-before-implementation) and [Phase 6 packaged qualification](kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#phase-6-packaged-qualification). Other configurations require their own evidence. |
+| CONTROL-002 | Pin the model of the session Kiln starts or resumes. Each agent manages its own subagent models. Ask the person to exit Cursor before Resume, wait for known owners, and accept that an independent terminal can escape detection. | 2026-11-29 | AC-MODEL-02 and AC-RUN-06. Doug: “There's no need to have some stricter view of subagents for the Cursor CLI.” |

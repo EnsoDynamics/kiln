@@ -93,6 +93,8 @@ it("applies feedback across every document at any moment without stopping the ru
     { actions: [{ write: { path: review, content: "<h1>Final review with staff lookup example</h1>" } }, { commit: "clarify final review" },
       report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], messages: [["m-5", "worked_in"]], changes: ["Added a staff lookup example."] }), { exit: 0 }] },
   ] });
+  // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
+  h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
   const hosted = hostOnGithub();
   const post = await serve();
   // Before Start: no feedback is taken, and the wait is on by default and can be changed.
@@ -268,6 +270,8 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
     reviewSession("<h1>Early review</h1>"),
     { actions: [{ write: { path: design, content: DESIGN } }, { commit: "design" }, report({ ran: ["technical-design-writing-standards"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"] }), { exit: 0 }] },
   ] });
+  // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
+  h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
   const post = await serve();
   expect((await post("settings", { waitAtEarlyReview: false })).status).toBe(200);
   expect(h.engine.record.settings.waitAtEarlyReview).toBe(false);

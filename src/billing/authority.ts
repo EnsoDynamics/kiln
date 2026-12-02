@@ -1,5 +1,7 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { BILLING_CONTRACT } from "./contract.js";
+import { createHmac, randomBytes } from "node:crypto";
+import type { AgentId } from "../state/records.js";
+import { emptySpending, grantSpending, reviewSpending, type SpendingDecision, type SpendingLedger } from "./spending.js";
+import { providerTerms } from "./provider-terms.js";
 import type { BillingSummary, Inspection } from "./inspection.js";
 export interface BillingHold { phaseKey: string; action: "launch" | "resume"; sessionId?: string; reason: string; observed: BillingSummary; at: string;
   /** The hold's own check run and rows (waivers "Check Runs"); never a separate stop. */
@@ -14,6 +16,7 @@ export interface BillingState {
   key: string;
   revision: number;
   current?: { fingerprint: string; summary: BillingSummary };
+  spending?: SpendingLedger;
   approval?: { executionId: string; contextFingerprint: string; approvedAt: string; contractVersion: string };
   hold?: BillingHold;
   /** Each agent's summary at its own latest launch (Kiln Phase Model Tiers, "Billing state"). */
@@ -25,6 +28,8 @@ export interface BillingView {
   next?: BillingSummary & { readingId: string; canApprove: boolean; canClear: boolean; readinessError?: string };
   lastLaunch?: BillingSummary;
   hold?: BillingHold;
+  decisions?: SpendingDecision[];
+  decisionId?: string;
   canLaunch: boolean;
 }
 export class BillingError extends Error {
@@ -34,24 +39,32 @@ export function newBillingState(executionId: string): BillingState { return { ve
 export function assertBillingState(value: BillingState | undefined, executionId: string | undefined): void {
   if (!value) return;
   if (value.version !== 1 || !executionId || value.executionId !== executionId || !/^[0-9a-f]{64}$/.test(value.key) || !Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error("Invalid billing authorization state.");
-  const summary = (s: BillingSummary) => s && ["subscription", "metered", "settings"].includes(s.route) && ["claude_code", "codex"].includes(s.agentId) && Array.isArray(s.sources) && s.sources.every(one => typeof one === "string") && typeof s.observedAt === "string" && typeof s.approved === "boolean" && Array.isArray(s.diagnostics);
+  const summary = (s: BillingSummary) => s && ["subscription", "metered", "settings"].includes(s.route) && ["claude_code", "codex", "cursor"].includes(s.agentId) && Array.isArray(s.sources) && s.sources.every(one => typeof one === "string") && typeof s.observedAt === "string" && typeof s.approved === "boolean" && Array.isArray(s.diagnostics);
+  if (value.spending) {
+    const { decisions, paidRoutes } = value.spending;
+    const digest = (s: unknown) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+    if (!Array.isArray(paidRoutes) || !paidRoutes.every(digest) || !Array.isArray(decisions) || !decisions.every(d => d && typeof d.id === "string" && digest(d.termsId) && ["warning", "paid"].includes(d.kind) && ["claude_code", "codex", "cursor"].includes(d.agentId) && typeof d.acceptedAt === "string" && (d.withdrawnAt === undefined || typeof d.withdrawnAt === "string") && d.terms && ["payer", "plan", "route", "trigger", "exposure", "instructions", "settingsUrl"].every(k => typeof d.terms[k as keyof typeof d.terms] === "string")) || new Set(decisions.map(d => d.id)).size !== decisions.length) throw new Error("Invalid execution spending decisions.");
+  }
   if (value.current && (!/^[0-9a-f]{64}$/.test(value.current.fingerprint) || !summary(value.current.summary))) throw new Error("Invalid current billing context.");
   if (value.approval && (value.approval.executionId !== executionId || !/^[0-9a-f]{64}$/.test(value.approval.contextFingerprint) || typeof value.approval.approvedAt !== "string" || typeof value.approval.contractVersion !== "string")) throw new Error("Invalid billing approval.");
   if (value.hold && (!value.hold.phaseKey || !["launch", "resume"].includes(value.hold.action) || !summary(value.hold.observed))) throw new Error("Invalid billing hold.");
-  if (value.lastLaunch && (typeof value.lastLaunch !== "object" || !Object.entries(value.lastLaunch).every(([agent, one]) => ["claude_code", "codex"].includes(agent) && summary(one!) && one!.agentId === agent))) throw new Error("Invalid launch billing snapshot.");
+  if (value.lastLaunch && (typeof value.lastLaunch !== "object" || !Object.entries(value.lastLaunch).every(([agent, one]) => ["claude_code", "codex", "cursor"].includes(agent) && summary(one!) && one!.agentId === agent))) throw new Error("Invalid launch billing snapshot.");
 }
-/** One current grant. Persistence must succeed before publishing a transition or releasing work. */
+type Target = { agentId: AgentId; model: string; subscriptionContinuation?: boolean };
+interface Reading { cwd: string; generation: number; executionId: string; args: string[]; target: Target; inspection: Inspection }
+const defaultTarget: Target = { agentId: "claude_code", model: "" };
+const keyFor = (target: Target) => JSON.stringify([target.agentId, target.model]);
+
+/** Readings are volatile. Only private, execution-bound spending decisions survive restart. */
 export class BillingAuthority {
-  pending = false;
-  private reading: { id: string; fingerprint: string; context: string; generation: number; args: string[]; inspection: Inspection } | undefined;
-  private inFlight: Promise<Inspection> | undefined;
-  private inFlightContext: string | undefined;
+  private readings = new Map<string, Reading>();
+  private revisions = new Map<string, number>();
+  private requests = new Map<string, { context: string; result: Promise<Inspection> }>();
   private commandBusy = false;
-  private lastCommand: { id: string; fingerprint: string; action: "approval" | "clear" } | undefined;
   constructor(private readonly options: {
     state: () => BillingState;
-    generation: () => number;
-    inspect: (cwd: string, env: NodeJS.ProcessEnv, args: string[]) => Promise<Inspection>;
+    generation: (agentId: AgentId) => number;
+    inspect: (cwd: string, env: NodeJS.ProcessEnv, args: string[], target: Target) => Promise<Inspection>;
     save: () => void;
     changed: () => void;
     busy: () => boolean;
@@ -60,76 +73,138 @@ export class BillingAuthority {
     completed: () => boolean;
     now: () => string;
   }) {}
+  get pending(): boolean { return this.requests.size > 0; }
+  get busy(): boolean { return this.commandBusy; }
   invalidate(clear = true): void {
-    this.reading = undefined; this.lastCommand = undefined;
-    if (clear) { const state = this.options.state(); delete state.current; delete state.approval; state.revision++; this.persist(); }
+    this.readings.clear();
+    if (clear) this.update(state => { delete state.current; delete state.approval; });
   }
-  get view(): BillingView {
-    const state = this.options.state(); const r = this.reading;
-    const valid = r?.generation === this.options.generation() && !this.options.cancelled();
-    const next = valid && r ? { ...r.inspection.summary, readingId: r.id, ...(r.inspection.readinessError ? { readinessError: r.inspection.readinessError } : {}), canApprove: !this.pending && !this.options.busy() && !r.inspection.readinessError && this.options.readiness() && r.inspection.summary.route === "metered" && !this.options.completed(), canClear: !this.pending && !this.options.busy() && !!state.approval } : undefined;
-    return { executionId: state.executionId, pending: this.pending, ...(next ? { next } : {}), ...(state.lastLaunch?.claude_code ? { lastLaunch: state.lastLaunch.claude_code } : {}), ...(state.hold ? { hold: state.hold } : {}), canLaunch: !this.options.completed() && !!next && !this.pending && !next.readinessError && (next.route !== "metered" || next.approved) && this.options.readiness() };
+  get view(): BillingView { return this.forTarget(defaultTarget); }
+  forTarget(target: Target): BillingView {
+    const state = this.options.state();
+    const reading = this.readings.get(keyFor(target));
+    const inspection = reading && this.valid(reading) ? reading.inspection : undefined;
+    const scoped = inspection && this.forDispatch(inspection, target);
+    const summary = scoped?.summary;
+    const review = summary?.spending;
+    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", "ChatGPT personal credits", "Cursor personal included pools"].includes(d.terms.route)) ?? [];
+    const charge = review?.charges[0];
+    const reason = scoped?.readinessError ?? review?.unavailable;
+    const next = summary && { ...summary, readingId: charge?.readingId ?? "", canApprove: charge?.required === "paid" && !charge.paidId && !reason && !this.busy && !this.options.busy() && !this.pending, canClear: false, ...(reason ? { readinessError: reason } : {}) };
+    const lastLaunch = state.lastLaunch?.[target.agentId];
+    return { executionId: state.executionId, pending: this.pending, decisions: active, ...(next ? { next } : {}), ...(lastLaunch ? { lastLaunch } : {}), ...(state.hold ? { hold: state.hold } : {}), canLaunch: !!review?.permitted && !reason };
   }
-  async refresh(cwd: string, env: NodeJS.ProcessEnv, args: string[] = [], fresh = false): Promise<Inspection> {
-    const context = JSON.stringify([cwd, args, env]);
-    if (this.inFlight) {
-      if (!fresh && this.inFlightContext === context) return this.inFlight;
-      await this.inFlight;
+  /** Keep the strict observation in the shared panel/cache. Admission for an existing
+   * subscription conversation may use the same facts without proof of identity or plan. */
+  private forDispatch(read: Inspection, target: Target): Inspection {
+    if (!target.subscriptionContinuation || !read.canContinueSubscription || read.summary.spending?.permitted) return read;
+    const state = this.options.state();
+    const spending = reviewSpending(state.key, state.spending ?? emptySpending(), providerTerms(read, true), "cache");
+    if (!spending.permitted) return read;
+    const scoped = { ...read, summary: { ...read.summary, spending, approved: true } };
+    delete scoped.readinessError;
+    return scoped;
+  }
+  private valid(reading: Reading): boolean {
+    return !this.options.cancelled() && reading.generation === this.options.generation(reading.target.agentId) && reading.executionId === this.options.state().executionId;
+  }
+  async refresh(cwd: string, env: NodeJS.ProcessEnv, args: string[] = [], fresh = false, target = defaultTarget): Promise<Inspection> {
+    const key = keyFor(target);
+    const context = JSON.stringify([target, cwd, args, env]);
+    const previous = this.requests.get(key);
+    if (previous) {
+      if (!fresh && previous.context === context) return previous.result;
+      // A panel refresh and a launch may need different arguments for the same payer.
+      // Finish the current inspection before reading the next caller's own context.
+      await previous.result.catch(() => {});
+      return this.refresh(cwd, env, args, false, target);
     }
     if (this.options.cancelled()) throw new BillingError("billing_busy", "Kiln is stopping.");
-    const generation = this.options.generation();
-    const executionId = this.options.state().executionId;
-    this.pending = true; this.options.changed();
-    const pending = this.options.inspect(cwd, { ...env }, args).then(inspection => {
-      if (this.options.cancelled() || generation !== this.options.generation() || executionId !== this.options.state().executionId) throw new BillingError("execution_changed", "The selected execution changed. Recheck billing.");
-      const state = this.options.state();
-      // A failed/partial inventory is not evidence an earlier concrete override disappeared.
-      if (inspection.summary.diagnostics.length && state.current?.summary.route === "metered" && inspection.summary.route !== "metered") {
-        inspection.summary = { ...inspection.summary, route: "metered", sources: state.current.summary.sources, ...(state.current.summary.provider ? { provider: state.current.summary.provider } : {}) };
-        inspection.identity = { incomplete: true, previous: state.current.fingerprint, current: inspection.identity };
-      }
-      const fingerprint = createHmac("sha256", Buffer.from(state.key, "hex")).update(JSON.stringify(inspection.identity)).digest("hex");
-      const before = structuredClone(state);
-      if (state.current?.fingerprint !== fingerprint) { delete state.approval; state.revision++; }
-      inspection.summary.approved = inspection.summary.route === "metered" && state.approval?.contextFingerprint === fingerprint && state.approval.executionId === state.executionId && state.approval.contractVersion === BILLING_CONTRACT;
-      state.current = { fingerprint, summary: inspection.summary };
-      try { this.persist(); } catch (error) { for (const key of Object.keys(state)) Reflect.deleteProperty(state, key); Object.assign(state, before); throw error; }
-      this.reading = { id: randomUUID(), fingerprint, context, generation, args: [...args], inspection };
-      return inspection;
-    }).finally(() => { if (this.inFlight === pending) { this.inFlight = undefined; this.inFlightContext = undefined; this.pending = false; this.options.changed(); } });
-    this.inFlight = pending; this.inFlightContext = context;
+    const generation = this.options.generation(target.agentId), executionId = this.options.state().executionId;
+    const serial = (this.revisions.get(key) ?? 0) + 1;
+    this.revisions.set(key, serial);
+    const pending = this.options.inspect(cwd, { ...env }, args, target).then(inspection => {
+      const reading = { cwd, generation, executionId, target, args: [...args], inspection };
+      if (this.revisions.get(key) !== serial || !this.valid(reading)) throw new BillingError("execution_changed", "The selected execution or account changed. Recheck billing.");
+      this.update(state => {
+        const evidence = inspection.evidence ?? providerTerms(inspection);
+        const ledger = state.spending ??= emptySpending();
+        const review = reviewSpending(state.key, ledger, evidence);
+        inspection.summary.spending = review;
+        inspection.summary.approved = review.permitted;
+        if (target.agentId === "claude_code") state.current = { fingerprint: createHmac("sha256", state.key).update(JSON.stringify(inspection.identity)).digest("hex"), summary: inspection.summary };
+      });
+      this.readings.set(key, reading);
+      this.reproject(false);
+      return this.forDispatch(inspection, target);
+    }).finally(() => { this.requests.delete(key); this.options.changed(); });
+    this.requests.set(key, { context, result: pending }); this.options.changed();
     return pending;
   }
   async command(action: "approval" | "clear", body: Record<string, unknown>, cwd: string, env: NodeJS.ProcessEnv): Promise<BillingView> {
-    const allowed = action === "approval" ? ["executionId", "readingId", "approved"] : ["executionId", "readingId"];
-    if (Object.keys(body).some(key => !allowed.includes(key)) || typeof body.executionId !== "string" || typeof body.readingId !== "string" || action === "approval" && body.approved !== true) throw new BillingError("invalid_request", "Use the current billing reading and explicit approval.", 400);
-    if (this.options.busy() || this.commandBusy || this.pending) throw new BillingError("billing_busy", "Kiln is busy. Wait for the current operation.");
-    // The execution ID and reading bind a request; a reading taken before the run's agent changed binds nothing (Kiln Phase Model Tiers, "HTTP").
-    if (body.executionId !== this.options.state().executionId || this.reading && this.reading.generation !== this.options.generation()) throw new BillingError("execution_changed", "The selected execution changed. Recheck billing.");
-    const reviewed = this.reading;
-    if (!reviewed || reviewed.id !== body.readingId && !(this.lastCommand?.id === body.readingId && this.lastCommand.fingerprint === reviewed.fingerprint && this.lastCommand.action === action)) throw new BillingError("stale_billing_reading", "Billing changed. Review the current reading.");
+    const allowed = action === "approval" ? ["executionId", "readingId", "kind", "approved"] : ["executionId", "decisionId"];
+    if (typeof body.executionId !== "string" || Object.keys(body).some(k => !allowed.includes(k))) throw new BillingError("invalid_request", "Specify the execution and spending decision.", 400);
+    const state = this.options.state();
+    if (body.executionId !== state.executionId) throw new BillingError("execution_changed", "The execution changed. Review spending again.");
+    if (action !== "approval") throw new BillingError("invalid_request", "Metered choices last for the execution.", 400);
+    const kind = body.kind;
+    if (body.approved !== true || kind !== "paid" || typeof body.readingId !== "string") throw new BillingError("invalid_request", "Accept the reviewed charges for this execution.", 400);
+    if (this.commandBusy || this.options.busy()) throw new BillingError("billing_busy", "Kiln is saving a spending decision.");
+    const reviewed = [...this.readings.values()].find(r => this.valid(r) && r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId));
+    if (!reviewed && [...this.readings.values()].some(r => r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId))) throw new BillingError("execution_changed", "The selected account changed. Review spending again.");
+    if (!reviewed) throw new BillingError("stale_billing_reading", "Review the current payer and spending terms.");
     this.commandBusy = true;
+    const revision = state.revision;
     try {
-      if (action === "approval") {
-        const current = await this.refresh(cwd, env, reviewed.args, true);
-        if (this.reading?.fingerprint !== reviewed.fingerprint || this.reading.context !== reviewed.context) throw new BillingError("stale_billing_reading", "Billing changed. Review the current reading.");
-        if (current.readinessError || !this.options.readiness() || this.options.completed()) throw new BillingError("readiness_failed", "Agent readiness must pass before billing approval.");
-        if (current.summary.route !== "metered") throw new BillingError("stale_billing_reading", "This route needs no API approval.");
-        const state = this.options.state(); const previous = state.approval;
-        state.approval = { executionId: state.executionId, contextFingerprint: this.reading.fingerprint, approvedAt: this.options.now(), contractVersion: BILLING_CONTRACT };
-        try { this.persist(); } catch (error) { if (previous) state.approval = previous; else delete state.approval; throw error; }
-        current.summary.approved = true;
-      } else {
-        const state = this.options.state(); const previous = state.approval;
-        delete state.approval; state.revision++;
-        try { this.persist(); } catch (error) { if (previous) state.approval = previous; throw error; }
-        reviewed.inspection.summary.approved = false;
-        reviewed.id = randomUUID();
-      }
-      this.lastCommand = { id: body.readingId as string, fingerprint: reviewed.fingerprint, action };
-      this.options.changed(); return this.view;
-    } finally { this.commandBusy = false; }
+      if (reviewed.cwd !== cwd) throw new BillingError("stale_billing_reading", "The working directory changed. Refresh spending for this activity.");
+      const read = await this.refresh(cwd, env, reviewed.args, true, reviewed.target);
+      const charge = read.summary.spending?.charges.find(c => c.readingId === body.readingId);
+      if (!charge || charge.required !== "paid" || state.revision !== revision || read.readinessError || read.summary.spending?.unavailable) throw new BillingError("stale_billing_reading", "The spending terms changed. Review them again.");
+      let decisionId = "";
+      this.update(s => { decisionId = grantSpending(s.spending!, reviewed.target.agentId, charge, kind, this.options.now()).id; s.revision++; });
+      this.reproject();
+      return { ...this.forTarget(reviewed.target), decisionId };
+    } finally { this.commandBusy = false; this.options.changed(); }
   }
-  get busy(): boolean { return this.commandBusy; }
-  private persist(): void { try { this.options.save(); } catch { throw new BillingError("billing_state_write_failed", "Billing state could not be saved. No AI work was authorized.", 500); } }
+  admitObserved(inspection: Inspection, cwd: string, subscriptionContinuation = false): BillingSummary {
+    this.update(state => {
+      const ledger = state.spending ??= emptySpending();
+      inspection.summary.spending = reviewSpending(state.key, ledger, inspection.evidence ?? providerTerms(inspection));
+      inspection.summary.approved = inspection.summary.spending.permitted;
+    });
+    const target = { agentId: inspection.summary.agentId, model: "" };
+    const key = keyFor(target);
+    this.revisions.set(key, (this.revisions.get(key) ?? 0) + 1);
+    this.readings.set(key, { cwd, args: [], generation: this.options.generation(target.agentId), executionId: this.options.state().executionId, target, inspection });
+    this.reproject();
+    return this.forDispatch(inspection, { ...target, subscriptionContinuation }).summary;
+  }
+  stillPermitted(summary: BillingSummary, target = defaultTarget): boolean {
+    const review = summary.spending;
+    const ledger = this.options.state().spending;
+    const current = this.forTarget(target).next?.spending;
+    if (current?.permitted && review?.permitted && current.charges.every(c => c.required === "subscription") && review.charges.every(c => c.required === "subscription")) return true;
+    if (!current?.permitted || !review || current.charges.length !== review.charges.length || !review.charges.every(c => current.charges.some(now => now.termsId === c.termsId && now.required === c.required))) return false;
+    return !!ledger && !!review?.permitted && review.charges.every(c => c.required === "included" || ledger.decisions.some(d => d.id === (c.required === "paid" ? c.paidId : c.warningId) && !d.withdrawnAt && d.termsId === c.termsId));
+  }
+  private reproject(notify = true): void {
+    const state = this.options.state();
+    for (const r of this.readings.values()) {
+      if (!this.valid(r)) continue;
+      const inspection = r.inspection;
+      const review = reviewSpending(state.key, state.spending ?? emptySpending(), inspection.evidence ?? providerTerms(inspection), "cache");
+      inspection.summary.spending = review;
+      inspection.summary.approved = review.permitted;
+    }
+    if (notify) this.options.changed();
+  }
+  private update(change: (state: BillingState) => void): void {
+    const state = this.options.state(), before = structuredClone(state);
+    try { change(state); this.options.save(); }
+    catch {
+      for (const key of Object.keys(state)) Reflect.deleteProperty(state, key);
+      Object.assign(state, before);
+      throw new BillingError("billing_state_write_failed", "Billing state could not be saved. No AI work was authorized.", 500);
+    }
+  }
 }

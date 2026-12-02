@@ -13,6 +13,7 @@ import { EFFORT_LEVELS, type Effort } from "../state/records.js";
 /** One model as Kiln keeps it from the list. */
 export interface ModelEntry {
   value: string;
+  cursor?: import("../models/cursor-choice.js").CursorChoice;
   resolvedModel: string;
   /** Kiln's name, made from the model ID: "Opus 5.5". */
   displayName: string;
@@ -144,6 +145,15 @@ export type SkillListResult = { ok: true; skills: string[] } | { ok: false; erro
 export async function readSkillList(options: ModelListOptions): Promise<SkillListResult> {
   const result = await readCatalogue(options, q => q.supportedCommands(), true);
   return result.ok ? { ok: true, skills: result.value.map(command => command.name) } : result;
+}
+
+/** Read the actual workspace's registered native delegates with the same prompt-free catalogue handshake. */
+export async function readLaunchCatalogue(options: ModelListOptions) {
+  const result = await readCatalogue(options, async q => {
+    const [commands, agents] = await Promise.all([q.supportedCommands(), q.supportedAgents()]);
+    return { skills: commands.map(command => command.name), delegateModels: agents.flatMap(a => a.model ? [a.model] : []) };
+  }, true);
+  return result.ok ? { ok: true as const, ...result.value } : result;
 }
 
 async function readCatalogue<T>(options: ModelListOptions, read: (q: Query) => Promise<T>, loadSettings: boolean): Promise<{ ok: true; value: T } | { ok: false; error: string }> {

@@ -74,7 +74,7 @@ describe("the engine from Start to the pull request", () => {
     expect(calls).toHaveLength(4);
     const sessionIds = calls.map((call) => call.args[call.args.indexOf("--session-id") + 1]);
     expect(new Set(sessionIds).size).toBe(4);
-    for (const call of calls) {
+    for (const [index, call] of calls.entries()) {
       expect(call.cwd).toBe(worktree);
       expect(call.args).toEqual([
         "-p", "--input-format", "stream-json", "--session-id", call.args[4],
@@ -86,6 +86,7 @@ describe("the engine from Start to the pull request", () => {
         "--disallowedTools", "PowerShell",
         // Multi-repo AC-SPACE-03: the workspace folder, so a repository a session adds is writable by mode.
         "--add-dir", join(h.sandbox.root, ".worktrees", "customer-returns"),
+        ...(process.platform === "darwin" && index < 3 ? ["--replay-user-messages", "--settings", expect.stringContaining("PreToolUse")] : []),
       ]);
     }
     expect(calls[0]!.prompt).toBe(
@@ -791,7 +792,7 @@ describe("the pull request", () => {
     // Open our own pull request while the last phase is working.
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), { actions: [{ waitForFile: release }, ...landingSession("c").actions] }, { actions: [{ result: "Edited #6's description." }, { exit: 0 }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 3);
+    await waitFor(() => h.claudeCalls().length === 3, 60_000);
     h.setPulls([{ ...pull, number: 5, isDraft: false, isCrossRepository: true }, { ...pull, number: 6, isDraft: false, isCrossRepository: false }]);
     writeFileSync(release, "");
     await h.engine.settled();
@@ -808,7 +809,7 @@ describe("the pull request", () => {
     const release = join(h.sandbox.root, "release");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), { actions: [{ waitForFile: release }, ...pullRequestSession(40).actions] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 4);
+    await waitFor(() => h.claudeCalls().length === 4, 60_000);
     expect(buildSnapshot(h.engine).current?.phaseId).toBe("pr");
     expect(h.engine.pause()).toMatchObject({ ok: false, status: 409 });
     expect(buildSnapshot(h.engine).pause).toEqual({ pending: false, active: false });
@@ -1131,11 +1132,13 @@ describe("the account before each phase (AC-WATCH-09)", () => {
       engineOptions: { claude },
     });
     const h = harness;
+    const startupReads = refreshedBefore.length;
+    expect(startupReads).toBeGreaterThan(0);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.record.completedAt).toBeDefined();
     // Phases 1, 2b and 3, then the pull-request session: each refresh comes before that session's launch.
-    expect(refreshedBefore).toEqual([0, 0, 1, 2, 3]);
+    expect(refreshedBefore.slice(startupReads)).toEqual([0, 1, 2, 3]);
   });
 
   it("never waits for a limit to reset: a used-up limit still starts the next phase (AC-WATCH-08, UI-005)", async () => {

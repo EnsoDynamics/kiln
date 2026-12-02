@@ -2,6 +2,7 @@
 // recorded PID is never mistaken for a different process that reused it (technical design,
 // "Ports and one Kiln per PRD", "Process start time").
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runHelper } from "./helper-process.js";
@@ -15,30 +16,32 @@ import { runHelper } from "./helper-process.js";
 export async function processStartTime(pid: number, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<string | undefined> {
   options.signal?.throwIfAborted();
   if (process.platform === "linux") return linuxStartTime(pid);
-  if (process.platform === "win32") {
-    // By its full path, which doesn't depend on the PATH Kiln was started with.
-    const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    const result = await runHelper(
-      powershell,
-      ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`],
-      { cwd: process.cwd(), ...options },
-    );
-    options.signal?.throwIfAborted();
-    if (result.failure && options.timeoutMs !== undefined) throw new Error(`Process identity lookup failed: ${result.failure}`);
-    const ticks = result.stdout.trim();
-    return result.exitCode === 0 && /^\d+$/.test(ticks) ? ticks : undefined;
-  }
-  // macOS: `ps` prints the start time in the local zone and locale unless told otherwise. It is
-  // always /bin/ps there, which doesn't depend on the PATH Kiln was started with.
-  const result = await runHelper("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
-    cwd: process.cwd(),
-    env: { ...process.env, TZ: "UTC", LC_ALL: "C" },
-    ...options,
-  });
+  const command = startTimeCommand(pid);
+  const result = await runHelper(command.executable, command.args, { cwd: process.cwd(), env: command.env, ...options });
   options.signal?.throwIfAborted();
   if (result.failure && options.timeoutMs !== undefined) throw new Error(`Process identity lookup failed: ${result.failure}`);
-  const started = result.stdout.trim();
-  return result.exitCode === 0 && started !== "" ? started : undefined;
+  return result.exitCode === 0 ? parsedStartTime(result.stdout) : undefined;
+}
+
+function startTimeCommand(pid: number) {
+  if (process.platform === "win32") {
+    const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    return { executable, args: ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`], env: process.env };
+  }
+  return { executable: "/bin/ps", args: ["-o", "lstart=", "-p", String(pid)], env: { ...process.env, TZ: "UTC", LC_ALL: "C" } };
+}
+
+function parsedStartTime(stdout: string): string | undefined {
+  const value = stdout.trim();
+  return value && (process.platform !== "win32" || /^\d+$/.test(value)) ? value : undefined;
+}
+
+/** Same identity as processStartTime, for the synchronous settings upgrade check. */
+export function processStartTimeSync(pid: number): string | undefined {
+  if (process.platform === "linux") return linuxStartTime(pid);
+  const command = startTimeCommand(pid);
+  try { return parsedStartTime(execFileSync(command.executable, command.args, { env: command.env, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] })); }
+  catch { return undefined; }
 }
 
 /**

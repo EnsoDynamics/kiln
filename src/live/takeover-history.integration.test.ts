@@ -397,9 +397,9 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
     }, 120000);
     if (kind === "phase" && recovery === "takeover") it("keeps today's wait text until the attempt ends, keeps carry-on unavailable while its work may still run, and Check again clears the card once the history is back (run restart AC-CARRY-06, AC-CARRY-02)", async () => {
       // The attempt hasn't ended: the hold keeps today's wait text, though the history is gone, and carry-on isn't offered.
-      // Let any reading already in flight land first, so none past the exit check can record the history after the mock.
-      await reconcile();
       const running = vi.spyOn(ownership, "requireExited").mockRejectedValue(new ownership.OwnershipError("takeover_pending", "Waiting for the paused attempt to exit."));
+      // Drain any earlier reader while history still exists. New readers now stop at the exit check.
+      await h.engine.reconcileTakeover();
       // The fixture's hold has already released; "Paused" is never undone (Kiln Pause Now, "When Paused begins"), so stand for a hold that hasn't released yet.
       delete h.engine.record.liveControl!.takeover.releasedAt;
       rmSync(historyFile);
@@ -488,6 +488,7 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
       expect(h.engine.record.liveControl!.takeover.history).toBeDefined();
       await page.evaluate(`${button("Check again")}.click()`);
       await page.waitFor(`!document.body.innerText.includes('Reply here and let Kiln carry on')`);
+      await waitFor(() => h.engine.record.liveControl?.takeover.state === "released");
       expect(h.engine.record.liveControl!.takeover.history).toBeUndefined();
       expect(h.engine.record.liveControl!.takeover.state).toBe("released");
       expect(h.claudeCalls()).toHaveLength(originalCalls);

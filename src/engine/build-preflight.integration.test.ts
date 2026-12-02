@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // The build preflight through whole runs of the engine (Kiln Build Preflight PRD, Phase 1), against
 // real Git with the stand-in claude and gh: when it runs, how its report's first line is read, its
 // stop, Check Preflight again, Mark complete, the refused controls, its row and terminal lines.
@@ -22,7 +23,7 @@ import { rowModelTarget } from "../../view/src/lib/models.js";
 
 /** The planned Preflight row shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"). */
 /** The planned Preflight row on a finished run's Continue offer: the Preflight and pull request row's choice, with no Change once the run is complete (Kiln Model Modes AC-ROW-01). */
-const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
+const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "medium" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
 /** The planned Preflight row before and during a run: the same choice, with Change on the row. */
 const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true } };
 const plain = { green: (s: string) => s, amber: (s: string) => s, red: (s: string) => s, grey: (s: string) => s, bold: (s: string) => s } as unknown as Parameters<typeof formatTerminalEvent>[2];
@@ -562,6 +563,7 @@ describe("hardening: Continue runs a preflight before the first added phase (AC-
     const check = await h.engine.checkCompletedPlan();
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: CONTINUE_PLANNED } });
     expect((await h.engine.continuationCommand("accept", { proposalId: check.result!.proposal!.id, commandId: "continue-with-preflight", executionId: h.engine.record.executionId!, statusToken: h.engine.controlView().token })).ok).toBe(true);
+    await reviewContinuationSpending(h.engine);
     await waitFor(() => h.claudeCalls().length >= before + 2);
     const after = prompts(h).slice(before);
     expect(isPreflightPrompt(after[0]!)).toBe(true);
@@ -712,7 +714,7 @@ describe("test audit, second fixing chat: Folder missing Starts, Resume after Ma
     expect(panelOf(h).selected).toBe("base");
     const before = h.claudeCalls().length;
     expect(await folderStart(h)).toEqual({ ok: true, status: 200 });
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     expect(h.engine.record.executionId).not.toBe(oldExecution);
     // The new execution's first launch is its preflight, in the new folder, then Phase 2b.
     const launched = h.claudeCalls().slice(before).map(call => call as { prompt: string; cwd: string });

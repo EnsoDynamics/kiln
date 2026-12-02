@@ -47,6 +47,15 @@ export function privateNames(root: string, path: string): string[] {
   checkedPath(root, path);
   return readdirSync(path).sort();
 }
+/** Classify entries while listing them. Temporary files can be renamed before a later stat. */
+function privateDirectoryNames(root: string, path: string, deadline: number): string[] {
+  checkedPath(root, path);
+  const names = readdirSync(path, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
+    .map(entry => entry.name).sort();
+  deadlineCheck(deadline);
+  return names;
+}
 /** History scans avoid allocating an entire directory before their first deadline check. */
 export function* privateEntries(root: string, path: string, deadline: number): Generator<string> {
   deadlineCheck(deadline); checkedPath(root, path);
@@ -78,17 +87,15 @@ export function enumerateWork(env: NodeJS.ProcessEnv, deadline = Date.now() + 50
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { work, errors, unreadableKeys, scanPartial };
       throw error;
     }
-    for (const repository of privateNames(root, root)) {
+    for (const repository of privateDirectoryNames(root, root, deadline)) {
       deadlineCheck(deadline);
       // The home screens' folders and the plan reads' sessions hold no run (Kiln Requirements Stages, "Data Models").
       if (repository === "home" || repository === "requirements-plan") continue;
       const repo = join(root, repository);
-      if (!lstatSync(repo).isDirectory() && !lstatSync(repo).isSymbolicLink()) continue;
       try {
-        for (const name of privateNames(root, repo)) {
+        for (const name of privateDirectoryNames(root, repo, deadline)) {
           deadlineCheck(deadline);
           const directory = join(repo, name);
-          if (!lstatSync(directory).isDirectory() && !lstatSync(directory).isSymbolicLink()) continue;
           try {
             // A folder holding nothing never saved any work; the ownership checks still apply to it.
             if (!privateNames(root, directory).length) continue;

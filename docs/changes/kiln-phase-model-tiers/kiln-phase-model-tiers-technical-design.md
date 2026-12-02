@@ -80,6 +80,8 @@ The recorded plan keeps the field for each phase (AC-TIER-01). Like the Attended
 
 ## Resolving a Choice (AC-PICK-01, AC-PICK-03, AC-PICK-04, AC-DEFAULT-01, AC-DEFAULT-03, AC-DEFAULT-04, AC-OTHER-01, AC-KEEP-02)
 
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, requirements and design-stage choices, and the remembered choice for a stage's skill).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Resolving a Choice (step 4 reads the settings in force and the mode; step 5; every activity that isn't a phase or an audit, the merge and the plan push included, has its own row and entry; no fallback under one model).
@@ -146,6 +148,8 @@ A phase the person completes after its only launch failed before any response th
 **The planned Preflight row.** While `preflight.planned` is present, the Preflight row shows the Audits choice as an activity with no start: plain before Start and on the Continue offer's plan (Continue counts as Start for this row's form, though not for §Agents' checks), and **Will run on** in a run underway. On the Continue offer's plan it shows the choice the continuation will resolve, with the `kept` test of §Data Models applied. Every other row there is finished, and the offer panel's list of added phases is not a plan row. It offers no Change or Use the default. The Audits line in Documents found's delivery panel or the run's settings changes it (AC-OTHER-01). The heads-up can sit on it when it is next. When Kiln allocates the preflight, its activity row takes this row's place.
 
 ## Launching (AC-PICK-06, AC-PICK-07, AC-FALLBACK-02 to 04)
+
+Superseded in part by: “Forecast, dispatch and recovery” in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`.
 
 ### The launch decision
 
@@ -216,6 +220,8 @@ While the activity hasn't started, that rule's record is the activity's own. Eve
 
 ## Agents (AC-AGENTS-01 to 04, AC-KEEP-01)
 
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
+
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Launching, "Agents" (an agent is needed for a fallback only while the threshold setting is in force).
 
 Kiln keeps one reader per installed agent, each holding what the single reader holds today: readiness problems, the model list, the account and usage reading. Whether an agent is installed is read when Kiln starts and at each refresh.
@@ -237,6 +243,8 @@ Every installed agent's model list is read when Kiln starts and at each refresh,
 `kiln account` and the account in full status also report every other needed agent (§Command line).
 
 ## Interfaces
+
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 ### Model defaults file
 

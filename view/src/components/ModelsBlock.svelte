@@ -9,11 +9,12 @@
   // stopped-phase and waiting pages, and the Folder missing setup panel show the choice in force
   // without them (`controls` false). The Audits line shows while the recommended choice is in
   // force, or the audits' choice is changed for this PRD (Kiln Model Modes, "Snapshot").
+  import { editorFamily } from "../../../src/models/cursor-choice.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ModelDefaultsView } from "../../../src/models/model-defaults-edit.js";
   import { chooseModels, modelDefaults, useModelDefaults } from "../lib/api.js";
   import { modelDefaultsPath, routedClick } from "../lib/router.svelte.js";
-  import { familyEditorAgents, oneModelLine, recommendedLine, type EditorAgent } from "../lib/models.js";
+  import { cursorCatalogKey, familyEditorAgents, oneModelLine, recommendedLine, type EditorAgent } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
   import RowModel from "./RowModel.svelte";
@@ -23,10 +24,12 @@
   let { snapshot, connected, controls = false, readOnly = false, settings = false }: { snapshot: Snapshot; connected: boolean; controls?: boolean; readOnly?: boolean; settings?: boolean } = $props();
   const { config, router } = viewContext();
   const models = $derived(snapshot.settings.models);
+  const revision = $derived(models.revision);
   const defaults = $derived(modelDefaultsPath(config.base));
   const oneModel = $derived(models.mode === "one_model");
   const own = $derived(models.source === "prd");
   const audits = $derived(models.audits);
+  const { change: auditChange, useDefault: auditUseDefault, changedByYou: auditChanged, ...auditModel } = $derived(audits);
   const auditsShown = $derived(!oneModel || audits.changedByYou);
   const EVERYTHING = $derived(snapshot.requirements ? "Every requirements stage and build activity. Remembered skill choices apply in Recommended mode." : "Every phase, both audits, the preflight, and the pull request, merge and push sessions.");
 
@@ -37,8 +40,9 @@
 
   // The one model's editor offers each agent's families, which only `GET /api/model-defaults` reads; fetched again when the settings change.
   let families = $state<ModelDefaultsView["agents"] | undefined>(undefined);
+  const catalog = $derived(cursorCatalogKey(snapshot.agents));
   $effect(() => {
-    void models.revision;
+    void models.revision; void catalog;
     if (!controls || !oneModel) return;
     let current = true;
     void modelDefaults(config).then(answer => { if (current && answer.ok) families = answer.view.agents; });
@@ -46,7 +50,7 @@
   });
   const editorAgents = $derived<EditorAgent[]>(familyEditorAgents(families ?? []));
   // A refusal says why the last choice wasn't applied; it goes once the settings change.
-  $effect(() => { void models.revision; reason = undefined; });
+  $effect(() => { void revision; reason = undefined; });
 
   async function send(request: () => ReturnType<typeof chooseModels>) {
     busy = true;
@@ -56,9 +60,14 @@
     if (!answer.ok) drawn += 1;
   }
   /** A person's own action on one of the block's controls; never sent on render or a republished snapshot (Kiln Model Modes, "HTTP"). */
-  const choose = (mode: "recommended" | "one_model") => send(() => chooseModels(config, { mode }));
-  const pickOneModel = (picked: { agentId: string; value: string; effort?: string }) => send(() => chooseModels(config, { oneModel: { agentId: picked.agentId as "claude_code" | "codex", family: picked.value, ...(picked.effort ? { effort: picked.effort } : {}) } }));
-  const useDefaults = () => send(() => useModelDefaults(config));
+  const choose = (mode: "recommended" | "one_model") => send(() => chooseModels(config, { mode }, models.revision));
+  let choosingCursor = $state(false);
+  function pickOneModel(picked: { agentId: string; value: string; effort?: string }) {
+    choosingCursor = picked.agentId === "cursor" && !picked.value;
+    if (choosingCursor) return;
+    return send(() => chooseModels(config, { mode: "one_model", oneModel: editorFamily(picked.agentId, picked.value, picked.effort) }, models.revision));
+  }
+  const useDefaults = () => send(() => useModelDefaults(config, models.revision));
   const disabled = $derived(!connected || busy);
 </script>
 
@@ -79,7 +88,7 @@
           {#if oneModel}
             <div class="under">
               {#if families}
-                <ModelEditor agents={editorAgents} agentId={models.oneModel.agentId} value={models.oneModel.family} effort={models.oneModel.effort} label="One model for this PRD" {disabled} onchange={() => {}} onpick={pickOneModel} />
+                <ModelEditor agents={editorAgents} agentId={choosingCursor ? "cursor" : models.oneModel.agentId} value={choosingCursor ? "" : models.oneModel.family} effort={models.oneModel.effort} label="One model for this PRD" {disabled} onchange={() => {}} onpick={pickOneModel} />
               {:else}<span class="help">{oneModelLine(models.oneModel)}</span>{/if}
               {#if models.oneModel.problem}<span class="help problem">{models.oneModel.problem}</span>{/if}
               <span class="help">At a usage limit this PRD waits and picks up again.</span>
@@ -102,7 +111,7 @@
   {#if auditsShown}
   <div class="line">
     <span class="label">Audits</span>
-    <RowModel model={{ state: "will_run_on", ...(audits.choice ? { choice: audits.choice } : {}), ...(audits.claudeCodeMissing ? { claudeCodeMissing: true } : {}), ...(audits.problem ? { problem: audits.problem } : {}), ...(audits.fallback ? { fallback: audits.fallback } : {}), ...(audits.noFallback ? { noFallback: true } : {}), from: audits.changedByYou ? "changed" : "model_defaults", ...(readOnly ? {} : { change: audits.change, ...(audits.useDefault ? { useDefault: true } : {}) }) }} underway={false} target="audits" agents={snapshot.agents} {connected} label="Audits model" />
+    <RowModel model={{ ...auditModel, state: "will_run_on", from: auditChanged ? "changed" : "model_defaults", ...(readOnly ? {} : { change: auditChange, ...(auditUseDefault ? { useDefault: true } : {}) }) }} underway={false} target="audits" agents={snapshot.agents} {connected} label="Audits model" />
     <span class="help">The delivery audit and the test audit. Not a tier: they check the whole PRD.</span>
   </div>
   {/if}

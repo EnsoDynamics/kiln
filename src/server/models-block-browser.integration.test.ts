@@ -15,7 +15,7 @@ import { documentsFoundSnapshot } from "../test-support/sample-snapshots.js";
 import { writePrdSettings, writeSettings } from "../test-support/model-choices.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { readPlanAt, recordedPlan } from "../engine/plan-reading.js";
-import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
+import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 
 let h: Harness | undefined;
@@ -135,16 +135,23 @@ it("never writes what the one model's editor fills in on its own: only a person'
 });
 
 it("keeps the choice in force selected and says why when a choice is refused (AC-PRD-02)", async () => {
-  const { page, own, defaults } = await opened();
+  const { h, page, own, defaults } = await opened();
   writeFileSync(defaults, "{ broken");
-  // Kiln notices the broken file and republishes the page, which clears any earlier refusal: let that happen before the choice.
-  await waitFor(() => (h!.engine as unknown as { settingsSeen: string }).settingsSeen === settingsRevision(h!.engine.settingsPaths));
-  await page.waitFor(`document.querySelector('[data-models-block]') !== null`);
+  // Wait for the new settings revision to reach the browser before choosing against it.
+  await page.waitFor(`document.querySelector('[data-models-block]').innerText.includes("isn't valid JSON") && document.querySelector('input[name="prd-mode"][value="one_model"]:enabled')`);
   await choose(page, "one_model");
-  await page.waitFor(`document.querySelector('[data-models-block] [role="alert"]') !== null`);
-  expect(await page.evaluate<string>(`document.querySelector('[data-models-block] [role="alert"]').textContent`)).toContain("isn't valid JSON");
+  const refusal = `document.querySelector('[data-models-block] [role="alert"]')`;
+  await page.waitFor(`${refusal}?.textContent.includes("isn't valid JSON")`);
+  // An unrelated settings update reaches the page without dismissing the refusal.
+  const keepAwake = !h.engine.record.settings.keepAwake;
+  expect((await h.engine.changeSettings({ keepAwake })).ok).toBe(true);
+  await page.waitFor(`document.querySelector("#awake").checked === ${keepAwake}`);
+  expect(await page.evaluate<string | undefined>(`${refusal}?.textContent`)).toContain("isn't valid JSON");
   expect(await chosen(page)).toBe("recommended");
   expect(existsSync(own)).toBe(false);
+  writeSettings(h.env, { fallback: { use: "everything" } });
+  await page.waitFor(`document.querySelector('[data-models-block]').innerText.includes("Every phase runs on its fallback for now.")`);
+  expect(await page.evaluate<boolean>(`${refusal} === null`)).toBe(true);
 });
 
 it("moves the one model to the other agent when the person picks it in the editor, at once (AC-PRD-02)", async () => {

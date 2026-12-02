@@ -9,12 +9,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSandbox, createRepository, commitFiles, git, type Sandbox } from "../test-support/git-repositories.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { FOLDER, prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { CODEX_CHOICE } from "../test-support/model-choices.js";
+import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
+import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { prdStateDirectory, stateRoot, writeJsonAtomically } from "../state/state-files.js";
 import { SCHEMA_VERSION, writePrdRecord, writeSessionRecord, type SessionRecord } from "../state/records.js";
 import { Engine } from "../engine/engine.js";
 import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
+import { codexCredential, providerTerms } from "../billing/provider-terms.js";
+import { emptySpending, reviewSpending } from "../billing/spending.js";
+import type { BillingSummary } from "../billing/inspection.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { enumerateWork, readWork, INSPECTION_RECORD_BYTES } from "./private-state.js";
 import { outputPage, LOG_BYTES } from "./logs.js";
@@ -68,7 +72,6 @@ describe('inspection at real filesystem / Git / HTTP / stdout boundaries',()=>{
     rmSync(join(h.engine.worktreePath,`docs/prds/${FOLDER}/phase-2b-store-credit.md`));
     expect(await h.engine.decide()).toEqual({kind:'plan_stop',phaseKey:'1'});
     expect(h.engine.latestSession('1')).toBeUndefined();
-    if(agent==='codex'){h.engine.record.settings.modelChoices.kept={...CODEX_CHOICE};h.engine.modelChoicesChanged();}
     if(agent==='codex') {
       // A first readiness stop in a multi-repository execution starts a fresh
       // session at the workspace root, distinct from either repository.
@@ -76,6 +79,10 @@ describe('inspection at real filesystem / Git / HTTP / stdout boundaries',()=>{
       h.engine.record.settings.workspaceFolder=h.sandbox.root;
       h.engine.record.repositories=[h.repository,other].map((path,index)=>({name:index?'other-repository':'acme-shop',kind:index?'added' as const:'prd' as const,mainCheckoutPath:path,github:`test/repo-${index}`,baseBranch:'develop',worktreePath:path,setupCompletedAt:h!.engine.record.startedAt!}));
       h.engine.record.phases['1']!.stop!.kind='selection';
+      const peer = installCodexMetadataFixture(h.sandbox);
+      Object.assign(h.tools, { codex: peer.executable });
+      h.env.KILN_CODEX_METADATA = peer.env.KILN_CODEX_METADATA;
+      await runPrdOn(h.engine);
     }
     writePrdRecord(h.stateDirectory,h.engine.record);
     const browser=buildSnapshot(h.engine).needsYou!;
@@ -310,7 +317,11 @@ describe('inspection at real filesystem / Git / HTTP / stdout boundaries',()=>{
     // kiln handoff reads saved sessions itself, so it stays available with the controller gone (AC-BOT-01).
     for(const c of retained.filter(c=>c.name!=='handoff')){expect(c.available).toBe(false);expect(c.reason).toContain('disconnected');}
     expect(retained.find(c=>c.name==='handoff')).toMatchObject({available:true,reason:null,invocation:['kiln','handoff',path]});
-
+    // A disconnected reader must not offer a subscription command under a new API override.
+    h.env.ANTHROPIC_API_KEY = 'offline-billing-override';
+    const withdrawn = await command(['handoff',path,'--json'],h.env,h.sandbox.root);
+    expect(withdrawn.code).toBe(4);
+    expect(withdrawn.json().data).toMatchObject({session_id: browser.sessionId, resumable: false, resume_command: null, fresh_session_instructions: null});
   });
   it('keeps active handoffs unavailable and retains earlier-conversation instructions when the controller closes',async()=>{
     sandbox=createSandbox();const gate=join(sandbox.root,'release-agent');
@@ -449,6 +460,15 @@ describe('inspection at real filesystem / Git / HTTP / stdout boundaries',()=>{
 
 
 describe('completion of truthful and resource-bounded inspection', () => {
+  it('reports an expired inventory even when only ordinary files were listed', () => {
+    sandbox = createSandbox();
+    const root = stateRoot(sandbox.env);
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    writeFileSync(join(root, 'model-defaults.json'), '{}');
+    expect(enumerateWork(sandbox.env, Date.now() - 1)).toMatchObject({
+      scanPartial: true, errors: [expect.objectContaining({ code: 'state_unavailable' })],
+    });
+  });
   it('distinguishes a genuinely absent root from inaccessible ancestors and non-directory roots through CLI inventory', async () => {
     sandbox = createSandbox();
     const missing = { ...sandbox.env, XDG_STATE_HOME: join(sandbox.root, 'missing') };
@@ -1161,9 +1181,24 @@ it('returns successful historical Codex handoff with exact saved provider argume
   provider.addThread('provider-historical-thread');
   f.record.plan![0]!.closed=true;f.record.phases['1a']!.doneAt='2026-01-03T00:00:00Z';writePrdRecord(f.directory,f.record);
   const prompt='Continue the earlier Nested intake activity, not Later phase.';const fresh='Fresh historical instructions only.';
-  writeJsonAtomically(join(f.directory,'inspection-view.json'),{version:1,execution_id:f.record.executionId,observed_at:'2026-01-03T00:00:00Z',snapshot:{feature:{state:'paused',phasesDone:1,phasesTotal:2}},handoffs:{[saved.record.sessionId]:{continuation_prompt:prompt,fresh_session_instructions:{command:'codex',prompt:fresh}}}});
+  function saveReview(home: string) {
+    const state = f.record.billing!;
+    const ledger = state.spending ??= emptySpending();
+    const summary: BillingSummary = { agentId: 'codex', route: 'subscription', accountId: 'personal-seat', routedAccount: true, email: 'alex@example.test', plan: 'Plus', observedAt: '2026-01-03T00:00:00Z', sources: [], diagnostics: [], approved: false };
+    const launchEnv = { ...sandbox.env, CODEX_HOME: home };
+    const evidence = providerTerms({ summary, identity: codexCredential(summary, launchEnv), launchEnv });
+    summary.spending = reviewSpending(state.key, ledger, evidence);
+    summary.approved = summary.spending.permitted;
+    writePrdRecord(f.directory, f.record);
+    const agents = [{ agentId: 'codex', billing: { executionId: state.executionId, canLaunch: summary.approved, next: summary } }];
+    writeJsonAtomically(join(f.directory,'inspection-view.json'),{version:1,execution_id:f.record.executionId,observed_at:summary.observedAt,snapshot:{feature:{state:'paused',phasesDone:1,phasesTotal:2},agents},handoffs:{[saved.record.sessionId]:{continuation_prompt:prompt,fresh_session_instructions:{command:'codex',prompt:fresh}}}});
+  }
   const executable=join(sandbox.root,process.platform==='win32'?'codex.cmd':'codex');copyFileSync(provider.options.executable!,executable);chmodSync(executable,0o755);
-  const env={...sandbox.env,KILN_CODEX_HISTORY_FIXTURE:provider.options.env!.KILN_CODEX_HISTORY_FIXTURE,PATH:sandbox.root+delimiter+(sandbox.env.PATH??'')};
+  const env={...sandbox.env,CODEX_HOME:provider.codexHome,KILN_CODEX_HISTORY_FIXTURE:provider.options.env!.KILN_CODEX_HISTORY_FIXTURE,PATH:sandbox.root+delimiter+(sandbox.env.PATH??'')};
+  saveReview(join(sandbox.root, 'other-credential-home'));
+  const held = await command(['handoff', f.path, '--session-id', saved.record.sessionId, '--json'], env);
+  expect(held.json().data).toMatchObject({resumable:false,resume_command:null});
+  saveReview(provider.codexHome);
   const before=tree(stateRoot(env));
   const expectedArgs=['codex','resume','provider-historical-thread','--model','saved-model','-c','model_reasoning_effort="high"'];
   const expectedCommand=process.platform==='win32'?`cd '${f.repository}'; $env:CODEX_HOME='${provider.codexHome}'; codex 'resume' 'provider-historical-thread' '--model' 'saved-model' '-c' 'model_reasoning_effort="high"'`:`cd '${f.repository}'\nCODEX_HOME=${provider.codexHome} codex resume provider-historical-thread --model saved-model -c 'model_reasoning_effort="high"'`;

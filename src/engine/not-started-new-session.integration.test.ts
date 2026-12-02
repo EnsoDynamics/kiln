@@ -1,8 +1,5 @@
-// An activity that hasn't started goes on in a new session (Kiln Phase Model Tiers AC-PICK-07),
-// through the engine against real Git with the stand-in claude: a bot's `kiln reply` and
-// `kiln resume`, submitted through the command journal as the CLI submits them, and Resume from a
-// Pause now hold on a session that never got a response, each launch a new session on the
-// activity's current choice and give it any reply, never reopening the refused conversation.
+// Command-journal replies and resumes may change model after a proven pre-work refusal.
+// A pause with no such proof keeps the submitted conversation (AC-ROUTE-03).
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +18,7 @@ afterEach(async () => { hosted?.release(); await hosted?.server.close(); hosted 
 const DIRECTORY = "docs/prds/customer-returns";
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 /** A phase session refused by a usage limit before any model response. */
-const refusedAtOnce: ScenarioSession = { actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
+const refusedAtOnce: ScenarioSession = { actions: [{ zeroUsage: true, refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
 /** The choice the refused session didn't run on: the Standard row (phase 1 isn't rated) moved to Sonnet at low effort. */
 const SONNET_LOW = { standard: { first: { agentId: "claude_code" as const, family: "sonnet", effort: "low" } } };
 
@@ -49,7 +46,7 @@ async function fixture(sessions: ScenarioSession[]): Promise<Harness> {
   return harness;
 }
 
-describe("a bot's reply and resume on an activity that hasn't started (AC-PICK-07)", () => {
+describe.runIf(process.platform !== "win32")("a bot's reply and resume after a settled pre-work refusal (AC-PICK-07)", () => {
   /** Phase 1 refused before any response, stopped at Needs you, then its choice moved to Sonnet · low. */
   async function refusedThenMoved() {
     const h = await fixture([refusedAtOnce, landingSession("src/one.txt")]);
@@ -98,7 +95,7 @@ describe("a bot's reply and resume on an activity that hasn't started (AC-PICK-0
 const darwin = it.skipIf(process.platform !== "darwin");
 
 describe("Resume from a Pause now hold on a session that never got a response (AC-PICK-07)", () => {
-  darwin("launches a new session on the current choice and gives it the note", async () => {
+  darwin("reopens the paused conversation on its original model and gives it the note", async () => {
     // The live session runs a Kiln checkpoint hook but sends no model response before it is paused and exits.
     const h = await fixture([]);
     h.env.KILN_STANDIN_VERSION = "2.1.311";
@@ -124,14 +121,17 @@ describe("Resume from a Pause now hold on a session that never got a response (A
     expect(h.engine.startedSessionOf("1")).toBeUndefined();
     const first = h.claudeCalls()[0]!;
     expect([flag(first.args, "--model"), flag(first.args, "--effort")]).not.toEqual(["sonnet", "low"]);
-    // The activity's choice moves while it is paused; Resume launches on the new one.
+    // The activity's choice moves while it is paused. The submitted conversation still owns the work.
     writeModelDefaults(h.env, SONNET_LOW);
     h.engine.modelChoicesChanged();
-    expect(buildSnapshot(h.engine).needsYou?.newSession).toBe(true);
+    expect(buildSnapshot(h.engine).needsYou?.newSession).toBeUndefined();
     const resumed = await post("resume", { target: buildSnapshot(h.engine).needsYou!.phaseRecovery!.target, note: "Carry on with the intake form." });
     expect(resumed.body, JSON.stringify(resumed.body)).toMatchObject({ ok: true, outcome: "resume_requested" });
     await waitFor(() => h.engine.isPhaseDone("1"), 30_000); await h.engine.settled();
-    const call = expectNewSessionOnSonnet(h, paused.sessionId);
+    const call = h.claudeCalls()[1]!;
+    expect(flag(call.args, "--resume")).toBe(paused.sessionId);
+    expect(flag(call.args, "--effort")).toBe(paused.effort);
+    expect(h.engine.phaseSessions("1").map(session => [session.sessionId, session.model])).toEqual([[paused.sessionId, paused.model]]);
     expect(call.prompt).toContain("Carry on with the intake form.");
     expect(h.engine.record.liveControl).toBeUndefined();
   }, 120_000);

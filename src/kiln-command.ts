@@ -1,3 +1,4 @@
+import { modelDefaultsPath } from "./models/model-defaults.js";
 import { newRequirements } from "./requirements/stages.js";
 import { documentsStand, standsWithRound } from "./requirements/branches.js";
 import { runHome } from "./home/home.js";
@@ -227,7 +228,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   }
   if ("problem" in resolution) return usageError(context, `kiln: ${resolution.problem}`);
   const { location } = resolution;
-  const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env) };
+  const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env), cursor: findExecutable("agent", context.env) };
 
   // The first step after resolving the PRD: its instance lock, which settles its port (AC-MULTI-04).
   const root = stateRoot(context.env);
@@ -259,7 +260,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
     let record: PrdRecord | undefined;
     try {
       // A reset a stop or a failing step left unfinished is finished before the record is read (run restart "Recovery").
-      recoverReset(stateDirectory);
+      recoverReset(stateDirectory, modelDefaultsPath(context.env));
     } catch (error) {
       context.stderr.write(`kiln: ${error instanceof Error ? error.message : String(error)}\n`);
       return EXIT_START_CHECKS_FAILED;
@@ -299,7 +300,7 @@ async function followWrittenPrd(location: PrdLocation, saved: PrdRecord, cwd: st
 interface KilnRun {
   resumeImmediately: boolean;
   location: PrdLocation;
-  tools: { git: string; gh: string | undefined; claude: string | undefined; codex: string | undefined };
+  tools: { git: string; gh: string | undefined; claude: string | undefined; codex: string | undefined; cursor: string | undefined };
   context: CommandContext;
   stop: StopControl;
   stateDirectory: string;
@@ -378,7 +379,7 @@ function makeEngine(
       featureName: location.featureName,
     },
     // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do.
-    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}) },
+    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent" },
     env: context.env,
     stateDirectory: run.stateDirectory,
     record,

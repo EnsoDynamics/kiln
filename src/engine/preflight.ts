@@ -110,16 +110,20 @@ const ITEMS_LINE = /^Preflight: ([1-9]\d*) items? needs? you$/;
 const ITEM_START = /^ {0,3}(\d+)\.\s+(.*)$/;
 
 /**
- * Reads a preflight session's final message: its first non-blank line, trimmed, decides.
+ * Reads a preflight session's final message: its first non-blank line, trimmed, decides. Cursor
+ * saves the model's closing narration and its report as one message, so for a Cursor session
+ * (`fromHeading`) the report starts at its first line that is a report heading.
  *
  *   readPreflightReport("Preflight: ready\n\n3 phases.")  // { outcome: "ready" }
  *   readPreflightReport("Preflight: 1 item needs you\n\n1. Run `aws sso login`.")
  *     // { outcome: "items", headline: "Preflight: 1 item needs you", items: ["Run `aws sso login`."] }
  *   readPreflightReport("I could not finish.")  // { outcome: "no_report" }
+ *   readPreflightReport("All checks are done.\n\nPreflight: ready", true)  // { outcome: "ready" }
  */
-export function readPreflightReport(finalMessage: string | undefined): PreflightReport {
+export function readPreflightReport(finalMessage: string | undefined, fromHeading = false): PreflightReport {
   const lines = (finalMessage ?? "").split(/\r?\n/);
-  const first = lines.findIndex(line => line.trim() !== "");
+  const heading = (line: string) => line.trim() === "Preflight: ready" || ITEMS_LINE.test(line.trim());
+  const first = fromHeading && lines.some(heading) ? lines.findIndex(heading) : lines.findIndex(line => line.trim() !== "");
   if (first === -1) return { outcome: "no_report" };
   const headline = lines[first]!.trim();
   if (headline === "Preflight: ready") return { outcome: "ready" };

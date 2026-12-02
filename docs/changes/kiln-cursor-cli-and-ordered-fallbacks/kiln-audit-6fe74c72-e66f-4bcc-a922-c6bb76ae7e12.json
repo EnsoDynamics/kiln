@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "6fe74c72-e66f-4bcc-a922-c6bb76ae7e12",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The test audit graded all 26 live criteria of the PRD; two retired labels were skipped. No criterion is Missing, no mapped test is failing, and nothing is unbuilt. Four criteria are Adequate: AC-MODEL-06, AC-MODEL-08, AC-CHOICE-04 and AC-RUN-05. Each of those went red when its riskiest part was broken on purpose. The other 22 are Weak: each has at least one stated part, usually a Cursor variant, an error case or a rendered view, that no test covers. Fourteen of the Weak rows are high risk. The fixing work is planned in five batches in test-audit.md, starting with spending and paid-transition tests. The Cursor engine tests run only on macOS with tmux, which the local verify run has.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running (SIGTERM, then SIGKILL). For Claude Code it waits for such a process to end. Kiln also closes a paused Cursor terminal 45 seconds after refusing its first tool, while Claude Code's adapter waits until nothing is unsettled. Only the technical design's \"Phase 5 control qualification\" records this, and no assumption entry or PRD amendment covers it. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes and close a paused terminal after 45 seconds. Record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does."
+    },
+    {
+      "id": "item-2",
+      "problem": "AC-RUN-07 and the test plan call for controlled responses for paid-transition cases: Claude drawing usage credits, Codex drawing or reloading credits, and Cursor crossing into on-demand charges or topping up. No test drives one of these through Start or dispatch and checks that no new acknowledgement appears. The validation note labels them missing. The test audit confirmed this and planned the tests in batch 1 of test-audit.md.",
+      "action": "Have the test-fixing session add a controlled paid-transition test for each agent through a real Kiln entry point, then relabel the validation note's sentence as simulated."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    {"criteria": ["AC-SPEND-01", "AC-SPEND-02", "AC-SPEND-03", "AC-SPEND-04", "AC-RUN-07"]},
+    {"criteria": ["AC-ROUTE-03", "AC-ROUTE-05", "AC-USAGE-01", "AC-USAGE-02"]},
+    {"criteria": ["AC-MODEL-02", "AC-RUN-01", "AC-RUN-02", "AC-RUN-06"]},
+    {"criteria": ["AC-CHOICE-03", "AC-CHOICE-01", "AC-CHOICE-02", "AC-MODEL-01", "AC-MODEL-05", "AC-MODEL-07"]},
+    {"criteria": ["AC-ROUTE-01", "AC-ROUTE-02", "AC-ROUTE-04", "AC-USAGE-03", "AC-RUN-03", "AC-RUN-04"]}
+  ]
+}

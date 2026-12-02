@@ -1,8 +1,14 @@
 # Phase 1: Choose and save a model
 
+**Closed:** 2026-11-29
+
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Choosing and saving a model"
 **Model tier:** demanding — AC-CHOICE-03 requires a rejected or crashed save of both setting scopes to leave the previous choices intact (concurrent work; lost records)
+
+**Cursor CLI account:** Use the PRD’s [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance. The parent model qualification passed. On-demand usage was disabled and no incremental charge was observed.
+
+**Qualification decision (2026-11-29 UTC):** Doug accepted native subagent model selection and hand-back after explicit Resume with known-owner checks. The two tested parent presets qualified for settings work. See CONTROL-002 in the assumptions register.
 
 ## Summary
 A person can choose one named Cursor model for the whole piece of work, or a first choice and up to two fallbacks for each group of activities, and can override a single activity. Kiln saves that for every project on the computer or only the current one, and says what to fix when Cursor or a saved model cannot be used.

@@ -6,6 +6,7 @@ import type { PrdRecord, SessionRecord } from "../state/records.js";
 import { readSessionRecord } from "../state/records.js";
 import { claudeConfigFolder } from "../session/transcripts.js";
 import { readSkillList } from "../account/model-list.js";
+import { cursorSkills } from "../agents/cursor-skills.js";
 import { readCodexMetadata } from "../agents/codex-metadata.js";
 import { auditCurrentness, type AdmissionContext } from "./admission.js";
 import { compareSnapshots } from "./snapshots.js";
@@ -125,7 +126,10 @@ export async function resolveSkill(options: SkillOptions & { name: string }): Pr
   const absent: SkillResolution = { kind: "absent", message: `Enable exactly one ${name} skill in ${options.cwd}.` };
   let candidates: string[] = [];
   try {
-    if (options.agent === "codex") {
+    if (options.agent === "cursor") {
+      candidates = [...(cursorSkills([options.cwd], options.env).get(name) ?? [])];
+      if (!candidates.length) return absent;
+    } else if (options.agent === "codex") {
       const metadata = await readCodexMetadata({ executable: options.codex, cwd: options.cwd, cwds: [options.cwd], env: options.env, signal: options.signal });
       if (metadata.blockers.length) return unresolvable(metadata.blockers.join("\n"));
       const entries = (metadata.skills[0]?.entries ?? []).filter(s => s.enabled && [name, `enso-method:${name}`].includes(s.name));

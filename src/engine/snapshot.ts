@@ -1,3 +1,4 @@
+import { editorKey } from "../models/cursor-choice.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
 import { plannedRows as planRows } from "../requirements/rows.js";
 import { planKeys } from "../requirements/plan.js";
@@ -5,9 +6,10 @@ import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
 import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
-import { runLastOutputAt } from "../session/claude-session.js";
-import { codexBillingView } from "../billing/codex.js";
+import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
+
 import type { BillingView } from "../billing/authority.js";
+import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
 import { waitingBatches, waitingBatchKey } from "../audit/fix-plan.js";
@@ -19,11 +21,11 @@ import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
 import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
+import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord } from "../state/records.js";
-import type { ChoiceView, FallbackView, ModelView, TierView } from "./activity-models.js";
+import type { FallbackView, ModelView, TierView } from "./activity-models.js";
 // The Snapshot every screen renders from (technical design, "Snapshot"), built from the
 // engine's record, the plan as last read, what the engine is doing, and the account and model
 // list once they have arrived.
@@ -121,7 +123,15 @@ export interface SessionIdentityView {
 }
 
 export function sessionIdentity(session: SessionRecord): SessionIdentityView {
-  const run = session.runs.at(-1)?.codex;
+  const attempt = session.runs.at(-1);
+  if (session.agentId === "cursor") return {
+    agentId: "cursor", agent: AGENT_NAMES.cursor,
+    ...optional("providerSessionId", session.cursor?.chatId),
+    ...(session.cursor ? { requested: { model: session.cursor.launchSpec } } : {}),
+    ...(attempt?.cursor?.confirmedModel ? { effective: { model: attempt.cursor.confirmedModel } } : {}),
+    ...optional("failure", attempt?.cursor?.failure),
+  };
+  const run = attempt?.codex;
   return {
     agentId: session.agentId ?? "claude_code", agent: AGENT_NAMES[session.agentId ?? "claude_code"],
     ...optional("providerSessionId", session.conversation?.threadId),
@@ -243,7 +253,7 @@ export interface PhaseView {
   skippedByWaiver?: true;
   /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"): it reads Interrupted. */
   interrupted?: true;
-  details?: SessionIdentityView & {
+  details?: SessionIdentityView & Pick<ModelView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> & {
     from: string;
     to?: string;
     model: string;
@@ -581,6 +591,7 @@ export interface Snapshot {
     freshSessionPrompt: string;
     /** `cd <worktree>` then `claude`: how a fresh session starts when there is nothing to resume (UI-007). */
     freshSessionCommand: string;
+    terminalSpendingReason?: string;
     outputLineCount?: number;
     sessionEndedAt?: string;
     steps?: StepView[];
@@ -819,6 +830,10 @@ function requirementsStart(engine: Engine, preview: StartPreview): NonNullable<R
 }
 
 export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads: SnapshotReads = {}): Snapshot {
+  return engine.withSnapshotSettings(() => snapshotFromSettings(engine, documents, reads));
+}
+
+function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefined, reads: SnapshotReads): Snapshot {
   const includeTiming = reads.includeTiming !== false;
   const { record } = engine;
   const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
@@ -860,7 +875,7 @@ export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads:
       ...(record.planReconciliation?.check?.status === "failed" && !record.completedAt ? { planCheck: { status: "failed" as const, attemptedAt: record.planReconciliation.check.attemptedAt, problem: record.planReconciliation.check.problem! } } : {}),
     } } : {}),
     ...(record.completedAt && record.afterDelivery ? { afterDelivery: afterDeliveryView(engine) } : {}),
-    mergeAgent: AGENT_NAMES[engine.agentOf(MERGE_KEY)],
+    mergeAgent: AGENT_NAMES[engine.forecastAgent(MERGE_KEY)],
     ...(engine.finished ? { exit: { ...engine.exitControl(), command: engine.reopenCommand } } : {}),
     activities: withPlannedRows(engine, state, activityViews(engine, state, views, includeTiming, reads.auditStore)),
     ...(engine.requirementsOpen ? { requirements: requirementsView(engine), ...requirementsPreflight(engine, leaves) } : preflightPlanned(engine, state, documents)),
@@ -982,8 +997,7 @@ function addFallbackDetails(engine: Engine, snapshot: Snapshot): void {
   for (const row of [...snapshot.phases, ...(snapshot.activities ?? [])]) {
     if (!row.details) continue;
     // A phase its session split shows its first child with the launched phase's facts.
-    const fallback = engine.detailsFallback(engine.factsKeyOf(row.id));
-    if (fallback) row.details.fallback = fallback;
+    Object.assign(row.details, engine.detailsLaunchRoute(engine.factsKeyOf(row.id)));
   }
 }
 
@@ -1267,9 +1281,15 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // The fresh-session command and its prompt name the agent the activity's next session runs on:
   // what it started on, or for one that hasn't started its current choice (Kiln Phase Model Tiers AC-PICK-07).
   const nextAgent = engine.agentOf(phaseKey);
-  const prompts = (ran: boolean) => nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
-  const freshSessionCommand = nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
-  if (!session) return { ...base, stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
+  const started = engine.startedSessionOf(phaseKey);
+  const choice = engine.notStartedChoice(phaseKey);
+  const nextModel = started?.cursor?.launchSpec ?? started?.model ?? choice.launchSpec ?? choice.model ?? "";
+  const freshBilling = engine.billing.forTarget(engine.billingTarget(nextAgent, nextModel));
+  const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
+  const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? "Review spending for this activity before opening a terminal session.";
+  const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
+  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
+  if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
 
   const run = session.runs.at(-1);
   const sessionFacts = {
@@ -1307,6 +1327,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
       ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : { finalMessage }),
+      ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
       outputLineCount: lines.length,
@@ -1322,7 +1343,10 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  const resumable = recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
+  const resumeBilling = engine.billing.forTarget(engine.billingTarget(recovery!.agentId ?? "claude_code", recovery!.cursor?.launchSpec ?? recovery!.model));
+  const resumeEnv = recovery!.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: recovery!.conversation.codexHome } : engine.environment;
+  const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv));
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
   return {
@@ -1338,7 +1362,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
     ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!, engine.stateDirectory) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(),
         agentId: session.agentId ?? "claude_code",
@@ -1348,6 +1372,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
         multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== engine.worktreePath,
       }) } : {}),
     } : {}),
+    ...optional("terminalSpendingReason", terminalSpendingReason),
     freshSessionPrompt: prompts(everStarted),
     freshSessionCommand,
     outputLineCount: lines.length,
@@ -1548,6 +1573,13 @@ function shellArgument(value: string, platform: NodeJS.Platform): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+export function cursorCommand(folder: string, model: string, session?: SessionRecord, stateDirectory?: string): string {
+  const prefix = claudeCommand(folder, undefined, "darwin").replace(/claude$/, "");
+  const profile = session && stateDirectory ? join(sessionFiles(stateDirectory, session).directory, "cursor-profile") : undefined;
+  const args = ["agent", "--model", model, ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
+  return prefix + (profile ? "CURSOR_CONFIG_DIR=" + shellArgument(profile, "darwin") + " " : "") + args.map(arg => shellArgument(arg, "darwin")).join(" ");
+}
+
 export function codexCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform, codexHome?: string): string {
   const prefix = claudeCommand(folder, undefined, platform).replace(/claude$/, "");
   const home = codexHome ? platform === "win32" ? `$env:CODEX_HOME=${shellArgument(codexHome, platform)}; ` : `CODEX_HOME=${shellArgument(codexHome, platform)} ` : "";
@@ -1684,7 +1716,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       row.sessionStartedAt = startedAt;
       if (includeTiming) row.timing = timingFor(engine, [PR_PHASE_KEY], startedAt, facts?.doneAt)!;
       // Its row has no Details (Kiln v1 AC-PR-05) unless its launch decision recorded the fallback's facts, which its phase detail keeps once it stops, waits or finishes (AC-FALLBACK-03).
-      if (session && engine.detailsFallback(PR_PHASE_KEY)) row.details = { ...sessionIdentity(session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      if (session && engine.detailsLaunchRoute(PR_PHASE_KEY)) row.details = { ...sessionIdentity(session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
     Object.assign(row, waivedFacts(engine, PR_PHASE_KEY, row.state === "done"));
     row.model = rowModel(engine, PR_PHASE_KEY, row.state === "done");
@@ -1813,12 +1845,12 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
   const offer = mergeOffer(record);
   const control = engine.mergeControl();
   const multi = (record.pullRequests ?? []).length > 1;
-  const agent = AGENT_NAMES[engine.agentOf(MERGE_KEY)];
+  const agent = AGENT_NAMES[engine.forecastAgent(MERGE_KEY)];
   const base = (row: { repository: string; number: number }) => record.pullRequests?.find(pull => pull.repository === row.repository && pull.number === row.number)?.base ?? "";
   const merge = mergeState(engine);
   const offerView: AfterDeliveryView["offer"] = {
     kind: offer.kind, available: control.available, ...optional("reason", control.available ? undefined : control.reason),
-    ...(offer.kind === "offered" && control.offered ? { note: mergeNote({ agent, multi, toMerge: offer.toMerge.map(row => ({ repository: row.repository, number: row.number, base: base(row), ordered: !!row.order })), merged: offer.merged }) } : {}),
+    ...(offer.kind === "offered" && control.offered && !control.noEligibleRoute ? { note: mergeNote({ agent, multi, toMerge: offer.toMerge.map(row => ({ repository: row.repository, number: row.number, base: base(row), ordered: !!row.order })), merged: offer.merged }) } : {}),
     // The closed line shows only while no merge activity exists (Display Contract).
     ...(offer.kind === "closed" && !merge ? { line: closedOfferLine({ multi, ...offer }) } : offer.kind === "unreadable" && !merge ? { line: unreadableLine(offer.problem) } : {}),
   };
@@ -2259,7 +2291,7 @@ function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): Ph
  */
 function preflightPlanned(engine: Engine, state: FeatureState, documents?: DocumentsFound): Pick<Snapshot, "preflight"> {
   const { record } = engine;
-  if (!engine.readers[engine.preflightPrAgent].state.optionalSkills?.buildPreflight) return {};
+  if (!engine.readers[engine.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight) return {};
   const unallocated = !record.preflight?.activities.some(activity => !record.phases[preflightKeyOf(activity)]?.doneAt);
   const due = !!record.preflight?.due && unallocated;
   const nextStart = state === "not_started"
@@ -2383,11 +2415,12 @@ export interface AgentView {
   readinessErrors?: string[];
   neededBy: { activities: string[]; fallbackOnly: boolean };
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
-  models?: { value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
+  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
   modelListError?: string;
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above the fallback's threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
   billing?: BillingView;
+  spendingRoutes?: { meter?: { label: string; percent: number; observedAt: string } | undefined; slot?: number; skipped?: string; model: string; activity: string; required: boolean; billing: BillingView }[];
 }
 
 /**
@@ -2396,20 +2429,24 @@ export interface AgentView {
  * reads as a row that hasn't started does: its fallback as the choice, with `fallback`, or
  * `noFallback` (AC-WHEN-03).
  */
-export interface AuditsChoiceView { choice?: ChoiceView; changedByYou: boolean; claudeCodeMissing?: true; problem?: string; change: { available: boolean; reason?: string }; useDefault?: true; fallback?: FallbackView; noFallback?: true }
+export interface AuditsChoiceView extends Pick<ModelView, "choice" | "fallbacks" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "problem" | "useDefault" | "fallback" | "noFallback"> {
+  changedByYou: boolean;
+  change: { available: boolean; reason?: string };
+}
 
 /** `settings.models.oneModel` (Kiln Model Modes, "Snapshot"). */
-export interface OneModelView { agentId: AgentId; agent: string; family: string; familyName: string; modelName?: string; effort?: string; problem?: string }
+export interface OneModelView { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; modelName?: string; effort?: string; problem?: string }
 
 function auditsChoice(engine: Engine): AuditsChoiceView {
   const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
   const complete = !!engine.record.completedAt;
   return {
     ...optional("choice", model.choice), changedByYou: model.from === "changed",
-    ...(model.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}), ...optional("problem", model.problem),
+    ...optional("claudeCodeMissing", model.claudeCodeMissing), ...optional("substituteSlot", model.substituteSlot),
+    ...optional("savedPrimary", model.savedPrimary), ...optional("problem", model.problem),
     change: complete ? { available: false, reason: "The run is complete; no activity is left to change." } : { available: true },
     ...(!complete && model.from === "changed" ? { useDefault: true as const } : {}),
-    ...optional("fallback", model.fallback), ...(model.noFallback ? { noFallback: true as const } : {}),
+    ...optional("fallback", model.fallback), ...optional("fallbacks", model.fallbacks), ...(model.noFallback ? { noFallback: true as const } : {}),
   };
 }
 
@@ -2421,12 +2458,13 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
 function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"], "source" | "mode" | "oneModel" | "fallback"> {
   const inForce = engine.settingsInForce;
   const settings = inForce.read.ok ? inForce.read.defaults : shippedDefaults();
-  const one = oneModelOf(settings, engine.claudeCodeInstalled);
+  const cursorOnly = engine.cursorInstalled && !engine.codexInstalled && !engine.claudeCodeInstalled;
+  const one = oneModelOf(settings, engine.claudeCodeInstalled, cursorOnly);
   const resolved = resolveFamily(one, engine.modelContext.lists[one.agentId] ?? { pending: true });
-  const oneModel: OneModelView = { agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: one.family, familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
+  const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
   const { use, threshold } = settings.fallback;
-  return { source: inForce.source, mode: settings.mode, oneModel, fallback: { use, threshold, enabled: use !== "never", ...(warning ? { warning } : {}) } };
+  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, threshold, enabled: use !== "never", ...(warning ? { warning } : {}) } };
 }
 
 /**
@@ -2435,7 +2473,8 @@ function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"
  * current activity's agent, or else the next one's, is in use.
  */
 function agentViews(engine: Engine, currentKey: string | undefined): AgentView[] {
-  const needs = engine.neededBy();
+  const targets = engine.spendingTargets();
+  const needs = engine.neededBy(targets);
   // Limits are marked against the threshold only while the threshold setting is in force (Kiln Model Modes, "Launching").
   const threshold = engine.fallbackThreshold;
   const inUse = engine.inUseAgent(currentKey);
@@ -2443,11 +2482,14 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
   for (const agentId of AGENT_IDS) {
     const need = needs[agentId];
     const installed = engine.installed(agentId);
-    if (!installed && !need) continue;
+    const routes = targets.filter(t => t.agentId === agentId);
+    const saved = engine.record.billing?.spending?.decisions.some(d => d.agentId === agentId && !d.withdrawnAt);
+    const launched = engine.record.billing?.lastLaunch?.[agentId];
+    if (!installed && !need && !routes.length && !saved && !launched) continue;
     const metadata = engine.readers[agentId].state;
     const view: AgentView = { agentId, agent: AGENT_NAMES[agentId], installed, pending: installed && metadata.pending, ...(need && inUse === agentId ? { inUse: true as const } : {}), neededBy: need ?? { activities: [], fallbackOnly: false } };
     if (installed) {
-      if (metadata.models) view.models = metadata.models.map(model => ({ value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(model.supportsAutoMode ? {} : { needsAutoMode: true as const }) }));
+      if (metadata.models) view.models = metadata.models.map(model => ({ ...(model.cursor ? { model: model.cursor.model, parameters: model.cursor.parameters, launchSpec: model.cursor.launchSpec } : {}), value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(agentId !== "claude_code" || model.supportsAutoMode ? {} : { needsAutoMode: true as const }) }));
       if (metadata.modelListError) view.modelListError = metadata.modelListError;
     }
     if (need) {
@@ -2456,7 +2498,12 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
       if (installed && metadata.account) {
         view.account = { ...metadata.account, ...(inUse === agentId ? { inUse: true as const } : {}), limits: metadata.account.limits.map(limit => threshold !== undefined && limit.percent !== undefined && limit.percent >= threshold ? { ...limit, overThreshold: true as const } : limit) };
       }
-      if (installed) view.billing = agentId === "claude_code" ? engine.billing.view : codexBillingView(metadata, engine.record.executionId!, engine.record.billing?.lastLaunch?.codex);
+
+    }
+    const inspected = engine.billing.forTarget(engine.billingTarget(agentId, ""));
+    if (routes.length || saved || launched || inspected.next) {
+      view.spendingRoutes = routes.map(t => ({ ...t, ...(agentId === "cursor" ? { meter: engine.cursorUsage(t.model) } : {}), billing: engine.billing.forTarget(engine.billingTarget(agentId, t.model)) }));
+      view.billing = view.spendingRoutes[0]?.billing ?? inspected;
     }
     views.push(view);
   }

@@ -19,7 +19,7 @@ describe("Codex workspace billing facts", () => {
     data.rateLimitsByLimitId!.other = { credits: { balance: "12", hasCredits: false, unlimited: true } };
     expect(codexCredits(account, data, account, at)).toEqual([
       { scope: "workspace", bucketId: "codex", accountId: "workspace-a", observedAt: at, balance: "50.00", hasCredits: true },
-      { scope: "workspace", bucketId: "other", accountId: "workspace-a", observedAt: at, balance: "12", hasCredits: false },
+      { scope: "workspace", bucketId: "other", accountId: "workspace-a", observedAt: at, balance: "12", hasCredits: false, unlimited: true },
     ]);
     data.rateLimits = { credits: { balance: "999" } }; data.rateLimitsByLimitId = {};
     expect(codexCredits(account, data, account, at)).toEqual([]);
@@ -27,11 +27,14 @@ describe("Codex workspace billing facts", () => {
     expect(codexCredits(account, data, account, at)[0]).toMatchObject({ bucketId: "legacy", balance: "999" });
     expect(codexCredits(account, { accountId: "workspace-a", rateLimits: { rateLimitResetCredits: { availableCount: 50 } } } as CodexLimits, account, at)).toEqual([]);
   });
-  it.each([null, undefined, {}, { unlimited: true }, { balance: "$50" }, { balance: "secret-credit-canary" }, { balance: "1e4" }, { balance: -1 }, { balance: "-1" }, { hasCredits: "yes" }])("omits unavailable or malformed optional credit data: %j", credits => {
+  it.each([null, undefined, {}, { balance: "$50" }, { balance: "secret-credit-canary" }, { balance: "1e4" }, { balance: -1 }, { balance: "-1" }, { hasCredits: "yes" }])("omits unavailable or malformed optional credit data: %j", credits => {
     expect(parse(credits)).toEqual([]);
   });
+  it("recognizes a reported unlimited credit pool without a numeric balance", () => {
+    expect(parse({ unlimited: true })).toMatchObject([{ unlimited: true, accountId: "workspace-a" }]);
+  });
   it.each([true, false])("reports only boolean availability (%s), with no unlimited-use inference", hasCredits => {
-    expect(parse({ hasCredits, unlimited: true, balance: null })[0]).toEqual({ scope: "workspace", bucketId: "codex", accountId: "workspace-a", observedAt: at, hasCredits });
+    expect(parse({ hasCredits, unlimited: true, balance: null })[0]).toEqual({ scope: "workspace", bucketId: "codex", accountId: "workspace-a", observedAt: at, hasCredits, unlimited: true });
   });
   it("omits credits on any account/workspace mismatch or missing attribution", () => {
     const data = usage({ balance: "50" });

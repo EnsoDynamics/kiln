@@ -47,7 +47,7 @@ it('reads and sets runtime preferences and explicitly requests/cancels deferred 
   h = await createHarness({ sessions: [] }); const release = join(h.sandbox.root, 'release-current');
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, { result: 'Current work stopped with a question.' }] }] }));
   await h.engine.start({ refinementConfirmed: true });
-  await waitFor(() => h.engine.controlView().controls.some(c => c.name === 'request-pause' && c.available)); await serve();
+  await waitFor(() => h.claudeCalls().length === 1 && h.engine.controlView().controls.some(c => c.name === 'request-pause' && c.available)); await serve();
   const initial = await cli(['settings', target(), '--json']); expect(initial.code, initial.stdout).toBe(0);
   expect(initial.json()).toMatchObject({ schema_version: '1', data: { keep_awake: h.engine.record.settings.keepAwake, resume_after_usage_limit: true } });
   const setting = await mutate('settings', 'runtime-values', ['--keep-awake', 'off', '--resume-after-usage-limit', 'off'], true);

@@ -86,6 +86,8 @@ describe("a schema 1 record read by this Kiln", () => {
     // retained usage stale. Only the read started after both is fresh.
     await engine.refreshAgents();
     await engine.refreshBilling();
+    const migrated = buildSnapshot(engine).needsYou!;
+    expect(migrated.terminalSpendingReason).toBeUndefined();
     await engine.refreshAgents();
     // The next kiln run checks the stop again, reading its commits from Git, as v1 does.
     expect(await engine.decide()).toEqual({ kind: "needs_you", phaseKey: "1", again: true });

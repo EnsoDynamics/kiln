@@ -95,6 +95,8 @@ Bracket the usage read with account identities. Attach overflow to a billing sum
 
 ## Codex Account and Credit Contract
 
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
+
 Continue the existing 30-second metadata call, before/after account reads, configuration checks and launch-time validation. Extend the account result with optional credit observations from `account/rateLimits/read`, without adding an RPC method or changing dispatch permission.
 
 For the pinned 0.162.1 contract, each `RateLimitSnapshot.credits` may contain `balance: string | null`, `hasCredits: boolean` and `unlimited: boolean`. Prefer `rateLimitsByLimitId`; inspect the legacy `rateLimits` only when the map is absent, as with existing usage rows. Never confuse `rateLimitResetCredits` with spendable credits. Never consume either kind.
@@ -106,6 +108,8 @@ Missing/malformed optional credit fields add no warning badge or readiness block
 Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Readings and identity and §Local API and snapshot changes (additive account billing summary and optional credits only). §Classification and bounded release is unchanged.
 
 ## Approval and Dispatch
+
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 ### Context identity and invalidation
 
@@ -145,6 +149,8 @@ Replaces in part: `docs/changes/kiln-usage-limit-recovery/technical-design.md`, 
 
 ## Local Interfaces
 
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
+
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Agents (billing per needed agent, Codex's summary presentation only; `lastLaunch` kept per agent; no invalidation by an agent switch).
 
 All routes retain the loopback Host, Origin and `X-Kiln-Token` protections. Approval is not accepted from model output, prompt text, settings files or an unauthenticated browser. Request bodies are bounded to 4 KiB, strictly typed and reject unknown fields. Existing successful command conventions remain.
@@ -164,6 +170,8 @@ The view renders billing text beside the account, with email immediately below t
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §HTTP API and §Snapshot; `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Local API and snapshot changes (billing fields and controls only).
 
 ## Persistent Data and Upgrade
+
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
 
 Use the next supported record schema, **8 against the current schema 7 baseline**. Reconcile that number with the integration branch before implementation if another feature has advanced it; do not overwrite a migration.
 

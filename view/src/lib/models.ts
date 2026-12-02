@@ -33,7 +33,13 @@ export function rowModelLine(model: ModelView, underway: boolean): string | unde
 }
 
 /** The note beside a choice Kiln filled in from the Fallback column because Claude Code isn't installed (AC-DEFAULT-04). */
-export const CLAUDE_CODE_MISSING_NOTE = "Claude Code isn't installed, so this runs on its Codex choice.";
+export function codexStandInNote(model: Pick<ModelView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> | undefined, atLaunch = false): string | undefined {
+  if (!model?.claudeCodeMissing) return;
+  const reason = atLaunch ? "Claude Code wasn't installed at launch." : "Claude Code isn't installed.";
+  if (!model.substituteSlot) return atLaunch ? `${reason} This activity used its Codex choice.` : "Claude Code isn't installed, so this runs on its Codex choice.";
+  const primary = model.savedPrimary?.agentId === "claude_code" ? choiceLine({ agent: "Claude Code", modelName: model.savedPrimary.family, ...(model.savedPrimary.effort ? { effort: model.savedPrimary.effort } : {}) }) : "Claude Code";
+  return `${reason} Codex in Fallback ${model.substituteSlot} ${atLaunch ? "stood" : "stands"} in for the saved first choice, ${primary}.`;
+}
 
 /**
  * Why a row has no fallback while the fallback is used for everything (Kiln Model Modes AC-WHEN-02,
@@ -114,7 +120,7 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
 export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined }
 /** An agent's choices in an editor; none while its list can't be read, with the reason. */
 export interface EditorAgent { agentId: AgentId; agent: string; options: EditorOption[]; problem?: string | undefined }
-type AgentId = "claude_code" | "codex";
+type AgentId = import("../../../src/state/records.js").AgentId;
 
 const EFFORT_WORDS: Record<string, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max", ultra: "ultra" };
 
@@ -140,7 +146,7 @@ export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
  *   // [{ agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high"] }] }]
  */
 export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
-  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
+  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
 }
 
 /**
@@ -228,7 +234,7 @@ export function fallbackNotUsedNote(fallback: FallbackView | undefined): string 
 export function forecastLine(forecast: ModelView["forecast"]): string | undefined {
   if (!forecast) return undefined;
   const still = forecast.limit.percent === undefined ? `${forecast.limit.agent} still reports ${forecast.limit.label}` : `${forecast.limit.agent} is still at or above ${forecast.threshold}%`;
-  return `Or on ${choiceLine(forecast.choice)}, if ${still} when it launches.`;
+  return `Or on ${choiceLine(forecast.choice)}${forecast.slot ? ` (forecast: Fallback ${forecast.slot})` : ""}, if ${still} when it launches.${forecast.observedAt ? " Usage observed " + forecast.observedAt + "." : ""}${forecast.skipped?.length ? " " + forecast.skipped.join(" ") : ""}`;
 }
 
 /**
@@ -246,9 +252,17 @@ export function forecastLine(forecast: ModelView["forecast"]): string | undefine
  */
 export function fallbackStory(fallback: FallbackView | undefined, noun: string, agent: string | undefined): { heading: string; body: string } | undefined {
   if (!fallback?.used) return undefined;
+  const position = fallback.slot ? ` (Fallback ${fallback.slot})` : "";
+  const earlier = fallback.skipped?.length ? " " + fallback.skipped.join(" ") : "";
   const first = fallback.first ? ` The first choice was ${choiceLine(fallback.first)}${fallback.from === "changed" ? ", which you chose" : ""}.` : "";
   const finishes = agent ? ` The ${noun} finishes on ${agent}.` : "";
-  if (!fallback.limit) return { heading: `This ${noun} started on the fallback`, body: `The fallback is set to be used for everything, so the ${noun} began on it without reading usage.${first}${finishes}` };
+  if (!fallback.limit) return { heading: `This ${noun} started on the fallback${position}`, body: `The fallback is set to be used for everything, so the ${noun} began on it without reading usage.${first}${finishes}${earlier}` };
   const limit = fallback.limit.percent === undefined ? `${limitPhrase(fallback.limit)} when the ${noun} began` : `${limitPhrase(fallback.limit)} when the ${noun} began, at or above your ${fallback.threshold}% threshold`;
-  return { heading: `This ${noun} started on the fallback`, body: `${limit}.${first}${finishes}` };
+  return { heading: `This ${noun} started on the fallback${position}`, body: `${limit}.${first}${finishes}${earlier}` };
+}
+
+/** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */
+export function cursorCatalogKey(agents: Snapshot["agents"]): string {
+  const cursor = agents.find(agent => agent.agentId === "cursor");
+  return cursor ? JSON.stringify([cursor.installed, cursor.pending, cursor.modelListError, cursor.models?.map(model => model.value)]) : "";
 }

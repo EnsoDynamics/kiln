@@ -3,12 +3,14 @@
 // for every PRD on the test's computer, or one PRD is given settings of its own (Kiln Model Modes).
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import type { Snapshot } from "../engine/snapshot.js";
+import { waitFor } from "./engine-harness.js";
 import type { Engine } from "../engine/engine.js";
 import { MODEL_DEFAULTS_SCHEMA, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelMode } from "../models/model-defaults.js";
 
 /** The Codex choice the Codex fixtures offer: the latest GPT Sol at high. */
-export const CODEX_CHOICE: ModelChoice = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" };
+export const CODEX_CHOICE = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" } satisfies ModelChoice;
 
 /**
  * Runs every activity of the engine's PRD that hasn't started on one choice, marked Changed by
@@ -61,4 +63,46 @@ export function writePrdSettings(stateDirectory: string, settings: SavedSettings
   const path = prdSettingsPath(stateDirectory);
   writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...settings }));
   return path;
+}
+
+/** Wait for the fixture accounts to finish their passive billing reads. */
+export async function acceptFixtureWarning(address: string, token: string): Promise<void> {
+  const origin = new URL(address).origin;
+  const headers = { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" };
+  const snapshot = async () => (await (await fetch(origin + "/api/snapshot", { headers })).json()) as Snapshot;
+  await waitFor(async () => (await snapshot()).agents.every(a => !a.pending && !a.billing?.pending));
+
+}
+
+/** Switch the launch credential to another scripted subscription. */
+export async function reviewSwitchedClaudeAccount(engine: Engine, env: NodeJS.ProcessEnv, account: { email?: string; orgId?: string }) {
+  const path = join(engine.stateDirectory, "fixture-claude-account.json");
+  env.KILN_STANDIN_ACCOUNT = path;
+  writeFileSync(path, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: account.email, orgId: account.orgId, subscriptionType: "max" }));
+  await engine.refreshBilling(true);
+  const billing = engine.billing.view;
+  if (!billing.canLaunch) throw new Error("Expected the switched subscription to continue.");
+}
+
+export async function reviewCodexFixtureWarning(engine: Engine, env: NodeJS.ProcessEnv) {
+  const target = engine.billingTarget("codex", "");
+  await engine.billing.refresh(engine.billingCwd, env, [], true, target);
+
+}
+
+/** Introduce a separate billing route while the run is stopped, then restore its subscription. */
+export async function introduceExternalBilling(engine: Engine) {
+  const env = engine.environment;
+  const old = env.ANTHROPIC_API_KEY;
+  const org = env.KILN_STANDIN_API_ORG;
+  env.KILN_STANDIN_API_ORG = "fixture-api-org";
+  env.ANTHROPIC_API_KEY = "offline-test-credential";
+  await engine.refreshBilling(true);
+  return async () => {
+    if (old === undefined) delete env.ANTHROPIC_API_KEY;
+    else env.ANTHROPIC_API_KEY = old;
+    if (org === undefined) delete env.KILN_STANDIN_API_ORG;
+    else env.KILN_STANDIN_API_ORG = org;
+    await engine.refreshBilling(true);
+  };
 }

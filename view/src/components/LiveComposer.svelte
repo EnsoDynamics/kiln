@@ -7,6 +7,7 @@
   let { view, connected }: { view: LiveView; connected: boolean } = $props();
   const { config } = viewContext();
   const draft = $derived(liveDraft(view.target));
+  const agent = $derived(view.agent ?? "Claude");
   // To a requirements session the message is feedback, up to 32 KiB: one too long to deliver live is applied by a fresh session (Kiln Requirements Stages AC-TALK-01).
   const feedback = $derived(!!view.input?.feedback);
   const messageProblem = (text: string) => messageInputProblem(text, feedback);
@@ -42,15 +43,15 @@
     finally { state.submitting = false; }
   }
 </script>
-<section class="card composer" aria-label="Message Claude">
-  <h2>Message Claude</h2>
-  <p>{view.label} · Claude · <span class="mono">{view.target.providerSessionId}</span></p>
+<section class="card composer" aria-label={`Message ${agent}`}>
+  <h2>Message {agent}</h2>
+  <p>{view.label} · {agent} · <span class="mono">{view.target.providerSessionId}</span></p>
   <label for="live-message">Your message</label>
   <textarea id="live-message" rows="4" bind:value={draft.text} aria-describedby="live-message-limit live-message-timing" disabled={draft.submitting || !!draft.instructionId} placeholder="Send an instruction to this running conversation"></textarea>
   {#if feedback}<p id="live-message-limit" class="hint" aria-live="polite">{draft.text.length.toLocaleString()} characters{#if draft.text.length > 4000 && !messageProblem(draft.text)}{" · "}Too long to send to this session: a fresh session applies it before the next stage{/if}</p>
   {:else}<p id="live-message-limit" class="hint" aria-live="polite">{draft.text.length.toLocaleString()} / 4,000 UTF-16 code units · {draft.text.length > 4000 ? "Over the message limit — shorten before sending" : "Message limit"}</p>{/if}
   <!-- During the requirements the reason says the message goes in as feedback (Kiln Requirements Stages AC-STAGE-04). -->
-  <p id="live-message-timing">{view.input?.feedback && view.input.available ? view.input.reason : "Claude reads this at its next opportunity. The current tool may finish first."}</p>
+  <p id="live-message-timing">{view.input?.feedback && view.input.available ? view.input.reason : `${agent} reads this at its next opportunity. The current tool may finish first.`}</p>
   <button class="button solid" disabled={!connected || !view.input?.available || draft.submitting || !!draft.instructionId || !!messageProblem(draft.text)} onclick={() => submit()}>Send message</button>
   {#if draft.instructionId && !draft.submitting}<button class="button" disabled={!connected} onclick={() => submit(true)}>Check submission</button>{/if}
   {#if !connected}<p>Disconnected. Reconnect before acting. Last observed {new Date(view.observedAt).toLocaleString()}. Your draft is retained.</p>{:else if !view.input?.available}<p>{view.input?.reason ?? "Live input is unavailable for this attempt."}</p>{/if}

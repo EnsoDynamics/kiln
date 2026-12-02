@@ -12,6 +12,8 @@ if (process.argv.includes('--version')) { console.log('codex-cli ' + (read().ver
 if (process.argv.includes('sandbox')) { console.log('MXC_OK'); process.exit(0); }
 let threadId = 'work-parent';
 let turnId;
+let accountReads = 0;
+const workServer = process.argv.some(arg => arg.startsWith('shell_environment_policy.set.KILN_CODEX_PROCESS_OWNER='));
 let tool;
 let backgroundCleaned = false;
 const threadPath = () => join(read().home, 'sessions', `${threadId}.jsonl`);
@@ -52,13 +54,22 @@ createInterface({ input: process.stdin }).on('line', async line => {
   switch (message.method) {
     case 'initialize': result = { codexHome: fixture.home, platformOs: process.platform === 'win32' ? 'windows' : 'macos', platformFamily: process.platform === 'win32' ? 'windows' : 'unix', userAgent: 'codex-cli/0.162.1' }; break;
     case 'model/list': result = { data: [model], nextCursor: null }; break;
-    case 'account/read': result = { account: fixture.signedOut ? null : { type: fixture.apiKey ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
+    case 'account/read':
+      if (++accountReads === 1 && fixture.stallFirstWorkAccountRead && workServer) return;
+      if (fixture.accountReadError) { send({ id: message.id, error: { code: -32603, message: 'Fixture account read unavailable' } }); return; }
+      result = { account: fixture.signedOut ? null : { type: fixture.apiKey || (fixture.workApiKey && workServer) ? 'apiKey' : 'chatgpt', email: fixture.email ?? 'proof@example.invalid', planType: 'pro' }, workspaceRouting: { chatgptAccountId: fixture.accountId ?? 'proof-account' } }; break;
     case 'account/rateLimits/read':
       if (fixture.usageError) { send({ id: message.id, error: { code: -32603, message: 'Fixture usage unavailable' } }); return; }
       result = fixture.usage ?? { accountId: fixture.accountId ?? 'proof-account', ordinaryUsageAllowed: fixture.ordinaryUsageAllowed ?? null, rateLimits: {}, rateLimitsByLimitId: {} }; break;
     case 'configRequirements/read': result = { requirements: fixture.requirements ?? null }; break;
-    case 'config/read': if (fixture.configError) break; result = { config: { model_provider: fixture.provider ?? null, hooks: null } }; break;
-    case 'skills/list': result = { data: params.cwds.map(cwd => ({ cwd, skills: ['implement-from-requirements','deliverable-review','test-hardening','refactor-pass','implementation-lifecycle','engineering-principles','pre-commit-validation','continuation-prompt','phase-split', ...(fixture.additionalSkills ?? [])].map(name => ({ name: 'enso-method:' + name, path: fixture.skill, enabled: true })) })) }; break;
+    case 'config/read': if (fixture.configError) break; result = { config: { model_provider: fixture.provider ?? null, forced_login_method: fixture.forcedLogin ?? null, hooks: null } }; break;
+    case 'skills/list': {
+      const additional = fixture.additionalSkills ?? [];
+      const audits = ['delivery-audit', 'test-audit'].filter(name => !additional.includes(name) && !fixture.missingSkills?.includes(name));
+      const names = ['implement-from-requirements','deliverable-review','test-hardening','refactor-pass','implementation-lifecycle','engineering-principles','pre-commit-validation','continuation-prompt','phase-split', ...audits, ...additional];
+      result = { data: params.cwds.map(cwd => ({ cwd, skills: names.map(name => ({ name: 'enso-method:' + name, path: fixture.skill, enabled: true })) })) };
+      break;
+    }
     case 'windowsSandbox/readiness': result = { status: fixture.windowsReadiness ?? 'ready' }; break;
     case 'thread/start': case 'thread/resume': {
       if (fixture.missingThread && message.method === 'thread/resume') break;
@@ -115,12 +126,18 @@ createInterface({ input: process.stdin }).on('line', async line => {
       if (fixture.dropDispatch) { process.exit(1); }
       result = { turn: { ...turn } };
       const finish = () => {
+        if (fixture.preparationRelease && turnId === 'turn-1' && !existsSync(fixture.preparationRelease)) {
+          setTimeout(finish, 25);
+          return;
+        }
         const error = fixture.usageRefusal ? { message: 'Allowance exhausted; prose reset is not structured evidence.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: 'Try again tomorrow.' } : fixture.terminalError;
         if (error || fixture.retryError) send({ method: 'error', params: { threadId, turnId, error: error ?? fixture.retryError, willRetry: !error } });
-        if (fixture.command) {
-          const command = fixture.command;
-          const callId = 'command-' + turnId;
+        const commands = fixture.preparationRelease && turnId === 'turn-1'
+          ? ['git diff --quiet HEAD && git rev-parse HEAD && ./validate', 'touch "$KILN_TEST_REPAIR"', 'git diff --quiet HEAD && git rev-parse HEAD && ./validate'] : fixture.command ? [fixture.command] : [];
+        for (const [index, command] of commands.entries()) {
+          const callId = 'command-' + turnId + (index ? '-' + index : '');
           raw('response_item', { type: 'function_call', name: 'exec_command', call_id: callId, arguments: JSON.stringify({ cmd: command, workdir: process.cwd() }) });
+          const startedAtMs = Date.now();
           const item = { type: 'commandExecution', id: callId, command, cwd: process.cwd(), status: 'inProgress', aggregatedOutput: null, exitCode: null };
           send({ method: 'item/started', params: { threadId, turnId, item } });
           // Fixture programs and retained command evidence use POSIX shell syntax on every host.
@@ -128,7 +145,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
           Object.assign(item, { status: result.status === 0 ? 'completed' : 'failed', aggregatedOutput: result.stdout + result.stderr, exitCode: result.status });
           const turns = history(); turns.find(turn => turn.id === turnId).items.push(item); writeFileSync(historyFile(), JSON.stringify(turns));
           raw('response_item', { type: 'function_call_output', call_id: callId, output: result.stdout + result.stderr });
-          raw('event_msg', { type: 'item_completed', thread_id: threadId, turn_id: turnId, item: { type: 'CommandExecution', id: callId, command: ['/bin/sh', '-c', command], cwd: process.cwd(), status: item.status } });
+          raw('event_msg', { type: 'item_completed', started_at_ms: startedAtMs, thread_id: threadId, turn_id: turnId, item: { type: 'CommandExecution', id: callId, command: ['/bin/sh', '-c', command], cwd: process.cwd(), status: item.status } });
           send({ method: 'item/completed', params: { threadId, turnId, item } });
         }
         if ((!error || fixture.modelBeforeRefusal) && !(fixture.toolOnlyFirst && history().length === 1)) {

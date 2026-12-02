@@ -1,4 +1,5 @@
 // Protected durable Codex attempts. The engine's Git/document checks still decide delivery.
+import { readCodexAccount } from "../agents/codex-metadata.js";
 import { codexBillingSummary } from "../billing/codex.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { appendFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { readSessionRecord, writeSessionRecord, sessionStorageKey, type SessionR
 import { appendJsonLine, ensurePrivateDirectory } from "../state/state-files.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexWorkRpc, codexRequestDecision, type CodexMessage } from "./codex-work-rpc.js";
-import { assertCodexEffective, codexServerArguments, codexThreadParameters, prepareCodexLaunch, type CodexEffectiveSettings, type CodexLaunchOptions } from "./codex-launch-profile.js";
+import { assertCodexEffective, codexAccountProvenance, codexServerArguments, codexThreadParameters, prepareCodexLaunch, type CodexEffectiveSettings, type CodexLaunchOptions } from "./codex-launch-profile.js";
 import { CodexHistoryRpc, type HistoryRpc } from "./codex-history-rpc.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
@@ -34,7 +35,10 @@ export interface CodexSessionOptions extends Omit<CodexLaunchOptions, "choice"> 
   /** Engine checks current authorization immediately before durable attempt allocation. */
   beforeStart?(): void | Promise<void>;
   onRecordChange?(): void;
+  admitBilling?(summary: BillingSummary, env: NodeJS.ProcessEnv, accountReadFailed?: boolean): BillingSummary;
+  checkBilling?(summary: BillingSummary): void;
   onBilling?(summary: BillingSummary): void;
+  onSubmitted?(summary: BillingSummary): void;
   /** Kiln guidance, separate from provider-native events. Wire to terminal/browser in 3b2. */
   onWarning?(text: string): void;
   stopWaitMs?: number;
@@ -75,16 +79,21 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   if (previous?.codex?.reconciliation === "ambiguous") throw new Error("Codex's prior dispatch is ambiguous. Check its authoritative history before resuming.");
   if (previous) await stopCodexOwnedProcesses(previous);
   const env = { ...options.env, ...(record.conversation?.codexHome ? { CODEX_HOME: record.conversation.codexHome } : {}) };
-  const prepared = await prepareCodexLaunch({ ...options, env, choice: { model: record.model, ...(record.effort ? { effort: record.effort } : {}) } });
+  const subscriptionContinuation = options.cause !== "launch";
+  const prepared = await prepareCodexLaunch({ ...options, env, choice: { model: record.model, ...(record.effort ? { effort: record.effort } : {}) } }, subscriptionContinuation);
   if (options.signal?.aborted) throw new Error("Kiln is stopping.");
   // A launch at the end of a wait for an activity that hasn't started is bounded by the activity's own record (Kiln Phase Model Tiers, "A Wait Before the Start").
   const attempt = options.cause === "launch" ? options.automaticAttempt : undefined;
-  const automaticRelease = options.cause === "limit_resume" ? codexUsageRelease(record, previous!.limitRefusal!, prepared.usage) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, prepared.usage) : undefined;
+  const releaseFor = (reading: typeof prepared.usage) => options.cause === "limit_resume" ? codexUsageRelease(record, previous!.limitRefusal!, reading) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, reading) : undefined;
+  let automaticRelease = releaseFor(prepared.usage);
   if (automaticRelease && automaticRelease.state !== "allowed") {
     writeSessionRecord(options.stateDirectory, record);
     attempt?.save();
     throw new CodexUsageRecoveryUnavailable(automaticRelease);
   }
+  const observed = codexBillingSummary(prepared.usage);
+  let billing = options.admitBilling?.(observed, env, prepared.usage.accountReadFailed) ?? observed;
+  options.onBilling?.(billing);
   await options.beforeStart?.();
   const files = sessionFiles(options.stateDirectory, record);
   ensurePrivateDirectory(files.directory);
@@ -95,16 +104,15 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const prompt = options.cause === "launch" && ["phase", "delivery_audit", "test_audit"].includes(record.kind) ? codexSessionPrompt(task, prepared.profile.skills, record.kind === "delivery_audit" ? "delivery-audit" : record.kind === "test_audit" ? "test-audit" : "implement-from-requirements") : task;
   const now = () => new Date().toISOString();
   const facts: CodexRunFacts = { intentAt: now(), requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner: randomUUID(), cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING };
-  if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
-  const billing = codexBillingSummary(prepared.usage);
-  options.onBilling?.(billing); // PRD history must be durable before any work process exists.
-  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), billing, startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
+  options.checkBilling?.(billing);
+  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
   record.runs.push(run); save(); // No child exists until this durable intent succeeds.
   const terminals = new Map<string, Turn>();
   const terminalTimes = new Map<string, string>();
   const active = new Map<string, string>();
   let parentId = record.conversation?.threadId;
   let initializedWork = false;
+  let admissionRefusal: SessionRun["preWorkRefusal"];
   let changed!: () => void;
   let revision = 0;
   const wake = () => { revision++; changed?.(); };
@@ -179,7 +187,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
       if (questions.length) { facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
     }
   };
-  const rpc = new CodexWorkRpc({ executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) }, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
+  const rpc = new CodexWorkRpc({ optionalAccountReads: subscriptionContinuation, executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) }, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
   const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error));
   const abort = () => interrupt();
   try {
@@ -206,16 +214,39 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     facts.instructionSources = result.instructionSources ?? [];
     save();
     try { assertCodexEffective(result, prepared); }
-    catch (error) { facts.verificationFailure = (error as Error).message; throw error; }
+    catch (error) {
+      facts.verificationFailure = (error as Error).message;
+      if (options.cause === "launch" && result.thread.id && result.modelProvider === "openai" &&
+          typeof result.model === "string" && result.model !== prepared.choice.model) {
+        admissionRefusal = { kind: "selection", reason: `Codex returned ${result.model} for the requested ${prepared.choice.model}. No turn was submitted.` };
+      }
+      throw error;
+    }
     // A freshly created persistent thread is not materialized until its first user input.
     const prior = options.cause === "launch" ? [] : await turns(rpc, parentId);
     if (prior.length) options.onHistory?.(parentId, prior);
     if (prior.some(turn => !TERMINAL.has(turn.status))) throw new Error("Codex conversation still has unsettled work. Check it before resuming.");
+    if (options.admitBilling || automaticRelease) {
+      const workAccount = await readCodexAccount(rpc, now(), subscriptionContinuation);
+      if (workAccount.error) throw new Error(workAccount.error);
+      facts.account = codexAccountProvenance(workAccount);
+      const observed = codexBillingSummary(workAccount);
+      billing = options.admitBilling?.(observed, env, workAccount.accountReadFailed) ?? observed;
+      if (automaticRelease) {
+        automaticRelease = releaseFor(workAccount);
+        attempt?.save();
+        if (automaticRelease?.state !== "allowed") throw new CodexUsageRecoveryUnavailable(automaticRelease!);
+      }
+    }
     if (stopping) throw new Error("Codex stopped before dispatch.");
+    options.checkBilling?.(billing);
+    if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
     facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; save();
     const started = await rpc.call<{ turn: Turn }>("turn/start", { threadId: parentId, model: record.model, ...(record.effort ? { effort: record.effort } : {}), input: [{ type: "text", text: prompt }], clientUserMessageId: createHash("sha256").update(`${record.sessionId}:${record.runs.length}:${facts.dispatch.at}`).digest("hex") });
+    run.billing = billing;
     if (!started.turn.id) throw new Error("Codex did not return a dispatched turn identity.");
     facts.turnId = started.turn.id; if (run.control) run.control.submitted = true; save();
+    options.onSubmitted?.(billing);
     if (TERMINAL.has(started.turn.status)) { terminals.set(`${parentId}:${started.turn.id}`, started.turn); if (!terminalTimes.has(`${parentId}:${started.turn.id}`)) terminalTimes.set(`${parentId}:${started.turn.id}`, now()); }
     else if (!terminals.has(`${parentId}:${started.turn.id}`)) active.set(parentId, started.turn.id);
     if (stopping && active.has(parentId)) void rpc.call("turn/interrupt", { threadId: parentId, turnId: started.turn.id }).catch(error => rpc.fail(error as Error));
@@ -289,6 +320,9 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     clearTimeout(stopTimer);
     await options.beforeEnd?.();
     run.endedAt = now();
+    if (admissionRefusal && !facts.dispatch && !run.interruptedBy && !stopping && !cleanupError) {
+      run.preWorkRefusal = admissionRefusal;
+    }
     recordCodexUsageProgress(record, run);
     const refusal = codexUsageRefusal(run, record.model);
     if (refusal) run.limitRefusal = refusal;

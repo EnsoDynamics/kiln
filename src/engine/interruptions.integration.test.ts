@@ -346,12 +346,13 @@ describe("resuming", () => {
     expect((await engine.decide()).kind).toBe("resume");
     await engine.continue();
     const runs = sessionOf(h, "1").runs;
-    // AC-RUN-01: required auth readiness fails before spawn, retaining the original run.
+    // AC-RUN-01: a missing CLI cannot report the required skills. Hold before spawning a new run.
     expect(runs).toHaveLength(1);
-    expect(engine.record.billing?.hold?.reason).toContain("authentication");
-    // A transcript exists, so this isn't "can't be resumed": the resume command stays.
+    expect(engine.record.billing?.hold?.reason).toContain("Could not inspect enabled Claude Code skills");
+    // The conversation is retained. The terminal command requires a qualified payer.
     expect(engine.record.billing?.hold?.action).toBe("resume");
-    expect(buildSnapshot(engine).needsYou!.resumeCommand).toContain("claude --resume");
+    expect(buildSnapshot(engine).needsYou!.resumeCommand).toBeUndefined();
+    expect(buildSnapshot(engine).needsYou!.terminalSpendingReason).toBeTruthy();
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
@@ -405,8 +406,10 @@ describe("the pull-request session, interrupted", () => {
     const h = harness;
     const working = flagIn(h, "working");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [...throughToPullRequest(working), pullRequestSession(218)] }));
-    await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(working));
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    // Three phases must commit and push before the pull-request session starts.
+    await waitFor(() => existsSync(working) || !!h.engine.stoppedPhaseKey(), 60_000);
+    expect(existsSync(working), h.engine.record.billing?.hold?.reason).toBe(true);
     expect(await h.engine.stop("sigint")).toEqual({ text: "Interrupted the pull-request session.", grey: "Its session and uncommitted work are kept." });
     expect(sessionOf(h, "pr").runs[0]!.interruptedBy).toBe("sigint");
 
@@ -428,8 +431,10 @@ describe("the pull-request session, interrupted", () => {
     const h = harness;
     const working = flagIn(h, "working");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [...throughToPullRequest(working), { actions: [{ result: "Edited #219's description." }, { exit: 0 }] }] }));
-    await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(working));
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    // Three phases must commit and push before the pull-request session starts.
+    await waitFor(() => existsSync(working) || !!h.engine.stoppedPhaseKey(), 60_000);
+    expect(existsSync(working), h.engine.record.billing?.hold?.reason).toBe(true);
     await h.engine.stop("sigint");
     h.setPulls([{ number: 219, title: "Customer returns", url: "https://github.com/acme/acme-shop/pull/219", isDraft: false, isCrossRepository: false, headRefName: "feature/customer-returns", baseRefName: "develop", additions: 3, deletions: 1, commits: [{ oid: "a" }] }]);
 

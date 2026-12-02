@@ -551,6 +551,7 @@ it("keeps Needs you resumable when automatic usage recovery is switched off duri
     expect(buildSnapshot(again).feature.state).toBe("needs_you");
     expect(again.restartReview).toBeUndefined();
     expect(again.controlView().controls.find(c => c.name === "resume")?.available).toBe(true);
+    await again.refreshBilling();
     expect(await again.resume(recoveryRequest(again))).toMatchObject({ ok: true }); await again.settled();
     expect(h.claudeCalls()).toHaveLength(2);
   } finally { again.close(); }

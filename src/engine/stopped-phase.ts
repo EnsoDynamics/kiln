@@ -13,6 +13,7 @@ import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
 export function runBegan(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
   const run = session.runs[runIndex];
   if (!run) return false;
+  if (session.agentId === "cursor") return !!run.control?.submitted;
   if (session.agentId === "codex") return !!run.codex?.turnId || run.codex?.reconciliation === "ambiguous";
   return runReportedInit(stateDirectory, session, runIndex);
 }
@@ -98,7 +99,7 @@ export function workSummary(work: PhaseWork): string {
   return `${commits === 0 ? "No commits" : `${commits} ${commits === 1 ? "commit" : "commits"}`} · ${files === 0 ? "no uncommitted changes" : `${files} uncommitted ${files === 1 ? "file" : "files"}`}`;
 }
 
-export interface LaunchFailure { ran: "claude" | "codex"; folder: string; sentence: string; error: string; at: string }
+export interface LaunchFailure { ran: "claude" | "codex" | "agent"; folder: string; sentence: string; error: string; at: string }
 
 const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept" } as const;
 
@@ -111,7 +112,7 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
   if (!run || conversationBegan(stateDirectory, session)) return undefined;
-  const ran = session.agentId === "codex" ? "codex" : "claude";
+  const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : "claude";
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);

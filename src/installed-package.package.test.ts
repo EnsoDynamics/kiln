@@ -258,7 +258,7 @@ describe("the installed package", () => {
     for (const code of preparation.errors) expect(preparation.error_meanings[code].length).toBeGreaterThan(30);
     const sample = preparation.examples[0]; expect(sample.preparation).toContain("status");
     expect(sample.files[sample.argv.at(-1)].references).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "git_revision" }), expect.objectContaining({ kind: "command" })]));
-    expect(packedFiles).toEqual(expect.arrayContaining(["prompts/preparation-session.txt", "prompts/preparation-implementation.txt", "prompts/preparation-check-runner.mjs", "prompts/preparation-environment.mjs", "dist/engine/preparation-permissions-worker.js"]));
+    expect(packedFiles).toEqual(expect.arrayContaining(["prompts/preparation-session.txt", "prompts/preparation-implementation.txt"]));
     const run = JSON.parse(help(["run"], true)).command;
     expect(run.arguments[0].source).toContain("docs/changes"); expect(run.limits.join(" ")).toContain("foreground");
     const add = JSON.parse(help(["add-repository"], true)).command;

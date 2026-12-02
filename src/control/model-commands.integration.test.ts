@@ -7,16 +7,18 @@
 // (npm run build).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { FOLDER } from "../test-support/fixture-documents.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { boundPort } from "../test-support/os-ports.js";
+import { fixtureAgentPath } from "../test-support/git-repositories.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 
 let h: Harness;
@@ -24,8 +26,15 @@ let server: LocalServer | undefined;
 afterEach(async () => { await server?.close(); server = undefined; await h?.cleanup(); });
 const target = () => join(h.repository, `docs/prds/${FOLDER}`);
 
-async function cli(args: string[]) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
+// A standalone command discovers executables on PATH. Use the harness providers and the system Git.
+function useFixtureAgents() {
+  const codex = installCodexMetadataFixture(h.sandbox);
+  codex.set({ models: [["gpt-6.2-astra", ["low", "high", "xhigh"]], ["gpt-6.2-sol", ["low", "high", "xhigh"]]] });
+  Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA, PATH: fixtureAgentPath(h.env, join(h.sandbox.root, "bin"), join(h.sandbox.root, "codex-bin")) });
+}
+
+async function cli(args: string[], nodeArgs: string[] = []) {
+  const child = spawn(process.execPath, [...nodeArgs, fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
   const watchdog = setTimeout(() => child.kill("SIGKILL"), 30000);
   const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); }).finally(() => clearTimeout(watchdog));
@@ -37,8 +46,9 @@ async function stopped() {
   h = await createHarness({ sessions: [{ actions: [{ result: "I think this is done." }] }] });
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   expect(h.engine.stoppedPhaseKey()).toBe("1");
+  useFixtureAgents();
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: FOLDER, featureName: "Returns", token: h.engine.record.token });
-  writeJsonAtomically(join(h.stateDirectory, "instance.lock"), { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server.address) });
+  writeJsonAtomically(join(h.stateDirectory, "instance.lock"), { modelSettingsSchema: 3, pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server.address) });
 }
 async function token(): Promise<string> {
   const status = await cli(["status", target(), "--json"]); expect(status.code, status.stdout).toBe(0);
@@ -113,14 +123,29 @@ it("changes a phase that hasn't started and the Audits choice from a terminal, r
   expect((await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", "low", "--json"])).code).toBe(0);
   await waitFor(() => notRated().model === "sonnet");
   expect(notRated()).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults" });
+
+  // The durable command targets an upcoming phase. Its exact choice survives a refused router,
+  // including a router the catalog lists with its own preset.
+  h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
+  Object.assign(h.tools, { cursor: installCursorPicker(join(h.sandbox.root, "bin")) });
+  await h.engine.refreshAgents();
+  const pick = (value: string, status: string, id: string) => cli(["model", target(), "--phase", "2b", "--agent", "cursor", "--model", value, "--only-if-status-matches", status, "--command-id", id, "--json"]);
+  const named = await pick("claude-opus-4-8[context=1m,fast=false]", await token(), "phase-2b-cursor");
+  expect(named.code, named.stdout).toBe(0);
+  await h.engine.commands.settled();
+  const selected = h.engine.record.settings.modelChoices.phases["2b"];
+  expect(selected).toMatchObject({ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } });
+  expect((await pick("default[]", await token(), "refuse-router")).code).toBe(2);
+  const listedRouter = await pick("claude-opus-4-8-router[context=300k]", await token(), "refuse-listed-router");
+  expect(listedRouter.code, listedRouter.stdout).toBe(2);
+  expect(h.engine.record.settings.modelChoices.phases["2b"]).toEqual(selected);
+  expect(h.engine.activityModel("1", { finished: false })).toMatchObject({ state: "running_on", choice: { agentId: "claude_code" } });
+
 });
 
 it("prints and changes Model defaults with no PRD path and no running Kiln, refusing what the page refuses", async () => {
   h = await createHarness({ sessions: [] });
-  // The stand-in Codex comes first on PATH, so the fallback's model is named the same on every computer.
-  const codex = installCodexMetadataFixture(h.sandbox);
-  codex.set({ models: [["gpt-6.2-astra", ["low", "high", "xhigh"]], ["gpt-6.2-sol", ["low", "high", "xhigh"]]] });
-  Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA, PATH: `${join(h.sandbox.root, "codex-bin")}${delimiter}${h.env.PATH ?? ""}` });
+  useFixtureAgents();
   const path = modelDefaultsPath(h.env);
   const read = await cli(["model-defaults"]);
   expect(read.code, read.stdout).toBe(0);
@@ -144,7 +169,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // Both sides in one command move a row to the other agent.
   const both = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--fallback-agent", "claude_code", "--fallback-model", "opus", "--fallback-effort", "medium", "--json"]);
   expect(both.code, both.stdout).toBe(0);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "medium" }] }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
 
   // The fifth row is set like the others, spelled preflight-pr on the command line (Kiln Model Modes AC-ROW-01).
   expect(read.stdout).toContain("Preflight and pull request: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · medium (GPT-6.2-SOL), Kiln's default");
@@ -226,6 +251,35 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(saved()).toEqual({ schemaVersion: 3 });
 
   // The help groups both commands under Choose models, after Message, pause or take over.
+  installCursorPicker(join(h.sandbox.root, "bin"));
+  const triple = await cli(["model-defaults", "set", "--row", "standard", "--fallback-agent", "codex", "--fallback-model", "sol", "--fallback-effort", "high", "--fallback-2-agent", "cursor", "--fallback-2-model", "claude-opus-4-8[context=1m,fast=false]", "--json"]);
+  expect(triple.code, triple.stdout).toBe(0);
+  const cursor = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } };
+  expect(saved()).toMatchObject({ rows: { standard: { fallbacks: [{ agentId: "codex" }, cursor] } } });
+  // Reading the defaults back gives both fallbacks in order, the Cursor one as the exact preset (AC-CHOICE-03).
+  const readBack = await cli(["model-defaults", "--json"]);
+  expect(readBack.code, readBack.stdout).toBe(0);
+  const readFallbacks = (readBack.json() as { data: { rows: { standard: { fallbacks: unknown[] } } } }).data.rows.standard.fallbacks;
+  expect(readFallbacks).toMatchObject([{ agentId: "codex", familyName: "GPT Sol", effort: "high", set: true }, { ...cursor, set: true }]);
+  expect(readFallbacks).toHaveLength(2);
+  const readText = await cli(["model-defaults"]);
+  expect(readText.stdout).toContain("\nStandard: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL); fallback 2 Cursor CLI · claude-opus-4-8[context=1m,fast=false] (Opus 4.8 · context=1m, fast=false)\n");
+  // AC-MODEL-01: Auto, the default router and a router alias are refused as a first choice, a fallback and the one model, and nothing is saved.
+  // The catalog lists the router and its preset, so only the router rule refuses it.
+  h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
+  const beforeRouters = readFileSync(path, "utf8");
+  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=300k]"]) {
+    for (const flags of [["--row", "standard", "--first-agent", "cursor", "--first-model", router], ["--row", "standard", "--fallback-2-agent", "cursor", "--fallback-2-model", router]]) {
+      const refused = await cli(["model-defaults", "set", ...flags, "--json"]);
+      expect(refused.code, `${flags.join(" ")}: ${refused.stdout}`).toBe(2);
+    }
+    const oneModel = await cli(["model-defaults", "one-model", "--agent", "cursor", "--model", router, "--json"]);
+    expect(oneModel.code, `one-model ${router}: ${oneModel.stdout}`).toBe(2);
+  }
+  expect(readFileSync(path, "utf8")).toBe(beforeRouters);
+  const primaryOnly = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--remove-fallback", "all", "--json"]);
+  expect(primaryOnly.code, primaryOnly.stdout).toBe(0);
+  expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [] } } });
   const help = await cli(["--help"]);
   expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");
@@ -322,8 +376,27 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(existsSync(own)).toBe(false);
   expect(removed.json()).toMatchObject({ path: defaults, source: "defaults", errors: [expect.objectContaining({ code: "state_unavailable", next_argv: ["kiln", "model-defaults", "restore"] })] });
 
-  // --prd needs Kiln's record of the PRD, as the page does.
-  const unknown = await cli(["model-defaults", "--prd", join(h.repository, "docs/prds/never-opened"), "--json"]);
-  expect(unknown.code).toBe(2);
+  // Finish an atomic file write just after the CLI lists the state root.
+  // The disappearing temporary file cannot contain a saved PRD.
+  const published = join(dirname(defaults), "inventory-test.json");
+  const temporary = `${published}.tmp`;
+  const preload = join(h.sandbox.root, "finish-write.mjs");
+  writeFileSync(temporary, "{}");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const list = fs.readdirSync;
+    fs.readdirSync = (...args) => {
+      const entries = list(...args);
+      if (args[0] === ${JSON.stringify(dirname(defaults))} && fs.existsSync(${JSON.stringify(temporary)})) {
+        fs.renameSync(${JSON.stringify(temporary)}, ${JSON.stringify(published)});
+      }
+      return entries;
+    };
+    syncBuiltinESMExports();
+  `);
+  const unknown = await cli(["model-defaults", "--prd", join(h.repository, "docs/prds/never-opened"), "--json"], ["--import", pathToFileURL(preload).href]);
+  expect(existsSync(temporary)).toBe(false);
+  expect(unknown.code, unknown.stdout).toBe(2);
   expect(unknown.json().errors).toEqual([expect.objectContaining({ code: "target_not_found", message: "Kiln has no record of this PRD, so it has no settings of its own to read or save. Open it once with kiln run <PRD-path>." })]);
 });

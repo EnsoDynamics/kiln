@@ -2,9 +2,10 @@
 // see them (Kiln Phase Model Tiers, technical design "Resolving a Choice" and "When an Activity
 // Starts"). Every row and every launch asks here, so they can't disagree.
 
+import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
-import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { ROW_NAMES, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults } from "../models/model-defaults.js";
+import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { ROW_NAMES, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
 import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey } from "../state/activity-keys.js";
 import { startingSession } from "../models/start-line.js";
@@ -21,6 +22,7 @@ export interface AgentNeed { activities: string[]; fallbackOnly: boolean }
 
 /** What a person does about an agent that isn't installed: today's Codex message, and Claude Code's. */
 export function installRemedy(agentId: AgentId): string {
+  if (agentId === "cursor") return "Install the Cursor CLI on PATH, sign in with agent login and refresh models.";
   return agentId === "codex" ? `Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login.` : `Claude Code is not on PATH. Install ${requirement("claudeCode")} and sign in.`;
 }
 
@@ -33,14 +35,18 @@ export function listWords(words: string[]): string {
 export interface TierView { value: Tier | "not_rated"; reason?: string }
 
 /** A model choice as a row shows it (technical design, "Snapshot"). */
-export interface ChoiceView { agentId: AgentId; agent: string; model: string; modelName: string; effort?: string }
+export interface ChoiceView { parameters?: CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; model: string; modelName: string; effort?: string }
 
 /** A row's `model` (AC-PICK-02). */
 export interface ModelView {
   state: "will_run_on" | "running_on" | "ran_on" | "none_recorded";
   choice?: ChoiceView;
+  fallbacks?: { slot: number; choice: ChoiceView }[];
   from?: ChoiceSource;
   claudeCodeMissing?: true;
+  substituteSlot?: number;
+  savedPrimary?: import("../models/model-defaults.js").FamilyChoice;
+  forecastAt?: string | undefined;
   /** A choice that can't be used, known before launch (AC-PICK-06). */
   problem?: string;
   /** Where Change is offered (AC-PICK-03, AC-OTHER-01): whether it is available now, and why not. */
@@ -56,20 +62,20 @@ export interface ModelView {
   /** The fallback is used for everything and the activity has none, so it runs on its own choice (AC-WHEN-02). */
   noFallback?: true;
   /** The heads-up (AC-FALLBACK-04): the next activity would launch on this fallback on the latest readings. */
-  forecast?: { choice: ChoiceView; limit: LimitView; threshold: number };
+  forecast?: { observedAt?: string; slot?: number | undefined; skipped?: string[] | undefined; choice: ChoiceView; limit: LimitView; threshold: number };
 }
 
 /** A decision's recorded limit as a row shows it: the agent's name, the window or block, its percent. */
 export interface LimitView { agent: string; label: string; percent?: number }
 
 /** `model.fallback` (technical design, "Snapshot"): `limit` and `threshold` are absent when `forEverything` is set. */
-export interface FallbackView { used: boolean; forEverything?: true; limit?: LimitView; threshold?: number; first?: ChoiceView; reason?: string; /** Where the first choice came from: the settings in force, the one model, or a change for this PRD. */ from?: ChoiceSource }
+export interface FallbackView { slot?: number; skipped?: string[]; used: boolean; forEverything?: true; limit?: LimitView; threshold?: number; first?: ChoiceView; reason?: string; /** Where the first choice came from: the settings in force, the one model, or a change for this PRD. */ from?: ChoiceSource }
 
 type SavedFallback = NonNullable<NonNullable<SessionRecord["launch"]>["fallback"]>;
 
 /** A recorded agent, model and effort as a row names it. */
-export function choiceView(choice: { agentId: AgentId; model: string; modelName: string; effort?: string | undefined }): ChoiceView {
-  return { agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], model: choice.model, modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
+export function choiceView(choice: { parameters?: CursorParameters; launchSpec?: string; agentId: AgentId; model: string; modelName: string; effort?: string | undefined }): ChoiceView {
+  return { ...(choice.parameters ? { parameters: choice.parameters } : {}), ...(choice.launchSpec ? { launchSpec: choice.launchSpec } : {}), agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], model: choice.model, modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
 }
 
 /** A saved decision as the row, card and phase detail show it. */
@@ -77,6 +83,8 @@ export function fallbackView(saved: SavedFallback, from?: ChoiceSource): Fallbac
   return {
     ...(from ? { from } : {}),
     used: saved.used,
+    ...(saved.slot ? { slot: saved.slot } : {}),
+    ...(saved.skipped?.length ? { skipped: saved.skipped } : {}),
     ...(saved.forEverything ? { forEverything: true as const } : {}),
     ...(saved.limit ? { limit: limitView(saved.limit) } : {}),
     ...(saved.threshold === undefined ? {} : { threshold: saved.threshold }),
@@ -110,6 +118,7 @@ export interface ModelContext {
   defaultsPath: string;
   /** Where this PRD's own settings are kept, in its state directory; the PRD has them while the file exists. */
   settingsPath?: string | undefined;
+  snapshotSettings?: SettingsInForce;
   claudeCodeInstalled: boolean;
   lists: Partial<Record<AgentId, ModelList>>;
   session(key: string, id: string): SessionRecord | undefined;
@@ -211,7 +220,8 @@ const PREFLIGHT_PR_ROWS = "the Preflight row or the pull request row in the phas
  *   launchSource("2", { from: "model_defaults", fallback: { used: true, … } }, "demanding")
  *   // "The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults."
  */
-export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings">, row: DefaultsRow): string {
+export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord["launch"]>, "from" | "fallback" | "ownSettings" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary">, row: DefaultsRow): string {
+  if (launch.claudeCodeMissing && launch.substituteSlot) return `Claude Code${launch.savedPrimary?.agentId === "claude_code" ? " (" + launch.savedPrimary.family + ")" : ""} isn't installed. The Codex choice in Fallback ${launch.substituteSlot} became the first choice for this activity.`;
   const fallback = launch.fallback?.used ? launch.fallback.forEverything ? "everything" as const : "threshold" as const : undefined;
   const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback });
   // A Model defaults choice keeps the words it had before a PRD could hold its own settings.
@@ -291,8 +301,8 @@ export function startedSession(context: Pick<ModelContext, "record" | "session" 
 }
 
 /** The settings in force as the files say now, with their source; a file that can't be read gives its reason in place of a choice. */
-export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settingsPath">): { defaults: ModelDefaults; source: "defaults" | "prd" } | { problem: string; source: "defaults" | "prd" } {
-  const inForce = settingsInForce(context);
+export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settingsPath" | "snapshotSettings">): { defaults: ModelDefaults; source: "defaults" | "prd" } | { problem: string; source: "defaults" | "prd" } {
+  const inForce = context.snapshotSettings ?? settingsInForce(context);
   return inForce.read.ok ? { defaults: inForce.read.defaults, source: inForce.source } : { problem: inForce.read.reason, source: inForce.source };
 }
 
@@ -304,9 +314,8 @@ export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settin
  * may say the fallback is used for everything, which wins over it (Kiln Model Modes, "Settings in
  * Force").
  */
-export function notStartedChoice(context: ModelContext, key: string): ActivityChoice {
+export function notStartedChoice(context: ModelContext, key: string, now = settingsNow(context)): ActivityChoice {
   const entry = entryOf(context.record, key);
-  const now = settingsNow(context);
   const row = rowOfActivity(context.plan, key, context.record, context.stageInfo);
   if ("problem" in now) {
     const ownSettings = now.source === "prd" ? { ownSettings: true as const } : {};
@@ -339,7 +348,7 @@ export function sessionChoice(session: SessionRecord): ChoiceView {
 
 function resolvedView(choice: ResolvedChoice): ChoiceView | undefined {
   if (!choice.modelName) return undefined;
-  return { agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], model: choice.model ?? "", modelName: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) };
+  return choiceView({ ...choice, model: choice.model ?? "" });
 }
 
 export interface RowState {
@@ -371,9 +380,15 @@ export function modelView(context: ModelContext, key: string, state: RowState): 
   if (state.liveSession) return { state: "will_run_on", choice: sessionChoice(state.liveSession), ...launchMarks(state.liveSession.launch, true), ...rowFallback(state.liveSession, state.current, false) };
   const choice = notStartedChoice(context, key);
   const view = resolvedView(choice);
+  const current = settingsNow(context);
+  const fallbacks = "defaults" in current ? configuredFallbacks({ defaults: current.defaults, row: rowOfActivity(context.plan, key), lists: context.lists }, choice.everything?.first ?? choice).flatMap(item => {
+    const resolved = resolvedView(item);
+    return resolved ? [{ slot: item.slot, choice: resolved }] : [];
+  }) : [];
   return {
+    fallbacks,
     state: "will_run_on", ...(view ? { choice: view } : {}), from: choice.from,
-    ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
+    ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const, ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}), ...(choice.substituteSlot ? { substituteSlot: choice.substituteSlot } : {}) } : {}),
     ...(choice.problem ? { problem: choice.problem } : {}),
     ...notStartedFallback(choice),
   };
@@ -396,9 +411,9 @@ export function notStartedFallback(choice: ActivityChoice): Pick<ModelView, "fal
  * PRD's own (AC-PICK-03, AC-KEEP-02), from the launch until the row reads Ran on; and, while the
  * launch is under way, the note that Claude Code isn't installed (AC-DEFAULT-04).
  */
-export function launchMarks(launch: SessionRecord["launch"], launching: boolean): Pick<ModelView, "from" | "claudeCodeMissing"> {
+export function launchMarks(launch: SessionRecord["launch"], launching: boolean): Pick<ModelView, "from" | "claudeCodeMissing" | "savedPrimary" | "substituteSlot"> {
   if (!launch) return {};
-  return { from: launch.from, ...(launching && launch.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}) };
+  return { from: launch.from, ...(launch.savedPrimary ? { savedPrimary: launch.savedPrimary } : {}), ...(launch.substituteSlot ? { substituteSlot: launch.substituteSlot, claudeCodeMissing: true as const } : {}), ...(launching && launch.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}) };
 }
 
 /**

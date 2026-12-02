@@ -36,7 +36,7 @@ export interface AccountView {
   limitsObservedAt?: string | undefined;
   limitsUnavailable?: string;
   limits: UsageLimit[];
-  extraUsage?: { enabled: boolean; observedAt: string; email?: string; orgId?: string };
+  extraUsage?: { enabled: boolean; limit?: string; observedAt: string; email?: string; orgId?: string };
   error?: string;
   limitsError?: string;
 }
@@ -71,6 +71,7 @@ export function parseAuthStatus(result: HelperResult): AccountStatus {
   if (status.loggedIn !== true || result.exitCode !== 0) return { error: helperError() };
   const account: AccountStatus = {};
   if (["claude.ai", "api_key", "api_key_helper", "oauth_token"].includes(String(status.authMethod))) account.authMethod = String(status.authMethod);
+  else if (typeof status.authMethod === "string" && status.authMethod) account.authMethod = "configured";
   if (["firstParty", "bedrock", "vertex", "foundry", "mantle"].includes(String(status.apiProvider))) account.apiProvider = String(status.apiProvider);
   else if (typeof status.apiProvider === "string" && status.apiProvider) account.apiProvider = "configured";
   if (typeof status.apiKeySource === "string" && status.apiKeySource && status.apiKeySource !== "none") account.apiKeySource = status.apiKeySource === "ANTHROPIC_API_KEY" ? "ANTHROPIC_API_KEY" : "configured";
@@ -86,6 +87,7 @@ export interface UsageReading {
   /** Absent rows differ from an explicitly reported empty array, even without a plan. */
   limitsAvailable?: false;
   extraUsageEnabled?: boolean;
+  extraUsageLimit?: string;
   limits: UsageLimit[];
   limitsError?: string;
 }
@@ -114,10 +116,17 @@ export function parseUsage(stdout: string, hasPlan: boolean): UsageReading {
       // Not an event line.
     }
   }
-  const rateLimits = (report as { rate_limits?: { limits?: unknown; extra_usage?: { is_enabled?: unknown } | null } | null } | null | undefined)?.rate_limits;
+  const rateLimits = (report as { rate_limits?: { limits?: unknown; extra_usage?: { is_enabled?: unknown; monthly_limit?: unknown; currency?: unknown } | null } | null } | null | undefined)?.rate_limits;
   // SDKUsageReport permits null usage rows independently of reported overflow.
   const extra = rateLimits?.extra_usage?.is_enabled;
-  const overflow = typeof extra === "boolean" ? { extraUsageEnabled: extra } : {};
+  const cap = rateLimits?.extra_usage?.monthly_limit, currency = rateLimits?.extra_usage?.currency;
+  let limit: string | undefined;
+  if (typeof cap === "number" && Number.isSafeInteger(cap) && cap >= 0 && typeof currency === "string" && /^[A-Za-z]{3}$/.test(currency)) {
+    const format = new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code" });
+    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+    limit = format.format(cap / (10 ** digits)) + " per month";
+  }
+  const overflow = typeof extra === "boolean" ? { extraUsageEnabled: extra, ...(limit ? { extraUsageLimit: limit } : {}) } : {};
   const limits = rateLimits?.limits;
   if (limits === undefined || limits === null) return { limits: [], limitsAvailable: false, ...overflow, ...(hasPlan ? { limitsError: NOT_REPORTED } : {}) };
   if (!Array.isArray(limits)) return { limits: [], ...overflow, limitsError: UNRECOGNIZED };
@@ -161,6 +170,7 @@ export interface AccountReadOptions {
   cwd: string;
   signal?: AbortSignal;
   now?: () => Date;
+  usageTimeoutMs?: number;
 }
 
 /**
@@ -170,10 +180,10 @@ export interface AccountReadOptions {
  */
 export async function readAccount(options: AccountReadOptions): Promise<AccountView> {
   const startedAt = (options.now?.() ?? new Date()).toISOString();
-  const call = (args: string[]) => runHelper(options.claude, args, { cwd: options.cwd, env: options.env, ...(options.signal ? { signal: options.signal } : {}) });
+  const call = (args: string[], timeoutMs?: number) => runHelper(options.claude, args, { cwd: options.cwd, env: options.env, ...(timeoutMs ? { timeoutMs } : {}), ...(options.signal ? { signal: options.signal } : {}) });
   const auth = await call(["auth", "status", "--json"]);
   let updatedAt = (options.now?.() ?? new Date()).toISOString();
-  const usage = await call(["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"]);
+  const usage = await call(["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"], options.usageTimeoutMs);
   const usageAt = (options.now?.() ?? new Date()).toISOString();
   const status = parseAuthStatus(auth);
   if (status.error !== undefined) return { startedAt, updatedAt, limits: [], error: status.error };
@@ -195,7 +205,7 @@ export async function readAccount(options: AccountReadOptions): Promise<AccountV
   if (reading.limitsAvailable === false) account.limitsUnavailable = NOT_REPORTED;
   else if (!reading.limitsError) account.limitsObservedAt = usageAt;
   if (reading.extraUsageEnabled !== undefined) {
-    account.extraUsage = { enabled: reading.extraUsageEnabled, observedAt: usageAt, ...(status.email ? { email: status.email } : {}), ...(status.orgId ? { orgId: status.orgId } : {}) };
+    account.extraUsage = { enabled: reading.extraUsageEnabled, ...(reading.extraUsageLimit ? { limit: reading.extraUsageLimit } : {}), observedAt: usageAt, ...(status.email ? { email: status.email } : {}), ...(status.orgId ? { orgId: status.orgId } : {}) };
   }
   account.limits = reading.limits;
   if (reading.limitsError !== undefined) account.limitsError = reading.limitsError;

@@ -38,6 +38,9 @@
 //                                                             a request refused by a usage limit, as the Agent SDK types it:
 //                                                             the rejected rate_limit_event, the synthetic assistant message
 //                                                             with error "rate_limit", and an error result; a null field is left out
+//   { "killSelf": "SIGKILL" }                                 flushes its output, then ends on that signal, as a lost process does
+//   { "lingeringChild": 3000 }                                 leaves a silent child in its process group for that many
+//                                                             milliseconds after it exits, so the attempt has not settled
 // { "liveMessages": <n>, "malformedUuids": true } answers live inputs with user_message_uuids as one string, not a list.
 // A session may also say { "noInit": true }: a resume whose transcript is gone, as proof gate 1
 // recorded it (no init, one error result, the same line on stderr, exit 1), and
@@ -62,7 +65,7 @@ import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 // Billing contract qualification is passive and never consumes a scenario.
-if (args[0] === "--version") { while (process.env.KILN_STANDIN_VERSION_WAIT && !existsSync(process.env.KILN_STANDIN_VERSION_WAIT)) await new Promise(resolve => setTimeout(resolve, 25)); if (process.env.KILN_STANDIN_VERSION_FAILS) { process.stderr.write("version unavailable\n"); process.exit(1); } process.stdout.write(`${process.env.KILN_STANDIN_VERSION ?? "stand-in"}\n`); process.exit(0); }
+if (args[0] === "--version") { while (process.env.KILN_STANDIN_VERSION_WAIT && !existsSync(process.env.KILN_STANDIN_VERSION_WAIT)) await new Promise(resolve => setTimeout(resolve, 25)); if (process.env.KILN_STANDIN_VERSION_FAILS) { process.stderr.write("version unavailable\n"); process.exit(1); } process.stdout.write(`${process.env.KILN_STANDIN_VERSION ?? "2.1.332 (Claude Code)"}\n`); process.exit(0); }
 const scenarioPath = process.env.KILN_STANDIN_SCENARIO;
 // A waiting stand-in gives up once the test's sandbox is gone, or once the Kiln that launched
 // it is: a test run killed before its cleanup leaves the sandbox behind, and would otherwise
@@ -91,7 +94,8 @@ if (args[0] === "auth" && args[1] === "status") {
   while (authWait && !existsSync(authWait)) await new Promise(resolve => setTimeout(resolve, 25));
   if (process.env.KILN_STANDIN_AUTH_OBSERVED) writeFileSync(process.env.KILN_STANDIN_AUTH_OBSERVED, new Date().toISOString());
   const account = process.env.KILN_STANDIN_ACCOUNT;
-  process.stdout.write(account ? readFileSync(account, "utf8") : JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "alex@acme-shop.dev", subscriptionType: "max" }));
+  const api = process.env.KILN_STANDIN_API_ORG && (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  process.stdout.write(account ? readFileSync(account, "utf8") : api ? JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: process.env.KILN_STANDIN_API_ORG }) : JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "org-alex", email: "alex@acme-shop.dev", subscriptionType: "max" }));
   process.stdout.write("", () => process.exit(0));
   await new Promise(() => {});
 }
@@ -125,7 +129,7 @@ if (!isSession && args.includes("--input-format")) {
       if (message?.type === "control_request" && message.request?.subtype === "initialize") {
         const supplied = process.env.KILN_STANDIN_COMMANDS ? JSON.parse(readFileSync(process.env.KILN_STANDIN_COMMANDS, "utf8")) : undefined;
         const names = supplied ? (Array.isArray(supplied) ? supplied : supplied[process.cwd()] ?? []) : readdirSync(join(process.env.CLAUDE_CONFIG_DIR, "skills"));
-        const response = { commands: names.map(name => ({ name, description: "Kiln test skill", argumentHint: "" })), agents: [], output_style: "default", available_output_styles: ["default"], models: answer.models, account: {} };
+        const response = { commands: names.map(name => ({ name, description: "Kiln test skill", argumentHint: "" })), agents: answer.agents ?? [], output_style: "default", available_output_styles: ["default"], models: answer.models, account: {} };
         process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })}\n`);
       }
     }
@@ -257,6 +261,8 @@ process.on("SIGINT", () => interrupt("sigint"));
 
 const inputLine = await firstLine;
 if (!inputLine) process.exit(0); // Empty-stdin pre-dispatch refusal has no model turn.
+// A supported installation has a session registry that Kiln can inspect after the process exits.
+if (process.env.CLAUDE_CONFIG_DIR) mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, "sessions"), { recursive: true });
 const message = JSON.parse(inputLine);
 const prompt = message?.message?.content ?? "";
 const isAudit = /^Run (Delivery audit|Test audit) on the whole governing PRD/.test(prompt) || /Carry on with the assigned (Delivery audit|Test audit),/.test(prompt);
@@ -299,7 +305,7 @@ function currentBranch() {
 
 // An alias resolves to its concrete model, as in proof gate 1's model list.
 const concrete = { opus: "claude-opus-5-5", fable: "claude-fable-5-1", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
-emit({ type: "system", subtype: "init", model: concrete[model] ?? model, permissionMode: "auto", claude_code_version: process.env.KILN_STANDIN_VERSION ?? "stand-in" });
+emit({ type: "system", subtype: "init", model: concrete[model] ?? model, permissionMode: "auto", claude_code_version: process.env.KILN_STANDIN_VERSION ?? "2.1.332 (Claude Code)" });
 // Claude Code records the prompt as the session's first record, so every session that started has a transcript.
 keepRecord("user", { role: "user", content: prompt });
 
@@ -423,9 +429,12 @@ for (const action of session.actions) {
     writeFileSync(statePath, JSON.stringify(state));
     toolResult(toolCall("Bash", { command: `gh pr create --repo github.com/${repo} --head ${branch} --base ${base}` }), state.pulls.at(-1).url);
   } else if (action.bash) {
+    const folder = process.cwd();
+    process.chdir(worktreeOf(action.repository));
     const id = toolCall("Bash", { command: action.bash });
     const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8" });
     toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
+    process.chdir(folder);
   } else if (action.rejected) {
     toolResult(toolCall("Bash", { command: action.rejected.command }), "Error: Permission for this action was denied.", true, action.rejected.meta);
   } else if (action.powershell) {
@@ -473,10 +482,13 @@ for (const action of session.actions) {
     const info = Object.fromEntries(Object.entries({ status: "rejected", ...action.refuse }).filter(([, value]) => value !== null));
     emit({ type: "rate_limit_event", rate_limit_info: info });
     emit({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } });
-    emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit" });
+    const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit",
+      ...(action.zeroUsage ? { usage, total_cost_usd: 0 } : {}) });
     resultSent = true;
   } else if (action.liveMessages) {
-    const until = Date.now() + 15000;
+    // Each live input now includes its own provider account and spending check.
+    const until = Date.now() + 15000 + action.liveMessages * 1500;
     while (liveInputs.length < action.liveMessages && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
     if (liveInputs.length < action.liveMessages) throw new Error("Live fixture did not receive its expected inputs.");
     const inputs = liveInputs.splice(0, action.liveMessages);
@@ -497,6 +509,12 @@ for (const action of session.actions) {
     resultSent = true;
   } else if (action.rawEvent) {
     process.stdout.write(JSON.stringify({ session_id: sessionId, ...action.rawEvent }) + (action.withNewline ? "\n" : ""));
+  } else if (action.killSelf) {
+    await new Promise((resolve) => process.stdout.write("", () => process.stderr.write("", resolve)));
+    process.kill(process.pid, action.killSelf);
+    await new Promise(() => {});
+  } else if (action.lingeringChild) {
+    spawn(process.execPath, ["-e", `setTimeout(() => {}, ${Number(action.lingeringChild)})`], { stdio: "ignore" }).unref();
   } else if (action.exitNow !== undefined) {
     await exitAfterFlush(action.exitNow);
   } else if (action.exit !== undefined) {

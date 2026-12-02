@@ -59,6 +59,8 @@ Claude Code and Codex, through their existing adapters. No new call is made to e
 
 ## Settings in Force (AC-MODE-01, AC-WHEN-01, AC-SAVE-04, AC-SAVE-05)
 
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
+
 ```
 ModelSettings:
   mode:      "recommended" | "one_model"
@@ -76,6 +78,8 @@ A PRD's own settings that can't be read are an error wherever one of that PRD's 
 A PRD with its own settings needs nothing from Model defaults: its choices, fallbacks, page and commands read its own file, and Model defaults that can't be read change none of them; only a save for every PRD from its page is refused (§Saving).
 
 ## Resolving a Choice (AC-MODE-02, AC-MODE-03, AC-WHEN-02, AC-ROW-01, AC-SAVE-04)
+
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 Steps 1 and 3 are unchanged. Step 2 reads the entry of the activity's kind: an audit's is the Audits entry; every other activity that isn't a phase, the preflight, the pull request session, the merge and the plan push, reads the PRD's new Preflight and pull request entry.
 
@@ -106,6 +110,8 @@ Wherever Kiln explains the Audits row, in the Models block and on Model defaults
 
 ## Launching (AC-MODE-03, AC-WHEN-02, AC-WHEN-03, AC-ROW-01)
 
+Superseded in part by: “Forecast, dispatch and recovery” in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`.
+
 The launch decision changes in one line and one record:
 
 ```
@@ -127,6 +133,8 @@ Under For everything the resolver has already made the fallback the choice, so t
 **A wait before the start** is unchanged. Under For everything the choice an activity was refused on is its fallback, so the wait watches that account under today's rules. A change of mode or fallback setting during a wait is the existing "a different choice" case.
 
 ## Saving (AC-SAVE-01 to AC-SAVE-05, AC-PRD-02)
+
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 ```
 SettingsChange (at least one field):
@@ -163,6 +171,8 @@ Only a person's own action on one of the block's controls sends the choice: sele
 Nothing is propagated after any of these. Every resolution reads the files, the running Kiln watches both and republishes its page, and an activity that hasn't started takes the new choice on its next resolution.
 
 ## Interfaces
+
+Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 ### Settings files
 

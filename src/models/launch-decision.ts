@@ -13,6 +13,8 @@ export interface DecidedLimit { agentId: AgentId; label: string; percent?: numbe
 /** The decision's result as the session saves it (`launch.fallback`) and the snapshot shows it (`model.fallback`). */
 export interface LaunchFallback<Choice = DecisionChoice> {
   used: boolean;
+  slot?: number;
+  skipped?: string[];
   /** The fallback was used because it is used for everything, with no usage read: no limit or threshold (Kiln Model Modes, "Launching"). */
   forEverything?: true;
   limit?: DecidedLimit;
@@ -23,7 +25,7 @@ export interface LaunchFallback<Choice = DecisionChoice> {
   reason?: string;
 }
 
-export interface DecisionChoice { agentId: AgentId; model: string; modelName: string; effort?: string }
+export interface DecisionChoice { parameters?: import("./cursor-choice.js").CursorParameters; launchSpec?: string; agentId: AgentId; model: string; modelName: string; effort?: string }
 
 /** One agent's usage as the decision reads it. */
 export interface UsageSide {
@@ -73,7 +75,7 @@ export interface UsageVerdict { readable: boolean; over?: DecidedLimit }
 export function readUsage(side: UsageSide, threshold: number, role: "first" | "fallback"): UsageVerdict {
   const account = side.account;
   // A reading kept from an earlier read is never used: a stale 97% mustn't send a launch to the fallback.
-  if (!account || account.error || account.stale || account.limitsStale) return { readable: false };
+  if (!account || account.agentId && account.agentId !== side.agentId || account.limitsAccountId && (account.routingAccountId ?? account.accountId) && account.limitsAccountId !== (account.routingAccountId ?? account.accountId) || account.error || account.stale || account.limitsStale) return { readable: false };
   const blocked = side.agentId === "codex" && !account.codexUsageStale && account.codexUsage?.state === "blocked" && !account.codexUsage.administrative;
   if (blocked) return { readable: role === "first", over: { agentId: side.agentId, label: USAGE_BLOCKED } };
   if (side.attemptUsed) return { readable: role === "first", over: { agentId: side.agentId, label: ATTEMPT_USED } };
@@ -144,7 +146,7 @@ export function firstOverThreshold(firstUsage: UsageSide, threshold: number): bo
   return first.readable && first.over !== undefined;
 }
 
-function fallbackReason(inputs: DecideInputs): string | undefined {
+export function fallbackReason(inputs: Pick<DecideInputs, "fallbackProblem" | "fallbackUsage" | "threshold">): string | undefined {
   if (inputs.fallbackProblem !== undefined) return inputs.fallbackProblem;
   const permission = inputs.fallbackUsage.account?.codexUsage;
   if (inputs.fallbackUsage.agentId === "codex" && permission?.state === "blocked" && permission.administrative) return permission.reason;

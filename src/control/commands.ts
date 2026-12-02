@@ -1,3 +1,4 @@
+import { controlModelChoice } from "../models/cursor-choice.js";
 import { feedbackProblem } from "../requirements/stages.js";
 import { validLiveTarget, sameLiveTarget, canonicalLiveTarget, messageProblem, messageReceiptLabel } from "../live/target.js";
 /** Durable instruction journal. Only the exclusively locked controller writes this authority. */
@@ -108,7 +109,7 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
   if (r.action === "settings" && !saved && r.inputs && typeof r.inputs === "object" && "after_last_test_audit_loop" in r.inputs) throw new ControlFailure("removed_command", REMOVED_LOOP_SETTING, 2);
   if (Object.keys(r).sort().join() !== ["action", "command_id", "execution_id", "inputs", "status_token"].join() || typeof r.command_id !== "string" || !/^[\w.-]{1,128}$/.test(r.command_id) || typeof r.execution_id !== "string" || !r.execution_id || typeof r.status_token !== "string" || !r.status_token || r.status_token.length > 512 || !ACTIONS.includes(r.action as Action) || !r.inputs || typeof r.inputs !== "object" || Array.isArray(r.inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const inputs = r.inputs as Record<string, unknown>; const keys = Object.keys(inputs).sort();
-  const allowed: Record<Action, string[]> = { exit: ["via"], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again"], "check-again": [], settings: ["keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight_pr", "agent_id", "model", "effort", "use_default"] };
+  const allowed: Record<Action, string[]> = { exit: ["via"], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again"], "check-again": [], settings: ["keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight_pr", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default"] };
   if (keys.some(k => !allowed[r.action as Action].includes(k))) throw new ControlFailure("invalid_input", "Unexpected action input.", 2);
   if (inputs.refinement_confirmed !== undefined && typeof inputs.refinement_confirmed !== "boolean") throw new ControlFailure("invalid_input", "Refinement confirmation must be a boolean.", 2);
   if (inputs.reviewed_receipt_ids !== undefined && (!Array.isArray(inputs.reviewed_receipt_ids) || inputs.reviewed_receipt_ids.length > 50 || !inputs.reviewed_receipt_ids.every(id => typeof id === "string" && /^[\w.-]{1,128}$/.test(id)))) throw new ControlFailure("invalid_input", "Specify exact reviewed receipt IDs.", 2);
@@ -141,13 +142,13 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     for (const k of ["keep_awake", "resume_after_usage_limit", "wait_at_early_review"]) if (inputs[k] !== undefined && typeof inputs[k] !== "boolean") throw new ControlFailure("invalid_input", "Specify boolean control values.", 2);
     for (const k of ["delivery_audit_loops", "test_audit_loops"]) if (inputs[k] !== undefined && !(Number.isSafeInteger(inputs[k]) && (inputs[k] as number) >= 1)) throw new ControlFailure("invalid_input", "An audit loop limit is a whole number of 1 or more.", 2);
   } else if (r.action === "model") {
-    // `kiln model` (Kiln Phase Model Tiers AC-PICK-05): one target, the phase or the Audits choice, and a choice or a return to the default.
-    const phase = inputs.phase; const stage = inputs.stage; const choice = inputs.agent_id !== undefined || inputs.model !== undefined || inputs.effort !== undefined;
+    // `kiln model` (Kiln Phase Model Tiers AC-PICK-05; Kiln Model Modes AC-ROW-01; Kiln Requirements Stages AC-MODEL-05): one target, the phase, a requirements stage, the Audits choice or the Preflight and pull request choice, and a choice or a return to the default.
+    const phase = inputs.phase; const stage = inputs.stage; const choice = inputs.agent_id !== undefined || inputs.model !== undefined || inputs.effort !== undefined || inputs.parameters !== undefined || inputs.launchSpec !== undefined;
     if ([phase !== undefined, stage !== undefined, inputs.audits === true, inputs.preflight_pr === true].filter(Boolean).length !== 1 || inputs.audits !== undefined && inputs.audits !== true || inputs.preflight_pr !== undefined && inputs.preflight_pr !== true || phase !== undefined && (typeof phase !== "string" || !/^[\w.-]{1,64}$/.test(phase))
       || stage !== undefined && (typeof stage !== "string" || !/^[\w.:#-]{1,200}$/.test(stage))) throw new ControlFailure("invalid_input", "Choose one target: --phase <id>, --stage <row key or id>, --audits or --preflight-pr.", 2);
     if (inputs.remember !== undefined && (inputs.remember !== true || stage === undefined || inputs.use_default === true)) throw new ControlFailure("invalid_input", "--remember goes with --stage and a choice.", 2);
     if (choice === (inputs.use_default === true) || inputs.use_default !== undefined && inputs.use_default !== true) throw new ControlFailure("invalid_input", "Give --agent and --model, with --effort when needed, or --use-default.", 2);
-    if (choice && (!["claude_code", "codex"].includes(inputs.agent_id as string) || typeof inputs.model !== "string" || !/^[\w.:-]{1,128}$/.test(inputs.model) || inputs.effort !== undefined && (typeof inputs.effort !== "string" || !/^[a-z]{1,32}$/.test(inputs.effort)))) throw new ControlFailure("invalid_input", "--agent takes claude_code or codex, --model a model value and --effort an effort level.", 2);
+    if (choice && !controlModelChoice(inputs)) throw new ControlFailure("invalid_input", "Give a supported agent and model. Cursor takes a quoted complete preset.", 2);
   } else if (r.action === "merge") {
     if (inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Merge takes the entry point that pressed it: browser or command_line.", 2);
   } else if (r.action === "exit") {
@@ -247,7 +248,7 @@ export function receiptResult(canonical: string, r: Receipt, state: string, quer
   const errors = !query && r.state === "refused" ? [errorFact(r.outcome!, r.reason!, ["kiln", "status", canonical, "--json"])] : !query && r.state === "indeterminate" ? [errorFact("operation_indeterminate", r.reason ?? "Inspect the saved operation before issuing another instruction.", ["kiln", "command-status", canonical, "--command-id", r.command_id, "--json"])] : unavailable ? [errorFact("check_unavailable", r.reason ?? "The completion check could not finish.", ["kiln", "status", canonical, "--json"])] : [];
   // Canonical inputs and their digest stay private. Ordinary reply text is intentionally retrievable.
   const operation: Partial<Receipt> & { action?: JournalAction } = { ...r, action: r.instruction.action }; delete operation.instruction; delete operation.digest;
-  return result({ prd_path: canonical, execution_id: r.execution_id, command_id: r.command_id, operation, ...(r.message ? { message_receipt: messageReceiptLabel(r.message.delivery) } : {}), ...(markComplete ? { mark_complete: markComplete } : {}), run_state: state }, errors);
+  return result({ prd_path: canonical, execution_id: r.execution_id, command_id: r.command_id, operation, ...(r.message ? { message_receipt: messageReceiptLabel(r.message.delivery, r.message.agent) } : {}), ...(markComplete ? { mark_complete: markComplete } : {}), run_state: state }, errors);
 }
 export function lookupReceipt(directory: string, id: string): Receipt {
   if (!/^[\w.-]{1,128}$/.test(id)) throw new ControlFailure("invalid_input", "Invalid command ID.", 2);
@@ -339,8 +340,14 @@ export class CommandJournal {
   beginAutomatic(eventId: string): Receipt {
     if (this.busy) throw new ControlFailure("operation_indeterminate", "An unresolved instruction prevents automatic dispatch.");
     const view = this.host.view(); const at = new Date().toISOString();
-    const instruction: Instruction = { command_id: `auto-${hash(eventId)}`, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
-    if (this.receipts.some(r => r.command_id === instruction.command_id)) throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+    let commandId = `auto-${hash(eventId)}`;
+    for (const prior of this.receipts) {
+      if (prior.command_id !== commandId) continue;
+      if (prior.state !== "failed" || prior.outcome !== "spending_not_started" || prior.effects.session !== "not_started") throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+      // A spending check before the provider attempt left the same conversation and run number.
+      commandId = `auto-${hash(prior.id)}`;
+    }
+    const instruction: Instruction = { command_id: commandId, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
     const receipt: Receipt = { source: "automatic", version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest: hash(instruction), instruction, target: view.target, accepted_at: at, updated_at: at, state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
     this.save(receipt); this.receipts.push(receipt); this.applying = receipt; this.automaticDispatch = receipt;
     return receipt;
@@ -348,7 +355,8 @@ export class CommandJournal {
   finishAutomatic(receipt: Receipt): void {
     if (this.automaticDispatch !== receipt) return;
     receipt.state = receipt.effects.session === "resumed" ? "completed" : receipt.effects.session === "not_started" ? "failed" : "indeterminate";
-    receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? "dispatch_not_started" : null;
+    const failedOutcome = receipt.outcome === "spending_not_started" ? receipt.outcome : "dispatch_not_started";
+    receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? failedOutcome : null;
     receipt.stage = receipt.state === "indeterminate" ? "dispatching" : "settled";
     try { this.save(receipt); } finally { this.automaticDispatch = undefined; this.applying = undefined; }
   }

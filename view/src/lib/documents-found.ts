@@ -194,6 +194,13 @@ export function agentsHoldStart(snapshot: Snapshot): string | undefined {
   const agents = neededAgents(snapshot);
   const pending = agents.find((agent) => agent.pending || agent.billing?.pending);
   if (pending) return pending.agentId === "codex" ? "Checking Codex information…" : pending.billing?.pending ? "Checking Claude settings…" : `Reading ${pending.agent} information…`;
+  const routes = snapshot.agents.flatMap(a => a.spendingRoutes ?? []);
+  for (const activity of new Set(routes.map(r => r.activity))) {
+    const choices = routes.filter(r => r.activity === activity);
+    const required = choices.filter(r => r.required);
+    if (required.length ? !required.every(r => !r.skipped && r.billing.canLaunch) : !choices.some(r => !r.skipped && r.billing.canLaunch)) return `Review spending and readiness for ${activity}. ${choices.flatMap(r => r.skipped ? [r.skipped] : []).join(" ")}`.trim();
+  }
+  if (routes.length) return snapshot.settings.models.problem;
   const claude = agents.find((agent) => agent.agentId === "claude_code" && !agent.neededBy.fallbackOnly);
   if (claude?.billing && !claude.billing.canLaunch) return billingHoldReason(claude.billing.next?.readinessError ?? (claude.readinessErrors?.length ? claude.readinessErrors.join(" ") : undefined), claude.neededBy.activities);
   // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06).

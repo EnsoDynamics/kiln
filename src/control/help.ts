@@ -36,7 +36,7 @@ const TASK_HEADINGS: [CommandGroup, string][] = [["answer", "Answer a stopped ph
  * Top-level text help: a one-screen guide for people (AC-HELP-01). The full reference, helpers
  * included, stays in `kiln --help --json` and `kiln <command> --help` (AC-HELP-02).
  *
- *   Kiln runs an Enso Method phase plan with Claude Code or Codex.
+ *   Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.
  *
  *   Start:        kiln run <PRD-path>
  *   Home screen:  kiln new, or kiln alone
@@ -47,7 +47,7 @@ function topLevelHelp(): string {
   const names = (group: CommandGroup) => commandContracts.filter(c => c.group === group).map(c => c.path.join(" "));
   const helpers = commandContracts.filter(c => c.group === "kiln-sessions" && c.side_effect !== "group").length;
   return [
-    "Kiln runs an Enso Method phase plan with Claude Code or Codex.",
+    "Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.",
     "",
     "Start:        kiln run <PRD-path>",
     "Home screen:  kiln new, or kiln alone",

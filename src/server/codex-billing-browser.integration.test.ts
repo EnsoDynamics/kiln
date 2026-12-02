@@ -10,11 +10,41 @@ import { serveViewFixture } from "../test-support/view-fixture-server.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 import { prdTreeAtHead } from "../engine/worktree-setup.js";
 import { Engine } from "../engine/engine.js";
+import { readPlanAt } from "../engine/plan-reading.js";
 import { codexBillingSummary } from "../billing/codex.js";
-import { runPrdOn } from "../test-support/model-choices.js";
+import { runPrdOn, writeSettings } from "../test-support/model-choices.js";
 let h: Harness; let chrome: HeadlessChrome | undefined; let server: LocalServer | undefined;
 afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); });
+const review = `document.querySelector('[aria-label="Spending review"]')`;
 const panel = `document.querySelector('[aria-label="Codex billing"]')`;
+it("groups signed-in subscriptions by payer without requiring spending approval", async () => {
+  h = await createHarness({ sessions: [], reviewSpending: false });
+  const fixture = installCodexMetadataFixture(h.sandbox);
+  const { paths, record } = h.engine;
+  h.engine.close();
+  const env = { ...h.env, KILN_CODEX_METADATA: fixture.env.KILN_CODEX_METADATA };
+  writeSettings(env, { rows: { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
+  const plan = readPlanAt(h.repository, paths.prdDirectoryFromRoot);
+  if (!plan.ok) throw new Error(plan.problem);
+  const prdTree = await prdTreeAtHead({ git: h.tools.git, env }, h.repository, paths.prdDirectoryFromRoot);
+  h.engine = new Engine({ prdTree: prdTree!, paths, record, startPlan: plan.plan, tools: { ...h.tools, codex: fixture.executable }, env, stateDirectory: h.stateDirectory });
+  await h.engine.refreshAgents();
+  server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: record.token });
+  chrome = await launchChrome();
+  const page = await chrome.open(server.address, { width: 360 });
+  const groups = `Array.from(${review}.querySelectorAll('h3')).map(h => h.textContent.trim())`;
+  try {
+    await page.waitFor(`${review} && ${groups}.includes('fixture@example.test') && ${groups}.includes('alex@acme-shop.dev')`);
+    expect(await page.evaluate(groups)).toHaveLength(2);
+    expect(await page.evaluate(`${review}.querySelectorAll('input').length`)).toBe(0);
+    const text = await page.evaluate<string>(`${review}.innerText`);
+    expect(text).toContain("Phase 1"); expect(text).toContain("the delivery audit");
+    expect(await page.evaluate(`${review}.querySelector('details a[href="https://claude.ai/settings/usage"]') !== null`)).toBe(true);
+    expect(h.engine.billing.view.canLaunch).toBe(true);
+    expect(h.claudeCalls()).toEqual([]);
+    expect(fixture.calls().some(c => c.method === "turn/start")).toBe(false);
+  } finally { await page.close(); }
+});
 it("shows neutral optional credits, preserves all usage rows, rejects API/provider access, and switches agents without identity leaks", async () => {
   h = await createHarness({ sessions: [] }); const f = installCodexMetadataFixture(h.sandbox);
   const record = h.engine.record; const paths = h.engine.paths; h.engine.close();
@@ -39,12 +69,18 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
       const windows = h.engine.readers.codex.state.account!.limits.map(row => row.label);
       for (const label of windows) expect(await page.evaluate(`document.body.innerText`)).toContain(label);
+      expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
       const usage = { accountId: "fixture-account", ordinaryUsageAllowed: false, rateLimitsByLimitId: { a: { credits: { balance: "50", hasCredits: true, unlimited: true, privateField: "credit-secret-canary" }, primary: { usedPercent: 12, windowDurationMins: 1440 } }, b: { credits: { hasCredits: false, unlimited: false }, secondary: { usedPercent: 45 } } } };
       f.set({ usage }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}.innerText.includes('credits [a]: 50')`);
       expect(await page.evaluate(`${panel}.textContent`)).toContain("credits [b]: None reported");
       expect(await page.evaluate(`${panel}.textContent`)).not.toMatch(/unlimited|auto-reload|enabled/);
       expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter],input').length`)).toBe(0);
+      await page.waitFor(`${review}.innerText.includes("Credit draw after the included allowance")`);
+      expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
+      expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(true);
+      // Wait for the page to receive the completed refresh. The subscription controls credit use.
+      await page.waitFor(`!document.querySelector('button.start').disabled`);
       const safeResponse = await fetch(new URL("/api/snapshot", server.address), { headers: { "X-Kiln-Token": record.token } });
       expect(await safeResponse.text()).not.toContain("credit-secret-canary");
       expect(JSON.stringify(h.engine.record)).not.toContain("credit-secret-canary");
@@ -52,7 +88,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       writeFileSync(`/tmp/kiln-codex-billing-${width}.png`, await page.screenshot());
       f.set({ accounts: [{ account: { type: "chatgpt" } }] }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}.textContent.includes('Account identity unavailable') && ${panel}.textContent.includes('Plan unavailable')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
+      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
       f.set({ apiKey: true }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}.innerText.includes('codex login')`);
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
@@ -65,10 +101,11 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
       const origin = new URL(server.address).origin;
       const denied = await fetch(`${origin}/api/billing/approval`, { method: "POST", headers: { "X-Kiln-Token": record.token, origin, "Content-Type": "application/json" }, body: JSON.stringify({ approved: true }) });
-      expect(denied.status).toBe(400); expect(await denied.text()).toContain("No activity of this run uses Claude Code");
+      expect(denied.status).toBe(400); expect(await denied.text()).toContain("Specify the execution");
       await runPrdOn(h.engine, { agentId: "claude_code", model: "opus", effort: "medium" }); await h.engine.refreshBilling();
       await page.waitFor(`document.querySelector('[aria-label="Claude billing"]')`);
-      expect(await page.evaluate(`document.body.innerText`)).not.toContain("fixture@example.test");
+      await page.waitFor(`${review}.innerText.includes("Claude Code")`);
+      expect(await page.evaluate(`${review}.innerText`)).not.toContain("ChatGPT personal credits");
       f.set({}); await runPrdOn(h.engine);
       await page.waitFor(`${panel}?.innerText.includes('fixture@example.test')`);
       expect(page.problems).toEqual([]);
