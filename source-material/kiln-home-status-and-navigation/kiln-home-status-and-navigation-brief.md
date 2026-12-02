@@ -79,6 +79,17 @@ A run started in its own terminal is not stopped. The exit page says so in one q
 
 > "If I exit, should there be an exit kiln button somewhere on here? It almost seems like it, and at that point, it's exiting potentially multiple Claude Code sessions that are running under it. We'd want to make the impact of that clear as well."
 
+**The spending card on a run's pages goes away.** Added 2026-12-02, after the approval above, when the owner opened a run from the home screen. A run's pages show a card for each signed-in account ("Billing for the next run": the account, its plan, "Billing follows your Claude account settings"). Under them is a second card, "Spending for this execution", which lists every stage once for each agent that could run it, repeats the stages under each account, and ends in a Recheck spending button. With every stage on a subscription it asks for nothing.
+
+> "It's got this huge wall of text about this spending for this execution. … I don't really even understand what the heck it is. Even 'recheck spending': what the heck does that mean? Why does it need to have any of this here at all?"
+
+> "I don't really understand why it's necessary at all. Even reducing it to one line, doesn't this section that's directly above it address it?"
+
+So the card and its button are removed. Two things only that card carries today move into the account cards. This part is Claude's addition, which the owner invited ("if you have a better idea") and has not confirmed:
+
+- The warning and the tick for a route that bills separately from a subscription (an API or cloud account) appear in the card of the account that would be charged, and only when the run has such a route.
+- Cursor CLI has no account card today and gets one like the others.
+
 ## How It Should Work and Feel
 
 The screen is understood by looking at it, not by reading an explanation of it.
@@ -112,14 +123,17 @@ None.
 - The five step names and which method stages each covers.
 - On the "Kiln has exited" page, clicking the kiln name in the header stands in for running `kiln` again in the terminal. The real page has no such link.
 - A repository whose origin can't be reached is not drawn. Claude's proposal, not discussed: say so quietly in the same line and list what is local.
+- The prototype does not draw a run's billing cards. The spending card's removal is described in words only.
 - "No change in 3 weeks": the threshold at which a line says this is not decided.
 - The Bring in something new panel repeats today's wording, moved behind a button.
 
 ## What It Touches
 
-Kiln's home screen and the header of every run page. Claude's read, not confirmed: it changes a screen people already use. Listing and opening work changes no run; Exit Kiln from the home screen is new and stops the runs it started.
+Kiln's home screen, the header of every run page, and the billing cards on a run's pages. Claude's read, not confirmed: it changes a screen people already use. Listing and opening work changes no run; Exit Kiln from the home screen is new and stops the runs it started.
 
 Set aside is remembered by Kiln on the person's machine, not written into the repository (Kiln writes nothing into a repository that the method's skills don't write).
+
+The spending card is `view/src/components/BillingPanels.svelte`, shown on nine run screens. It was built to AC-ROUTE-05 and AC-SPEND-02 of [Kiln Cursor CLI and ordered fallbacks](../../docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md), which say what is shown before Start: which routes each stage requires, which are alternatives and which are skipped, and the warning before separate charges. Removing the card changes how those are shown, not the rules, and the PRD has to say where each still appears. That PRD's test audit was still running on 2026-12-02 and has tests on this card's wording.
 
 Two faults found while preparing this, for engineering (code as of `develop` at 70de9603):
 
