@@ -2,7 +2,7 @@
 
 **Source:** The product owner's first use of the home screen and the decisions that followed, 2026-12-02.
 
-**Changes:** the home screen of [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md), Exit Kiln from [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), and the spending card of [Kiln Cursor CLI and Ordered Fallbacks](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md).
+**Changes:** the home screen of [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md), Exit Kiln from [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md), the spending card of [Kiln Cursor CLI and Ordered Fallbacks](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md), and the Needs you page of [Kiln Checks at a Stop](../kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md).
 
 **Assumptions:** [Kiln Home Status and Navigation assumptions](kiln-home-status-and-navigation-assumptions.md)
 
@@ -16,6 +16,8 @@ Opening a run no longer opens a new tab. The run shows in the same tab, every ru
 
 On a run's own pages, the card headed "Spending for this execution" goes away. The warning before separate charges moves into the card of the account that would be charged.
 
+When Kiln stops a run because a step of its own failed, such as a push Git refused, the run's Needs you page says that first. It no longer says the session ended before it was done.
+
 ## Business Context
 
 Kiln now runs the requirements stages as well as the build, and its home screen lists everything it found in a repository or a folder of repositories. Using it for the first time, the product owner could not tell where each piece of work stood: which had not started, which had a PRD, which were part-way through the requirements. The list also held work finished long ago, could not say which branches it had read, and opened a new browser tab for every run with no way back.
@@ -23,6 +25,8 @@ Kiln now runs the requirements stages as well as the build, and its home screen 
 The owner's test for the result: it is understood by looking at it, not by reading an explanation of it. That covers where each piece of work stands, which branches were read, what is working right now, and what exiting will stop.
 
 The spending card fails the same test. It lists every stage once for each agent that could run it and ends in a button whose name says nothing. When every stage runs on a subscription it asks for nothing, and the account cards above it already say how each account is billed.
+
+So does the Needs you page, in one case found the same day. A Draft PRD session finished and committed its work, and Kiln stopped because a hook on the machine refused Kiln's push of the feature branch. The page was headed "Draft PRD ended before it was done" and said Kiln doesn't try to interpret why. Kiln had recorded exactly why, and showed it in a panel that a narrow window puts at the foot of a long page.
 
 Terms used below:
 
@@ -72,7 +76,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   | Source material nothing was written from | Ready to start or Not ready yet, as AC-HOME-13 there places it |
 
   - Replaces in part: AC-HOME-04 and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Under way becomes Needs you, Working now and Idle; a PRD with every phase built and merged is listed under Finished).
-- [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it says "Waiting for your review", "Needs you" or "Folder missing". Its sentence says since when a review has been ready, or where the work stopped. A run whose folder is missing says so on its line, before it is opened.
+- [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it says "Waiting for your review", "Needs you" or "Folder missing". Its sentence says since when a review has been ready, or where the work stopped and, where Kiln recorded a check that failed, which one, as in "Draft PRD is committed. Kiln couldn't push the branch." A run whose folder is missing says so on its line, before it is opened.
 - [ ] **AC-GROUP-03 — A working line shows what it is doing, where the eye lands.** In the place where other lines carry a state, a working line names the phase or stage being worked on, such as "Implementing phase 3 of 5", and under it how long the run has been on it. Beside the activity is the same moving mark Kiln's run pages show on a phase being implemented, and the line's current step moves too. For a person who has asked for reduced motion nothing moves, and the words remain.
 - [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused or not running, and how long ago its documents last changed. A run whose Kiln is running but whose state can't be read is listed here, and its line says so and gives the address.
 - [ ] **AC-GROUP-05 — Opening a line moves nothing.** A line changes group only when work on it starts, stops or finishes, never because it was opened.
@@ -149,6 +153,15 @@ The home screen can stop Kiln and the runs it started. Before anything stops, on
 - [ ] **AC-EXIT-08 — A run the home screen started has one Exit Kiln.** On the finished page of such a run, the page's own Exit Kiln is not shown; the header's is the only one (EXIT-001). A run started in its own terminal keeps the finished page's Exit Kiln, which stops that run alone.
   - Replaces in part: AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (for a run a home screen started, the header's Exit Kiln takes the place of the finished page's).
 
+### Say why Kiln stopped when Kiln knows
+
+A page that blames the session when the session did its job sends the person looking for a problem that isn't there.
+
+- [ ] **AC-WHY-01 — A stop caused by Kiln's own step is headed by that step.** When a session reported its work finished, everything is committed, and Kiln stopped only because a step Kiln takes itself failed, such as a push of the feature branch that Git refused, the Needs you page's heading names that step, as in "Kiln couldn't push the feature branch", with what Git said under it. The page does not say the session ended before it was done, or that Kiln doesn't try to interpret why. The session's last message still shows, after the reason. What the page says is Kiln's own recorded check fact, never an inferred cause (AC-STOP-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` is unaffected).
+  - Replaces in part: AC-STAGE-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the heading of a stage's Needs you page when its session finished and only a step of Kiln's failed; the controls are unchanged).
+- [ ] **AC-WHY-02 — The reason is in view before the session's last message.** On the Needs you page, the failing rows under **Why Kiln stopped** show without scrolling past the session's last message: beside it in a wide window, and above it in a narrow one.
+  - Replaces in part: AC-STOPCHECK-01 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (where the failing rows show in a narrow window; what they say is unchanged).
+
 ### Take the spending card off a run's pages
 
 A run's pages say how each account is billed in that account's card. A second card repeating every stage for every agent told the person nothing more, so it goes.
@@ -171,7 +184,8 @@ A run's pages say how each account is billed in that account's card. A second ca
 - Setting aside source material under Ready to start or Not ready yet (SET-001).
 - Choosing which runs to stop on the exit page. It stops every run the home screen started, or none.
 - Stopping a run that was started in its own terminal from the home screen.
-- Any change to a run's own pages beyond the header, the All work link, the billing cards, the choices on each plan row (AC-BILL-05) and the finished page's Exit Kiln (AC-EXIT-08).
+- Any change to a run's own pages beyond the header, the All work link, the billing cards, the choices on each plan row (AC-BILL-05), the finished page's Exit Kiln (AC-EXIT-08), and the Needs you page's heading and where its reason shows (AC-WHY-01, AC-WHY-02).
+- Changing when Kiln pushes, or what it does when a push is refused. Kiln still stops at Needs you (AC-STAGE-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`); only what the page says changes.
 - Terminal commands for Set aside, Fetch and exiting after the current step (SCOPE-001). Ctrl+C in the home screen's terminal still stops it and the runs it started.
 - Changing what the billing rules allow or when Start is held. Only where the warning and the choices are shown changes.
 - Waiting for the test audit of Kiln Cursor CLI and Ordered Fallbacks to finish before the billing cards change. That audit holds tests on the spending card's wording and was still running on 2026-12-02. It goes to the technical design's Delivery section, "Before the build".
