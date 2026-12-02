@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: billing cards on a run's pages</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#e2694f}a:hover{color:#f0866e}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+main{max-width:1080px;margin:0 auto;padding:36px 32px 96px;box-sizing:border-box;display:flex;flex-direction:column;gap:44px}
+.state{display:flex;flex-direction:column;gap:14px}
+.state-head{display:flex;flex-direction:column;gap:4px;padding-bottom:10px;border-bottom:1px solid rgba(237,232,221,.18)}
+.state-head h2{margin:0;font-size:15px;font-weight:600}
+.state-head p{margin:0;font-size:12.5px;color:#8c8577}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+.card.held{border-color:rgba(224,180,92,.5)}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card strong{font-size:16px;font-weight:600}
+.card p{margin:0;font-size:13.5px;color:#bdb6a8}
+.identity{font-size:13.5px;color:#ede8dd}
+.source{font-size:12.5px !important;color:#8c8577 !important}
+.btn{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-top:4px}
+.warn{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5)}
+.warn .w{color:#e0b45c;font-weight:600;font-size:13.5px}
+.warn label{display:flex;align-items:baseline;gap:9px;font-size:13.5px;color:#ede8dd}
+.ok{color:#9cc49a !important;font-weight:600}
+.meter{height:4px;border-radius:999px;background:rgba(237,232,221,.16);overflow:hidden}
+.meter span{display:block;height:100%;background:#ede8dd;border-radius:999px}
+.limit{display:flex;justify-content:space-between;font-size:13px;color:#bdb6a8}
+.rows{border-top:1px solid rgba(237,232,221,.12)}
+.row{display:flex;flex-wrap:wrap;gap:6px 24px;padding:14px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.row .name{flex:0 0 200px;font-weight:500}
+.row .choices{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:13.5px;color:#bdb6a8}
+.row .choices b{color:#ede8dd;font-weight:500}
+.tag{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.18);font-size:12px;color:#bdb6a8;white-space:nowrap;margin-right:6px}
+.tag.dash{border-style:dashed;color:#8c8577}
+</style>
+</head>
+<body>
+<main>
+
+<h1 class="serif" style="margin:0;font-size:44px;line-height:1.05">Billing cards on a run's pages</h1>
+
+<section class="state">
+<div class="state-head">
+<h2>1. A run on subscriptions</h2>
+<p>One card for each signed-in account, Cursor CLI included, and nothing else. No spending card, no Recheck spending (AC-BILL-01, AC-BILL-03, AC-BILL-04).</p>
+</div>
+<div class="cards">
+<section class="card" aria-label="Claude billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Claude subscription</strong>
+<span class="identity">sam@acme.example</span>
+<p>Billing follows your Claude account settings.</p>
+<button type="button" class="btn">Recheck billing</button>
+</section>
+<section class="card" aria-label="Codex billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>ChatGPT account</strong>
+<span class="identity">sam@acme.example</span>
+<p class="source">Plan: Pro</p>
+<p>Billing follows your ChatGPT account settings.</p>
+<p><a href="#">Open ChatGPT usage settings ↗</a></p>
+<button type="button" class="btn">Refresh Codex information</button>
+</section>
+<section class="card" aria-label="Cursor billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Cursor account</strong>
+<span class="identity">sam@acme.example</span>
+<p class="source">Plan: Pro</p>
+<p>Billing follows your Cursor account settings.</p>
+<div class="limit"><span>Included usage</span><span>42%</span></div>
+<div class="meter" role="meter" aria-label="Included usage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42"><span style="width:42%"></span></div>
+<p class="source">Read at 2:14 PM</p>
+<p><a href="#">Open Cursor usage settings ↗</a></p>
+<button type="button" class="btn">Refresh Cursor information</button>
+</section>
+</div>
+</section>
+
+<section class="state">
+<div class="state-head">
+<h2>2. A run that can use a separately billed route</h2>
+<p>The card of the account that would be charged carries the warning and the tick. The other cards are as in state 1 (AC-BILL-02).</p>
+</div>
+<div class="cards">
+<section class="card" aria-label="Claude billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Claude subscription</strong>
+<span class="identity">sam@acme.example</span>
+<p>Billing follows your Claude account settings.</p>
+<button type="button" class="btn">Recheck billing</button>
+</section>
+<section class="card held" aria-label="Anthropic API billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Anthropic API</strong>
+<span class="identity">Organization acme-engineering</span>
+<div class="warn">
+<span class="w">Charged separately from your subscription</span>
+<p>Anthropic bills this API account for each request, from the first one. No spending limit is known.</p>
+<p>Used by: Audits, as Fallback 1.</p>
+<p><a href="#">Open Anthropic billing settings ↗</a></p>
+<label><input type="checkbox"> Allow separate charges for this run.</label>
+</div>
+<button type="button" class="btn">Recheck billing</button>
+</section>
+</div>
+</section>
+
+<section class="state">
+<div class="state-head">
+<h2>3. The same card once the route is allowed</h2>
+<p>The tick is kept for the run and can't be withdrawn (AC-BILL-02).</p>
+</div>
+<div class="cards">
+<section class="card" aria-label="Anthropic API billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Anthropic API</strong>
+<span class="identity">Organization acme-engineering</span>
+<div class="warn">
+<span class="w">Charged separately from your subscription</span>
+<p>Anthropic bills this API account for each request, from the first one. No spending limit is known.</p>
+<p>Used by: Audits, as Fallback 1.</p>
+<p><a href="#">Open Anthropic billing settings ↗</a></p>
+<label><input type="checkbox" checked disabled> <span class="ok">Accepted for this run.</span></label>
+</div>
+<button type="button" class="btn">Recheck billing</button>
+</section>
+</div>
+</section>
+
+<section class="state">
+<div class="state-head">
+<h2>4. A route Kiln can't use, and a usage reading it couldn't get</h2>
+<p>The account's card says why the route can't be used. A reading Kiln couldn't get says Unknown, never 0% (AC-BILL-04, AC-BILL-06).</p>
+</div>
+<div class="cards">
+<section class="card" aria-label="Cloud provider billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Configured provider</strong>
+<span class="identity">Payer identity unavailable</span>
+<p>Kiln can't tell what this route charges, so it won't be used. Audits will run on its first choice.</p>
+<button type="button" class="btn">Recheck billing</button>
+</section>
+<section class="card" aria-label="Cursor billing">
+<h3 class="eyebrow">Billing for the next run</h3>
+<strong>Cursor account</strong>
+<span class="identity">sam@acme.example</span>
+<p class="source">Plan: Pro</p>
+<p>Billing follows your Cursor account settings.</p>
+<div class="limit"><span>Included usage</span><span>Unknown</span></div>
+<p class="source">Kiln couldn't read this account's usage.</p>
+<p><a href="#">Open Cursor usage settings ↗</a></p>
+<button type="button" class="btn">Refresh Cursor information</button>
+</section>
+</div>
+</section>
+
+<section class="state">
+<div class="state-head">
+<h2>5. Each activity's choices, on its own row in the plan</h2>
+<p>Before Start, a row shows its first choice and its fallbacks in order, and says which are alternatives and which are skipped. Nothing repeats this for each account (AC-BILL-05).</p>
+</div>
+<div class="rows">
+<div class="row">
+<span class="name">Demanding</span>
+<span class="choices">
+<span><b>Claude Code · Opus</b> <span class="tag">First choice</span></span>
+<span>Cursor CLI · Sonnet <span class="tag">Fallback 1</span> Alternative, used when Claude Code is at 95% of its limit.</span>
+<span>Codex · GPT <span class="tag dash">Fallback 2</span> Skipped. Codex isn't signed in.</span>
+</span>
+</div>
+<div class="row">
+<span class="name">Audits</span>
+<span class="choices">
+<span><b>Claude Code · Opus</b> <span class="tag">First choice</span></span>
+<span>Claude Code · Opus on the Anthropic API <span class="tag">Fallback 1</span> Alternative, once separate charges are allowed in the Anthropic API card.</span>
+</span>
+</div>
+<div class="row">
+<span class="name">Mechanical</span>
+<span class="choices">
+<span><b>Cursor CLI · Sonnet</b> <span class="tag">First choice</span></span>
+</span>
+</div>
+</div>
+</section>
+
+</main>
+</body>
+</html>
