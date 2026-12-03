@@ -34,7 +34,7 @@ Terms used below:
 - A **line** is one piece of work on the home screen: a PRD, or source material a PRD has not been written from yet.
 - A **run** is one piece of work open in Kiln, whether it is working, paused, waiting for the person or open with Start not yet pressed. Each run is still a Kiln of its own; the home screen and the run pages are views of them.
 - A run is **working** while it carries out a step: a session works on it, Kiln checks or pushes its work, or it waits for a usage limit to reset.
-- The **home screen's tab** is the browser tab the home screen is in; every run opened from the home screen shows there. A run started with `kiln run` in its own terminal also has **its own tab**, which that command opens.
+- The **home screen's tab** is the browser tab the home screen is in (AC-NAV-01). A run started with `kiln run` in its own terminal also has **its own tab**, which that command opens.
 - A run's **current step** is what its session is working on: a phase, a requirements stage, an audit, or the pull request, merge or push. It is smaller than the five steps of AC-TRACK-01.
 - The **shared branch** is the branch new work is cut from, such as `develop`.
 - An **account card** is the card on a run's pages that names one signed-in account and says how it is billed.
