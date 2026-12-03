@@ -9,7 +9,7 @@ The home screen stays a Kiln process with no engine, and every run stays a Kiln 
 - **One placing function.** The scan gathers facts for each piece of work and one function places it by the PRD's table, first row that fits. The page and `kiln home list` both read its result (§The Home List).
 - **The home tells each run about itself.** Run pages and the home page are served from different addresses, so a run's page can't read the home's list. The home sends each live run it lists a small message, and the run's snapshot carries it to its pages (§One Tab).
 - **A run writes its own line.** What a working run is doing is said by the run, with the function its own page uses, and read by the home through the status answer it already asks for (§The Home List, What a line says).
-- **Exit after the current step is a hold, not a pause.** A run started by the home launches nothing more while that home waits to exit. The hold is kept in memory and lifts by itself (§Exit Kiln).
+- **Exit after the current step is a hold, not a pause.** A run started by the home launches nothing more while that home waits to exit. A run started with `kiln run` sets the same hold on itself when it is exited from its own page. The hold is kept in memory and lifts by itself (§Exit Kiln).
 - **Set aside is one file on the computer.** It is keyed by repository and line, so every home screen that lists the work agrees (§Set Aside).
 - **Kiln records which of its own steps failed.** The Needs you heading, the home line and `kiln status` read that record and never work it out from a check's name (§Why Kiln Stopped).
 
@@ -52,6 +52,7 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 | What comes next on a live run (AC-TRACK-03) | A live run names it in its status answer (`line.next`), in the requirements stages and the build alike; for a line with no live run, the home takes the next stage from the record, or during the build names the first leaf phase not closed (§What a line says) | The criterion asks for what comes next on every line outside Finished, a live run's included. While a stage runs, that is Kiln's review when the stage makes it due, or the plan's next row; after the last phase it is an audit, the pull request or the merge. The record names the next stage only once a stage's report lands, so it can't say what follows a running stage. Whether a review falls due, which audits a run expects and what follows the pull request are the engine's routing; a copy of it in the home would drift from it, so only the run says it. With no live run and every leaf phase closed, nothing Kiln reads without the run says which comes next: the run chooses between an audit and the pull request when it gets there, from whether the work changed since the last audit. So that sentence takes AC-TRACK-03's form for a stage Kiln can't tell: every phase is built and Kiln continues from there |
 | How "Exit after the current step" holds a run (AC-EXIT-04, AC-EXIT-05) | A hold in the run's memory, set by the home's message, checked at each boundary where the run decides to start a new activity, before its launch checks, lifted when the home says so or its process is gone | A requested pause is refused during a usage-limit wait and for the preflight, pull request, merge and push sessions, which the PRD counts as steps. A saved pause would also outlive a home that died, and Keep Kiln open has to leave each run exactly as it was |
 | How the home stops a run it started | A request on the run's control API that runs the stop path a signal runs, recorded as Ctrl+C's interruption. A run that doesn't answer in five seconds is signalled as today | On Windows a signal sent to another process ends it with no handler run, so nothing would record the interruption or end the session's processes (AC-EXIT-04) |
+| How a run started with `kiln run` exits from its own header (AC-EXIT-08, EXIT-001) | The run's existing `exit` control gains a mode, and the run serves its own exit page. After the current step sets the exit hold on the run itself, and the run exits when it stops at that hold. Now runs the stop path a signal runs, recorded as Ctrl+C's interruption | The hold, the recorded interruption and the exit page are all built for the home screen, so one run exiting itself needs no second mechanism. The page has to come from the run's own server, because no home screen may be running. Today's control is offered only on a finished run with no session running, which is the rule the owner's answer replaces |
 | What an exit request carries (AC-EXIT-02) | A token made from the runs the caller was shown as stopping. The home refuses a request whose token no longer matches, and answers with the current list | A run can start working between the list being shown and the button being pressed. This is the guard `--only-if-status-matches` gives every control that changes a run |
 | Where set aside is kept (AC-ASIDE-03) | One file in the state root, keyed by the repository's main checkout and the line's start path | It has to hold on every home screen on the computer that lists the work, whichever folder that screen was opened from, and nothing may be written into a repository |
 | When set aside ends by itself (AC-ASIDE-04) | Whoever builds the list removes the entry of any line placed under Needs you, Working now or Finished | The criterion says the line is no longer set aside, so it must not fold away again when it next goes quiet |
@@ -61,6 +62,7 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 | Which milestones the steps read (AC-TRACK-02) | Every milestone named in the reports of the requirements stages Kiln accepted, whatever state its run is in. With no record, or none accepted, the documents alone | A milestone counts once a Kiln session has found it reached, and the record is where a session's report is kept |
 | How Kiln knows its own step failed (AC-WHY-01) | The stop record names the step when Kiln writes the stop | A build phase's failed Pushed row has the same name and is not Kiln's step. Reading the name would be a guess, which Kiln never makes about a stop |
 | Where the billing cards are put together (AC-BILL-02, AC-BILL-06) | In the snapshot, one card per account, grouping the readings Kiln already takes for each choice | The page and `kiln status` must say the same thing, and one account can be reached by several activities' choices |
+| What an account's card says about a route Kiln can't use (AC-BILL-06, BILL-002) | Only a reason about the account. A reason about one model shows on the rows of the activities that chose it, and on no card. The reading says which kind its reason is, where the reason is written | The owner found a card naming a model and a phase out of place. Each activity's row already says why a choice is skipped (AC-BILL-05), and a copy in each account's card is what the spending card did. Working the kind out from the reason's words would be a guess |
 | Where the home commands run (AC-CLI-02) | When a home screen is running for the folder, the command asks it. Otherwise the command builds the list, or does the work, itself with the same functions | Only a running home screen knows which runs it started and whether it is waiting to exit. The list, Set aside, Put back and Fetch must work with none running |
 
 ## The Home List
@@ -155,15 +157,15 @@ The file's modification time joins the fingerprint, so a change made by another 
 
 - **All work**, a link to the home's address.
 - **The counts**, as in "2 need you · 2 working", linking to the same place (AC-NAV-03).
-- **Exit Kiln**, only on a run that home started, linking to the home's exit page.
+- **Exit Kiln**, linking to the home's exit page on a run that home started.
 
-When the home is gone, the next snapshot has no `home` and all three go. A run is "started by" a home when that home process started it. The home passes its process identity, its pid and its start time as the lock's liveness check reads them, to the child in the child's environment, and the child counts a message as its home's only when the message names that same identity. That needs no liveness check, because only a live home can send a message. It is not saved.
+A run no live home started shows Exit Kiln too, with or without `home`: it links to the run's own exit page (§Exit Kiln, A run's own Exit Kiln). When the home is gone, the next snapshot has no `home`: All work and the counts go, and Exit Kiln links to the run's own exit page. A run is "started by" a home when that home process started it. The home passes its process identity, its pid and its start time as the lock's liveness check reads them, to the child in the child's environment, and the child counts a message as its home's only when the message names that same identity. That needs no liveness check, because only a live home can send a message. It is not saved.
 
 **Noticing the home is gone.** The home starts each run with its standard input as a pipe. The home holds the write end for its whole life and never writes to it or closes it. A run whose environment names a home identity reads its standard input only to watch for the end of that stream. The operating system closes the pipe when the home process ends, however it ends, including a forced kill. The run's standard input then ends, or errors, and the run treats its home as gone: it drops `home`, lifts any exit hold, makes its own `exit` control available again and publishes a new snapshot. For a run its home started, nothing polls. A run with no home identity in its environment, such as one started with `kiln run`, ignores standard input. That standard input ends on a forced kill of the home on Windows is proved by a test in the build; if it does not, the five-second check below takes its place on Windows only.
 
-A run that follows a home it has no pipe from checks that home every five seconds, for as long as it follows one. This covers a run started with `kiln run`, and a run whose starting home has ended and which has since followed another. The check is the one the instance lock's holder gets: signal 0 to the home's pid, which starts no process. When the pid is gone the run drops `home` and publishes a new snapshot, so All work, the counts and Exit Kiln go. Such a run is never held, so it has no hold to lift. A run that follows no home checks nothing. A pid reused within the five seconds would keep the link up, and the instance lock accepts that same risk. The status answer says whether the run follows a home, and the fingerprint hashes that. So when the home a run followed is gone, any other home that lists the run rebuilds within five seconds and tells the run about itself, and the run follows that home.
+A run that follows a home it has no pipe from checks that home every five seconds, for as long as it follows one. This covers a run started with `kiln run`, and a run whose starting home has ended and which has since followed another. The check is the one the instance lock's holder gets: signal 0 to the home's pid, which starts no process. When the pid is gone the run drops `home` and publishes a new snapshot, so All work and the counts go. Such a run is never held, so it has no hold to lift. A run that follows no home checks nothing. A pid reused within the five seconds would keep the link up, and the instance lock accepts that same risk. The status answer says whether the run follows a home, and the fingerprint hashes that. So when the home a run followed is gone, any other home that lists the run rebuilds within five seconds and tells the run about itself, and the run follows that home.
 
-A home reopened for the same scope reuses the state directory and token but is a different process, so a run the earlier home started, still running after that home died, is started by no live home: it shows no Exit Kiln of the home's, keeps its own `exit` control, and is neither held nor stopped by the new home, exactly as a run started with `kiln run`.
+A home reopened for the same scope reuses the state directory and token but is a different process, so a run the earlier home started, still running after that home died, is started by no live home: its header's Exit Kiln leads to its own exit page, it keeps its own `exit` control, and it is neither held nor stopped by the new home, exactly as a run started with `kiln run`.
 
 **The home's own header** shows the same counts from its list (AC-NAV-03), and Exit Kiln.
 
@@ -171,7 +173,7 @@ A home reopened for the same scope reuses the state directory and token but is a
 
 Nothing here pauses or stops a run. Moving between pages is ordinary navigation, and no run depends on a page being open (AC-NAV-04).
 
-## Exit Kiln (AC-EXIT-01 to 07)
+## Exit Kiln (AC-EXIT-01 to 08)
 
 ### The exit page
 
@@ -209,13 +211,23 @@ The home posts a stop request to the run's control API with the exit notice. The
 
 The home's last terminal line says it was exited from the page or the command line and gives the command that opens it again.
 
-### A run's own Exit Kiln
+### A run's own Exit Kiln (AC-EXIT-08)
 
-On a run a live home started, the run's `exit` control is unavailable, with a reason that says to exit the home screen. The finished page shows no Exit Kiln of its own, and `kiln exit` for that run is refused with the same reason and the home command as its next step. A run started with `kiln run` keeps today's control, and its header never shows the home's.
+On a run a live home started, the run's `exit` control is unavailable, with a reason that says to exit the home screen. Its header's Exit Kiln leads to that home's exit page, and `kiln exit` for that run is refused with the same reason and the home command as its next step.
+
+Every other run exits alone, from its own exit page: a run started with `kiln run`, and a run whose home is gone. No page keeps an Exit Kiln of its own. The finished page's button, the pull request card's, the one on the Needs you page at a merge stop and the one on the waiting screen all go, and the header's is the only one (AC-EXIT-01).
+
+- **The page** is a client route of the run's view, at `/exit`, served as the run's other pages are. It reads the run's snapshot. While the run is working (§Interfaces, What working means), it names the run with its own words and since when, the `line.doing` its status answer gives, marked as the home's exit page marks a run, and offers the two choices. Otherwise it says nothing is interrupted and offers the one Exit Kiln. When the snapshot carries `home`, one quiet line names that home screen and says it and the runs it started keep running.
+- **The control.** The `exit` action gains `mode`: `after_current_step`, `now` or `nothing_working`. It takes the status token every control that changes a run takes, so a run that started or stopped working since the page was shown refuses the request as stale. A mode that doesn't fit is refused as `exit_unavailable`: `nothing_working` while the run is working, the other two while it is not. A request with no `mode`, which is what an older command line sends, is `nothing_working`. This replaces the rule that offered Exit Kiln only on a finished run with no session running. A run already exiting or stopping, or applying another command, refuses as today.
+- **Exit after the current step** sets the exit hold of §Exit after the current step on the run itself: the same boundaries, the same controls made unavailable, and the same answer that it is not working once it stops at the hold. Their reason says the run is exiting after the current step and that Keep Kiln open carries on. From the choice until the run ends, every page of the run says it exits after its current step, naming the step, and offers Keep Kiln open; the words are the build's choice. When the run stops at the hold it ends by the nothing-working path below, interrupting nothing. A new `cancel-exit` action, Keep Kiln open on the page, lifts the hold, and the run runs its loop again from the boundary it held at, or simply carries on if it had not reached one. The hold is in memory only: a run stopped or killed while it waits has exited nothing.
+- **Exit now** runs the stop path a signal runs, with Ctrl+C's cause: a running session is recorded as interrupted and its processes are ended, including a left-over process the stop is still seeing through (§Stopping a run). The run's pages receive `exited`, and the run ends with code 0.
+- **With nothing working**, the one Exit Kiln is today's exit: nothing is interrupted and nothing but the command's receipt is written.
+
+The two holds never meet: only a run no live home started has its own `exit` available, and such a run takes no hold from a home. The terminal's last line says where the run was exited from, which session was interrupted when one was, and the command that opens it again.
 
 ### After an exit (AC-EXIT-07)
 
-The `exited` event carries what exited and its name. A page shows that, and its header shows what AC-EXIT-07 says. After the home's exit the notice also lists each run interrupted with what it was doing, each run that keeps running, and the command that opens the home screen again. After a run's own exit, the page keeps the All work link from its last snapshot.
+The `exited` event carries what exited and its name. A page shows that, and its header shows what AC-EXIT-07 says. After the home's exit the notice also lists each run interrupted with what it was doing, each run that keeps running, and the command that opens the home screen again. After a run's own exit, the notice names the run, lists it as interrupted with what it was doing when Exit now interrupted a session, and gives the command that opens it again; the page keeps the All work link from its last snapshot.
 
 ## Why Kiln Stopped (AC-WHY-01, AC-WHY-02)
 
@@ -233,7 +245,11 @@ The `exited` event carries what exited and its name. A page shows that, and its 
 
 **One card per account.** The snapshot gains `billingCards[]`, grouping the readings Kiln takes for an agent's choices. A card's key is the agent and the account its reading's base charge names: that charge's payer and route, the reading's first charge (`SpendingEvidence.charges[0]`). Further charges in the same reading, such as Claude's first-use model credits, are more charges on the same card. The key must not change with the model: a Cursor reading's summary route starts at `settings` and becomes `subscription` only for a qualifying model, and one Cursor account is one card. Two readings of one agent that name different payers get two cards.
 
-Only a usable reading has charges. A reading with none, because Kiln can't use the route or is still checking it, names no payer Kiln trusts. It joins its agent's card when that agent has exactly one card with a charge. When the agent has none, its readings without a charge share one card, headed from the reading as today's card is (for example "Configured provider · Payer identity unavailable"). When the agent has more than one, each such reading gets a card of its own.
+Only a usable reading has charges. A reading with none, because Kiln can't use the route or is still checking it, names no payer Kiln trusts. Where its reason is written, the reading is marked as being about the selected model or about the account (BILL-002). Today two reasons are about the model: Cursor's "has not established every payer for {model}", and the provider terms' "Check the model's payer". Every other reason is about the account. Nothing works the kind out from the words.
+
+A reading whose reason is about the model puts that reason on no card. It is the `why` of that choice on each activity's row (AC-BILL-05, AC-BILL-06). When it is the agent's only reading, the agent still has its card, headed from the reading as today's card is, with the account and plan Kiln read and no reason. The mark rides the reading in memory and reaches only `billingCards[]` and `model.choices[]`, so `agents[].spendingRoutes` and the saved inspection snapshot are unchanged.
+
+A reading about the account, or one still being checked, joins its agent's card when that agent has exactly one card with a charge. When the agent has none, its readings without a charge share one card, headed from the reading as today's card is (for example "Configured provider · Payer identity unavailable"). When the agent has more than one, each such reading gets a card of its own.
 
 A card shows wherever a billing card shows today, and Cursor CLI gets one (AC-BILL-04). Each card carries:
 
@@ -241,7 +257,7 @@ A card shows wherever a billing card shows today, and Cursor CLI gets one (AC-BI
 - For Cursor CLI, the usage reading with the time it was read. Kiln shows its last reading however old, and "Unknown" with the reason only when it has none, so an unread reading is never 0%. The separate Cursor usage lines on the account panels go, since this card carries them.
 - The billing used at the agent's last launch, once it has run, on the card its base charge matches, or else on that agent's first card.
 - **For a route billed separately:** the warning with today's charge terms, the activities that would use it and as which choice, and the acceptance. The tick posts today's `POST /api/billing/approval` with the card's reading, and an accepted route says so, read-only. It shows before Start and at a billing hold, because both render the same card.
-- **For a route Kiln can't use, or is still checking:** the reason, or that it is checking, and the activities that will run on another choice because of it.
+- **For an account Kiln can't use, or is still checking:** Kiln's reason, or that it is checking. It names no model and no activity: which choices are skipped, and why, is on each activity's row.
 
 A run whose every activity is on a subscription: AC-BILL-03.
 
@@ -252,11 +268,11 @@ A run whose every activity is on a subscription: AC-BILL-03.
 **What holds Start (AC-BILL-01).** The rule that decides whether each activity's choices let Start go ahead moves from Start's refusal into one engine reading, used both by Start and by the snapshot. For each activity, its required choices must all launch, or with none required at least one must. A choice launches when it isn't skipped and its billing can launch. When the rule fails, Start reads its reason after rechecking billing and refuses with it, under the same code as today. Before Start, the snapshot carries it as `settings.models.spendingHold`, and the page shows it as the reason Start is held. The page's reasons for holding Start come in this order: a needed agent, or Claude Code's billing, still being read; then `settings.models.problem`; then `settings.models.spendingHold`. Start refuses in the same order. A Claude Code billing setup that isn't approved holds Start through `spendingHold`, which names Claude Code's card. The page runs no billing rule of its own. `spendingHold` has two forms:
 
 - **A choice that is skipped but whose billing could launch:** the activity and each skip reason, worded as today.
-- **Otherwise:** the activity, then the card of each failing choice in choice order, each card named once, and what to do on that card. That is Kiln's reason when it can't use the route, or else accepting the charge terms there.
+- **Otherwise:** the activity, then each failing choice in choice order with what to do about it: accept the charge terms on the named account's card; or read Kiln's reason on that card, when it can't use the account; or Kiln's reason itself, when it is about that choice's model. Each card is named once.
 
 The exact words, and how a card is named in running text, are build choices held to the wording rule below; so is removing the page's former billing check once nothing calls it. `model.choices[]` carries no launch verdict: whether a choice is required, and whether its billing can launch, stay server rules, and the page could not tell which of an agent's two cards to name.
 
-**Wording (AC-BILL-01).** Every reason that today sends the person to review spending, on the page, in a refusal, in `kiln status` or in `kiln handoff`, names the account's card and what to do there. The refusal codes and the rules behind them are unchanged.
+**Wording (AC-BILL-01).** Every reason that today sends the person to review spending, on the page, in a refusal, in `kiln status` or in `kiln handoff`, names the account's card and what to do there, or, for a reason about one model, gives that reason with the activity and the choice. The refusal codes and the rules behind them are unchanged.
 
 ## Interfaces
 
@@ -286,7 +302,16 @@ POST /api/control/v1/stop
   → 202; 409 control_unavailable unless it names the home identity in the run's environment
 ```
 
-`capabilities.features` gains `home`. The home sends neither request to a run without it. A run the home starts also gets the home's identity in its environment and a standard input pipe the home never writes to (§One Tab).
+The `exit` action gains an input, and a new action cancels a waiting exit (§A run's own Exit Kiln). Both go through the command journal as the run's other actions do:
+
+```
+exit         { via: "browser" | "command_line", mode: "after_current_step" | "now" | "nothing_working" }
+cancel-exit  {}          succeeds when the run isn't waiting to exit
+```
+
+A run's server also serves its built page at `/exit`, a client route.
+
+`capabilities.features` gains `home`, which also says the run takes `mode` and `cancel-exit`. The home sends neither request to a run without it. A run the home starts also gets the home's identity in its environment and a standard input pipe the home never writes to (§One Tab).
 
 `status` gains:
 
@@ -317,12 +342,13 @@ It does not cover a Needs you stop, a billing hold, a ready review, a paused run
 ```
 home?:               { address, name, needsYou, working, startedHere: boolean, exiting?: true, held?: true }
 needsYou.ownStep?:   { step: "push", detail }
-exit:                unchanged in form; unavailable with its reason on a run a live home started
+exit:                gains `modes[]`, the modes that fit now, and `waiting?: true` after Exit after the current step;
+                     unavailable with its reason on a run a live home started
 billingCards[]:      { agentId, title, identity?, plan?, billed: "subscription" | "separate" | "unknown", line,
                        usage?: [ { label, percent: number | null, readAt?, unread?: reason } ],
                        lastLaunch?,
                        separate?: { terms, usedBy: [ { activity, as } ], readingId, canAccept, accepted?: { at } },
-                       unusable?: [ { model?, reason, activities[] } ],
+                       unusable?: { reason },                 a reason about the account; one about a model is on the rows
                        checking?: true, settingsUrl? }
 model.choices[]:     { slot, choice, standing: "used" | "alternative" | "skipped", why? }     slot 0 is the first choice
 settings.models.spendingHold?: string                 why the choices' billing holds Start, naming the account's card
@@ -369,6 +395,8 @@ kiln home put-back <path>
 kiln home fetch
 kiln home exit [--after-current-step | --now] --only-if-status-matches <token>
 kiln home keep-open
+kiln exit <path> [--after-current-step | --now]
+kiln cancel-exit <path>
 ```
 
 - All act on the home screen of the folder the command is run in, found as `kiln` finds its scope. All take `--json` and `--help`, and each has an entry in the command contracts file under a new `home` side effect: no PRD path, no controller and no command ID, since each sets a state that is safe to set twice.
@@ -378,6 +406,7 @@ kiln home keep-open
 - With no home screen running, `exit` and `keep-open` succeed with the outcome `not_running` and say nothing was stopped. `set-aside` and `put-back` do their work in the command's own process.
 - `fetch` returns once the fetch it started or joined has finished, whether or not a home screen is running, and answers with that fetch's block in `data.fetch`: `state` `idle`, `last_fetched_at` and `unreachable`. With a home running, it asks `POST /api/home/fetch` and watches the home's list until `fetch.state` is `idle` with a `lastFetchedAt` no earlier than its request; with none, it runs the fetch in its own process. One behaviour either way, because with no home the list's `fetch` is `null` and the command's answer is the only place the result can be read. An origin that can't be reached is listed in `unreachable` and is not a failure. A home that stops answering during the wait is reported as `controller_unreachable`; the command does not fall back to fetching in its own process. Whether it watches by polling the list or following the home's events is a build choice.
 - `kiln exit <path>` for a run a live home started is refused as `control_unavailable`, with `kiln home exit` as its next step.
+- For any other run, `kiln exit <path>` keeps its existing targeting and retry protection and gains the two flags, which send the matching `mode`. With neither flag it is the one Exit Kiln, refused as `exit_unavailable` while the run is working. `kiln cancel-exit <path>` is Keep Kiln open for that run, and is a new entry in the command contracts file. `kiln status` lists `exit` with the modes that fit now, and `cancel-exit`, among the run's controls.
 
 ## Data Models
 
@@ -408,8 +437,8 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 - Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Worktree and Branch Setup (the home screen's fetch also moves origin's remote-tracking refs) and §Where a Feature Stands: what `kiln run` does (while the home screen that started the run waits to exit, a passing Check again at a broken-plan stop starts nothing).
 - Replaces in part: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Evaluate, then act (while the home screen that started the run waits to exit, an advance starts no next activity).
 - Replaces in part: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Mark Complete and §Normal Order Under a Waived Problem (while the home screen that started the run waits to exit, a saved waiver starts no next activity).
-- Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Exit Kiln (unavailable on a run a live home started; the `exited` event names what exited and may carry the home's notice), §Interfaces (`kiln exit` refused for such a run; `exit` in the snapshot).
-- Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Command grammar (the `kiln home` commands and their side effect), §Status, Conversations and Handoff (`line`, `stop.own_step`, `billing_cards` and each activity's `choices`).
+- Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Exit Kiln (the header's Exit Kiln takes the place of the finished page's own on every run; on a run no live home started it is offered at any time, with its modes and exit page; it is unavailable on a run a live home started; the `exited` event names what exited and may carry the home's notice), §Interfaces (`kiln exit`'s modes and `kiln cancel-exit`; `kiln exit` refused for a run a live home started; `exit` in the snapshot).
+- Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Command grammar (the `kiln home` commands and their side effect; `kiln exit`'s flags and `kiln cancel-exit`), §Status, Conversations and Handoff (`line`, `stop.own_step`, `billing_cards` and each activity's `choices`).
 - Replaces in part: `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`, §Spending authority (where the warning, the choices and the acceptance are shown: the account's card and the activity's row; what they require is unchanged).
 
 ## Integration Points
@@ -424,8 +453,8 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 - **Before the build:**
   - The test audit of Kiln Cursor CLI and Ordered Fallbacks ends, either `Done` or with its remaining row accepted by Doug. It holds tests on the spending card's wording, which the billing cards change. Only the billing cards wait for it, so phase planning puts them last and the rest of the build doesn't wait.
   - Claude Code, Codex and Cursor CLI installed and signed in on the build computer, Cursor on a plan whose usage Kiln can read, provided by whoever starts the build. The Cursor account card is proved against the real CLI's account and usage reads (AC-BILL-04).
-- **Expected build spend:** about $10 of agent usage. It covers two short real sessions with each of the three agents on a small fixture repository: one interrupted by Exit now, to prove no agent process is left behind and the interruption is recorded (AC-EXIT-04), and one left to finish under Exit after the current step (AC-EXIT-04, AC-EXIT-05). Everything else runs on scripted sessions and on fixture repositories with a local bare `origin`.
-- **After the build:** once the PRD's audits have closed and its pull request has merged, add the changelog entries under Unreleased (Added: the grouped home screen with steps, Set aside, fetching origin, Exit Kiln from the header, the `kiln home` commands, Cursor CLI's account card; Changed: a run opens in the same tab, the Needs you heading and where its reason shows, separate charges are allowed in the account's card; Removed: the spending card, Review and continue). Release as a minor version: saved records load unchanged, and `kiln exit` for a run the home started refuses with what to use instead. Publish through the repository's publish gate.
+- **Expected build spend:** about $10 of agent usage. It covers two short real sessions with each of the three agents on a small fixture repository: one interrupted by Exit now, to prove no agent process is left behind and the interruption is recorded (AC-EXIT-04), and one left to finish under Exit after the current step (AC-EXIT-04, AC-EXIT-05). A run's own exit uses the same hold and the same stop path, and is proved on scripted sessions. Everything else runs on scripted sessions and on fixture repositories with a local bare `origin`.
+- **After the build:** once the PRD's audits have closed and its pull request has merged, add the changelog entries under Unreleased (Added: the grouped home screen with steps, Set aside, fetching origin, Exit Kiln in every page's header, the `kiln home` commands, Cursor CLI's account card; Changed: a run opens in the same tab, the Needs you heading and where its reason shows, separate charges are allowed in the account's card; Removed: the spending card, Review and continue, a finished run's own Exit Kiln button). Release as a minor version: saved records load unchanged, `kiln exit` for a run the home started refuses with what to use instead, and `kiln exit` with no flag for a working run refuses with the two flags to use. Publish through the repository's publish gate.
 
 ## Criteria Coverage
 
@@ -438,7 +467,7 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 | AC-FETCH-01 to 04 | §Fetching Origin; §Placing and §Branches for a PRD only origin's copy holds |
 | AC-ASIDE-01 to 04 | §Set Aside; §Data Models |
 | AC-NAV-01 to 06 | §One Tab |
-| AC-EXIT-01 to 07 | §Exit Kiln |
+| AC-EXIT-01 to 08 | §Exit Kiln; §One Tab (where the header's Exit Kiln leads) |
 | AC-WHY-01, AC-WHY-02 | §Why Kiln Stopped |
 | AC-BILL-01 to 06 | §Billing Cards |
 | AC-CLI-01, AC-CLI-02 | §Interfaces, Command line |

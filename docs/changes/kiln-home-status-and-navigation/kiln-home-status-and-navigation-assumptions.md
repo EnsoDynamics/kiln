@@ -18,7 +18,7 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-12-02
+**Last Updated**: 2026-12-03
 **Status**: DRAFT - Pending business validation
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with the home screen's status and navigation changes. We're not waiting for answers. We're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry is a business assumption.
@@ -27,38 +27,11 @@
 
 ---
 
-## Home Screen List Assumptions
-
-### LIST-001. Is a PRD whose files can't show whether it was built listed under Idle with its steps, until someone sets it aside?
-
-**Assumption**: Yes. A PRD with nothing showing whether it is finished (no Kiln run, no phase plan, no refinement or feedback round part-way through, no documents on an unmerged branch) is **under Idle**, like any PRD that isn't running. Its line has **its five steps**, a sentence naming the documents it has and saying Kiln continues from there, how long ago they last changed, and **Open** and **Set aside**. That covers a PRD built in a single session and **a PRD someone is working on by hand between sessions**, whose files look the same. A built one leaves the list with **one press of Set aside**, and stays out.
-
-**If they choose otherwise**: A separate folded group at the end for PRDs Kiln can't tell were built, instead of Idle lines that each need one press of Set aside. In a repository where PRDs are refined and then left until later, that group would hold most of the work waiting there, out of sight.
-
-**Example**: `docs/changes/kiln-needs-you-handoff/` in Kiln's repository has a PRD and a technical design, no phase documents, and was built in one session. A PRD whose design someone finished by hand yesterday has the same files. Both are under Idle with PRD filled and Design marked as the step they are on, saying "PRD and technical design written" and that Kiln continues from there. The person sets the built one aside once.
-
-**Evidence**: The brief approved 2026-12-02 says "Every line shows the same five steps" and "How the work was started does not show", and gives Set aside to "Work Kiln can't know is abandoned". The owner asked of work started by hand, "where is it at?", and said "Kiln should just be able to pick up from wherever you left off" (2026-12-02). The prototype the owner clicked through has no such folded list.
-
-How such PRDs divide differs by repository. Where PRDs are refined and then left until later, most of them are refined, unbuilt and untouched for weeks. In Kiln's own repository all 9 were built. The files can't tell the two apart: the method marks a build done in one session nowhere reliable, and very few PRDs carry a closing line. Showing a built PRD costs one press; folding away paused work hides it. Kiln's repository is cleared in 9 presses, about a minute, once.
-
-Against: the owner, 2026-12-02: "There's a bunch of stuff in it that is outdated at this point. Most of these things, I think, are PRDs that are already completed, but they're still showing up here." Built work with a phase plan now leaves the list by itself, under Finished, but a PRD built in one session stays under Idle until it is set aside.
-
-**Researched**: 2026-12-02, third pass; same answer, and the last pass found nothing new from the owner, so it is done. Tried: the owner's 2026-12-02 words, and anything said after 2026-11-23 about old or finished PRDs on the home screen; the Kiln Requirements Stages brief and canvas (2026-11-23), and the entry and criterion behind today's folded list; Kiln's own home-screen reading of several repositories; such PRDs across those repositories, with what each leaves behind once built (closing lines, status lines, initiative lists, session and refinement files); the method's rule for when a phase plan is written. Not tried: the chat in which the brief was written.
-
-**Confirm or Correct**:
-- [ ] Correct — under Idle with their steps, each built one set aside once
-- [ ] Wrong — a folded group of their own at the end, each with its steps
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 65% | **Impact**: 🟡 MEDIUM
-
----
-
 ## Navigation and Exit Assumptions
 
 ### NAV-001. With no home screen running, does a run started in its own terminal go without All work?
 
-**Assumption**: Yes. A run started with `kiln run` in its own terminal opens in its own tab. While a home screen that lists it is running, its pages show **All work**, leading to that home screen, and the header counts, whether they are in its own tab or opened from the home screen in that screen's tab. With none running, its pages look as they do today, with neither.
+**Assumption**: Yes. A run started with `kiln run` in its own terminal opens in its own tab. While a home screen that lists it is running, its pages show **All work**, leading to that home screen, and the header counts, whether they are in its own tab or opened from the home screen in that screen's tab. With none running, its pages have neither.
 
 **If they choose otherwise**: All work on every run page, and pressing it with no home screen running starts one for the run's folder, a launch path no page has today.
 
@@ -75,33 +48,43 @@ Against: the owner, 2026-12-02: "There's a bunch of stuff in it that is outdated
 
 ---
 
-### EXIT-001. Does each page show only one Exit Kiln, the one that stops the run on that page, though the brief puts the same button in every header?
+### EXIT-001. Is Exit Kiln in the header of every page, stopping whatever Ctrl+C would stop in the terminal that page's run was started from? — ⏳ PENDING (Ruled 2026-12-03 — we read your words; 90% confidence)
 
-**Assumption**: Yes. This **departs from the brief's rule** that "Exit Kiln is the same button in the header of every page": the pages of a run started in its own terminal have **none in the header**. What a person sees on each page:
+We read your answer as "put it on every page unless there is a downside I'm not seeing". We found none beyond the one the review named, so it is on every page now. Two parts your answer didn't mention still need your tick.
 
-| Page | Exit Kiln on it | What it stops |
-|---|---|---|
-| The home screen | In the header | The home screen and every run it started, after the exit page says which |
-| A run the home screen started | In the header, and **nowhere else**: a finished run's pages lose their own | The same as on the home screen, this run included |
-| A run started with `kiln run` in its own terminal, in its own tab or opened from the home screen | **None in the header**. A finished run's pages keep their own | That run alone. The page after it names that run as the one that exited, never says Kiln has exited or that nothing is running, and keeps All work where a home screen listed the run |
+**Assumption**: Yes, as the brief asked. **Every page has Exit Kiln in its header, and no page has another.** It stops what **Ctrl+C would stop in the terminal that page's run was started from**:
 
-So any Exit Kiln a person sees stops the run on that page, and no page has two. A run the home screen started can't be stopped alone: `kiln exit` naming it stops nothing and says to exit the home screen instead.
+| Page | What its Exit Kiln stops |
+|---|---|
+| The home screen, and any page of a run it started | The home screen and every run it started, together. None can be stopped alone |
+| Any page of a run started with `kiln run` in its own terminal, in its own tab or the home screen's | **That run alone.** A home screen that lists it keeps running, with the runs that home screen started |
 
-**If they choose otherwise**: A **Close this run** button on finished runs the home screen started, or a header Exit Kiln on `kiln run` pages that stops only that run, so the same header button would stop different things on different pages.
+Pressing it stops nothing. It opens the same short exit page everywhere, which names the runs that would stop. When one is working it offers **Exit after the current step** and **Exit now**.
 
-**Evidence**: The owner asked for Exit Kiln as "the same button in the header of every page", called the result "still just one web app", and said "I can't tell within a glance, super quickly and easily, what it's stopping and what it's not" (2026-12-02). Today a finished run's own button says it stops Kiln in its terminal, and the page after it says nothing is running. For a run the home screen started, both are false: the home screen and its other runs keep going. For a run started with `kiln run` while a home screen lists it, the second is false. On a run started with `kiln run`, the home screen's Exit Kiln would not stop the run on the page, since the home screen stops only the runs it started, and that holds in whichever tab the page is: opened from the home screen, it is the same page.
+A finished run's pages **lose the Exit Kiln button they have today**. The header's does the same thing.
 
-Kiln After Delivery left out "Exit Kiln on the pages of a run still in progress. Ctrl+C remains the way to stop a running, paused or stopped build", and the owner did not correct it when shown. The brief, later, asks for Exit Kiln in every header; this keeps the earlier rule for a run started with `kiln run`, whose terminal is its own. Jupyter likewise keeps Quit, which stops everything, on its dashboard, and gives each notebook its own, differently named Close and Halt.
+**Why your 2026-12-03 answer didn't close this**: You asked "What's the downside to having it all the time?", said "They would be separate and equivalent ways to exit", and "If there's no downside, I would rather we do it."
 
-**Researched**: 2026-12-02, third pass; same answer, and the last pass found nothing new from the owner, so it is done. Tried: the owner's 2026-12-02 words, and owner messages received in other Kiln changes; the finished page's Exit Kiln and the page shown after it; how the home screen keeps and stops the runs it started, and what Ctrl+C in its terminal stops; Kiln After Delivery's Out of Scope and its stakeholder review; Kiln v1's rule that `kiln run` holds its terminal until Ctrl+C, and the README's update steps; the run-restart and upgrade-while-running changes, the command-line guide and the other assumptions registers; how Jupyter separates quitting from closing one notebook. Not tried: the chat in which the brief was written.
+The one downside is the one the review named: the same button stops one run on some pages, and the home screen with all its runs on others. The exit page names what stops before anything does, and we found no other downside. So a run started with `kiln run` now has Exit Kiln in its header, working or finished.
+
+Still to confirm, because your answer didn't touch them: on a run the home screen started, the button stops **the home screen and all its runs, never that run alone**; and a finished run's **own button goes**.
+
+**If they choose otherwise**: On a run the home screen started, the header's button would stop only that run, and exiting the home screen would be possible from the home screen alone. Or a finished run would keep its own button beside the header's.
+
+**Evidence**: The brief approved 2026-12-02 asks for Exit Kiln as "the same button in the header of every page", opening "one short page whose heading says how many runs stop". The owner called the result "still just one web app" and said "I can't tell within a glance, super quickly and easily, what it's stopping and what it's not" (2026-12-02), and "It should only stop the processes that this instance of Kiln directly started."
+
+Today Exit Kiln is offered only once every phase is done and no session is running; until then the page says "Ctrl+C stops Kiln now." Kiln After Delivery left it off the pages of a run in progress, and this reverses that. Exit now from the page interrupts a session exactly as Ctrl+C does, so the run picks up there next time.
+
+Ctrl+C in the home screen's terminal already stops the home screen and every run it started, and Ctrl+C in a `kiln run` terminal stops that run. The button follows the same line, so there is one rule to learn.
+
+**Researched**: 2026-12-03, after the review reply; the answer changed to the brief's. Tried: the reply and the wording it reviewed; the brief; when Kiln offers Exit Kiln today and what it says otherwise; what Ctrl+C stops in each terminal and how an interruption is recorded; Kiln After Delivery's Out of Scope. Not tried: nothing further found to try.
 
 **Confirm or Correct**:
-- [ ] Correct — every Exit Kiln stops the run on its page, and no page has two
-- [ ] Wrong — keep a finished run's own button on runs the home screen started, renamed Close this run, stopping that run alone
-- [ ] Wrong — Exit Kiln in every header, stopping only that run on the pages of a run started with `kiln run`
+- [ ] Correct — Exit Kiln in every header, stopping what Ctrl+C in that run's terminal would stop, and no second button
+- [ ] Wrong — on a run the home screen started, the header's button stops only that run
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 75% | **Impact**: 🟢 LOW
+**Confidence**: 90% | **Impact**: 🟢 LOW
 
 ---
 
@@ -179,10 +162,40 @@ Until 2026-11-29 the tick sat in Claude Code's account card; a build that day mo
 
 ---
 
+### BILL-002. Does an account's card say nothing about one model Kiln can't use on it, leaving the reason to the plan row of the activity that chose that model? — ⏳ PENDING (Added 2026-12-03 — new question; 85% confidence)
+
+**Assumption**: Yes. An account's card says **how that account is billed, and nothing about one model or one phase**. When Kiln can't use **one model** on an account it can otherwise use, the reason shows **once, on the plan row of each activity that chose that model**, where the row already says the choice is skipped.
+
+A card says Kiln can't use the account only when that is true of **the whole account**, and it names no activity then either. The card of an account billed separately still names the activities that would be charged to it (BILL-001), since that is what the tick allows.
+
+**Why your 2026-12-03 comment didn't close this**: The Cursor card in the mockup said "Kiln can't tell who pays for Sonnet in Cursor, so Phase 1 won't use it." You asked "Who said anything about Sonnet anyway?" and "what does a particular phase even have to do with that?", and whether a criterion was "specifically trying to make a statement like that work".
+
+One was. When this PRD took the spending card away, it required that a route Kiln can't use says why in its account's card. That criterion now rests on the answer above, and the sentence is gone from the card.
+
+**If they choose otherwise**: The account's card would also list each model Kiln can't use on it, and the activities that fall back because of it, as the mockup did.
+
+**Example**: Phase 1's choices are Codex, then Cursor CLI with Composer 2.5, then Cursor CLI with Sonnet. Kiln can tell who pays for Composer 2.5 on a personal Cursor Pro plan, and can't for Sonnet. Phase 1's row says of its third choice "Skipped. Kiln can't tell who pays for this model in Cursor." The Cursor card shows the account, its plan and its usage, and mentions neither Sonnet nor Phase 1.
+
+**Evidence**: The statement is real behaviour, not a slip in the drawing. Kiln uses a Cursor model only when it can tell who pays for it, today two models on a personal Pro plan, and today's spending card lists every other chosen model beside the stage that chose it.
+
+The owner said of that card, 2026-12-02: "It's got this huge wall of text" and "doesn't this section that's directly above it address it?" A line for each such model in each account's card would bring part of it back. Each activity's row already says which choices are skipped and why.
+
+**Researched**: 2026-12-03, after the review reply. Tried: the reply; the billing cards mockup; which Cursor models Kiln can use and the reason it gives for the rest; how today's spending card shows a route Kiln can't use; the Kiln Cursor CLI and Ordered Fallbacks billing criteria. Not tried: nothing further found to try.
+
+**Confirm or Correct**:
+- [ ] Correct — the reason for one model is on the activity's row only
+- [ ] Wrong — the account's card also lists the models Kiln can't use and what falls back
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 85% | **Impact**: 🟢 LOW
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
+| LIST-001 | A PRD whose files can't show whether it was built is listed under Idle with its five steps, Open and Set aside, until someone sets it aside | 2026-12-03 | Confirmed in the stakeholder review returned 2026-12-03. PRD AC-GROUP-01, AC-TRACK-03, AC-ASIDE-01 |
 | BILL-001 (part) | Cursor CLI gets an account card like Claude Code's and Codex's, holding what the spending card showed for it: account, plan, usage reading and the billing at its last launch | Answered 2026-12-02 | The owner, 2026-11-28: "the Cursor CLI should be supported in as similar a way as possible to how we already support Claude Code and Codex". Cursor CLI never needs the tick: Kiln refuses its separately billed routes as unusable. PRD AC-BILL-04 |
 | SCOPE-001 | The home screen's controls (Set aside, Put back, Fetch, and the exit choices) have commands, and a command lists the home screen's lines with what each allows now; opening a line stays in the browser | Written up 2026-12-02 | Follows from the owner's rule that a bot can do what a person can click: "there is no human only thing in here either… the same option needs to be exposed to the CLI interface so that bots can do it as well" (2026-11-02); "make sure that any of the options that you can click on these screens are command line options" (2026-11-18). Kiln After Delivery's SCOPE-002 was written up from the same rule. PRD AC-CLI-01, AC-CLI-02 |
 | TRACK-001 (part) | Every line shows the five steps, the folded Finished and Set aside lines included | Answered 2026-12-02 | The brief the owner approved 2026-12-02: "Every line shows the same five steps (Source, PRD, Design, Plan, Build)" and "a five-step track on every line". PRD AC-TRACK-01 |

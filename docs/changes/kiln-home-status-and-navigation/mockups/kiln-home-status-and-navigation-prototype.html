@@ -363,8 +363,15 @@ a{color:#e2694f}a:hover{color:#f0866e}
 
 <button type="button" class="back" onClick="{{ goHome }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</button>
 
+<sc-if value="{{ ownExiting }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 14px 12px 20px; border-radius: 14px; border: 1px solid rgba(224,180,92,.5); color: #e0b45c; font-size: 14.5px; font-weight: 500">
+<span>{{ ownExitingText }}</span>
+<button type="button" class="btn" onClick="{{ keepOwnOpen }}" style="min-height: 36px; padding: 0 14px; font-size: 13px">Keep Kiln open</button>
+</div>
+</sc-if>
+
 <div class="standin">
-<p class="standin-cap">A stand-in for the run's own page. Drawn here: the All work link and the header. The billing cards are in the billing mockup; a finished run's own Exit Kiln and the Needs you page are not drawn.</p>
+<p class="standin-cap">A stand-in for the run's own page. Drawn here: the All work link and the header. The billing cards are in the billing mockup; the Needs you page is not drawn.</p>
 <div style="display: flex; flex-direction: column; gap: 16px">
 <h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">{{ run.title }}</h1>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px">
@@ -415,7 +422,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 </ul>
 </sc-if>
 <sc-if value="{{ noStops }}" hint-placeholder-val="{{ false }}">
-<p style="margin: 0; font-size: 15px; color: #bdb6a8">Nothing it started is working, so nothing is interrupted.</p>
+<p style="margin: 0; font-size: 15px; color: #bdb6a8">{{ noStopsText }}</p>
 </sc-if>
 
 <div style="display: flex; flex-direction: column; gap: 12px">
@@ -426,7 +433,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <sc-if value="{{ noStops }}" hint-placeholder-val="{{ false }}">
 <div class="choice"><button type="button" class="btn primary" onClick="{{ exitNow }}">Exit Kiln</button></div>
 </sc-if>
-<div class="choice"><button type="button" class="btn quiet" onClick="{{ goHome }}">Keep Kiln open</button></div>
+<div class="choice"><button type="button" class="btn quiet" onClick="{{ exitBack }}">Keep Kiln open</button></div>
 </div>
 </section>
 
@@ -438,7 +445,8 @@ a{color:#e2694f}a:hover{color:#f0866e}
 
 <sc-if value="{{ isExited }}" hint-placeholder-val="{{ false }}">
 <main style="max-width: 820px; margin: 0 auto; padding: 72px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
-<h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">The home screen has exited.</h1>
+<sc-if value="{{ exitedOwn }}" hint-placeholder-val="{{ false }}"><button type="button" class="back" onClick="{{ goHome }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</button></sc-if>
+<h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">{{ exitedTitle }}</h1>
 <sc-if value="{{ hasInterrupted }}" hint-placeholder-val="{{ false }}">
 <div style="border-top: 1px solid rgba(237,232,221,.12)">
 <sc-for list="{{ interrupted }}" as="item" hint-placeholder-count="1"><div class="xrow"><span class="xt"><span class="t">{{ item.title }}</span><span class="d">{{ item.note }}</span></span></div></sc-for>
@@ -447,7 +455,8 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <sc-if value="{{ hasKeeps }}" hint-placeholder-val="{{ false }}">
 <p style="margin: 0; font-size: 13.5px; color: #8c8577"><span style="color: #bdb6a8; font-weight: 600">Not affected.</span> {{ keepsText }}</p>
 </sc-if>
-<p style="margin: 0; font-size: 16px; color: #bdb6a8">To open it again, run <span class="mono" style="color: #ede8dd">kiln</span> in <span class="mono" style="color: #ede8dd">acme/</span>.</p>
+<sc-if value="{{ exitedOwn }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 14px; color: #8c8577">This page no longer updates.</p></sc-if>
+<p style="margin: 0; font-size: 16px; color: #bdb6a8">To open it again, run <span class="mono" style="color: #ede8dd">{{ reopenCmd }}</span> in <span class="mono" style="color: #ede8dd">{{ reopenDir }}</span>.</p>
 </main>
 </sc-if>
 
@@ -499,6 +508,7 @@ function render() {
 
 class Component extends DCLogic {
 state = {
+exitFor: null, ownExiting: false, exitedOwn: null,
 view: 'home',
 openId: null,
 repo: '',
@@ -562,18 +572,20 @@ return [
 ['aside', 'Set aside', 'A line just set aside, with Undo, and the Set aside group with Put back, holding a PRD and source material, each with its steps and branch (AC-ASIDE-01, AC-ASIDE-02, AC-TRACK-01, AC-BRANCH-02).'],
 ['folds', 'Finished open', 'Finished, newest merge first, every step filled and no buttons (AC-TRACK-01, AC-DONE-01).'],
 ['run', 'A run opened', 'A run the home screen started, in its tab, with All work, the header counts and Exit Kiln (AC-NAV-01 to 03, AC-EXIT-01).'],
-['own-tab', 'A run started with kiln run', 'A run started with kiln run, while a home screen lists it, in either tab: All work and the counts, no Exit Kiln in the header (AC-NAV-02, AC-NAV-03, AC-NAV-05, AC-EXIT-01).'],
+['own-tab', 'A run started with kiln run', 'A run started with kiln run, while a home screen lists it, in either tab: All work, the counts and Exit Kiln, which stops this run alone (AC-NAV-02, AC-NAV-03, AC-NAV-05, AC-EXIT-01).'],
 ['exit', 'Exit page', 'What Exit Kiln stops, including a run whose state Kiln can\'t read, and the two ways to exit (AC-EXIT-02 to 04).'],
 ['exit-idle', 'Exit page, nothing working', 'Exiting when nothing the home screen started is working and Kiln can read every run\'s state (AC-EXIT-02, AC-EXIT-03, AC-EXIT-06).'],
 ['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says it is exiting, and a run that finished its step holds under Idle until it exits (AC-EXIT-04, AC-EXIT-05, AC-GROUP-04).'],
-['exited', 'Exited', 'After the home screen\'s Exit now: what exited, what was interrupted, what keeps running and how to come back (AC-EXIT-07).']
+['exited', 'Exited', 'After the home screen\'s Exit now: what exited, what was interrupted, what keeps running and how to come back (AC-EXIT-07).'],
+['own-exit', 'Exit page, a run started with kiln run', 'Exit Kiln pressed on a run started with kiln run: it stops that run alone, with the same two ways to exit, and the home screen keeps running (AC-EXIT-08).'],
+['own-exited', 'A run started with kiln run, exited', 'After that run\'s Exit now: the page names the run, where it was interrupted and how to open it again, and keeps All work (AC-EXIT-07, AC-EXIT-08).']
 ];
 }
 
 jumpTo(name) {
 clearTimeout(this.fetchTimer);
 let items = JSON.parse(JSON.stringify(this.initial));
-const patch = { jump: name, view: 'home', openId: null, repo: '', bringOpen: false, copied: false, finishedOpen: false, asideOpen: false, fetching: false, unreachable: false, toast: null, exiting: false, interrupted: [] };
+const patch = { jump: name, view: 'home', openId: null, repo: '', bringOpen: false, copied: false, finishedOpen: false, asideOpen: false, fetching: false, unreachable: false, toast: null, exiting: false, interrupted: [], exitFor: null, ownExiting: false, exitedOwn: null };
 if (name === 'fetching') patch.fetching = true;
 if (name === 'unreachable') patch.unreachable = true;
 if (name === 'bring') patch.bringOpen = true;
@@ -581,12 +593,13 @@ if (name === 'aside') { items = items.map((it) => (it.id === 'order-export' || i
 if (name === 'folds') patch.finishedOpen = true;
 if (name === 'run') { patch.view = 'run'; patch.openId = 'customer-returns'; }
 if (name === 'own-tab') { patch.view = 'run'; patch.openId = 'staff-schedule-import'; }
+if (name === 'own-exit' || name === 'own-exited') { patch.view = 'exit'; patch.openId = 'staff-schedule-import'; patch.exitFor = 'staff-schedule-import'; }
 if (name === 'exit') patch.view = 'exit';
 if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it.state === 'unread' ? Object.assign({}, it, { state: 'idle', detail: 'Technical design done. Next: design review.', age: 'Changed 1 hour ago.' }) : it)); patch.view = 'exit'; }
 if (name === 'exiting') { patch.exiting = true; items = items.map((it) => (it.id === 'push-notification-settings' ? Object.assign({}, it, { state: 'held', at: 5, detail: 'Technical design done. Next: design review.', age: 'Changed 3 min ago.' }) : it)); }
 patch.items = items;
 this.setState(patch);
-if (name === 'exited') { this.renderVals().exitNow(); this.setState({ jump: 'exited' }); }
+if (name === 'exited' || name === 'own-exited') { this.renderVals().exitNow(); this.setState({ jump: name }); }
 }
 
 groups() { return ['Source', 'PRD', 'Design', 'Plan', 'Build']; }
@@ -724,9 +737,11 @@ const workingAll = open.filter((it) => it.kind === 'run' && it.state === 'workin
 const needs = needsAll.filter(inRepo);
 const workingList = workingAll.filter(inRepo);
 const idle = open.filter((it) => it.kind === 'run' && !isNeed(it) && it.state !== 'working').filter(inRepo);
-const stops = open.filter((it) => it.kind === 'run' && !it.ownTerminal && (it.state === 'working' || it.state === 'unread'));
+const own = s.exitFor ? all.find((it) => it.id === s.exitFor) : null;
+const homeStops = open.filter((it) => it.kind === 'run' && !it.ownTerminal && (it.state === 'working' || it.state === 'unread'));
+const stops = own ? (own.state === 'working' ? [own] : []) : homeStops;
 const unreadStops = stops.filter((it) => it.state === 'unread');
-const keeps = workingAll.filter((it) => it.ownTerminal);
+const keeps = own ? [] : workingAll.filter((it) => it.ownTerminal);
 const ready = open.filter((it) => it.kind === 'ready').filter(inRepo);
 const notReady = open.filter((it) => it.kind === 'notready').filter(inRepo);
 const finished = all.filter((it) => it.kind === 'finished').filter(inRepo);
@@ -763,31 +778,40 @@ isHome: s.view === 'home',
 isExit: s.view === 'exit',
 isExited: s.view === 'exited',
 canExit: s.view !== 'exited',
-showExit: s.view !== 'exited' && !(s.view === 'run' && current && current.ownTerminal),
-connText: s.view !== 'exited' ? 'Connected to Kiln' : 'Home screen exited',
+showExit: s.view !== 'exited',
+connText: s.view !== 'exited' ? 'Connected to Kiln' : s.exitedOwn ? 'Run exited' : 'Home screen exited',
 connColor: s.view === 'exited' ? '#8c8577' : '#9cc49a',
-askExit: () => this.setState({ view: 'exit', toast: null }),
+askExit: () => this.setState({ view: 'exit', toast: null, exitFor: s.view === 'run' && current && current.ownTerminal ? current.id : null }),
+exitBack: () => (own ? this.setState({ view: 'run', exitFor: null }) : this.setState({ view: 'home', interrupted: [] })),
+noStopsText: own ? 'This run isn\'t working, so nothing is interrupted.' : 'Nothing it started is working, so nothing is interrupted.',
+ownExiting: s.ownExiting && s.view === 'run' && !!current && current.ownTerminal && current.state === 'working',
+ownExitingText: current ? current.title + ' exits when it finishes ' + this.stepName(current) + '.' : '',
+keepOwnOpen: () => this.setState({ ownExiting: false }),
+exitedOwn: !!s.exitedOwn,
+exitedTitle: s.exitedOwn ? s.exitedOwn.title + ' has exited.' : 'The home screen has exited.',
+reopenCmd: s.exitedOwn ? 'kiln run ' + s.exitedOwn.path : 'kiln',
+reopenDir: s.exitedOwn ? s.exitedOwn.repo + '/' : 'acme/',
 exiting: s.exiting && stops.length > 0,
 exitingText: (stops.length === 1 ? 'The home screen exits when ' + stops[0].title + ' finishes ' + (stops[0].state === 'unread' ? 'its current step' : this.stepName(stops[0])) + '.' : 'The home screen exits when ' + stops.length + ' runs finish their current step.') + unreadStops.map((it) => ' Kiln can\'t read ' + it.title + '\'s state.').join(''),
 keepOpen: () => this.setState({ exiting: false }),
 exitTitle: stops.length ? 'Exit Kiln and stop ' + this.plural(stops.length, 'run', 'runs') + '?' : 'Exit Kiln?',
 stops: stops, hasStops: stops.length > 0, noStops: stops.length === 0, stopsCount: String(stops.length),
-keeps: keeps, hasKeeps: keeps.length > 0, keepsCount: String(keeps.length),
-keepsText: keeps.length === 1 ? keeps[0].title + ' was started in its own terminal and keeps running.' : keeps.map((it) => it.title).join(', ') + ' were started in their own terminals and keep running.',
+keeps: keeps, hasKeeps: keeps.length > 0 || (!!own && s.view === 'exit'), keepsCount: String(keeps.length),
+keepsText: own ? 'The home screen keeps running, with the runs it started.' : keeps.length === 1 ? keeps[0].title + ' was started in its own terminal and keeps running.' : keeps.map((it) => it.title).join(', ') + ' were started in their own terminals and keep running.',
 afterNote: stops.length === 1 && stops[0].state !== 'unread' ? 'It finishes ' + this.stepName(stops[0]) + ' first.' : stops.length === 1 ? 'It finishes its current step first.' : 'Each finishes its current step first.',
 nowNote: 'Interrupted part-way. Picks up there next time.',
-exitAfter: () => this.setState({ exiting: true, view: 'home' }),
+exitAfter: () => (own ? this.setState({ ownExiting: true, view: 'run', exitFor: null }) : this.setState({ exiting: true, view: 'home' })),
 exitNow: () => {
 const ids = stops.map((it) => it.id);
 this.setState({
-view: 'exited', exiting: false, toast: null,
+view: 'exited', exiting: false, toast: null, exitFor: null, ownExiting: false, exitedOwn: own ? { title: own.title, path: own.path, repo: own.repo } : null,
 interrupted: stops.map((it) => ({ title: it.title, note: it.state === 'unread' ? 'Stopped; Kiln couldn\'t read what it was doing.' : 'Interrupted part-way through ' + this.stepName(it) + '. It picks up there next time.' })),
 items: s.items.map((it) => (ids.indexOf(it.id) < 0 ? it : Object.assign({}, it, { state: 'idle', detail: it.state === 'unread' ? 'Stopped when the home screen exited. Kiln couldn\'t read what it was doing.' : this.partWay(it, 'Interrupted'), age: '', doing: '', since: '' })))
 });
 },
 interrupted: s.interrupted, hasInterrupted: s.interrupted.length > 0,
 isRun: s.view === 'run' && !!current,
-goHome: () => this.setState({ view: 'home', interrupted: [] }),
+goHome: () => this.setState({ view: 'home', interrupted: [], exitFor: null, exitedOwn: null }),
 summary: parts.length ? parts.join(' · ') : 'Nothing needs you or is working',
 fetching: s.fetching,
 fetched: !s.fetching,

@@ -12,7 +12,7 @@
 
 Kiln's home screen shows where every piece of work stands without an explanation. Each line carries the same five steps, a sentence naming the exact stage, and the branch its documents are on. The list is grouped by what the person does next: what needs them, what is working now, what is idle, and what is ready to start. Finished work folds away by itself, and work that is going nowhere can be set aside.
 
-Opening a run no longer opens a new tab. The run shows in the same tab, its pages lead back to the list while a home screen lists it, and the header counts what needs the person and what is working. On the home screen and the pages of the runs it started, the header also carries Exit Kiln, which first says exactly which runs it stops. The home screen's list, and setting work aside, fetching and exiting, can also be reached from a terminal.
+Opening a run no longer opens a new tab. The run shows in the same tab, its pages lead back to the list while a home screen lists it, and the header counts what needs the person and what is working. Every page's header also carries Exit Kiln, which first says exactly which runs it stops. The home screen's list, and setting work aside, fetching and exiting, can also be reached from a terminal.
 
 On a run's own pages, the card headed "Spending for this execution" goes away. The warning before separate charges moves into the card of the account that would be charged, and Cursor CLI gets an account card like Claude Code's and Codex's.
 
@@ -75,7 +75,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   | It waits for the person: a review is ready, every phase is built and only the merge is left while its run isn't working (LIST-002), Kiln stopped at Needs you, or the folder Kiln set the run up in is missing | Needs you |
   | Its run is working | Working now |
   | The person set it aside | Set aside, folded (AC-ASIDE-01) |
-  | Any other PRD (LIST-001), or a Kiln run from source material whose PRD isn't written yet | Idle |
+  | Any other PRD, or a Kiln run from source material whose PRD isn't written yet | Idle |
   | Source material nothing was written from | Ready to start or Not ready yet, as AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` places it |
 
   - Replaces in part: AC-HOME-04 and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Under way becomes Needs you, Working now and Idle; a PRD with every phase built is listed, under Finished once merged).
@@ -153,18 +153,18 @@ One tab serves every run. The person opens a run, comes back to the list and ope
 - [ ] **AC-NAV-06 — Bringing source material in is behind a button.** When anything is listed, the panel that explains how to bring source material in opens from **Bring in something new** beside the heading, and closes again. It says what it says today. With nothing found it is still the page's main content.
   - Replaces in part: AC-HOME-06 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the panel opens on request instead of always showing beside the list).
 
-### Exit Kiln from the home screen, knowing what stops
+### Exit Kiln from any page, knowing what stops
 
-The home screen can stop Kiln and the runs it started. Before anything stops, one short page says exactly which runs that is.
+Exit Kiln is in every page's header. It stops what Ctrl+C would stop in the terminal that page's run was started from: the home screen with the runs it started, or one run started in its own terminal. Before anything stops, one short page says exactly which runs that is.
 
-- [ ] **AC-EXIT-01 — Exit Kiln is in the header of the home screen and of the runs it started, and no page has two.** Each page shows only the Exit Kiln the table gives it (EXIT-001). Pressing the header's stops nothing: it opens the exit page, which also offers **Keep Kiln open**.
+- [ ] **AC-EXIT-01 — Exit Kiln is in the header of every page, and no page has another.** It stops what the table says, which is what Ctrl+C would stop in the terminal the page's run was started from (EXIT-001). Pressing it stops nothing: it opens the exit page for what it would stop, which also offers **Keep Kiln open**. A finished run's pages no longer have an Exit Kiln of their own.
 
-  | Page | Exit Kiln in its header | A finished run's own Exit Kiln | What exiting with it stops |
-  |---|---|---|---|
-  | The home screen, and any page of a run it started | Yes | None | The home screen and every run it started |
-  | Any page of a run started with `kiln run`, in either tab | None | Where AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` puts it | That run alone |
+  | Page | What exiting from it stops |
+  |---|---|
+  | The home screen, and any page of a run it started | The home screen and every run it started |
+  | Any page of a run started with `kiln run` in its own terminal, in either tab | That run alone (AC-EXIT-08) |
 
-  - Replaces in part: AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (on the pages of a run the home screen started, the header's Exit Kiln takes the place of the finished run's own).
+  - Replaces in part: AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (where Exit Kiln is and when it is offered: in the header of every page of every run, finished or not, opening the exit page, in place of the finished run's own button).
 - [ ] **AC-EXIT-02 — The exit page lists exactly the runs it will stop.** Its heading says how many runs stop. Under it are the runs this home screen started that are working, each by name with what it is in the middle of and for how long, and those it started whose state can't be read, each saying so; on this page such a run counts as working. Each is marked with an X that is not a control, so nobody takes the list for a choice of runs. A long list scrolls by itself, so the choices under it stay in view.
 - [ ] **AC-EXIT-03 — The page lists nothing that isn't interrupted.** Runs the home screen started that are not working end with it and are not listed, including runs waiting for the person. A run started in its own terminal is not stopped. When one of those is working, one quiet line under the list, set apart from it, names it and says it keeps running.
 - [ ] **AC-EXIT-04 — With runs working, there are two ways to exit.** The page offers the choices in the table.
@@ -181,14 +181,17 @@ The home screen can stop Kiln and the runs it started. Before anything stops, on
 
 - [ ] **AC-EXIT-05 — While the home screen waits to exit, it says so.** After **Exit after the current step**, the home screen says it is exiting and what it is waiting for, and each run it waits for says on its line that the home screen exits after this. **Keep Kiln open** there cancels the exit, and the runs carry on past their current step.
 - [ ] **AC-EXIT-06 — With nothing working, the exit page offers one way out.** The page says nothing is interrupted and offers one **Exit Kiln**.
-- [ ] **AC-EXIT-07 — After an exit, the page and its header name what exited.** That is the home screen, or a finished run by its name; neither says Kiln has exited or that nothing is running. The header shows no counts and no Exit Kiln.
+- [ ] **AC-EXIT-07 — After an exit, the page and its header name what exited.** That is the home screen, or a run started with `kiln run` by its name; neither says Kiln has exited or that nothing is running. The header shows no counts and no Exit Kiln.
 
   | Exited with | The page also says |
   |---|---|
   | The home screen's Exit Kiln | Each run interrupted, with where; each run started in its own terminal that is working and keeps running (AC-EXIT-03); and the command that opens the home screen again |
-  | A finished run's own Exit Kiln (AC-EXIT-01) | That it no longer updates, as today. Where a home screen listed the run, it keeps All work as it was at the exit |
+  | The Exit Kiln of a run started with `kiln run` (AC-EXIT-08) | Where the run was interrupted, when Exit now interrupted it; the command that opens it again; and that the page no longer updates, as today. Where a home screen listed the run, it keeps All work as it was at the exit |
 
-  - Replaces in part: AC-EXIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the page and header name the run instead of saying Kiln has exited, and the page keeps All work where a home screen listed the run; the rest remains).
+  - Replaces in part: AC-EXIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the page and header name the run instead of saying Kiln has exited, the page says where a working run was interrupted, and it keeps All work where a home screen listed the run; the rest remains).
+- [ ] **AC-EXIT-08 — A run started with `kiln run` exits the same way, alone.** Its header's Exit Kiln opens the same exit page, for that run only. While the run is working, the page lists it by name with what it is in the middle of and for how long, marked as AC-EXIT-02 marks a run, and offers **Exit after the current step** and **Exit now**, each doing to that one run what AC-EXIT-04 says. Otherwise the page says nothing is interrupted and offers one **Exit Kiln** (AC-EXIT-06). When a home screen lists the run, one quiet line, set apart as in AC-EXIT-03, says that home screen and the runs it started keep running. After **Exit after the current step**, the run's pages say it exits after its current step and offer **Keep Kiln open**, which cancels the exit (AC-EXIT-05). The run ends as AC-EXIT-04 says a home screen does, with no agent process left behind and nothing changed in a pull request, branch or worktree.
+  - Replaces in part: AC-KEEP-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a run started with `kiln run` also ends when the person exits it from its header's Exit Kiln, whether or not it is finished; the rest remains).
+  - Added from stakeholder feedback, 2026-12-03 (EXIT-001).
 
 ### Say why Kiln stopped when Kiln knows
 
@@ -210,15 +213,15 @@ A run's pages say how each account is billed in that account's card. A second ca
 - [ ] **AC-BILL-03 — A run on subscriptions shows no spending wording.** When every activity in the plan runs on a subscription, no page of the run shows a separate-charges warning, a tick or a spending list. Each account card says how that account is billed, as today.
 - [ ] **AC-BILL-04 — Cursor CLI has an account card like the others.** Wherever a run's pages show Claude Code's and Codex's account cards, a run whose plan uses Cursor CLI shows one for it too. It names the signed-in account and plan, says how the account is billed, and shows the usage reading with the time it was read, telling a reading Kiln couldn't get apart from 0%. Once Cursor CLI has run, it also shows the billing used at its last launch, as the others do.
 - [ ] **AC-BILL-05 — Each activity's choices are on its own row.** Before Start, an activity's row in the plan shows its first choice and its fallbacks in order, and says of each choice whether it will be used, is an alternative or will be skipped, and why. Each activity says this once, on its row, and no card repeats it for each account.
-- [ ] **AC-BILL-06 — A route Kiln can't use says why in its account's card.** When Kiln can't identify a route's charges, or is still checking them, the card of that route's account says so.
+- [ ] **AC-BILL-06 — An account Kiln can't use says why in its card, and one model it can't use says why on the row (BILL-002).** When Kiln can't identify what an account charges, or is still checking, that account's card says so. A reason that concerns one model on an account, such as a model whose payer Kiln can't identify in Cursor, shows once, on the row of each activity that chose it (AC-BILL-05). No account card states that reason, and no card names an activity for a route that won't be used.
 
 ### Do the same from a terminal
 
 A script or chat bot can do what a person can click, so the home screen's new controls have commands too.
 
-- [ ] **AC-CLI-01 — The home screen's controls have commands.** **Set aside**, **Put back**, **Fetch**, and the exit choices (**Exit after the current step**, **Exit now**, the one **Exit Kiln** of AC-EXIT-06, and **Keep Kiln open**) have a command with the control's effect and eligibility, for the home screen of the folder the command is run in. A command names a line by the path `kiln run` takes for it. Opening a line has no command: it only changes what the tab shows. `kiln exit` naming a run the home screen started stops nothing and says to exit the home screen instead (AC-EXIT-01).
+- [ ] **AC-CLI-01 — The home screen's controls have commands.** **Set aside**, **Put back**, **Fetch**, and the exit choices (**Exit after the current step**, **Exit now**, the one **Exit Kiln** of AC-EXIT-06, and **Keep Kiln open**) have a command with the control's effect and eligibility, for the home screen of the folder the command is run in. A command names a line by the path `kiln run` takes for it. Opening a line has no command: it only changes what the tab shows. `kiln exit` naming a run the home screen started stops nothing and says to exit the home screen instead (AC-EXIT-01). Naming a run started with `kiln run`, `kiln exit` offers that run's exit choices, and a command cancels an exit that is waiting, each with the control's effect and eligibility (AC-EXIT-08).
   - Replaces in part: AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (the home screen's commands join the commands; the rest remains).
-  - Replaces in part: AC-BOT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (`kiln exit` no longer stops a run the home screen started).
+  - Replaces in part: AC-BOT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (`kiln exit` no longer stops a run the home screen started; for a run started with `kiln run` it also exits one that is working, by either choice).
   - Added in refinement.
 - [ ] **AC-CLI-02 — A caller can see the home screen's list and what each line allows now.** A command lists what the home screen of the folder it is run in lists: each line's group, state and branch, and which of its controls are available now, with the reason one is not, as AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` has run detail do. The list, Set aside, Put back and Fetch work whether or not a home screen is running there. With none running, the exit commands stop nothing and say so.
   - Added in refinement.
@@ -231,8 +234,8 @@ A script or chat bot can do what a person can click, so the home screen's new co
 
 - Showing a run's output, sessions or cost on the home screen. They stay on the run's own pages; the home screen shows only what is needed to decide whether to open a run.
 - Choosing which runs to stop on the exit page. It stops every run the home screen started, or none.
-- Stopping a run that was started in its own terminal from the home screen.
-- Any change to a run's own pages beyond the header, the All work link, the billing cards and the wording that sent the person to the spending card (AC-BILL-01), the choices on each plan row (AC-BILL-05), a finished run's Exit Kiln and the page after it (AC-EXIT-01, AC-EXIT-07), nothing starting from them while the home screen waits to exit (AC-EXIT-04), and the Needs you page's heading and where its reason shows (AC-WHY-01, AC-WHY-02).
+- Stopping a run that was started in its own terminal from the home screen. It is exited from its own pages or its terminal (AC-EXIT-08).
+- Any change to a run's own pages beyond the header, the All work link, the billing cards and the wording that sent the person to the spending card (AC-BILL-01), the choices on each plan row (AC-BILL-05), Exit Kiln, the exit page of a run started with `kiln run` and the page after an exit (AC-EXIT-01, AC-EXIT-07, AC-EXIT-08), nothing starting from them while the home screen waits to exit (AC-EXIT-04), and the Needs you page's heading and where its reason shows (AC-WHY-01, AC-WHY-02).
 - Changing when Kiln pushes, or what it does when a push is refused. Kiln still stops at Needs you (AC-STAGE-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`); only what the page says changes.
 - Changing what the billing rules allow or when Start is held. Only where the warning and the choices are shown changes.
 - Waiting for the test audit of Kiln Cursor CLI and Ordered Fallbacks to finish before the billing cards change. That audit holds tests on the spending card's wording and was still running on 2026-12-02. It goes to the technical design's Delivery section, "Before the build".
