@@ -124,7 +124,7 @@ const FILE_NAMES = { defaults: "Model defaults", prd: "This PRD's own settings" 
  * choice passes anywhere, and a row's two sides can't end on one agent. Nothing is written here,
  * so a save to two files checks both before it writes either.
  *
- *   withChange(shippedDefaults(), { fallback: { use: "everything" } }, lists)  // { ok: true, raw: { schemaVersion: 3, fallback: { use: "everything" } } }
+ *   withChange(shippedDefaults(), { fallback: { use: "everything" } }, lists)  // { ok: true, raw: { schemaVersion: 4, fallback: { use: "everything" } } }
  */
 function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): { ok: true; raw: RawFile } | Refusal {
   const settings = change.restore ? shippedDefaults() : held;
@@ -361,10 +361,11 @@ function sameSettings(one: ModelDefaults, other: ModelDefaults, claudeCodeInstal
 }
 
 /**
- * The fields a settings file holds, as schema 3 writes them, from how it read: only what the
- * person set, with a schema 1 file's switch and carried Preflight and pull request row included.
+ * The fields a settings file holds, as schema 4 writes them, from how it read: only what the
+ * person set, with a schema 1 file's switch, its carried Preflight and Pull request rows, and an
+ * older file's Preflight and pull request row as the two rows that replace it, included.
  *
- *   heldFields(shippedDefaults())  // { schemaVersion: 3 }
+ *   heldFields(shippedDefaults())  // { schemaVersion: 4 }
  */
 export function heldFields(settings: ModelDefaults): RawFile {
   const rows: NonNullable<RawFile["rows"]> = {};

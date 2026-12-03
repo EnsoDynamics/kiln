@@ -82,6 +82,7 @@ The preflight checks access before the run, and the pull request session closes 
   - Replaces in part: AC-DEFAULT-01, AC-DEFAULT-02, AC-FALLBACK-02, AC-PICK-06, AC-OTHER-01 and AC-AGENTS-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a fifth row holds the choice of every activity that isn't a phase or an audit, the merge and push sessions after delivery included, which no longer comes from the Audits row, and its fallback is the new row's, not the Audits row's, the preflight's and the pull request session's rows offer Change, Needs you names that Change as where to change their choice, and the agent whose installed method is checked for the preflight comes from that row, not the Audits choice; the rest remains).
   - Replaces in part: AC-PICK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (at a preflight stop the Models card also offers the Preflight and pull request choice, through the pull request row's Change, where AC-PICK-03 changed AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md`; the rest remains).
   - Replaces in part: AC-MERGE-01 and AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the merge and push sessions run on the Preflight and pull request row's choice, not on one agent, model and effort for the run, and Merge with {agent} names the agent the merge session will run on; the rest remains).
+  - Superseded in part by: AC-SPLIT-01 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (two rows, Preflight and Pull request, in place of the one Preflight and pull request row, each with its own choices; the merge and push sessions after delivery run on the Pull request row; each row's Change in the plan changes only its own row's choice for this PRD, and at a preflight stop the pull request row's Change no longer reaches the preflight; the rest remains).
 
 ### Save a change on purpose, for every PRD or for this one
 
@@ -123,6 +124,7 @@ Whatever a person can save on Model defaults, a person or a bot can save with a 
 
 - [ ] **AC-CLI-01 — Everything the page saves has a command.** Whatever Model defaults can save, for every PRD or for one PRD, Restore Kiln's defaults and Use my defaults here included, the Model defaults commands can save too, with the same effect and limits as the page. One PRD is an option on those commands, not a second set of them, so a save for every PRD made from a PRD with its own settings (AC-SAVE-03) is one command for every PRD and one for that PRD. The command that prints Model defaults shows what the page shows, for the defaults or for one PRD. The change AC-ROW-01 allows for one PRD has a command as AC-PICK-05 says. The commands that exist today keep their meaning: turning the fallback on selects the threshold setting, turning it off selects Never, and restoring Kiln's defaults does what Restore Kiln's defaults does on the page (SAVE-008).
   - Replaces in part: AC-DEFAULT-05 and AC-PICK-05 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the commands also cover the mode, the third fallback setting, the fifth row, one PRD's own settings, saved with an option on the same commands, and Use my defaults here, and the restore command also resets the mode and the fallback setting, as the page's Restore does; the rest remains).
+  - Superseded in part by: AC-SPLIT-02 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (the change AC-ROW-01 allows for one PRD is two changes, one for each row, and the commands name the two rows; the rest remains).
 
 ### Keep what people already set
 
@@ -139,11 +141,14 @@ Nobody's saved settings change meaning when they upgrade.
   | The Audits row, never changed | The new row starts at Kiln's choices (AC-ROW-01) |
   | An Audits choice the person changed for one PRD | Kept for that PRD's audits, and for its preflight, pull request session, merge session and push session that haven't started |
 
+  - Superseded in part by: AC-SPLIT-03 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (what was saved for the Preflight and pull request row, the Audits row's carried choices and a choice changed for one PRD now reach both the Preflight and Pull request rows; the rest remains).
+
 ### Explain it where people install Kiln
 
 People learn Kiln's settings from its public guide, so the guide explains the new ones.
 
 - [ ] **AC-GUIDE-01 — The public guide covers the new settings.** Kiln's installation and usage documentation says how to choose one model for everything or for one PRD, what the three fallback settings do and what For everything is for, that the preflight and the pull request session have a row of their own, and that a change is saved for every PRD or for one PRD, in the browser and from a terminal.
+  - Superseded in part by: AC-SPLIT-04 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (the guide says the preflight and the pull request session each have a row of their own; the rest remains).
 
 ## Out of Scope
 

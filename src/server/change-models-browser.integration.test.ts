@@ -68,19 +68,21 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Model defaults")).click()`);
   await page.waitFor(`document.querySelector("h1")?.textContent === "Model defaults" && document.querySelector('[data-row="standard"]')`);
   expect(await page.evaluate<string>("location.pathname")).toBe("/customer-returns/model-defaults");
-  // The seven rows, each with its first choice and fallback as AC-DEFAULT-01's table and Kiln Model Modes AC-ROW-01's give them (AC-DEFAULT-02).
+  // The eight rows, each with its first choice and fallback as AC-DEFAULT-01's table and Kiln Preflight and Pull Request Models AC-SPLIT-01's give them (AC-DEFAULT-02).
   const sides = (row: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${row}"] .side .choice')].map(choice => choice.textContent.trim())`);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-row]")].map(row => row.dataset.row)`)).toEqual(["demanding", "standard", "mechanical", "audits", "preflight_pr", "requirements", "refining_design"]);
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-row]")].map(row => row.dataset.row)`)).toEqual(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request", "requirements", "refining_design"]);
   expect(await sides("demanding")).toEqual(["Claude Code · Fable · high", "Codex · GPT Astra · high"]);
   expect(await sides("standard")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · high"]);
   expect(await sides("mechanical")).toEqual(["Claude Code · Sonnet · high", "Codex · GPT Sol · high"]);
   expect(await sides("audits")).toEqual(["Claude Code · Opus · high", "Codex · GPT Sol · extra high"]);
   expect(await sides("requirements")).toEqual(["Claude Code · Fable · high", "Codex · GPT Astra · high"]);
   expect(await sides("refining_design")).toEqual(["Claude Code · Opus · high", "Codex · GPT Sol · extra high"]);
-  expect(await sides("preflight_pr")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · medium"]);
-  // The Audits row now covers the two audits only; the new row names what moved to it.
+  expect(await sides("preflight")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · medium"]);
+  expect(await sides("pull_request")).toEqual(["Claude Code · Opus · high", "Codex · GPT Sol · high"]);
+  // The Audits row now covers the two audits only; the Preflight and Pull request rows each name what they run.
   expect(await page.evaluate<string>(`document.querySelector('[data-row="audits"] .tier').innerText`)).toMatch(/Audits\s+The delivery audit and the test audit\. Not a tier: they check the whole PRD\./);
-  expect(await page.evaluate<string>(`document.querySelector('[data-row="preflight_pr"] .tier').innerText`)).toMatch(/Preflight and pull request\s+The check before the first phase, the pull request session at the end, and the merge and push sessions after it\./);
+  expect(await page.evaluate<string>(`document.querySelector('[data-row="preflight"] .tier').innerText`)).toMatch(/^Preflight\s+The check before the first phase\.$/);
+  expect(await page.evaluate<string>(`document.querySelector('[data-row="pull_request"] .tier').innerText`)).toMatch(/^Pull request\s+The pull request session at the end, and the merge and push sessions after it\.$/);
   await press(page, '[data-row="standard"]', "Change");
   await page.waitFor(`document.querySelectorAll('[data-row="standard"] select').length === 2`);
   await pick(page, '[data-row="standard"]', 0, "sonnet");
@@ -92,16 +94,16 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   const saved = () => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")) as { rows?: unknown; fallback?: { use?: string } }; } catch { return undefined; } };
   await press(page, "[data-save-bar]", "Save");
   await waitFor(() => saved()?.rows !== undefined);
-  expect(saved()).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+  expect(saved()).toEqual({ schemaVersion: 4, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
   await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
 
   // Restore Kiln's defaults shows Kiln's choices at once, and clears what was saved on Save.
   await press(page, ".restore", "Restore Kiln's defaults");
   await page.waitFor(`document.querySelector('[data-row="standard"]').innerText.includes("Claude Code · Opus · medium")`);
-  expect(saved()).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+  expect(saved()).toEqual({ schemaVersion: 4, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
   await press(page, "[data-save-bar]", "Save");
   await waitFor(() => saved()?.rows === undefined);
-  expect(saved()).toEqual({ schemaVersion: 3 });
+  expect(saved()).toEqual({ schemaVersion: 4 });
 
   // The threshold setting, for every PRD, saved with the threshold the page shows.
   await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
@@ -110,7 +112,7 @@ it("changes a phase and the Audits choice on Documents found, then Model default
   await page.waitFor(hasButton("[data-save-bar]", "Save"));
   await press(page, "[data-save-bar]", "Save");
   await waitFor(() => saved()?.fallback?.use === "threshold");
-  expect(saved()).toEqual({ schemaVersion: 3, fallback: { use: "threshold", threshold: 95 } });
+  expect(saved()).toEqual({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 } });
 
   // The button back, named for the PRD, returns to it, which shows the fallback's threshold.
   await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]') !== null`);

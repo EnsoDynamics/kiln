@@ -25,7 +25,8 @@ const context = (modelChoices: PrdRecord["settings"]["modelChoices"], over: Part
 const writeDefaults = (value: unknown) => writeFileSync(join(dir, "model-defaults.json"), JSON.stringify(value));
 const writeOwn = (value: unknown) => { mkdirSync(join(dir, "prd-state"), { recursive: true }); writeFileSync(join(dir, "prd-state", "model-settings.json"), typeof value === "string" ? value : JSON.stringify(value)); };
 /** Every kind of activity that isn't a phase or an audit: the preflight, planned and allocated, the pull request session, the merge and a plan push. */
-const PREFLIGHT_PR_KEYS = ["preflight-planned", "preflight-7f3a", "pr", "merge", "plan-push-op-1"];
+const PREFLIGHT_KEYS = ["preflight-planned", "preflight-7f3a"];
+const PULL_REQUEST_KEYS = ["pr", "merge", "plan-push-op-1"];
 
 it("uses the PRD's one model ahead of a remembered skill, then uses the skill again in Recommended mode", () => {
   const key = "req-row:review-technical-design#1";
@@ -58,46 +59,71 @@ describe("Model defaults that can't be read", () => {
   });
 });
 
-describe("each activity's row and entry (Kiln Model Modes AC-ROW-01, ROW-002)", () => {
-  it("puts an audit on the Audits row, and the preflight, the pull request session, the merge and a plan push on the Preflight and pull request row", () => {
+describe("each activity's row and entry (Kiln Preflight and Pull Request Models AC-SPLIT-01, PULL-002)", () => {
+  it("puts an audit on the Audits row, the preflight on the Preflight row, and the pull request session, the merge and a plan push on the Pull request row", () => {
     const plan = context({ phases: {} }).plan;
     expect(rowOfActivity(plan, "1")).toBe("standard");
     expect(rowOfActivity(plan, "2")).toBe("demanding");
     for (const key of ["audit-planned", "audit-7f3a"]) expect(rowOfActivity(plan, key), key).toBe("audits");
-    for (const key of PREFLIGHT_PR_KEYS) expect(rowOfActivity(plan, key), key).toBe("preflight_pr");
-    expect(["1", "audit-7f3a", "pr", "preflight-7f3a", "merge", "plan-push-op-1"].map(activityGroup)).toEqual(["phase", "audits", "preflight_pr", "preflight_pr", "after_delivery", "after_delivery"]);
+    for (const key of PREFLIGHT_KEYS) expect(rowOfActivity(plan, key), key).toBe("preflight");
+    for (const key of PULL_REQUEST_KEYS) expect(rowOfActivity(plan, key), key).toBe("pull_request");
+    expect(["1", "audit-7f3a", "pr", "preflight-7f3a", "merge", "plan-push-op-1"].map(activityGroup)).toEqual(["phase", "audits", "pull_request", "preflight", "after_delivery", "after_delivery"]);
   });
 
-  it("runs them on that row's choice until changed: Opus high for the audits, Opus medium for the rest", () => {
+  it("runs them on their row's choice until changed: Opus high for the audits, Opus medium for the preflight, Opus high for the pull request", () => {
     const shipped = context({ phases: {} });
     expect(notStartedChoice(shipped, "audit-planned")).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "model_defaults", row: "audits" });
-    for (const key of PREFLIGHT_PR_KEYS) {
-      expect(notStartedChoice(shipped, key), key).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium", from: "model_defaults", row: "preflight_pr" });
+    for (const key of PREFLIGHT_KEYS) {
+      expect(notStartedChoice(shipped, key), key).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
       expect(activityFallback(shipped, key, notStartedChoice(shipped, key)), key).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "medium" });
+    }
+    for (const key of PULL_REQUEST_KEYS) {
+      expect(notStartedChoice(shipped, key), key).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
+      expect(activityFallback(shipped, key, notStartedChoice(shipped, key)), key).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high" });
     }
   });
 
-  it("reads the Audits entry for an audit only, and the Preflight and pull request entry for every other activity that isn't a phase", () => {
+  it("reads the Audits entry for an audit only, the Preflight entry for the preflight only, and the Pull request entry for the rest", () => {
     const audits = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
-    const preflightPr = { agentId: "codex" as const, model: "gpt-6.2-sol", effort: "low" };
-    const both = context({ phases: {}, audits, preflightPr });
-    expect(notStartedChoice(both, "audit-7f3a")).toMatchObject({ model: "sonnet", effort: "low", from: "changed" });
-    for (const key of PREFLIGHT_PR_KEYS) expect(notStartedChoice(both, key), key).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "low", from: "changed" });
-    // A change to the Audits entry alone no longer reaches the preflight or the pull request session, nor the reverse.
+    const preflight = { agentId: "codex" as const, model: "gpt-6.2-sol", effort: "low" };
+    const pullRequest = { agentId: "claude_code" as const, model: "fable", effort: "high" };
+    const all = context({ phases: {}, audits, preflight, pullRequest });
+    expect(notStartedChoice(all, "audit-7f3a")).toMatchObject({ model: "sonnet", effort: "low", from: "changed" });
+    for (const key of PREFLIGHT_KEYS) expect(notStartedChoice(all, key), key).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "low", from: "changed" });
+    for (const key of PULL_REQUEST_KEYS) expect(notStartedChoice(all, key), key).toMatchObject({ agentId: "claude_code", model: "fable", effort: "high", from: "changed" });
+    // A change to one entry reaches none of the others' activities.
+    const preflightOnly = context({ phases: {}, preflight });
+    for (const key of PULL_REQUEST_KEYS) expect(notStartedChoice(preflightOnly, key), key).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    expect(notStartedChoice(preflightOnly, "audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    const pullRequestOnly = context({ phases: {}, pullRequest });
+    for (const key of PREFLIGHT_KEYS) expect(notStartedChoice(pullRequestOnly, key), key).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
     const auditsOnly = context({ phases: {}, audits });
-    for (const key of PREFLIGHT_PR_KEYS) expect(notStartedChoice(auditsOnly, key), key).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
-    expect(notStartedChoice(context({ phases: {}, preflightPr }), "audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    for (const key of [...PREFLIGHT_KEYS, ...PULL_REQUEST_KEYS]) expect(notStartedChoice(auditsOnly, key), key).toMatchObject({ model: "opus", from: "model_defaults" });
     // Use the default on the row returns it to its row over a kept choice.
     const kept = { agentId: "claude_code" as const, model: "sonnet", effort: "high" };
     expect(notStartedChoice(context({ phases: {}, kept }), "pr")).toMatchObject({ model: "sonnet", from: "changed" });
-    expect(notStartedChoice(context({ phases: {}, kept, preflightPr: "default" }), "pr")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
+    expect(notStartedChoice(context({ phases: {}, kept, pullRequest: "default" }), "pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    expect(notStartedChoice(context({ phases: {}, kept, preflight: "default" }), "preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
   });
 
-  it("starts the new row from a changed Audits row of a file saved before the upgrade, and from Kiln's choices otherwise (AC-CARRY-01)", () => {
+  it("starts both rows from a changed Audits row of a file saved before Kiln Model Modes, and from Kiln's choices otherwise (AC-SPLIT-03)", () => {
     writeDefaults({ schemaVersion: 1, rows: { audits: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
-    for (const key of ["audit-planned", ...PREFLIGHT_PR_KEYS]) expect(notStartedChoice(context({ phases: {} }), key), key).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults" });
+    for (const key of ["audit-planned", ...PREFLIGHT_KEYS, ...PULL_REQUEST_KEYS]) expect(notStartedChoice(context({ phases: {} }), key), key).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults" });
     writeDefaults({ schemaVersion: 1, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
-    expect(notStartedChoice(context({ phases: {} }), "pr")).toMatchObject({ model: "opus", effort: "medium" });
+    expect(notStartedChoice(context({ phases: {} }), "pr")).toMatchObject({ model: "opus", effort: "high" });
+    expect(notStartedChoice(context({ phases: {} }), "preflight-planned")).toMatchObject({ model: "opus", effort: "medium" });
+  });
+
+  it("reads a changed Preflight and pull request row of a schema 3 file into both rows, side by side (AC-SPLIT-03)", () => {
+    // The first choice was changed: both rows take it.
+    writeDefaults({ schemaVersion: 3, rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+    for (const key of [...PREFLIGHT_KEYS, ...PULL_REQUEST_KEYS]) expect(notStartedChoice(context({ phases: {} }), key), key).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults" });
+    // Only the fallbacks were changed: both rows take them, and each first choice is Kiln's for its row.
+    writeDefaults({ schemaVersion: 3, rows: { preflight_pr: { fallbacks: [{ agentId: "codex", family: "sol", effort: "low" }] } } });
+    const shared = context({ phases: {} });
+    expect(notStartedChoice(shared, "preflight-planned")).toMatchObject({ model: "opus", effort: "medium" });
+    expect(notStartedChoice(shared, "pr")).toMatchObject({ model: "opus", effort: "high" });
+    for (const key of ["preflight-planned", "pr"]) expect(activityFallback(shared, key, notStartedChoice(shared, key)), key).toMatchObject({ agentId: "codex", effort: "low" });
   });
 });
 
@@ -107,7 +133,7 @@ describe("the settings in force for a PRD (Kiln Model Modes, \"Settings in Force
     expect(notStartedChoice(context({ phases: {} }), "1")).toMatchObject({ model: "sonnet", from: "model_defaults" });
     expect(notStartedChoice(context({ phases: {} }), "1").ownSettings).toBeUndefined();
     writeOwn({ schemaVersion: 2, mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "high" } });
-    for (const key of ["1", "2", "audit-planned", ...PREFLIGHT_PR_KEYS]) expect(notStartedChoice(context({ phases: {} }), key), key).toEqual({ agentId: "codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "high", from: "one_model", ownSettings: true });
+    for (const key of ["1", "2", "audit-planned", ...PREFLIGHT_KEYS, ...PULL_REQUEST_KEYS]) expect(notStartedChoice(context({ phases: {} }), key), key).toEqual({ agentId: "codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "high", from: "one_model", ownSettings: true });
     // A PRD with no state directory known, or another PRD, still reads Model defaults.
     expect(notStartedChoice(context({ phases: {} }, { settingsPath: undefined }), "1")).toMatchObject({ model: "sonnet", from: "model_defaults" });
     expect(notStartedChoice(context({ phases: {} }, { settingsPath: join(dir, "other-prd", "model-settings.json") }), "1")).toMatchObject({ model: "sonnet", from: "model_defaults" });
@@ -130,7 +156,7 @@ describe("one model for everything, from the saved settings (Kiln Model Modes AC
   it("runs every activity that hasn't started and wasn't changed on the one model, with no fallback, and keeps a phase's tier and its Change", () => {
     writeDefaults({ schemaVersion: 2, mode: "one_model", fallback: { use: "everything" } });
     const one = context({ phases: { "2": { agentId: "claude_code", model: "fable", effort: "high" } } });
-    for (const key of ["1", "audit-planned", ...PREFLIGHT_PR_KEYS]) {
+    for (const key of ["1", "audit-planned", ...PREFLIGHT_KEYS, ...PULL_REQUEST_KEYS]) {
       expect(notStartedChoice(one, key), key).toEqual({ agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "high", from: "one_model" });
       expect(activityFallback(one, key, notStartedChoice(one, key)), key).toBeUndefined();
     }
@@ -158,7 +184,8 @@ describe("a row that hasn't started while the fallback is used for everything (K
     // Phase 1 was changed to a model on its fallback's own agent: it has no fallback, keeps its mark, and says so (mockup 7, state B).
     expect(modelView(plan, "1", { finished: false })).toEqual({ fallbacks: [], state: "will_run_on", from: "changed", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "low" }, noFallback: true });
     expect(modelView(plan, "audit-planned", { finished: false })).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.2-Sol", effort: "xhigh" }, fallback: { used: true, forEverything: true, first: { modelName: "Opus 5.5", effort: "high" } } });
-    expect(modelView(plan, "pr", { finished: false })).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.2-Sol", effort: "medium" }, fallback: { used: true, forEverything: true, first: { modelName: "Opus 5.5", effort: "medium" } } });
+    expect(modelView(plan, "pr", { finished: false })).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.2-Sol", effort: "high" }, fallback: { used: true, forEverything: true, first: { modelName: "Opus 5.5", effort: "high" } } });
+    expect(modelView(plan, "preflight-planned", { finished: false })).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.2-Sol", effort: "medium" }, fallback: { used: true, forEverything: true, first: { modelName: "Opus 5.5", effort: "medium" } } });
     // The fallback records no limit and no threshold: no usage was read.
     expect(modelView(plan, "2", { finished: false }).fallback).not.toHaveProperty("limit");
     expect(modelView(plan, "2", { finished: false }).fallback).not.toHaveProperty("threshold");
@@ -185,22 +212,25 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
     expect(launchSource("2", { from: "changed" }, "demanding")).toBe("A change for this PRD. Change it on its row in the phase plan.");
     expect(launchSource("audit-7f3a", { from: "model_defaults" }, "audits")).toBe("Model defaults. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.");
     expect(launchSource("audit-7f3a", { from: "changed" }, "audits")).toBe("A change for this PRD. Change it on the Audits line, in Documents found's delivery panel or the run's settings.");
-    // The preflight and the pull request session have a row of their own, and its Change (AC-ROW-01).
-    expect(launchSource("pr", { from: "model_defaults" }, "preflight_pr")).toBe("Model defaults. Change the Preflight and pull request row in Model defaults, or change it for this PRD on the Preflight row or the pull request row in the phase plan.");
-    expect(launchSource("preflight-1", { from: "changed" }, "preflight_pr")).toBe("A change for this PRD. Change it on the Preflight row or the pull request row in the phase plan.");
+    // The preflight and the pull request session each have a row of their own, and their plan row's Change (AC-SPLIT-01).
+    expect(launchSource("pr", { from: "model_defaults" }, "pull_request")).toBe("Model defaults. Change the Pull request row in Model defaults, or change it for this PRD on the pull request row in the phase plan.");
+    expect(launchSource("preflight-1", { from: "model_defaults" }, "preflight")).toBe("Model defaults. Change the Preflight row in Model defaults, or change it for this PRD on the Preflight row in the phase plan.");
+    expect(launchSource("preflight-1", { from: "changed" }, "preflight")).toBe("A change for this PRD. Change it on the Preflight row in the phase plan.");
+    expect(launchSource("pr", { from: "changed" }, "pull_request")).toBe("A change for this PRD. Change it on the pull request row in the phase plan.");
   });
 
   it("names the row whose Fallback column a threshold fallback came from", () => {
     const fallback = { used: true, limit: { agentId: "claude_code" as const, label: "Weekly", percent: 97 }, threshold: 95 };
     expect(launchSource("2", { from: "model_defaults", fallback }, "demanding")).toBe("The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults.");
-    expect(launchSource("pr", { from: "model_defaults", fallback, ownSettings: true }, "preflight_pr")).toBe("The fallback, from the Preflight and pull request row's Fallback column in this PRD's own settings. Change it in Model defaults, opened from this PRD's page.");
+    expect(launchSource("pr", { from: "model_defaults", fallback, ownSettings: true }, "pull_request")).toBe("The fallback, from the Pull request row's Fallback column in this PRD's own settings. Change it in Model defaults, opened from this PRD's page.");
     // A decision that kept the first choice names the first choice's own source.
     expect(launchSource("2", { from: "changed", fallback: { ...fallback, used: false, reason: "Codex isn't signed in." } }, "demanding")).toBe("A change for this PRD. Change it on its row in the phase plan.");
   });
 
   it("names the one model, the fallback used for everything, and this PRD's own settings (the source table)", () => {
     expect(launchSource("2", { from: "one_model" }, "demanding")).toBe("The one model in Model defaults. Change the one model in Model defaults, or on its row in the phase plan.");
-    expect(launchSource("pr", { from: "one_model" }, "preflight_pr")).toBe("The one model in Model defaults. Change the one model in Model defaults, or on the Preflight row or the pull request row in the phase plan.");
+    expect(launchSource("pr", { from: "one_model" }, "pull_request")).toBe("The one model in Model defaults. Change the one model in Model defaults, or on the pull request row in the phase plan.");
+    expect(launchSource("preflight-1", { from: "one_model" }, "preflight")).toBe("The one model in Model defaults. Change the one model in Model defaults, or on the Preflight row in the phase plan.");
     expect(launchSource("audit-7f3a", { from: "one_model", ownSettings: true }, "audits")).toBe("The one model in this PRD's own settings. Change the one model in Model defaults, opened from this PRD's page.");
     const everything = { used: true, forEverything: true as const, first: { agentId: "claude_code" as const, model: "fable", modelName: "Fable 5.2", effort: "high" } };
     expect(launchSource("2", { from: "model_defaults", fallback: everything }, "demanding")).toBe("The Demanding row's Fallback column in Model defaults, used for everything. Change that row's fallback, or the fallback setting, in Model defaults.");
@@ -211,10 +241,10 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
   });
 
   it("names only the row in Model defaults for the merge and a plan push, which run once no row offers Change", () => {
-    expect(choiceOrigin({ key: "merge", from: "model_defaults", row: "preflight_pr" })).toEqual({ from: "Model defaults (Preflight and pull request row)", where: "Change the Preflight and pull request row in Model defaults." });
-    expect(choiceOrigin({ key: "plan-push-op-1", from: "model_defaults", row: "preflight_pr", ownSettings: true })).toEqual({ from: "this PRD's own settings (Preflight and pull request row)", where: "Change the Preflight and pull request row in Model defaults, opened from this PRD's page." });
-    expect(choiceOrigin({ key: "merge", from: "changed", row: "preflight_pr" })).toEqual({ from: "a change for this PRD", where: "It can't be changed once the run is complete." });
-    expect(choiceOrigin({ key: "merge", from: "one_model", row: "preflight_pr" }).where).toBe("Change the one model in Model defaults.");
+    expect(choiceOrigin({ key: "merge", from: "model_defaults", row: "pull_request" })).toEqual({ from: "Model defaults (Pull request row)", where: "Change the Pull request row in Model defaults." });
+    expect(choiceOrigin({ key: "plan-push-op-1", from: "model_defaults", row: "pull_request", ownSettings: true })).toEqual({ from: "this PRD's own settings (Pull request row)", where: "Change the Pull request row in Model defaults, opened from this PRD's page." });
+    expect(choiceOrigin({ key: "merge", from: "changed", row: "pull_request" })).toEqual({ from: "a change for this PRD", where: "It can't be changed once the run is complete." });
+    expect(choiceOrigin({ key: "merge", from: "one_model", row: "pull_request" }).where).toBe("Change the one model in Model defaults.");
   });
 });
 
@@ -234,13 +264,18 @@ describe("a stop's words for a choice that can't be used", () => {
       .toBe("The audits run on Codex · GPT Sol · xhigh from Model defaults (Audits row): Codex's model list can't be read. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.");
   });
 
-  it("name the Preflight and pull request row as the subject for the preflight and the pull request session, with their rows' Change (AC-ROW-01)", () => {
-    expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "model_defaults", row: "preflight_pr", problem: "Codex's model list can't be read." }, "pr"))
-      .toBe("The preflight and the pull request session run on Codex · GPT Sol · medium from Model defaults (Preflight and pull request row): Codex's model list can't be read. Change the Preflight and pull request row in Model defaults, or change it for this PRD on the Preflight row or the pull request row in the phase plan.");
+  it("name the preflight and the pull request session each by its own row, with its plan row's Change (AC-SPLIT-01)", () => {
+    expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "high", from: "model_defaults", row: "pull_request", problem: "Codex's model list can't be read." }, "pr"))
+      .toBe("The pull request session runs on Codex · GPT Sol · high from Model defaults (Pull request row): Codex's model list can't be read. Change the Pull request row in Model defaults, or change it for this PRD on the pull request row in the phase plan.");
+    expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "model_defaults", row: "preflight", problem: "Codex's model list can't be read." }, "preflight-1"))
+      .toBe("The preflight runs on Codex · GPT Sol · medium from Model defaults (Preflight row): Codex's model list can't be read. Change the Preflight row in Model defaults, or change it for this PRD on the Preflight row in the phase plan.");
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "xhigh", from: "changed", problem: "Codex's model list can't be read." }, "preflight-1"))
-      .toBe("The preflight and the pull request session run on Codex · GPT Sol · xhigh from a change for this PRD: Codex's model list can't be read. Change it on the Preflight row or the pull request row in the phase plan.");
-    expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "model_defaults", row: "preflight_pr", problem: "Codex is not signed in." }, "merge"))
-      .toBe("The merge session runs on Codex · GPT Sol · medium from Model defaults (Preflight and pull request row): Codex is not signed in. Change the Preflight and pull request row in Model defaults.");
+      .toBe("The preflight runs on Codex · GPT Sol · xhigh from a change for this PRD: Codex's model list can't be read. Change it on the Preflight row in the phase plan.");
+    expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "high", from: "model_defaults", row: "pull_request", problem: "Codex is not signed in." }, "merge"))
+      .toBe("The merge session runs on Codex · GPT Sol · high from Model defaults (Pull request row): Codex is not signed in. Change the Pull request row in Model defaults.");
+    // A choice that carries no row names the activity's own (the Preflight row for the preflight).
+    expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "model_defaults", problem: "Codex is not signed in." }, "preflight-1"))
+      .toBe("The preflight runs on Codex · GPT Sol · medium from Model defaults (Preflight row): Codex is not signed in. Change the Preflight row in Model defaults, or change it for this PRD on the Preflight row in the phase plan.");
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "medium", from: "changed", problem: "Codex is not signed in." }, "plan-push-op-1"))
       .toBe("The push session runs on Codex · GPT Sol · medium from a change for this PRD: Codex is not signed in. It can't be changed once the run is complete.");
     // A requirements stage is named by its row and points to the requirements plan and its own Model defaults row (Kiln Requirements Stages AC-MODEL-06).

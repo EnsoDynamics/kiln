@@ -181,7 +181,7 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     expect(oneModel.fallback).toBeUndefined();
     expect(marked(oneModel)).toEqual([]);
     // For everything: the setting is reported as it is, and no limit is marked as above a threshold nothing reads.
-    writeSettings(h.env, { fallback: { use: "everything", threshold: 80 }, rows: { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } }, preflight_pr: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } } } });
+    writeSettings(h.env, { fallback: { use: "everything", threshold: 80 }, rows: { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } }, preflight: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } }, pull_request: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
     const everything = await accountNow();
     expect(everything.fallback).toEqual({ enabled: true, use: "everything", threshold: 80 });
     expect(marked(everything)).toEqual([]);

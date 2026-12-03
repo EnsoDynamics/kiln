@@ -10,7 +10,7 @@ import { appendJsonLine } from "../state/state-files.js";
 import { migrateRecord, readSessionRecord, SCHEMA_VERSION, writeSessionRecord, type ModelChoices, type PrdRecord, type SessionRecord } from "../state/records.js";
 import type { ModelChoice } from "./model-defaults.js";
 import { newPrdRecord } from "../state/new-record.js";
-import { continuedModelChoices, convertAcceptanceSettings, isCurrentDefault, migratePreflightPrChoice } from "./keep.js";
+import { continuedModelChoices, convertAcceptanceSettings, isCurrentDefault, migratePreflightPrChoice, splitPreflightPrChoice } from "./keep.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "kiln-keep-")); mkdirSync(dir, { recursive: true }); });
@@ -120,20 +120,40 @@ describe("a continuation (KEEP-003)", () => {
   });
 });
 
-describe("the Preflight and pull request entry of settings saved before it existed (Kiln Model Modes AC-CARRY-01)", () => {
-  it("starts as a copy of the Audits entry, and is left alone once it exists or when there is no Audits entry", () => {
+describe("the Preflight and Pull request entries of settings saved before them (Kiln Model Modes AC-CARRY-01; AC-SPLIT-03)", () => {
+  type Saved = ModelChoices & { preflightPr?: ModelChoice | "default" };
+  it("start the shared entry as a copy of the Audits entry, and leave it alone once it, or either split entry, exists, or when there is no Audits entry", () => {
     const audits: ModelChoice = { agentId: "claude_code", model: "sonnet", effort: "low" };
-    const copied: ModelChoices = { phases: {}, audits };
+    const copied: Saved = { phases: {}, audits };
     migratePreflightPrChoice(copied);
     expect(copied.preflightPr).toEqual(audits);
-    const useDefault: ModelChoices = { phases: {}, audits: "default" };
+    expect(copied.preflightPr).not.toBe(audits);
+    const useDefault: Saved = { phases: {}, audits: "default" };
     migratePreflightPrChoice(useDefault);
     expect(useDefault.preflightPr).toBe("default");
-    const own: ModelChoices = { phases: {}, audits, preflightPr: "default" };
+    const own: Saved = { phases: {}, audits, preflightPr: "default" };
     migratePreflightPrChoice(own);
     expect(own.preflightPr).toBe("default");
-    const none: ModelChoices = { phases: {} };
+    const split: Saved = { phases: {}, audits, pullRequest: "default" };
+    migratePreflightPrChoice(split);
+    expect(split).toEqual({ phases: {}, audits, pullRequest: "default" });
+    const none: Saved = { phases: {} };
     migratePreflightPrChoice(none);
     expect(none).toEqual({ phases: {} });
   });
+
+  it("split the shared entry into the Preflight and Pull request entries, a choice or Use the default alike, and drop it", () => {
+    const shared: ModelChoice = { agentId: "codex", model: "gpt-6.2-sol", effort: "low" };
+    const choice: Saved = { phases: {}, preflightPr: shared };
+    splitPreflightPrChoice(choice);
+    expect(choice).toEqual({ phases: {}, preflight: shared, pullRequest: shared });
+    expect(choice.preflight).not.toBe(choice.pullRequest);
+    const useDefault: Saved = { phases: {}, preflightPr: "default" };
+    splitPreflightPrChoice(useDefault);
+    expect(useDefault).toEqual({ phases: {}, preflight: "default", pullRequest: "default" });
+    const none: Saved = { phases: {}, audits: "default" };
+    splitPreflightPrChoice(none);
+    expect(none).toEqual({ phases: {}, audits: "default" });
+  });
 });
+

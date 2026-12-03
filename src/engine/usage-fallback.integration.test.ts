@@ -827,7 +827,7 @@ describe("ordered dispatch through Start", () => {
     await h.engine.refreshAgents();
     const first = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } };
     const path = writeModelDefaults(h.env, {});
-    writeFileSync(path, JSON.stringify({ schemaVersion: 3, fallback: { use: "threshold", threshold: 95 },
+    writeFileSync(path, JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 },
       rows: { standard: { first, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));
     expect(await h.engine.loadCursorChoices([first])).toBeUndefined();
     await applyChoices(h.engine);
@@ -874,8 +874,8 @@ describe("ordered dispatch through Start", () => {
     const path = writeModelDefaults(h.env, {});
     const spec = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } },
       fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }, { agentId: "claude_code", family: "opus", effort: "high" }] };
-    writeFileSync(path, JSON.stringify({ schemaVersion: 3, fallback: { use: "everything" }, rows:
-      Object.fromEntries(["demanding", "standard", "mechanical", "audits", "preflight_pr"].map(row => [row, spec])) }));
+    writeFileSync(path, JSON.stringify({ schemaVersion: 4, fallback: { use: "everything" }, rows:
+      Object.fromEntries(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"].map(row => [row, spec])) }));
     await applyChoices(h.engine);
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
@@ -895,10 +895,10 @@ describe("ordered dispatch through Start", () => {
     const claude = { agentId: "claude_code", family: "opus", effort: "high" };
     const codexChoice = { agentId: "codex", family: "sol", effort: "high" };
     const candidates = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [claude, codexChoice] };
-    const rows = { standard: candidates, demanding: candidates, mechanical: candidates, audits: candidates, preflight_pr: candidates };
+    const rows = { standard: candidates, demanding: candidates, mechanical: candidates, audits: candidates, preflight: candidates, pull_request: candidates };
     const save = async (requireClaude: boolean) => {
-      writeFileSync(path, JSON.stringify({ schemaVersion: 3, fallback: { use: "everything", threshold: 95 },
-        rows: { ...rows, ...(requireClaude ? { preflight_pr: { first: claude, fallbacks: [] } } : {}) } }));
+      writeFileSync(path, JSON.stringify({ schemaVersion: 4, fallback: { use: "everything", threshold: 95 },
+        rows: { ...rows, ...(requireClaude ? { pull_request: { first: claude, fallbacks: [] } } : {}) } }));
       await applyChoices(h.engine);
     };
     await save(true);
@@ -921,7 +921,7 @@ describe("ordered dispatch through Start", () => {
   it("starts slot 2 once across concurrent starts and retains the skipped slot after restart", async () => {
     const h = await fixture([], new SetClaude(weekly(97)), { withCodex: true });
     const path = writeModelDefaults(h.env, {});
-    writeFileSync(path, JSON.stringify({ schemaVersion: 3, fallback: { use: "threshold", threshold: 95 },
+    writeFileSync(path, JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 },
       rows: { standard: { fallbacks: [{ agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, { agentId: "codex", family: "sol", effort: "high" }] } } }));
     await applyChoices(h.engine);
     expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 2, skipped: [expect.stringContaining("Fallback 1")] });
@@ -1132,7 +1132,7 @@ describe("the Cursor model pool reading behind a threshold decision", () => {
     if (panel !== undefined) writeFileSync(panelFile, panel);
     Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panelFile, ...env });
     await h.engine.refreshAgents();
-    writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 3, fallback: { use: "threshold", threshold: 95 },
+    writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 },
       rows: { standard: { first: FIRST, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));
     expect(await h.engine.loadCursorChoices([FIRST])).toBeUndefined();
     await applyChoices(h.engine);

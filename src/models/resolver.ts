@@ -61,8 +61,8 @@ export function familyName(choice: FamilyChoice): string {
   return choice.agentId === "codex" ? `GPT ${word}` : word;
 }
 
-/** The row a phase's tier uses, Not rated using Standard; an audit uses Audits; every other activity Preflight and pull request (AC-ROW-01). */
-export function defaultsRowFor(tier: Tier | undefined | "audits" | "preflight_pr"): DefaultsRow {
+/** The row a phase's tier uses, Not rated using Standard; an audit uses Audits; the preflight Preflight; every other activity Pull request (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
+export function defaultsRowFor(tier: Tier | undefined | "audits" | "preflight" | "pull_request"): DefaultsRow {
   return tier ?? "standard";
 }
 
@@ -151,7 +151,7 @@ export interface ResolveInputs {
   defaults: ModelDefaults;
   /** Which of the two they are; Model defaults when left out. */
   source?: "defaults" | "prd" | undefined;
-  /** The activity's own entry: a phase's, the PRD's Audits entry, or its Preflight and pull request entry. */
+  /** The activity's own entry: a phase's, the PRD's Audits entry, its Preflight entry or its Pull request entry. */
   entry?: ModelChoice | "default" | undefined;
   kept?: ModelChoice | undefined;
   /** The choice remembered for the skill a requirements stage is expected to run (Kiln Requirements Stages, "Models", step 2). */

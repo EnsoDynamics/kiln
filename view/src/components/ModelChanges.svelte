@@ -4,7 +4,8 @@
   // E). Every row that hasn't started offers its Change here, the stopped or waiting activity's
   // first, then the Models block's choice in force, without its controls, with the Audits choice and the Model defaults link (Kiln Model Modes AC-PRD-01). The planned
   // Preflight row and the planned or allocated pull request row are listed like phases, and their
-  // Change sets this PRD's Preflight and pull request choice (Kiln Model Modes AC-ROW-01).
+  // Change sets this PRD's Preflight choice and its Pull request choice (Kiln Preflight and Pull
+  // Request Models AC-SPLIT-01).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { rowModelTarget } from "../lib/models.js";
   import { withPlannedPreflight } from "../lib/progress.js";

@@ -143,15 +143,15 @@ describe("the Audits choice for one PRD (AC-OTHER-01; Kiln Model Modes AC-ROW-01
     expect(await reopened.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await reopened.settled();
     expect(reopened.record.completedAt).toBeDefined();
-    // Phase 1 on demanding's default, 2b on mechanical's, 3 on its change; the pull request on the Preflight and pull request row, which the Audits change no longer reaches (AC-ROW-01).
-    expect(launches(h)).toEqual([["fable", "high"], ["sonnet", "high"], ["haiku", "high"], ["opus", "medium"]]);
+    // Phase 1 on demanding's default, 2b on mechanical's, 3 on its change; the pull request on the Pull request row, which the Audits change doesn't reach (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+    expect(launches(h)).toEqual([["fable", "high"], ["sonnet", "high"], ["haiku", "high"], ["opus", "high"]]);
     // A finished run has nothing left to change.
     expect(buildSnapshot(reopened).settings.models.audits.change).toEqual({ available: false, reason: "The run is complete; no activity is left to change." });
     expect(reopened.controlView().controls.find(control => control.name === "model")).toEqual({ name: "model", available: false, reason: "The run is complete; no activity is left to change." });
   });
 });
 
-describe("a Preflight and pull request change before Start reaches the preflight, and Use the default undoes it (Kiln Model Modes AC-ROW-01; AC-PICK-03)", () => {
+describe("a Preflight change before Start reaches the preflight and not the pull request session, and Use the default undoes it (Kiln Preflight and Pull Request Models AC-SPLIT-01; AC-PICK-03)", () => {
   const ready: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\n3 phases. The build runs to the end without stopping." }, { exit: 0 }] };
 
   it("shows the planned preflight on the changed choice, offers its Change on the row, and launches it on that choice", async () => {
@@ -162,22 +162,28 @@ describe("a Preflight and pull request change before Start reaches the preflight
     // A change to the Audits choice doesn't reach it.
     expect(await post("/api/model", { target: "audits", choice: { agentId: "claude_code", model: "haiku", effort: "low" } })).toMatchObject({ status: 200, body: { ok: true } });
     expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ choice: { modelName: "Opus 5.5", effort: "medium" }, from: "model_defaults" });
-    expect(await post("/api/model", { target: "preflight_pr", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200, body: { ok: true } });
-    expect(h.engine.record.settings.modelChoices).toMatchObject({ audits: { model: "haiku" }, preflightPr: { agentId: "claude_code", model: "sonnet", effort: "low" } });
+    // The target the Preflight and Pull request choices replaced is refused, and changes nothing (AC-SPLIT-02).
+    expect(await post("/api/model", { target: "preflight_pr", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 400, body: { ok: false, reason: expect.stringContaining('"preflight" or "pull_request"') } });
+    expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, audits: expect.objectContaining({ model: "haiku" }) });
+    expect(await post("/api/model", { target: "preflight", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, audits: expect.objectContaining({ model: "haiku" }), preflight: { agentId: "claude_code", model: "sonnet", effort: "low" } });
     expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ choice: { agent: "Claude Code", modelName: "Sonnet 5.5", effort: "low" }, from: "changed", change: { available: true }, useDefault: true });
+    // The pull request session keeps the Pull request row's choice.
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
     // The Audits line still shows the audits' own choice.
     expect(buildSnapshot(h.engine).settings.models.audits).toMatchObject({ choice: { modelName: "Haiku 5.5", effort: "low" }, changedByYou: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
-    // The preflight session launched on the changed Preflight and pull request choice; phase 1 on demanding's default.
+    // The preflight session launched on the changed Preflight choice; phase 1 on demanding's default.
     expect(launches(h)).toEqual([["sonnet", "low"], ["fable", "high"]]);
     expect(rows(h.engine).find(one => one.kind === "preflight")!.model).toMatchObject({ state: "ran_on", choice: { modelName: "Sonnet 5.5", effort: "low" }, from: "changed" });
   });
 
-  it("returns each choice to its own row with Use the default, and the preflight launches on the Preflight and pull request row's", async () => {
+  it("returns each choice to its own row with Use the default, and the preflight launches on the Preflight row's", async () => {
     const h = await fixture([ready, { actions: [{ result: "I think this is done." }] }], true);
     expect(await post("/api/model", { target: "audits", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200 });
-    expect(await post("/api/model", { target: "preflight_pr", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200 });
+    expect(await post("/api/model", { target: "preflight", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200 });
+    expect(await post("/api/model", { target: "pull_request", choice: { agentId: "claude_code", model: "haiku", effort: "low" } })).toMatchObject({ status: 200 });
     expect(buildSnapshot(h.engine).settings.models.audits).toMatchObject({ changedByYou: true, useDefault: true });
     expect(await post("/api/model", { target: "audits", choice: "default" })).toMatchObject({ status: 200, body: { ok: true } });
     // Back to the PRD table's Audits first choice: Claude Code · Opus · high, no longer marked.
@@ -186,20 +192,24 @@ describe("a Preflight and pull request change before Start reaches the preflight
     expect(audits.useDefault).toBeFalsy();
     // Undoing the Audits change leaves the preflight's own change in place, until it is undone on its row.
     expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" }, from: "changed", useDefault: true });
-    expect(await post("/api/model", { target: "preflight_pr", choice: "default" })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await post("/api/model", { target: "preflight", choice: "default" })).toMatchObject({ status: 200, body: { ok: true } });
+    // Undoing the Preflight change leaves the pull request's own change in place, until it is undone on its row.
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "haiku", effort: "low", from: "changed" });
+    expect(await post("/api/model", { target: "pull_request", choice: "default" })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
     const planned = buildSnapshot(h.engine).preflight?.planned?.model;
     expect(planned).toMatchObject({ choice: { agent: "Claude Code", modelName: "Opus 5.5", effort: "medium" }, from: "model_defaults", change: { available: true } });
     expect(planned?.useDefault).toBeUndefined();
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(launches(h)[0]).toEqual(["opus", "medium"]);
-    // The planned pull request row reads the same row's default, with its Change; the audits' rows read the Audits row's.
-    expect(row(h.engine, "planned-pull-request").model).toMatchObject({ state: "will_run_on", choice: { modelName: "Opus 5.5", effort: "medium" }, from: "model_defaults", change: { available: true } });
+    // The planned pull request row reads the Pull request row's default, with its Change; the audits' rows read the Audits row's.
+    expect(row(h.engine, "planned-pull-request").model).toMatchObject({ state: "will_run_on", choice: { modelName: "Opus 5.5", effort: "high" }, from: "model_defaults", change: { available: true } });
     expect(row(h.engine, "planned-delivery-audit").model).toMatchObject({ state: "will_run_on", choice: { modelName: "Opus 5.5", effort: "high" }, from: "model_defaults" });
   });
 });
 
-describe("a Preflight and pull request change reaches only its activities that haven't started (Kiln Model Modes AC-ROW-01; AC-PICK-05)", () => {
+describe("a Pull request change reaches only its activities that haven't started (Kiln Preflight and Pull Request Models AC-SPLIT-01; AC-PICK-05)", () => {
   it("keeps the preflight on what it ran on while the pull request session, which hasn't started, takes the change", async () => {
     const { mkdtempSync, writeFileSync: touch, rmSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -207,7 +217,7 @@ describe("a Preflight and pull request change reaches only its activities that h
     const dir = mkdtempSync(join(tmpdir(), "kiln-audits-"));
     const release = join(dir, "release");
     const ready: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\n3 phases. The build runs to the end without stopping." }, { exit: 0 }] };
-    // Phase 1 holds after its first response, so the Preflight and pull request choice changes while it runs.
+    // Phase 1 holds after its first response, so the Pull request choice changes while it runs.
     const held = landingSession("src/one.txt"); held.actions.unshift({ text: "Working on the intake." }, { waitForFile: release });
     const h = await fixture([ready, held], true);
     const starting = h.engine.start({ refinementConfirmed: true });
@@ -216,14 +226,15 @@ describe("a Preflight and pull request change reaches only its activities that h
     // A finished Preflight row offers no Change; the planned pull request row does.
     expect(rows(h.engine).find(one => one.kind === "preflight")!.model?.change).toBeUndefined();
     expect(row(h.engine, "planned-pull-request").model?.change).toEqual({ available: true });
-    expect(await post("/api/model", { target: "preflight_pr", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200 });
-    expect(h.engine.commands.all().at(-1)?.instruction).toMatchObject({ action: "model", inputs: { preflight_pr: true, agent_id: "claude_code", model: "sonnet", effort: "low" } });
-    // The preflight finished on the choice it started on; the change doesn't reach it.
+    expect(await post("/api/model", { target: "pull_request", choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).toMatchObject({ status: 200 });
+    expect(h.engine.commands.all().at(-1)?.instruction).toMatchObject({ action: "model", inputs: { pull_request: true, agent_id: "claude_code", model: "sonnet", effort: "low" } });
+    // The preflight finished on the choice it started on, and a later preflight keeps the Preflight row's; the change reaches neither.
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
     expect(rows(h.engine).find(one => one.kind === "preflight")!.model).toMatchObject({ state: "ran_on", choice: { modelName: "Opus 5.5", effort: "medium" } });
     expect(row(h.engine, "planned-pull-request").model).toMatchObject({ state: "will_run_on", choice: { modelName: "Sonnet 5.5", effort: "low" }, from: "changed", change: { available: true }, useDefault: true });
     // The audits, which have their own choice, don't take it.
     expect(row(h.engine, "planned-test-audit").model).toMatchObject({ choice: { modelName: "Opus 5.5", effort: "high" }, from: "model_defaults" });
-    // The preflight launched on the row's default it ran on.
+    // The preflight launched on the Preflight row's default it ran on.
     expect(launches(h)[0]).toEqual(["opus", "medium"]);
     touch(release, "");
     await starting; await h.engine.settled();
@@ -342,11 +353,20 @@ describe("Model defaults for every PRD (AC-DEFAULT-02, AC-DEFAULT-03, AC-FALLBAC
     expect(await save({ rows: { audits: { first: { agentId: "claude_code", family: "gemini", effort: "high" } } } })).toEqual({ status: 422, body: { ok: false, reason: "Claude Code doesn't offer Gemini on this account." } });
     expect(await save({ fallback: { threshold: 0 } })).toEqual({ status: 422, body: { ok: false, reason: "The threshold is a whole-number percent from 1 to 100." } });
     expect(await save({ fallback: { threshold: 90.5 } })).toEqual({ status: 422, body: { ok: false, reason: "The threshold is a whole-number percent from 1 to 100." } });
-    expect(await save({ rows: { tiny: { first: { agentId: "claude_code", family: "opus", effort: "high" } } } })).toEqual({ status: 400, body: { ok: false, reason: "A row is demanding, standard, mechanical, audits, preflight_pr, requirements or refining_design." } });
-    // The fifth row is changed like the others (Kiln Model Modes AC-ROW-01).
-    expect(read.body).toMatchObject({ rows: { preflight_pr: { first: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "medium", set: false }, fallback: { agent: "Codex", familyName: "GPT Sol", effort: "medium", set: false } } } });
-    expect(await save({ rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } })).toMatchObject({ status: 200, body: { rows: { preflight_pr: { first: { familyName: "Sonnet", effort: "low", set: true } } } } });
-    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults", row: "preflight_pr" });
+    expect(await save({ rows: { tiny: { first: { agentId: "claude_code", family: "opus", effort: "high" } } } })).toEqual({ status: 400, body: { ok: false, reason: "A row is demanding, standard, mechanical, audits, preflight, pull_request, requirements or refining_design." } });
+    // The row the two replaced is refused like any row Kiln doesn't know (Kiln Preflight and Pull Request Models AC-SPLIT-02).
+    expect(await save({ rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } })).toEqual({ status: 400, body: { ok: false, reason: "A row is demanding, standard, mechanical, audits, preflight, pull_request, requirements or refining_design." } });
+    // The Preflight and Pull request rows are changed like the others, each reaching only its own activities (AC-SPLIT-01).
+    expect(read.body).toMatchObject({ rows: {
+      preflight: { first: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "medium", set: false }, fallback: { agent: "Codex", familyName: "GPT Sol", effort: "medium", set: false } },
+      pull_request: { first: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "high", set: false }, fallback: { agent: "Codex", familyName: "GPT Sol", effort: "high", set: false } },
+    } });
+    expect(await save({ rows: { pull_request: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } })).toMatchObject({ status: 200, body: { rows: { pull_request: { first: { familyName: "Sonnet", effort: "low", set: true } }, preflight: { first: { set: false } } } } });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults", row: "pull_request" });
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
+    expect(await save({ rows: { preflight: { first: { agentId: "claude_code", family: "haiku", effort: "low" } } } })).toMatchObject({ status: 200, body: { rows: { preflight: { first: { familyName: "Haiku", effort: "low", set: true } }, pull_request: { first: { familyName: "Sonnet", set: true } } } } });
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", effort: "low", from: "model_defaults", row: "preflight" });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "sonnet", effort: "low", row: "pull_request" });
     expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", row: "audits" });
 
     // The threshold setting and Never behave as the switch's on and off did (AC-WHEN-01).

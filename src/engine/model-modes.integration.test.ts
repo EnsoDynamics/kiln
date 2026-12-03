@@ -90,11 +90,12 @@ function saved(h: Harness, settings: SavedSettings): void { writeSettings(h.env,
 
 /**
  * The fallback used for everything, on the Codex stand-in, which offers GPT Sol at high and low
- * only: the Audits and the Preflight and pull request rows' fallbacks are set to efforts it has.
+ * only: the Audits and the Preflight rows' fallbacks are set to efforts it has. The Pull request
+ * row's own fallback, GPT Sol · high, already is one.
  */
 const EVERYTHING: SavedSettings = {
   fallback: { use: "everything" },
-  rows: { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } }, preflight_pr: { fallback: { agentId: "codex", family: "sol", effort: "low" } } },
+  rows: { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } }, preflight: { fallback: { agentId: "codex", family: "sol", effort: "low" } } },
 };
 
 const row = (engine: Engine, id: string): PhaseView => { const snapshot = buildSnapshot(engine); return [...(snapshot.activities ?? []), ...snapshot.phases].find(one => one.id === id)!; };
@@ -370,11 +371,15 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
 
   it("holds Start on a fallback whose effort its agent doesn't offer, naming the row's Fallback column and the setting", async () => {
     const h = await fixture([], { withCodex: true });
-    // Kiln's own Preflight and pull request fallback is GPT Sol · medium, an effort the stand-in's GPT Sol doesn't offer.
-    saved(h, { fallback: { use: "everything" }, rows: { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } } } });
-    expect(h.engine.modelsProblem).toBe("The preflight and the pull request session run on Codex · GPT-6.1-Sol · medium from the Preflight and pull request row's Fallback column in Model defaults, used for everything: GPT-6.1-Sol doesn't offer medium effort. Change that row's fallback, or the fallback setting, in Model defaults.");
+    // A Pull request row whose fallback is GPT Sol · medium, an effort the stand-in's GPT Sol doesn't offer.
+    const mediumFallback = { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } }, pull_request: { fallback: { agentId: "codex", family: "sol", effort: "medium" } } } as const;
+    saved(h, { fallback: { use: "everything" }, rows: mediumFallback });
+    expect(h.engine.modelsProblem).toBe("The pull request session runs on Codex · GPT-6.1-Sol · medium from the Pull request row's Fallback column in Model defaults, used for everything: GPT-6.1-Sol doesn't offer medium effort. Change that row's fallback, or the fallback setting, in Model defaults.");
+    // Kiln's own Pull request fallback, GPT Sol · high, is one it offers (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+    saved(h, { fallback: { use: "everything" }, rows: { audits: mediumFallback.audits } });
+    expect(h.engine.modelsProblem).toBeUndefined();
     // The same row, not used for everything, keeps its first choice, which can be used.
-    saved(h, { rows: { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } } } });
+    saved(h, { rows: mediumFallback });
     expect(h.engine.modelsProblem).toBeUndefined();
   });
 
@@ -445,47 +450,64 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
   }, 60_000);
 });
 
-describe("the preflight and the pull request session share a row of their own (AC-ROW-01)", () => {
+describe("the preflight and the pull request session each have a row of their own (Kiln Preflight and Pull Request Models AC-SPLIT-01)", () => {
   const ready: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\n3 phases. The build runs to the end without stopping." }, { exit: 0 }] };
 
-  it("runs the preflight and the pull request session on the new row's choice, the audits on theirs, and follows a change to the row", async () => {
+  it("runs the preflight on the Preflight row's choice, the pull request session on the Pull request row's, the audits on theirs, and follows a change to each row", async () => {
     const h = await fixture(allPhases(), { harness: { preflight: true } });
     // The preflight's session is scripted apart from the phases'.
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: allPhases(), preflightSessions: [ready] }));
+    // Kiln's choices: the preflight at medium, the pull request session at high.
     expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ choice: { agent: "Claude Code", modelName: "Opus 5.5", effort: "medium" }, from: "model_defaults", change: { available: true } });
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", row: "preflight" });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", row: "pull_request" });
+    expect(h.engine.fallbackOf("pr")).toMatchObject({ agentId: "codex", modelName: "GPT Sol", effort: "high" });
     expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", row: "audits" });
-    // The row is changed like the others, for every PRD.
+    // Each row is changed like the others, for every PRD, and reaches only its own activities.
     writeModelDefaults(h.env, {});
-    saved(h, { rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+    saved(h, { rows: { preflight: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
     expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" }, from: "model_defaults" });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", row: "pull_request" });
+    saved(h, { rows: { preflight: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } }, pull_request: { first: { agentId: "claude_code", family: "haiku", effort: "low" } } } });
+    expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" }, from: "model_defaults" });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "haiku", effort: "low", row: "pull_request" });
     expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high" });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
     expect(h.engine.record.completedAt).toBeDefined();
-    // The preflight first and the pull request session last, both on the row; the phases between on their tier's choice.
-    expect(launches(h)).toEqual([["sonnet", "low"], ["opus", "medium"], ["opus", "medium"], ["opus", "medium"], ["sonnet", "low"]]);
-    // The merge and Continue's push session resolve on the same row, and a finished run offers no Change for it.
-    for (const key of ["merge", "plan-push-op-1"]) expect(h.engine.notStartedChoice(key), key).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults", row: "preflight_pr" });
-    expect(h.engine.checkModelChange("preflight_pr", "default")).toEqual({ ok: false, status: 409, reason: "The run is complete; no activity is left to change." });
+    // The preflight first on its row, the pull request session last on its own, the phases between on their tier's choice.
+    expect(launches(h)).toEqual([["sonnet", "low"], ["opus", "medium"], ["opus", "medium"], ["opus", "medium"], ["haiku", "low"]]);
+    // The merge and Continue's push session resolve on the Pull request row, and a finished run offers no Change for either row.
+    for (const key of ["merge", "plan-push-op-1"]) expect(h.engine.notStartedChoice(key), key).toMatchObject({ model: "haiku", effort: "low", from: "model_defaults", row: "pull_request" });
+    for (const target of ["preflight", "pull_request"] as const) expect(h.engine.checkModelChange(target, "default"), target).toEqual({ ok: false, status: 409, reason: "The run is complete; no activity is left to change." });
     expect(row(h.engine, "pr").model?.change).toBeUndefined();
   });
 
-  it("changes the row's choice for one PRD from the Preflight row, reaching the pull request session, the merge and the push, and never the audits", async () => {
+  it("changes the Preflight choice for one PRD from the Preflight row, reaching only the preflight, and the Pull request choice reaching the pull request session, the merge and the push, and never the audits", async () => {
     const h = await fixture([], { harness: { preflight: true } });
-    expect(await h.engine.changeModel("preflight_pr", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
-    expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, preflightPr: { agentId: "claude_code", model: "haiku", effort: "low" } });
-    for (const key of ["preflight-planned", "pr", "merge", "plan-push-op-1"]) expect(h.engine.notStartedChoice(key), key).toMatchObject({ model: "haiku", from: "changed" });
-    expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    expect(await h.engine.changeModel("preflight", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
+    expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, preflight: { agentId: "claude_code", model: "haiku", effort: "low" } });
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", from: "changed" });
+    for (const key of ["pr", "merge", "plan-push-op-1"]) expect(h.engine.notStartedChoice(key), key).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
     expect(buildSnapshot(h.engine).preflight?.planned?.model).toMatchObject({ from: "changed", change: { available: true }, useDefault: true });
-    // It is kept across a restart, and undone as AC-PICK-03 says.
+    expect(await h.engine.changeModel("pull_request", { agentId: "claude_code", model: "sonnet", effort: "low" })).toEqual({ ok: true });
+    expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, preflight: { agentId: "claude_code", model: "haiku", effort: "low" }, pullRequest: { agentId: "claude_code", model: "sonnet", effort: "low" } });
+    for (const key of ["pr", "merge", "plan-push-op-1"]) expect(h.engine.notStartedChoice(key), key).toMatchObject({ model: "sonnet", effort: "low", from: "changed" });
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", from: "changed" });
+    expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    // Both are kept across a restart, and each is undone on its own as AC-PICK-03 says.
     const reopened = h.reopenFromDisk();
     await reopened.refreshAgents();
-    expect(reopened.notStartedChoice("pr")).toMatchObject({ model: "haiku", from: "changed" });
-    expect(await reopened.changeModel("preflight_pr", "default")).toEqual({ ok: true });
-    expect(reopened.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
+    expect(reopened.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", from: "changed" });
+    expect(reopened.notStartedChoice("pr")).toMatchObject({ model: "sonnet", from: "changed" });
+    expect(await reopened.changeModel("pull_request", "default")).toEqual({ ok: true });
+    expect(reopened.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+    expect(reopened.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", from: "changed" });
+    expect(await reopened.changeModel("preflight", "default")).toEqual({ ok: true });
+    expect(reopened.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
   });
 
-  it("changes the row's choice from the pull request row while the pull request session is next but hasn't launched", async () => {
+  it("changes the Pull request choice from the pull request row while the pull request session is next but hasn't launched", async () => {
     const h = await fixture(allPhases());
     // Paused during Phase 3: once it closes, the pull request session is next and nothing has launched it.
     let requested = false;
@@ -494,39 +516,42 @@ describe("the preflight and the pull request session share a row of their own (A
     await h.engine.settled(); off();
     expect(h.engine.record.nextActivityKey).toBe("pr");
     expect(h.engine.latestSession("pr")).toBeUndefined();
-    // The row is the pull request's, so its Change targets the Preflight and pull request choice, not a phase.
+    // The row is the pull request's, so its Change targets the Pull request choice, not a phase.
     const pr = row(h.engine, "pr");
     expect(pr).toMatchObject({ kind: "final_delivery", state: "next", model: { change: { available: true } } });
-    expect(rowModelTarget(pr)).toBe("preflight_pr");
-    expect(await h.engine.changeModel("preflight_pr", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
+    expect(rowModelTarget(pr)).toBe("pull_request");
+    expect(await h.engine.changeModel("pull_request", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
     expect(row(h.engine, "pr").model).toMatchObject({ choice: { modelName: "Haiku 5.5", effort: "low" }, from: "changed", useDefault: true });
     expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "haiku", from: "changed" });
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
   });
 
-  it("changes the row's choice from the pull request row when its launch stopped on a choice that can't be used", async () => {
+  it("changes the Pull request choice from the pull request row when its launch stopped on a choice that can't be used", async () => {
     const h = await fixture(allPhases());
     // While Phase 3 runs, the row's first choice moves to an agent this computer doesn't have, so the pull request session can't launch.
     let changed = false;
-    const off = h.engine.onChange(() => { if (!changed && h.engine.current?.phaseKey === "3" && h.engine.current.session) { changed = true; saved(h, { rows: { preflight_pr: { first: { agentId: "codex", family: "sol", effort: "high" } } } }); } });
+    const off = h.engine.onChange(() => { if (!changed && h.engine.current?.phaseKey === "3" && h.engine.current.session) { changed = true; saved(h, { rows: { pull_request: { first: { agentId: "codex", family: "sol", effort: "high" } } } }); } });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled(); off();
     expect(h.engine.record.phases.pr?.stop?.kind).toBe("selection");
     expect(h.engine.latestSession("pr")).toBeUndefined();
     const pr = row(h.engine, "pr");
     expect(pr).toMatchObject({ kind: "final_delivery", state: "needs_you", model: { change: { available: true } } });
-    expect(rowModelTarget(pr)).toBe("preflight_pr");
-    expect(await h.engine.changeModel("preflight_pr", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
+    expect(rowModelTarget(pr)).toBe("pull_request");
+    expect(await h.engine.changeModel("pull_request", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
     expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "haiku", from: "changed" });
   });
 
-  it("looks up the audits' skill on the Audits choice's agent and the preflight's on the Preflight and pull request choice's", async () => {
+  it("looks up the audits' skill on the Audits choice's agent and the preflight's on the Preflight choice's, never the Pull request choice's", async () => {
     const h = await fixture([], { withCodex: true });
-    expect([h.engine.auditsAgent, h.engine.preflightPrAgent]).toEqual(["claude_code", "claude_code"]);
+    expect([h.engine.auditsAgent, h.engine.preflightAgent]).toEqual(["claude_code", "claude_code"]);
     await h.engine.changeModel("audits", { agentId: "codex", model: "gpt-6.1-sol", effort: "high" });
-    expect([h.engine.auditsAgent, h.engine.preflightPrAgent]).toEqual(["codex", "claude_code"]);
+    expect([h.engine.auditsAgent, h.engine.preflightAgent]).toEqual(["codex", "claude_code"]);
     await h.engine.changeModel("audits", "default");
-    await h.engine.changeModel("preflight_pr", { agentId: "codex", model: "gpt-6.1-sol", effort: "high" });
-    expect([h.engine.auditsAgent, h.engine.preflightPrAgent]).toEqual(["claude_code", "codex"]);
+    await h.engine.changeModel("pull_request", { agentId: "codex", model: "gpt-6.1-sol", effort: "high" });
+    expect([h.engine.auditsAgent, h.engine.preflightAgent]).toEqual(["claude_code", "claude_code"]);
+    await h.engine.changeModel("preflight", { agentId: "codex", model: "gpt-6.1-sol", effort: "high" });
+    expect([h.engine.auditsAgent, h.engine.preflightAgent]).toEqual(["claude_code", "codex"]);
     // The agents needed follow each activity's own choice.
     expect(h.engine.neededBy()).toMatchObject({ claude_code: { activities: expect.arrayContaining(["Phase 1", "the delivery audit", "the test audit"]) }, codex: { activities: ["the pull request session"], fallbackOnly: false } });
   });
@@ -674,15 +699,19 @@ describe("settings and records saved before the upgrade keep their meaning (AC-C
     expect(upgraded.startedSessionOf("1")).toBeDefined();
     expect(upgraded.launchChoice("1")).toEqual(startedOn);
     expect(row(upgraded, "1").model).toMatchObject({ state: "running_on", choice: { agent: "Claude Code", modelName: "Opus 5.5", effort: "medium" } });
-    // The Audits choice changed for one PRD is kept for its audits, and for its preflight, pull request, merge and push sessions.
+    // The Audits choice changed for one PRD is kept for its audits, and for its preflight, pull request, merge and push sessions (Kiln Preflight and Pull Request Models AC-SPLIT-03).
     expect(upgraded.record.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(upgraded.record.settings.modelChoices).toEqual({ phases: {}, audits: { agentId: "claude_code", model: "sonnet", effort: "max" }, preflightPr: { agentId: "claude_code", model: "sonnet", effort: "max" } });
+    expect(upgraded.record.settings.modelChoices).toEqual({ phases: {}, audits: { agentId: "claude_code", model: "sonnet", effort: "max" }, preflight: { agentId: "claude_code", model: "sonnet", effort: "max" }, pullRequest: { agentId: "claude_code", model: "sonnet", effort: "max" } });
     for (const key of ["audit-planned", "preflight-planned", "pr", "merge", "plan-push-op-1"]) expect(upgraded.notStartedChoice(key), key).toMatchObject({ model: "sonnet", effort: "max", from: "changed" });
-    // Undone for this PRD, the new row starts from the Audits row as it was changed for every PRD (CARRY-001).
-    expect(await upgraded.changeModel("preflight_pr", "default")).toEqual({ ok: true });
-    expect(upgraded.notStartedChoice("pr")).toMatchObject({ model: "haiku", from: "model_defaults", row: "preflight_pr" });
+    // Undone for this PRD, each new row starts from the Audits row as it was changed for every PRD (CARRY-001, AC-SPLIT-03), and undoing one leaves the other.
+    expect(await upgraded.changeModel("pull_request", "default")).toEqual({ ok: true });
+    expect(upgraded.notStartedChoice("pr")).toMatchObject({ model: "haiku", from: "model_defaults", row: "pull_request" });
     expect(upgraded.fallbackOf("pr")).toMatchObject({ agentId: "codex", modelName: "GPT Sol", effort: "xhigh" });
-    expect(readPrdRecord(h.stateDirectory)!.settings.modelChoices.preflightPr).toBe("default");
+    expect(upgraded.notStartedChoice("preflight-planned")).toMatchObject({ model: "sonnet", effort: "max", from: "changed" });
+    expect(await upgraded.changeModel("preflight", "default")).toEqual({ ok: true });
+    expect(upgraded.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", from: "model_defaults", row: "preflight" });
+    expect(upgraded.fallbackOf("preflight-planned")).toMatchObject({ agentId: "codex", modelName: "GPT Sol", effort: "xhigh" });
+    expect(readPrdRecord(h.stateDirectory)!.settings.modelChoices).toMatchObject({ preflight: "default", pullRequest: "default" });
     // Reading the old file changed nothing in it: it is rewritten as schema 2 only when the person next saves.
     expect(readFileSync(path, "utf8")).toBe(before);
   });

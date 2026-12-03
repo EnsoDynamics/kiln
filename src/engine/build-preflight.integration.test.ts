@@ -22,7 +22,7 @@ import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { rowModelTarget } from "../../view/src/lib/models.js";
 
 /** The planned Preflight row shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"). */
-/** The planned Preflight row on a finished run's Continue offer: the Preflight and pull request row's choice, with no Change once the run is complete (Kiln Model Modes AC-ROW-01). */
+/** The planned Preflight row on a finished run's Continue offer: the Preflight row's choice, with no Change once the run is complete (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
 const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "medium" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
 /** The planned Preflight row before and during a run: the same choice, with Change on the row. */
 const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true } };
@@ -203,17 +203,27 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
     expect(readPrdRecord(h.stateDirectory)!.schemaVersion).toBe(SCHEMA_VERSION);
   });
 
-  it("offers the Preflight and pull request choice through the pull request row's Change at the stop, and a change there reaches the pull request session (Kiln Model Modes AC-ROW-01)", async () => {
+  it("offers the Pull request choice through the pull request row's Change at the stop, and a change there reaches the pull request session and not the stopped preflight or a later one (Kiln Preflight and Pull Request Models AC-SPLIT-01)", async () => {
     const h = await fixture([items]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    expect(h.engine.preflightStopKey()).toMatch(/^preflight-/);
+    const stopKey = h.engine.preflightStopKey()!;
+    expect(stopKey).toMatch(/^preflight-/);
     const prRow = () => (buildSnapshot(h.engine).activities ?? []).find(one => one.id === "planned-pull-request")!;
-    expect(prRow()).toMatchObject({ kind: "final_delivery", state: "planned", model: { from: "model_defaults", change: { available: true } } });
-    expect(rowModelTarget(prRow())).toBe("preflight_pr");
-    expect(await h.engine.changeModel("preflight_pr", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
+    // The pull request row starts on the Pull request row's own choice, Opus at high.
+    expect(prRow()).toMatchObject({ kind: "final_delivery", state: "planned", model: { from: "model_defaults", choice: { modelName: "Opus 5.5", effort: "high" }, change: { available: true } } });
+    expect(rowModelTarget(prRow())).toBe("pull_request");
+    expect(rowModelTarget(preflightRows(h.engine)[0]!)).toBe("preflight");
+    const stoppedOn = preflightRows(h.engine)[0]!.model;
+    expect(stoppedOn).toMatchObject({ choice: { modelName: "Opus 5.5", effort: "medium" } });
+    expect(await h.engine.changeModel("pull_request", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
+    expect(h.engine.record.settings.modelChoices.pullRequest).toEqual({ agentId: "claude_code", model: "haiku", effort: "low" });
     expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "haiku", effort: "low", from: "changed" });
     expect(prRow().model).toMatchObject({ choice: { modelName: "Haiku 5.5", effort: "low" }, from: "changed", useDefault: true });
+    // The preflight keeps its own row: the stopped one what it started on, a later one the Preflight choice.
+    expect(h.engine.record.settings.modelChoices.preflight).toBeUndefined();
+    expect(preflightRows(h.engine)[0]!.model).toEqual(stoppedOn);
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
     // The audits keep their own row's choice.
     expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "audits" });
   });
@@ -542,7 +552,7 @@ describe("hardening: Continue runs a preflight before the first added phase (AC-
     h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
     await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
     await h.engine.checkCompletedPlan();
-    // A kept choice equal to Kiln's current default is dropped by the continuation, so the row shows the Preflight and pull request row's choice.
+    // A kept choice equal to Kiln's current default is dropped by the continuation, so the row shows the Preflight row's choice.
     h.engine.record.settings.modelChoices.kept = { agentId: "claude_code", model: "opus", effort: "medium" };
     h.engine.modelChoicesChanged();
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: CONTINUE_PLANNED } });

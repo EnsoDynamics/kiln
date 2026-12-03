@@ -153,7 +153,7 @@
                 <PhaseCircle id={phase.kind === "preflight" ? "PF" : phase.id} tone="planned" />
                 <span class="names"><span class="title-line"><span class="title">{phase.title}</span>{#if phase.tier}<TierTag tier={phase.tier} models={settings.models} />{/if}</span>
                   {#if phase.file}<span class="mono file">{phase.file}</span>{/if}
-                  {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? "preflight_pr" : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}</span>
+                  {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? "preflight" : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}</span>
               </li>
             {/each}</ol>
           {/if}

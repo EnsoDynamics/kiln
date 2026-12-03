@@ -15,7 +15,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const write = (value: unknown) => writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
 
 describe("Model defaults", () => {
-  it("ships AC-DEFAULT-01's table with AC-ROW-01's fifth row, the recommended mode, and the fallback never used at 95", () => {
+  it("ships AC-DEFAULT-01's table with the Preflight and Pull request rows (AC-SPLIT-01), the recommended mode, and the fallback never used at 95", () => {
     expect(SHIPPED_DEFAULTS).toEqual({
       demanding: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
       standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
@@ -23,7 +23,8 @@ describe("Model defaults", () => {
       requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
       refining_design: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
       audits: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
-      preflight_pr: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
+      preflight: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
+      pull_request: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
     });
     expect(shippedDefaults().fallback).toEqual({ use: "never", threshold: 95, useSet: false, thresholdSet: false });
     expect(shippedDefaults()).toMatchObject({ mode: "recommended", modeSet: false });
@@ -78,7 +79,7 @@ describe("Model defaults", () => {
   });
 
   it("says a file a newer Kiln wrote needs a newer Kiln, and can't be restored over", () => {
-    write({ schemaVersion: 4, rows: {} });
+    write({ schemaVersion: 5, rows: {} });
     expect(readModelDefaults(path)).toEqual({ ok: false, reason: `Model defaults at ${path} was written by a newer Kiln; update Kiln.`, path, canRestore: false });
   });
 
@@ -95,12 +96,14 @@ describe("Model defaults", () => {
 });
 
 describe("a schema 2 settings file (Kiln Model Modes, \"Settings files\")", () => {
-  it("holds the mode, the one model, the fifth row and the three-way fallback setting, and says which fields it holds", () => {
+  it("holds the mode, the one model, the Preflight and pull request row, read into the two rows that replace it, and the three-way fallback setting, and says which fields it holds", () => {
     write({ schemaVersion: 2, mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "low" }, rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } }, fallback: { use: "everything" } });
     const read = readModelDefaults(path);
     if (!read.ok) throw new Error(read.reason);
     expect(read.defaults).toMatchObject({ mode: "one_model", modeSet: true, oneModel: { agentId: "codex", family: "sol", effort: "low" }, fallback: { use: "everything", threshold: 95, useSet: true, thresholdSet: false } });
-    expect(read.defaults.rows.preflight_pr).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.preflight_pr.fallback], firstSet: true, fallbackSet: false });
+    // Its first choice was set and its fallback wasn't: each row takes the first choice and keeps its own shipped fallback (AC-SPLIT-03).
+    expect(read.defaults.rows.preflight).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.preflight.fallback], firstSet: true, fallbackSet: false });
+    expect(read.defaults.rows.pull_request).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.pull_request.fallback], firstSet: true, fallbackSet: false });
     // The fallback setting is in force only while models are picked for each phase (AC-MODE-03).
     expect(fallbackInForce(read.defaults)).toBe("never");
     expect(fallbackInForce({ ...read.defaults, mode: "recommended" })).toBe("everything");
@@ -147,18 +150,39 @@ describe("a file saved before the upgrade keeps its meaning (AC-CARRY-01's table
     expect(read({ schemaVersion: 1, rows: { standard } }).rows.standard).toEqual({ first: standard.first, fallbacks: [standard.fallback], firstSet: true, fallbackSet: true });
   });
 
-  it("starts the new row from both of a changed Audits row's sides, whichever side was changed (CARRY-001)", () => {
+  it("starts the Preflight and Pull request rows from both of a changed Audits row's sides, whichever side was changed (CARRY-001; AC-SPLIT-03)", () => {
     const first = { agentId: "claude_code", family: "sonnet", effort: "high" };
     const one = read({ schemaVersion: 1, rows: { audits: { first } } });
-    expect(one.rows.preflight_pr).toEqual({ first, fallbacks: [SHIPPED_DEFAULTS.audits.fallback], firstSet: true, fallbackSet: true });
+    for (const row of ["preflight", "pull_request"] as const) expect(one.rows[row], row).toEqual({ first, fallbacks: [SHIPPED_DEFAULTS.audits.fallback], firstSet: true, fallbackSet: true });
     const fallback = { agentId: "codex", family: "astra", effort: "high" };
     const other = read({ schemaVersion: 1, rows: { audits: { fallback } } });
-    expect(other.rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.audits.first, fallbacks: [fallback], firstSet: true, fallbackSet: true });
+    for (const row of ["preflight", "pull_request"] as const) expect(other.rows[row], row).toEqual({ first: SHIPPED_DEFAULTS.audits.first, fallbacks: [fallback], firstSet: true, fallbackSet: true });
   });
 
-  it("starts the new row at Kiln's choices when the Audits row was never changed, and never carries in a file this version wrote", () => {
-    expect(read({ schemaVersion: 1, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }).rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.preflight_pr.first, fallbacks: [SHIPPED_DEFAULTS.preflight_pr.fallback], firstSet: false, fallbackSet: false });
-    expect(read({ schemaVersion: 2, rows: { audits: { first: { agentId: "claude_code", family: "sonnet", effort: "high" } } } }).rows.preflight_pr).toEqual({ first: SHIPPED_DEFAULTS.preflight_pr.first, fallbacks: [SHIPPED_DEFAULTS.preflight_pr.fallback], firstSet: false, fallbackSet: false });
+  it("starts the Preflight and Pull request rows at Kiln's choices when the Audits row was never changed, and never carries in a file a later version wrote", () => {
+    for (const row of ["preflight", "pull_request"] as const) {
+      const shipped = { first: SHIPPED_DEFAULTS[row].first, fallbacks: [SHIPPED_DEFAULTS[row].fallback], firstSet: false, fallbackSet: false };
+      expect(read({ schemaVersion: 1, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }).rows[row], row).toEqual(shipped);
+      expect(read({ schemaVersion: 2, rows: { audits: { first: { agentId: "claude_code", family: "sonnet", effort: "high" } } } }).rows[row], row).toEqual(shipped);
+    }
+  });
+
+  it("reads a schema 3 file's Preflight and pull request row into both rows, each side only where it was set (AC-SPLIT-03)", () => {
+    const fallbacks = [{ agentId: "codex", family: "sol", effort: "low" }, { agentId: "cursor", model: "composer-2", parameters: {} }];
+    const onlyFallbacks = read({ schemaVersion: 3, rows: { preflight_pr: { fallbacks } } });
+    expect(onlyFallbacks.rows.preflight).toEqual({ first: SHIPPED_DEFAULTS.preflight.first, fallbacks, firstSet: false, fallbackSet: true });
+    expect(onlyFallbacks.rows.pull_request).toEqual({ first: SHIPPED_DEFAULTS.pull_request.first, fallbacks, firstSet: false, fallbackSet: true });
+    const first = { agentId: "codex", family: "sol", effort: "high" };
+    const both = read({ schemaVersion: 3, rows: { preflight_pr: { first, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "low" }] } } });
+    for (const row of ["preflight", "pull_request"] as const) expect(both.rows[row], row).toEqual({ first, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "low" }], firstSet: true, fallbackSet: true });
+  });
+
+  it("refuses a file that names the old row beside the new ones, or the new rows in a file from before them, or the old row in a schema 4 file", () => {
+    const row = { first: { agentId: "claude_code", family: "sonnet", effort: "low" } };
+    for (const bad of [{ schemaVersion: 3, rows: { pull_request: row } }, { schemaVersion: 2, rows: { preflight: row } }, { schemaVersion: 1, rows: { preflight_pr: row } }, { schemaVersion: 4, rows: { preflight_pr: row } }]) {
+      write(bad);
+      expect(readModelDefaults(path), JSON.stringify(bad)).toMatchObject({ ok: false, reason: expect.stringContaining("has a row Kiln doesn't know") });
+    }
   });
 });
 
@@ -189,7 +213,7 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     expect(inForce.source).toBe("prd");
     expect(inForce.read).toMatchObject({ ok: false, path: file, reason: expect.stringContaining(file) });
     expect(!inForce.read.ok && inForce.read.reason).toContain("This PRD's own settings");
-    own({ schemaVersion: 4 });
+    own({ schemaVersion: 5 });
     expect(settingsInForce(paths()).read).toMatchObject({ ok: false, canRestore: false, reason: expect.stringContaining("newer Kiln") });
   });
 

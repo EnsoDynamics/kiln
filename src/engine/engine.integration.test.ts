@@ -69,7 +69,7 @@ describe("the engine from Start to the pull request", () => {
     expect(git(h.sandbox, h.repository, "merge-base", "feature/customer-returns", "develop").trim()).toBe(developBefore);
 
     // AC-RUN-02, AC-RUN-03: a fresh session per leaf, in the worktree, with its model and effort and the authorization prompt.
-    // Not-rated phases default to Opus at medium; the pull request session runs on the Audits default, Opus at high (Kiln Phase Model Tiers AC-DEFAULT-01).
+    // Not-rated phases default to Opus at medium; the pull request session runs on the Pull request row's default, Opus at high (Kiln Preflight and Pull Request Models AC-SPLIT-01).
     const calls = h.claudeCalls();
     expect(calls).toHaveLength(4);
     const sessionIds = calls.map((call) => call.args[call.args.indexOf("--session-id") + 1]);
@@ -78,8 +78,8 @@ describe("the engine from Start to the pull request", () => {
       expect(call.cwd).toBe(worktree);
       expect(call.args).toEqual([
         "-p", "--input-format", "stream-json", "--session-id", call.args[4],
-        // Every phase here is standard, and the pull request session runs on its own row: Opus at medium for all (Kiln Model Modes AC-ROW-01).
-        "--model", "opus", "--effort", "medium",
+        // Every phase here is standard, Opus at medium; the pull request session, the last, runs on its own row, Opus at high (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+        "--model", "opus", "--effort", index === 3 ? "high" : "medium",
         "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--forward-subagent-text",
         "--permission-mode", "auto", "--permission-prompts", "none",
         // Multi-repo design, "Sessions": no PowerShell tool, so every shell command is one Stayed in the workspace reads.

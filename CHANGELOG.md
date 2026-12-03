@@ -33,6 +33,12 @@ section to the new version.
 
 ### Changed
 
+- The preflight and the pull request session no longer share one model. Model defaults has a
+  **Preflight** row, on Opus at medium effort, and a **Pull request** row, on Opus at high
+  effort, which also runs the merge and push sessions after delivery, since those can mean
+  resolving merge conflicts. Settings you saved for the old shared row carry over to both.
+  `kiln model` takes `--preflight` or `--pull-request` in place of `--preflight-pr`, and
+  `kiln model-defaults set --row` takes `preflight` or `pull-request` in place of `preflight-pr`.
 - A stopped phase shows its failed completion checks above the agent’s last message.
   Codex conversation details expand on demand, with requests that need attention and
   warnings still visible when collapsed.

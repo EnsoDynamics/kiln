@@ -82,11 +82,11 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Merge with the agent: Merge with Claude Code starts one more session/);
     const phasesDone = page.feature.phasesDone;
     // The run's effort changed after the build: the merge session takes the run's model and effort as they are now (AC-MERGE-05).
-    // It runs on the Preflight and pull request choice (Kiln Model Modes AC-ROW-01), changed here the way the page changes it.
+    // It runs on the Pull request choice (Kiln Preflight and Pull Request Models AC-SPLIT-01), changed here the way the page changes it.
     const choice = h!.engine.launchChoice(MERGE_KEY);
     if (choice.agentId !== "claude_code") throw new Error("Expected the installed Claude Code choice.");
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
-    h!.engine.record.settings.modelChoices.preflightPr = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
+    h!.engine.record.settings.modelChoices.pullRequest = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
 
     const receipt = await control("merge", { via: "command_line" });
     expect(receipt).toMatchObject({ state: "completed", outcome: "merge_started" });
@@ -137,9 +137,9 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     await finished([merging()]);
     const { writeSettings } = await import("../test-support/model-choices.js");
     // The row's first choice is on Codex, which isn't installed here, and its fallback on Claude Code: the merge runs on the fallback.
-    writeSettings(h!.env, { fallback: { use: "everything" }, rows: { preflight_pr: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "low" } } } });
+    writeSettings(h!.env, { fallback: { use: "everything" }, rows: { pull_request: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "low" } } } });
     h!.engine.modelChoicesChanged();
-    expect(h!.engine.notStartedChoice(MERGE_KEY)).toMatchObject({ agentId: "claude_code", model: "opus", effort: "low", row: "preflight_pr", everything: { first: { agentId: "codex" } } });
+    expect(h!.engine.notStartedChoice(MERGE_KEY)).toMatchObject({ agentId: "claude_code", model: "opus", effort: "low", row: "pull_request", everything: { first: { agentId: "codex" } } });
     // Merge with {agent} names the agent the merge session will run on.
     expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ kind: "offered", available: true, note: expect.stringMatching(/^Merge with Claude Code starts one more session/) });
     expect(await control("merge", { via: "command_line" })).toMatchObject({ state: "completed", outcome: "merge_started" });
@@ -390,7 +390,7 @@ describe("the press from the page (AC-MERGE-02)", () => {
     expect(mergeCalls()).toEqual([]);
   });
 
-  it("names the merge session's agent before the press from the Preflight and pull request row, whatever ran the phases (Kiln Model Modes AC-ROW-01)", async () => {
+  it("names the merge session's agent before the press from the Pull request row, whatever ran the phases or the preflight (Kiln Preflight and Pull Request Models AC-SPLIT-01)", async () => {
     await finished([]);
     const f = codexWorkFixture();
     try {
@@ -399,26 +399,31 @@ describe("the press from the page (AC-MERGE-02)", () => {
       h!.reopen(); await h!.engine.refreshAgents();
       const { writeSettings } = await import("../test-support/model-choices.js");
       expect(buildSnapshot(h!.engine).mergeAgent).toBe("Claude Code");
-      // Only the Preflight and pull request row moves to Codex; every phase ran on Claude Code.
-      writeSettings(h!.env, { rows: { preflight_pr: { first: { agentId: "codex", family: "sol", effort: "medium" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } } } });
+      // The Preflight row moving to Codex leaves the merge on the Pull request row's Claude Code.
+      writeSettings(h!.env, { rows: { preflight: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } } } });
+      h!.engine.modelChoicesChanged();
+      expect(buildSnapshot(h!.engine).mergeAgent).toBe("Claude Code");
+      // Only the Pull request row moves to Codex; every phase ran on Claude Code.
+      writeSettings(h!.env, { rows: { pull_request: { first: { agentId: "codex", family: "sol", effort: "medium" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } } } });
       h!.engine.modelChoicesChanged();
       const snapshot = buildSnapshot(h!.engine);
       expect(snapshot.agents.find(agent => agent.inUse)?.agent ?? snapshot.agents[0]?.agent).toBe("Claude Code");
       expect(snapshot.mergeAgent).toBe("Codex");
       expect(snapshot.afterDelivery?.offer.note).toMatch(/^Merge with Codex starts one more session/);
       // One model for everything on Claude Code puts the merge back there.
-      writeSettings(h!.env, { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { preflight_pr: { first: { agentId: "codex", family: "sol", effort: "medium" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } } } });
+      writeSettings(h!.env, { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { pull_request: { first: { agentId: "codex", family: "sol", effort: "medium" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } } } });
       h!.engine.modelChoicesChanged();
       expect(buildSnapshot(h!.engine).mergeAgent).toBe("Claude Code");
       const named = () => { const shown = buildSnapshot(h!.engine); return [shown.mergeAgent, shown.afterDelivery?.offer.note?.split(" starts")[0]]; };
-      // For everything puts the merge on its row's fallback.
-      writeSettings(h!.env, { fallback: { use: "everything" } });
+      // For everything puts the merge on its row's fallback: one the stand-in's Codex doesn't offer is refused.
+      writeSettings(h!.env, { fallback: { use: "everything" }, rows: { pull_request: {
+        first: { agentId: "claude_code", family: "opus", effort: "high" },
+        fallback: { agentId: "codex", family: "sol", effort: "medium" },
+      } } });
       h!.engine.modelChoicesChanged();
       expect(buildSnapshot(h!.engine).afterDelivery?.offer).toMatchObject({ available: false, reason: expect.stringContaining("doesn't offer medium effort") });
-      writeSettings(h!.env, { fallback: { use: "everything" }, rows: { preflight_pr: {
-        first: { agentId: "claude_code", family: "opus", effort: "high" },
-        fallback: { agentId: "codex", family: "sol", effort: "high" },
-      } } });
+      // Kiln's own Pull request row's fallback, Codex · GPT Sol · high, is one it offers.
+      writeSettings(h!.env, { fallback: { use: "everything" } });
       h!.engine.modelChoicesChanged();
       await reviewCodexFixtureWarning(h!.engine, h!.env);
       expect(named(), h!.engine.mergeControl().reason).toEqual(["Codex", "Merge with Codex"]);
@@ -426,9 +431,12 @@ describe("the press from the page (AC-MERGE-02)", () => {
       writeSettings(h!.env, { mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "high" } });
       h!.engine.modelChoicesChanged();
       expect(named()).toEqual(["Codex", "Merge with Codex"]);
-      // This PRD's change to its Preflight and pull request row.
+      // This PRD's change to its Preflight row leaves the merge where it was; its change to its Pull request row moves it.
       writeSettings(h!.env, {});
-      h!.engine.record.settings.modelChoices.preflightPr = { ...CODEX_CHOICE };
+      h!.engine.record.settings.modelChoices.preflight = { ...CODEX_CHOICE };
+      h!.engine.modelChoicesChanged();
+      expect(named()).toEqual(["Claude Code", "Merge with Claude Code"]);
+      h!.engine.record.settings.modelChoices.pullRequest = { ...CODEX_CHOICE };
       h!.engine.modelChoicesChanged();
       expect(named()).toEqual(["Codex", "Merge with Codex"]);
     } finally { await h!.engine.stop("sigint"); await f.sandbox.cleanup(); }

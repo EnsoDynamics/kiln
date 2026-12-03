@@ -29,7 +29,7 @@ it("compares both revisions under the process lock and merges disjoint unversion
     const won = result[0].ok ? 77 : 83;
     for (const file of Object.values(paths)) expect(read(file).fallback.threshold).toBe(won);
     expect(await Promise.all([save({ rows: { standard: { fallbacks: [] } } }), save({ fallback: { use: "threshold" } })])).toEqual([{ ok: true }, { ok: true }]);
-    for (const file of Object.values(paths)) expect(read(file)).toEqual({ schemaVersion: 3, rows: { standard: { fallbacks: [] } }, fallback: { threshold: won, use: "threshold" } });
+    for (const file of Object.values(paths)) expect(read(file)).toEqual({ schemaVersion: 4, rows: { standard: { fallbacks: [] } }, fallback: { threshold: won, use: "threshold" } });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -57,7 +57,7 @@ it.each(["before", "after"])("recovers both scopes when the writer exits %s jour
     for (let read = 0; read < 2; read++) {
       const revision = settingsRevision(paths);
       expect(revision).not.toMatch(/pending|unreadable/);
-      for (const file of Object.values(paths)) expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(moment === "before" ? previous : { schemaVersion: 3, fallback: { threshold: 93 } });
+      for (const file of Object.values(paths)) expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(moment === "before" ? previous : { schemaVersion: 4, fallback: { threshold: 93 } });
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

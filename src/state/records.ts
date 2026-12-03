@@ -23,13 +23,13 @@ import { AuditStore } from "../audit/storage.js";
 import { assertPreflightState } from "../engine/preflight.js";
 import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
-import { migrateModelChoices, migratePreflightPrChoice, assertModelChoices } from "../models/keep.js";
+import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
 import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
 
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
-export const SCHEMA_VERSION = 30;
+export const SCHEMA_VERSION = 31;
 
 export type Effort = string;
 export type AgentId = "claude_code" | "codex" | "cursor";
@@ -63,15 +63,16 @@ export interface Settings {
 /**
  * A PRD's model choices (Kiln Phase Model Tiers, "Resolving a Choice"; Kiln Model Modes, "Data
  * Models"): a phase's own entry, by phase id; the PRD's Audits entry, for every audit; its
- * Preflight and pull request entry, for the preflight, the pull request session, the merge and
- * the plan push (AC-ROW-01); and `kept`, the one choice a PRD saved before schema 27 keeps
+ * Preflight entry, for the preflight, and its Pull request entry, for the pull request session,
+ * the merge and the plan push (Kiln Preflight and Pull Request Models AC-SPLIT-01); and `kept`, the one choice a PRD saved before schema 27 keeps
  * (AC-KEEP-02), written only by the migration. `"default"` is Use the default over a kept choice.
  */
 export interface ModelChoices {
   stages?: Record<string, ModelChoice | "default">;
   phases: Record<string, ModelChoice | "default">;
   audits?: ModelChoice | "default";
-  preflightPr?: ModelChoice | "default";
+  preflight?: ModelChoice | "default";
+  pullRequest?: ModelChoice | "default";
   kept?: ModelChoice;
 }
 
@@ -784,6 +785,8 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   // Schema 28: the preflight, the pull request session, the merge and the plan push get an entry of their own, filled from the Audits entry (Kiln Model Modes AC-CARRY-01).
   if (record.schemaVersion < 28 || record.schemaVersion === 28 && record.requirements) migratePreflightPrChoice(record.settings.modelChoices);
   if (record.schemaVersion < 30 && record.billing) delete record.billing.approval;
+  // Schema 31: the Preflight and pull request entry becomes the Preflight and Pull request entries, each a copy of it (Kiln Preflight and Pull Request Models AC-SPLIT-03).
+  if (record.schemaVersion < 31) splitPreflightPrChoice(record.settings.modelChoices);
   assertBillingState(record.billing, record.executionId);
   assertModelChoices(record.settings.modelChoices);
   // Retire only the old confinement predicate; keep every independent recovery obligation.
