@@ -57,7 +57,7 @@ We read your answer as "put it on every page unless there is a downside I'm not 
 | Page | What its Exit Kiln stops |
 |---|---|
 | The home screen, and any page of a run it started | The home screen and every run it started, together. None can be stopped alone |
-| Any page of a run started with `kiln run` in its own terminal, in its own tab or the home screen's | **That run alone.** A home screen that lists it keeps running, with the runs that home screen started |
+| Any page of a run started with `kiln run` in its own terminal, in its own tab or the home screen's, or of a run whose home screen is no longer running | **That run alone.** A home screen that lists it keeps running, with the runs that home screen started |
 
 Pressing it stops nothing. It opens the same short exit page everywhere, which names the runs that would stop. When one is working it offers **Exit after the current step** and **Exit now**.
 
