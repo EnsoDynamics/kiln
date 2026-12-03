@@ -1,0 +1,35 @@
+# Kiln Home Status and Navigation — implementation phase plan
+
+**Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
+**Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md)
+
+## Sizing decision
+
+Four phases, executed in order. The PRD holds 45 criteria across capabilities that change different parts of Kiln: the home screen's list, the fetch, how a home screen and its runs know about each other, the exit hold inside each run's engine, and the billing cards on a run's own pages. Together they exceed one dependable session. The list comes first because everything else on the home screen reads it. Exit Kiln follows the home's message to its runs, which it is built on. The billing cards are last because the technical design's Delivery section has only them wait for another PRD's test audit.
+
+## Execution order
+
+| Phase | What it does | Depends on |
+|---|---|---|
+| [1 home list and Set aside](phase-1-home-list-and-set-aside.md) | The home screen lists every piece of work in groups by what the person does next, each line with the same five steps, a sentence naming its stage and what comes next, its state and its branch; built and merged work folds away under Finished, and a quiet line can be set aside and put back. | None |
+| [2 fetch origin, one tab and stop reason](phase-2-fetch-origin-one-tab-and-stop-reason.md) | The home screen fetches each origin in the background whenever it is shown and says so at the top of the page; a run opens in the home screen's tab, and its pages lead back with All work and the counts; a stop caused by Kiln's own refused push is headed by that, with the failing rows in view. | 1 (the home list and its fingerprint, the status `line`, the Needs you line) |
+| [3 Exit Kiln and home commands](phase-3-exit-kiln-and-home-commands.md) | Exit Kiln in the header opens a page that lists exactly the runs it would interrupt and offers to exit after their current step, exit now or keep Kiln open; the list, Set aside, Put back, Fetch and the exit choices also run from a terminal as `kiln home` commands. | 1 (the home list, the set-aside file, the status `line`); 2 (the home's message to a run, the home identity a started run carries, the fetch) |
+| [4 billing cards and guide](phase-4-billing-cards-and-guide.md) | The spending card leaves a run's pages: separate charges are warned about and accepted in the card of the account that pays, Cursor CLI gets an account card, and each activity's row shows its choices in order; the README describes the home screen as built. | 1, 2, 3 (what the README describes); 1 (the status answer) |
+
+## Acceptance-criterion ownership
+
+| Owning phase | Criteria |
+|---|---|
+| 1 | AC-TRACK-01, AC-TRACK-02, AC-TRACK-03, AC-TRACK-04; AC-GROUP-01, AC-GROUP-02 (also applies to Phase 2), AC-GROUP-03, AC-GROUP-04 (also applies to Phase 3), AC-GROUP-05; AC-DONE-01, AC-DONE-02; AC-BRANCH-02; AC-ASIDE-01, AC-ASIDE-02, AC-ASIDE-03, AC-ASIDE-04 |
+| 2 | AC-BRANCH-01; AC-FETCH-01, AC-FETCH-02, AC-FETCH-03, AC-FETCH-04; AC-NAV-01, AC-NAV-02, AC-NAV-03, AC-NAV-04, AC-NAV-05, AC-NAV-06; AC-WHY-01, AC-WHY-02 |
+| 3 | AC-EXIT-01, AC-EXIT-02, AC-EXIT-03, AC-EXIT-04, AC-EXIT-05, AC-EXIT-06, AC-EXIT-07; AC-CLI-01, AC-CLI-02 |
+| 4 | AC-BILL-01, AC-BILL-02, AC-BILL-03, AC-BILL-04, AC-BILL-05, AC-BILL-06; AC-GUIDE-01 |
+
+Each phase adds the `Superseded in part by:` lines the design's "Changes to Earlier Designs" names, and those the PRD's `Replaces in part:` lines call for, for what that phase builds, in its own feature commit.
+
+## Before the build
+
+From the technical design's Delivery section:
+
+- The test audit of Kiln Cursor CLI and Ordered Fallbacks ends, either `Done` or with its remaining row accepted by Doug. Only Phase 4 waits for it; Phases 1 to 3 don't. When this plan was written, on 2026-12-03, its `test-audit.md` read `stuck: AC-RUN-07`.
+- Claude Code, Codex and Cursor CLI installed and signed in on the build computer, Cursor on a plan whose usage Kiln can read. Phase 3's real sessions and Phase 4's Cursor account card need them.
