@@ -393,7 +393,7 @@ kiln home list
 kiln home set-aside <path>
 kiln home put-back <path>
 kiln home fetch
-kiln home exit [--after-current-step | --now] --only-if-status-matches <token>
+kiln home exit [--after-current-step | --now] [--only-if-status-matches <token>]
 kiln home keep-open
 kiln exit <path> [--after-current-step | --now]
 kiln cancel-exit <path>
@@ -403,7 +403,7 @@ kiln cancel-exit <path>
 - `<path>` is the path `kiln run` takes for the line, resolved from the folder the command is run in.
 - `list` answers with the list above in the common result's `data`, its fields in snake_case as the command line's other answers give them: each line's group, state, sentence, steps and branch, and `controls[]` for `set-aside` and `put-back` with `available`, the reason when not, and the invocation. Home-level `controls[]` cover `fetch`, the three exits and `keep-open` the same way, with the exit token and the runs an exit would stop. With no home screen running, `home.running` is false, `fetch` and each line's `started_here` are `null` with that reason, and the exit controls are unavailable.
 - `exit` with neither flag is the one Exit Kiln of AC-EXIT-06, refused while a run the home started is working or can't be read (§The exit page). A token that no longer matches is refused as `stale_status_token`, exit 3, with the current list.
-- With no home screen running, `exit` and `keep-open` succeed with the outcome `not_running` and say nothing was stopped. `set-aside` and `put-back` do their work in the command's own process.
+- With no home screen running, `exit` and `keep-open` succeed with the outcome `not_running` and say nothing was stopped; `exit` then needs no token, since there is no list to make one from, and with a home running it is refused without one. `set-aside` and `put-back` do their work in the command's own process.
 - `fetch` returns once the fetch it started or joined has finished, whether or not a home screen is running, and answers with that fetch's block in `data.fetch`: `state` `idle`, `last_fetched_at` and `unreachable`. With a home running, it asks `POST /api/home/fetch` and watches the home's list until `fetch.state` is `idle` with a `lastFetchedAt` no earlier than its request; with none, it runs the fetch in its own process. One behaviour either way, because with no home the list's `fetch` is `null` and the command's answer is the only place the result can be read. An origin that can't be reached is listed in `unreachable` and is not a failure. A home that stops answering during the wait is reported as `controller_unreachable`; the command does not fall back to fetching in its own process. Whether it watches by polling the list or following the home's events is a build choice.
 - `kiln exit <path>` for a run a live home started is refused as `control_unavailable`, with `kiln home exit` as its next step.
 - For any other run, `kiln exit <path>` keeps its existing targeting and retry protection and gains the two flags, which send the matching `mode`. With neither flag it is the one Exit Kiln, refused as `exit_unavailable` while the run is working. `kiln cancel-exit <path>` is Keep Kiln open for that run, and is a new entry in the command contracts file. `kiln status` lists `exit` with the modes that fit now, and `cancel-exit`, among the run's controls.

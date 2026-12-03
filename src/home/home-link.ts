@@ -13,6 +13,8 @@ import type { Readable } from "node:stream";
 /** Where a run started by a home screen finds that home's identity. */
 export const HOME_PID_ENV = "KILN_HOME_PID";
 export const HOME_START_TIME_ENV = "KILN_HOME_PROCESS_START_TIME";
+/** Set by a home that starts a run while it waits to exit: the run is held before any message could reach it (technical design, "Exit after the current step"). */
+export const HOME_EXIT_WAITING_ENV = "KILN_HOME_EXIT_WAITING";
 
 export interface HomeIdentity { pid: number; processStartTime: string }
 
@@ -25,7 +27,13 @@ export interface HomeMessage {
 }
 
 /** The snapshot's `home`: what every page of the run shows of the home it follows. */
-export interface HomeView { address: string; name: string; needsYou: number; working: number; startedHere: boolean }
+export interface HomeView {
+  address: string; name: string; needsYou: number; working: number; startedHere: boolean;
+  /** The home that started this run waits to exit after the current step (AC-EXIT-05). */
+  exiting?: true;
+  /** This run has finished its current step and holds until that home exits (technical design, "Exit after the current step"). */
+  held?: true;
+}
 
 const CHECK_MS = 5_000;
 
@@ -51,8 +59,12 @@ export class HomeLink {
   private readonly listeners = new Set<() => void>();
   private stdin: Readable | undefined;
 
-  constructor(options: { started?: HomeIdentity; stdin?: Readable; alive?: (pid: number) => boolean; platform?: NodeJS.Platform } = {}) {
+  /** The home that started this run waits to exit, from its environment until its first message says otherwise. */
+  private waitingFromStart: boolean;
+
+  constructor(options: { started?: HomeIdentity; stdin?: Readable; alive?: (pid: number) => boolean; platform?: NodeJS.Platform; exitWaiting?: boolean } = {}) {
     this.started = options.started;
+    this.waitingFromStart = !!options.started && !!options.exitWaiting;
     this.alive = options.alive ?? processAlive;
     this.platform = options.platform ?? process.platform;
     if (this.started && options.stdin) {
@@ -75,8 +87,9 @@ export class HomeLink {
     const following = this.message?.home;
     if (this.started && (from.pid !== this.started.pid || from.process_start_time !== this.started.processStartTime)) return false;
     if (!this.started && following && (following.pid !== from.pid || following.process_start_time !== from.process_start_time)) return false;
-    const changed = JSON.stringify(this.message) !== JSON.stringify(message);
+    const changed = JSON.stringify(this.message) !== JSON.stringify(message) || this.waitingFromStart && message.exit !== "waiting";
     this.message = message;
+    this.waitingFromStart = false;
     // A home this run has no pipe from is checked every five seconds; on Windows the home that started it is too, since a forced kill there isn't proved to end the pipe.
     if (!this.started || this.platform === "win32") this.watch(from.pid);
     if (changed) this.changed();
@@ -88,6 +101,17 @@ export class HomeLink {
 
   /** Whether the run follows the home that started it. */
   get startedHere(): boolean { return !!this.message && !!this.started; }
+
+  /** Whether a live home started this run: only that home's Exit Kiln stops it (AC-EXIT-01). */
+  get startedByLiveHome(): boolean { return !!this.started; }
+
+  /** Whether the home that started this run waits to exit after the current step, so the run holds (AC-EXIT-04). */
+  get exitWaiting(): boolean { return !!this.started && (this.waitingFromStart || this.message?.exit === "waiting"); }
+
+  /** Whether `identity` is the live home that started this run, the only one whose stop request it takes (technical design, "Stopping a run"). */
+  isStartingHome(identity: { pid: number; process_start_time: string }): boolean {
+    return !!this.started && this.started.pid === identity.pid && this.started.processStartTime === identity.process_start_time;
+  }
 
   view(): HomeView | undefined {
     const message = this.message;
@@ -116,8 +140,9 @@ export class HomeLink {
   private homeGone(): void {
     clearInterval(this.timer);
     this.timer = undefined;
-    const had = !!this.message;
+    const had = !!this.message || !!this.started;
     this.message = undefined;
+    this.waitingFromStart = false;
     // A run whose starting home ended is started by no live home from now on, as a run started with `kiln run` is.
     this.started = undefined;
     if (this.stdin) { const stream = this.stdin; this.stdin = undefined; stream.removeAllListeners(); stream.pause(); (stream as Readable & { unref?: () => void }).unref?.(); }

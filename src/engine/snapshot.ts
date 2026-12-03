@@ -429,8 +429,17 @@ export interface Snapshot {
   afterDelivery?: AfterDeliveryView;
   /** The agent the merge session runs on (AC-ROW-01): the one it started on, else the Preflight and pull request row's choice for this PRD, which Merge with {agent} names before the press. */
   mergeAgent: string;
-  /** Exit Kiln on a finished run (Kiln After Delivery AC-EXIT-01): offered, or unavailable with why, and the command that opens the PRD again. */
-  exit?: { available: boolean; reason?: string; command: string };
+  /**
+   * Exit Kiln in the header of every page (Kiln Home Status and Navigation AC-EXIT-01, AC-EXIT-08):
+   * offered, or unavailable with why (on a run a live home started, the reason says to exit the home
+   * screen, whose exit page `home.address` leads to); the modes that fit now; `waiting` after Exit
+   * after the current step, until Keep Kiln open or the run ends; `doing`, while the run is working,
+   * its own words and since when, as its status `line.doing` gives them; and the command that opens
+   * the PRD again.
+   */
+  exit?: { available: boolean; reason?: string; command: string; modes: import("./engine.js").ExitMode[]; waiting?: true; working: boolean; doing?: { text: string; since?: string };
+    /** While an exit hold is in place: its reason, given to every control whose own effect is launching a session or setting the run going (technical design, "Exit after the current step", Controls). */
+    holds?: string };
   continuation?: { preparation?: ReturnType<Engine["preparationStatus"]>; acceptance?: ReturnType<Engine["continuationAcceptance"]>; executions?: Omit<import("./continuation-state.js").ExecutionSummary, "archiveId">[]; check?: import("./completed-plan-discovery.js").CompletedPlanCheck; handback?: import("./plan-reconciliation.js").HandbackNotice; planCheck?: { status: "failed"; attemptedAt: string; problem: string } };
   controlToken?: string;
   unsentReplies?: { id: string; text: string }[];
@@ -882,7 +891,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     } } : {}),
     ...(record.completedAt && record.afterDelivery ? { afterDelivery: afterDeliveryView(engine) } : {}),
     mergeAgent: AGENT_NAMES[engine.forecastAgent(MERGE_KEY)],
-    ...(engine.finished ? { exit: { ...engine.exitControl(), command: engine.reopenCommand } } : {}),
+    // Exit Kiln is in the header of every page (Kiln Home Status and Navigation AC-EXIT-01); the local server adds what the run is doing.
+    exit: { ...engine.exitView(), command: engine.reopenCommand, ...optional("holds", engine.exitHoldReason) },
     activities: withPlannedRows(engine, state, activityViews(engine, state, views, includeTiming, reads.auditStore)),
     ...(engine.requirementsOpen ? { requirements: requirementsView(engine), ...requirementsPreflight(engine, leaves) } : preflightPlanned(engine, state, documents)),
     auditLoops: auditLoopsView(engine),

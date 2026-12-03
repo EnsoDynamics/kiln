@@ -73,6 +73,8 @@ After a real resumed phase completes, normal completion acceptance and automatic
 
 Replaces in part: [usage-limit recovery design](../kiln-usage-limit-recovery/technical-design.md), §Resume (manual implementation-phase passing precheck and skipped-note behavior only); [Codex design](../../prds/kiln-codex-support/kiln-codex-support-technical-design.md), §Local API and snapshot changes (manual implementation-phase resumption only); [billing safeguards design](../kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md), §Holds and recovery (manual phase Resume requires an explicit already-complete choice; completion acceptance still needs no billing approval).
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit after the current step (while the home screen that started the run waits to exit, or while a run waits on its own Exit after the current step, an advance starts no next activity).
+
 ## Local Interfaces
 
 Superseded in part by: [Terminal Ownership and Hand-back](../kiln-live-session-control/kiln-live-session-control-technical-design.md) — safe takeover phases/audits and ordinary-terminal ownership admission; live-message recovery remains Phase 2.

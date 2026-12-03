@@ -38,7 +38,7 @@ import type { FoundRepository } from "./engine/repositories.js";
 import type { NamedRepositoryRow } from "./engine/plan-repositories.js";
 import { featureNameFor, resolvePrdPath, type PrdLocation } from "./prd-location.js";
 import { startLocalServer, type LocalServer } from "./server/local-server.js";
-import { HomeLink, startingHome } from "./home/home-link.js";
+import { HOME_EXIT_WAITING_ENV, HomeLink, startingHome } from "./home/home-link.js";
 import type { Readable } from "node:stream";
 import { runStartChecks, startChecksPassed } from "./start-checks.js";
 import { newPrdRecord } from "./state/new-record.js";
@@ -260,7 +260,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
 
   const stop = new StopControl(context);
   // The home screen this run follows, the one that started it when its environment names one (Kiln Home Status and Navigation, "One Tab").
-  const homeLink = new HomeLink({ ...(startingHome(context.env) ? { started: startingHome(context.env)! } : {}), ...(context.stdin ? { stdin: context.stdin } : {}) });
+  const homeLink = new HomeLink({ ...(startingHome(context.env) ? { started: startingHome(context.env)! } : {}), ...(context.stdin ? { stdin: context.stdin } : {}), exitWaiting: context.env[HOME_EXIT_WAITING_ENV] === "1" });
   const run: KilnRun = { location, tools, context, stop, stateDirectory, port: lock.port, resumeImmediately, repositoryLinesSaid: new Set(), homeLink, ...(branchName !== undefined ? { branch: branchName } : {}), ...(noOpen ? { noOpen } : {}) };
   try {
     let record: PrdRecord | undefined;

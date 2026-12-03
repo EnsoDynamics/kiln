@@ -1,5 +1,7 @@
 # Phase 3: Exit Kiln from every page, and the home commands
 
+**Closed:** 2026-12-03
+
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Exit Kiln", including "A run's own Exit Kiln"; "One Tab" (where the header's Exit Kiln leads); "The Home List" (What a line says: a held line); "Design Decisions" (how Exit after the current step holds a run, how the home stops a run it started, how a run started with `kiln run` exits from its own header, what an exit request carries, where the home commands run); "Interfaces" (`GET /home/exit`, `POST /api/home/exit`, `POST /api/home/keep-open` and the `exited` event; `POST /api/control/v1/stop`; the `exit` action's `mode`, `cancel-exit` and a run's `/exit` page; `held` in the status `line` and the snapshot's `home`; `exit` in the snapshot; the exit notice; Command line); "Integration Points"; "Delivery" (Expected build spend); "Changes to Earlier Designs"
 **Phase plan:** [Execution order](kiln-home-status-and-navigation-phase-plan.md)

@@ -1,5 +1,12 @@
 import { EXIT_SIGNALLED, runKilnCommand } from "./kiln-command.js";
 
+// A run a home screen started writes its lines to pipes that home reads. Once that home is gone,
+// however it ended, the run carries on (Kiln Home Status and Navigation technical design, "Noticing
+// the home is gone"), so a line with no reader left is dropped rather than ending the run.
+if (process.env.KILN_HOME_PID) {
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", (error: NodeJS.ErrnoException) => { if (error.code !== "EPIPE") throw error; });
+}
+
 const code = await runKilnCommand(process.argv.slice(2), {
   cwd: process.cwd(),
   env: process.env,

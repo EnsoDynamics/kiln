@@ -240,8 +240,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const controls = h!.engine.controlView().controls;
     for (const name of ["message", "take-over", "request-pause"]) expect(controls.find(one => one.name === name)).toMatchObject({ available: false, reason: "Like the pull request session, the push session can’t be messaged, paused or taken over while it runs." });
     expect(controls.find(one => one.name === "reset")?.reason).toBe("A session is still running. Reset becomes available when it ends.");
-    // Exit Kiln waits for the session to end (Kiln After Delivery AC-EXIT-01).
-    expect(controls.find(one => one.name === "exit")).toMatchObject({ available: false, reason: "Exit Kiln returns once the session ends, or once Kiln has started it. Ctrl+C still stops everything, the session included." });
+    // Continue's command is still being applied while its push runs, so the run's exit waits for it, as for any command in flight (Kiln Home Status and Navigation technical design, "A run's own Exit Kiln", The control).
+    expect(controls.find(one => one.name === "exit")).toMatchObject({ available: false, reason: "Kiln is applying a command. Exit Kiln returns once it is done.", modes: [] });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session is running.");
     expect(h!.engine.newPhaseControls().find(one => one.name === "continue-with-phases")).toMatchObject({ available: false });
     writeFileSync(gate, "");
@@ -478,8 +478,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const engine = h!.reopenFromDisk();
     const decision = await engine.decide({ review: true });
     expect(decision).toEqual({ kind: "plan_push_accepting" });
-    // While the push is past Done and its check may start the build, Exit Kiln is unavailable (Kiln After Delivery AC-EXIT-01).
-    expect(engine.controlView().controls.find(one => one.name === "exit")).toMatchObject({ available: false, reason: "Kiln is checking for new phases after pushing the plan. Exit Kiln returns once Kiln has started the build or shown what it found." });
+    // While the push is past Done and its check may start the build, the run is working: its exit offers after the current step and now (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01).
+    expect(engine.controlView().controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
     expect(formatDecisionLine(decision, engine, terminalColors({}, {}))).toContain("The plan is pushed. Checking for new phases again before starting the build.");
     await engine.continue();
     await buildStarted(finishedExecution);

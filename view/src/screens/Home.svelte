@@ -6,7 +6,14 @@
   // sentence naming its stage and what comes next, its state and its branch. Finished and Set aside
   // fold shut at the end. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
   // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
+  // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
+  // to exit the list says so (AC-EXIT-05), and once it has exited the page says what exited (AC-EXIT-07).
   import { onDestroy, onMount } from "svelte";
+  import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
+  import ExitPage from "../components/ExitPage.svelte";
+  import { exitedLabel, exitHome, HOME_EXIT_PATH, homeWaitingText, keepHomeOpen, keepsRunningText, stopLine } from "../lib/exit.js";
+  import { Router, routeOf } from "../lib/router.svelte.js";
+  import Exited from "./Exited.svelte";
   import type { HomeList } from "../../../src/home/home.js";
   import type { HomeItem } from "../../../src/home/scan.js";
   import CopyButton from "../components/CopyButton.svelte";
@@ -16,8 +23,16 @@
   import { allLines, type Group } from "../../../src/home/place.js";
   import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
 
-  // `initial`: a list to show before the event stream's first, as the screen tests render it.
-  let { config, initial }: { config: PageConfig; initial?: HomeList } = $props();
+  // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
+  // the address to render at before the router reads the browser's, and `exited` a notice already heard.
+  let { config, initial, path, exited: heard }: { config: PageConfig; initial?: HomeList; path?: string; exited?: ExitNotice } = $props();
+  const router = new Router("/home");
+  // svelte-ignore state_referenced_locally
+  if (path) router.route = routeOf(path, "/home");
+  // svelte-ignore state_referenced_locally
+  let exited = $state<ExitNotice | undefined>(heard);
+  let pressing = $state<ExitMode | "keep_open">();
+  let exitProblem = $state<string>();
   // svelte-ignore state_referenced_locally
   let list = $state<HomeList | undefined>(initial);
   // svelte-ignore state_referenced_locally
@@ -26,6 +41,7 @@
   let reason = $state("");
   let opening = $state<string | undefined>();
   let source: EventSource | undefined;
+  let stopRouting: (() => void) | undefined;
   let lastEventAt = $state<number | undefined>();
   let now = $state(Date.now());
   let ticker: ReturnType<typeof setInterval> | undefined;
@@ -49,14 +65,17 @@
     source = new EventSource(`/api/home/events?token=${encodeURIComponent(config.token)}`);
     source.addEventListener("home", (event) => { list = JSON.parse((event as MessageEvent<string>).data) as HomeList; connected = true; lastEventAt = Date.now(); });
     source.addEventListener("heartbeat", () => { connected = true; lastEventAt = Date.now(); });
-    source.onerror = () => { connected = false; };
+    source.onerror = () => { if (!exited) connected = false; };
+    // The home screen has exited (AC-EXIT-07): the page says what exited and stops listening.
+    source.addEventListener("exited", (event) => { exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice; source?.close(); });
+    stopRouting = router.start(window.location);
     ticker = setInterval(() => (now = Date.now()), 1000);
     fetchOrigin();
     document.addEventListener("visibilitychange", onVisible);
     // Back from a run restores this page from the browser's cache with its stream closed and the line still "Opening…": load it afresh (AC-NAV-01).
     window.addEventListener("pageshow", onPageShow);
   });
-  onDestroy(() => { source?.close(); clearInterval(ticker); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
+  onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
@@ -82,6 +101,31 @@
       else justSetAside = route === "set-aside" ? item : undefined;
     } catch { reason = "Kiln's home screen isn't answering. Is its terminal still open?"; }
     finally { busy = undefined; }
+  }
+
+  /**
+   * The exit page's choices (AC-EXIT-04, AC-EXIT-06), sent with the token of the list the page shows.
+   * A stale token brings the current list, which the page shows so the person chooses again.
+   */
+  async function chooseExit(mode: ExitMode) {
+    if (!list || pressing) return;
+    pressing = mode; exitProblem = undefined;
+    try {
+      const answer = await exitHome(config, mode, list.exit.token);
+      if (!answer.ok) { exitProblem = answer.reason; if (answer.list) list = answer.list; }
+      else if (mode === "after_current_step") router.go("/home");
+    } finally { pressing = undefined; }
+  }
+
+  /** Keep Kiln open (AC-EXIT-05): cancels a wait, and returns to the list. */
+  async function keepOpen() {
+    if (pressing) return;
+    if (list?.exit.state === "waiting") {
+      pressing = "keep_open"; exitProblem = undefined;
+      try { const answer = await keepHomeOpen(config); if (!answer.ok) { exitProblem = answer.reason; return; } }
+      finally { pressing = undefined; }
+    }
+    router.go("/home");
   }
 
   /** Opens the line's run in this tab once its Kiln answers (AC-NAV-01); the browser's Back returns to the list. */
@@ -112,13 +156,14 @@
       <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
       <span class="where mono">{#if folder}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{item.finished.phases} {item.finished.phases === 1 ? "phase" : "phases"} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
       {#if item.sentence && !item.finished}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
+      {#if item.waitedFor && item.state?.kind !== "working" && item.state?.kind !== "usage_limit"}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
     </div>
     {@render track(item)}
     <div class="actions">
       {#if item.state && (item.state.kind === "working" || item.state.kind === "usage_limit")}
-        <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if atIt}<span class="since">{atIt}</span>{/if}</span>
+        <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
       {:else if item.state && group !== "setAside"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
       {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
       {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
@@ -177,7 +222,12 @@
   </section>
 {/snippet}
 
-<TopBar {connected} {lastEventAt} {now} home="/home" counts={list?.counts} countsHref="/home" />
+<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} />
+{#if exited}
+  <Exited exit={exited} {now} />
+{:else if router.route.screen === "exit" && list}
+  <ExitPage stops={list.exit.stops.map(stop => ({ key: stop.id, title: stop.title, line: stopLine(stop, new Date(now)), ...(stop.unreadable ? { unreadable: true as const } : {}) }))} noneText="Nothing it started is working, so nothing is interrupted." keepsText={keepsRunningText(list.exit.keepsRunning)} waitingText={list.exit.state === "waiting" ? homeWaitingText(list.exit) : undefined} {connected} {pressing} problem={exitProblem} onChoose={chooseExit} onKeepOpen={keepOpen} />
+{:else}
 <main class="page-main home" class:narrow={empty}>
   {#if !connected}<p class="status" role="status">{list ? "Kiln's home screen isn't answering. Is its terminal still open?" : "Connecting to Kiln…"}</p>{/if}
   {#if list}
@@ -187,6 +237,8 @@
       <div class="heading-row"><h1>What are we building?</h1>{#if !empty}<button type="button" class="button" aria-expanded={bringOpen} onclick={() => (bringOpen = !bringOpen)}>Bring in something new</button>{/if}</div>
       <p class="lead-in">{#if empty}Kiln found no source material and no PRDs in this {folder ? "folder's repositories" : "repository"} yet. It starts from source material, so that comes first.{:else if folder}This folder is not a repository, so Kiln looked in each repository inside it. Everything is in one list, and each line says which repository holds its documents.{:else}Everything Kiln found in this repository, wherever in it you ran <code>kiln</code>, from source material waiting for a PRD to builds in progress. Pick one to see what Kiln will do before anything runs.{/if}</p>
     </header>
+    <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
+    {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03). -->
     {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
@@ -219,6 +271,7 @@
     <div class="toast" role="status"><span>{justSetAside.title} is set aside.</span><button type="button" class="button" disabled={!connected || busy === justSetAside.id} onclick={() => setAside(justSetAside!, "put-back")}>Undo</button><button type="button" class="button quiet" onclick={() => (justSetAside = undefined)}>Dismiss</button></div>
   {/if}
 </main>
+{/if}
 
 <style>
   .home.narrow { max-width: 860px; }
@@ -286,6 +339,9 @@
   .turn { display: inline-block; transition: transform 0.15s; }
   .turn.open { transform: rotate(90deg); }
   .button.quiet { border-color: transparent; }
+  .exiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 8px 10px 8px 18px; border-radius: 14px; border: 1px solid var(--amber-border); color: var(--amber); font-size: 14.5px; font-weight: 500; }
+  .exiting .button { min-height: 36px; padding: 0 14px; font-size: 13px; }
+  .exiting .problem { flex-basis: 100%; }
   .toast { position: sticky; bottom: 20px; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 8px 6px 20px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; }
   .toast .button { color: var(--bg); border-color: rgba(18, 17, 14, 0.35); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin-left: auto; }

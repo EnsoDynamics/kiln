@@ -25,7 +25,7 @@ export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; 
 
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string }>>();
 const actionQueues = new WeakMap<PageConfig, Promise<void>>();
-async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
+export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
   const previous = actionQueues.get(config);
   let release!: () => void;
   const current = new Promise<void>(resolve => { release = resolve; }); actionQueues.set(config, current);
@@ -232,8 +232,6 @@ export async function newerVersion(config: PageConfig): Promise<string | undefin
   }
 }
 export const merge = (config: PageConfig) => send(config, "POST", "/api/merge");
-/** Exit Kiln on a finished run (Kiln After Delivery AC-EXIT-02): answered once its receipt settles; the page then hears `exited`. */
-export const exitKiln = (config: PageConfig) => send(config, "POST", "/api/exit");
 
 export const continueReview = (config: PageConfig) => send(config, "POST", "/api/review/continue");
 export const startBuild = (config: PageConfig, confirmed: boolean) => send(config, "POST", "/api/build/start", { refinementConfirmed: confirmed });

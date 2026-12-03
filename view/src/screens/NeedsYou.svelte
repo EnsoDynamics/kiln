@@ -26,7 +26,6 @@
   // A `loop_limit` stop saved by Kiln 1.3.0 shows one line and Check again only, which always
   // clears it (Kiln Deliver When Audit Loops Run Out AC-STOP-04, technical design "Upgrade").
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import ExitKiln from "../components/ExitKiln.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
@@ -362,7 +361,7 @@
           <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
             <!-- The amber line never holds Resume (AC-LIMIT-03). -->
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
           </div>
           {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
@@ -381,7 +380,7 @@
           </label>
           <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             <span class="hint">Uses whichever {accountAgent} account is signed in now. Close the session first if you opened it in a terminal.</span>
           </div>
           {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
@@ -471,8 +470,6 @@
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
-  <!-- A merge or push stop on a finished run also offers Exit Kiln (Kiln After Delivery AC-EXIT-01). -->
-  {#if snapshot.exit}<section class="exit-row" aria-label="Exit Kiln"><ExitKiln {snapshot} {connected} /></section>{/if}
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
   <BillingPanels {snapshot} />
 </main>

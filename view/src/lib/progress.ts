@@ -63,7 +63,7 @@ export function modelAndEffort(model: string, effort: Effort | undefined): strin
   return effort === undefined ? model : `${model} · ${(EFFORT_LABELS[effort] ?? effort).toLowerCase()} effort`;
 }
 
-export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete" | "review";
+export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "held";
 
 /** The header's PRD total line: the whole PRD's running and waiting time, and since when (time totals AC-TOTAL-01). */
 export interface HeaderTotals {
@@ -120,6 +120,8 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
   // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
   const words = runWords(snapshot).label;
+  // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
+  if (snapshot.home?.held && connected) return { kind: "held", label: "Home screen exiting", facts: [done, "The home screen is exiting after the current step; Keep Kiln open there carries on"] };
   // Pause now reads Pausing, then Paused, never Needs you, while the feature state underneath stays needs_you (Kiln Pause Now, "The Pause Now State").
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) {

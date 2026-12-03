@@ -52,7 +52,7 @@ import { bindPreparation } from "./continuation-readiness.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { deliveredInHistory } from "../control/delivery-evidence.js";
 import { resolve } from "node:path";
-import { CommandJournal, ACTIONS, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView } from "../control/commands.js";
+import { CommandJournal, ACTIONS, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView } from "../control/commands.js";
 import { CompletionCheckUnavailable, RecoveryStateWriteFailed, sameRecoveryTarget, validRecoveryTarget, type PhaseRecoveryTarget, type PhaseRecoveryView, type PhaseRecoveryOutcome, type PhaseRecoveryCode } from "./phase-recovery.js";
 import { BillingAuthority, BillingError, newBillingState } from "../billing/authority.js";
 import { classify, readInventory, type BillingSummary } from "../billing/inspection.js";
@@ -384,9 +384,23 @@ export interface EngineOptions {
 export interface ExitNotice {
   at: string;
   via: "browser" | "command_line";
-  /** The command that opens this PRD again: `kiln run docs/prds/customer-returns`. */
+  /** The command that opens this PRD again: `kiln run docs/prds/customer-returns`, or the home screen's `kiln`. */
   command: string;
+  /**
+   * What exited (Kiln Home Status and Navigation AC-EXIT-07, technical design "After an exit"): the
+   * home screen, or one run by its name. Absent on a notice from an older Kiln, which reads as a run.
+   */
+  what?: "home" | "run";
+  /** The home screen's name, or the run's title. */
+  name?: string;
+  /** Each run interrupted, with what it was doing; `unreadable` when Kiln couldn't read its state. */
+  interrupted?: { title: string; doing?: string; unreadable?: true }[];
+  /** After the home's exit, each run started in its own terminal that is working and keeps running. */
+  keepsRunning?: { title: string; doing?: string }[];
 }
+
+/** How Exit Kiln ends what it stops (AC-EXIT-04, AC-EXIT-06, AC-EXIT-08). */
+export type ExitMode = "after_current_step" | "now" | "nothing_working";
 
 /** What `POST /api/reset` answers once the reset is over (run restart "Interfaces"). */
 export type ResetOutcome = { ok: true; controlToken: string } | { ok: false; reason: string };
@@ -406,6 +420,12 @@ export interface StopReport {
 const STOP_WAIT_MS = 30_000;
 /** How long Exit Kiln's answer and the pages' `exited` event have to go out before the run ends, as a reset's failure does. */
 const EXIT_DELAY_MS = 250;
+/** Why a control that would start work is held while the home screen that started the run waits to exit (AC-EXIT-04). */
+export const EXIT_HOLD_HOME_REASON = "The home screen is exiting after the current step; Keep Kiln open there carries on.";
+/** Why a control that would start work is held while the run waits on its own Exit after the current step (AC-EXIT-08). */
+export const EXIT_HOLD_SELF_REASON = "Kiln is exiting this run after the current step; Keep Kiln open carries on.";
+/** Why a run a live home screen started can't be exited on its own (AC-EXIT-01). */
+export const EXIT_STARTED_BY_HOME_REASON = "The home screen started this run. Exit Kiln there: it stops the home screen and every run it started.";
 const KILL_GRACE_MS = 5_000;
 const SLEEP_CHECK_MS = 10_000;
 const WINDOWS_EXIT_GRACE_MS = 1_000;
@@ -547,6 +567,21 @@ export class Engine {
   private readonly exitListeners = new Set<(exit: ExitNotice) => void>();
   /** Set once Exit Kiln is accepted: nothing more starts, and the run ends. */
   private exiting: ExitNotice | undefined;
+  /**
+   * Exit after the current step (Kiln Home Status and Navigation, "Exit after the current step"): set
+   * by the home screen that started this run while it waits to exit, or by the run's own Exit Kiln.
+   * The run starts no new activity while it is set. In memory only, never saved.
+   */
+  private exitHold: { by: "home" } | { by: "self"; via: "browser" | "command_line" } | undefined;
+  /** True once the loop returned at a boundary because of the hold: the run is no longer working. */
+  private heldAtBoundary = false;
+  /**
+   * Whether the run is working, as its status `line` says (technical design, "What working means"):
+   * the local server sets it to the one reading the home screen and the exit page use.
+   */
+  workingProbe: (() => boolean) | undefined;
+  /** Whether a live home screen started this run, which only that home's Exit Kiln stops (AC-EXIT-01): set by the local server from its home link. */
+  startedByLiveHome: (() => boolean) | undefined;
   private readonly listeners = new Set<() => void>();
   private readonly outputListeners = new Set<(sessionId: string, lines: OutputLine[]) => void>();
   private readonly partialListeners = new Set<(sessionId: string, partial: PartialText) => void>();
@@ -801,6 +836,8 @@ export class Engine {
       "locate-repository": !!key && !!this.questionHolder(key)?.locate?.length && !busy,
       merge: this.mergeControl().available,
       exit: this.exitControl().available,
+      // Keep Kiln open for the run's own waiting exit succeeds when nothing waits (AC-EXIT-08).
+      "cancel-exit": !this.exiting && !this.stopping,
       // `kiln model` (AC-PICK-05): in a run underway that isn't complete, whatever any activity's state, since --audits is never refused for one; withdrawn only as settings is.
       model: this.isUnderway && !this.record.completedAt && !this.folderMissing && !this.settingUp && !this.completedPlanReading && !this.commands?.busy && !this.billing.busy,
     };
@@ -838,6 +875,7 @@ export class Engine {
       "locate-repository": this.record.startedAt === undefined ? `${this.paths.featureName} hasn’t started. Tell Kiln where a repository is on Documents found, in the browser.` : "No stop is asking where a repository is.",
       merge: this.mergeControl().reason ?? "Merge with the agent isn't offered here.",
       exit: this.exitControl().reason ?? "Exit Kiln isn't offered here.",
+      "cancel-exit": this.exiting ? "Kiln is exiting." : "Kiln is stopping.",
       model: !this.isUnderway ? "No run is underway. Change models on Documents found." : this.record.completedAt ? RUN_COMPLETE_REASON : this.folderMissing ? FOLDER_MISSING_REASON : "Kiln is checking, dispatching or reconciling an instruction.",
       ...(afterDeliveryRunning ? { "take-over": liveReason, message: liveReason, "request-pause": liveReason } : {}),
       ...(preflightStop ? { reply: PREFLIGHT_STOP_REASON, resume: PREFLIGHT_STOP_REASON, "carry-on": PREFLIGHT_STOP_REASON, "start-again": PREFLIGHT_STOP_REASON, "verify-and-advance": PREFLIGHT_STOP_REASON } : {}),
@@ -845,14 +883,18 @@ export class Engine {
     };
     // Live controls run beside the phase Kiln is driving, so only a pending instruction makes them busy; otherwise they carry the live view's reasons.
     const liveControl = (name: Action) => name === "message" || name === "take-over" || name === "message-review";
-    const fixedReason = (name: Action) => name === "reset" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightRunning && name === "request-pause";
-    const controls = ACTIONS.filter(name => name !== "outside-confirmation").map(name => ({ name, available: available[name], reason: available[name] ? null : fixedReason(name) ? unavailable[name]! : (liveControl(name) ? this.commands?.busy : busy) ? "Kiln is checking, dispatching or reconciling an instruction." : unavailable[name] ?? "The current browser recovery rules do not offer this control." }));
+    const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightRunning && name === "request-pause";
+    // An exit hold withdraws each control whose own effect is launching a session or setting the run going, with its reason (technical design, "Exit after the current step", Controls).
+    const holdReason = this.exitHoldReason;
+    const held = new Set<Action>(holdReason ? ["reply", "carry-on", "start-again", "merge", ...(key ? ["resume" as const] : []), ...(preflightStop ? ["check-again" as const] : []), ...(paused ? ["continue" as const] : [])] : []);
+    const exitModes = this.exitModes();
+    const controls = ACTIONS.filter(name => name !== "outside-confirmation").map(name => held.has(name) ? { name, available: false, reason: holdReason! } : ({ name, available: available[name], reason: available[name] ? null : fixedReason(name) ? unavailable[name]! : (liveControl(name) ? this.commands?.busy : busy) ? "Kiln is checking, dispatching or reconciling an instruction." : unavailable[name] ?? "The current browser recovery rules do not offer this control." })).map(control => control.name === "exit" ? { ...control, modes: control.available ? exitModes : [] } : control);
     const live = this.liveView();
     // A Pause now's per-reading reasons (the hold's reason, its rows) stay out of the token, so a pause still pausing doesn't change it every second (Kiln Pause Now, "Interfaces").
     const pauseHeld = !!this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery";
     const tokenControls = pauseHeld ? controls.map(c => ["take-over", "message", "verify-and-advance", "waive-and-advance", "resume", "reply"].includes(c.name) ? { name: c.name, available: c.available } : c) : controls;
     const fingerprint = { continuation: this.record.continuation, proposal: this.record.completedPlanCheck?.result?.proposal?.id, live: live && { target: live.target, takeover: live.takeover && { kind: live.takeover.kind, state: live.takeover.state }, review: live.reviewRequired, messages: live.messages?.map(m => ({ id: m.id, delivery: m.delivery, reviewedAt: m.reviewedAt })) }, epoch: this.controlEpoch, execution: this.record.executionId, revision: this.record.controlRevision ?? 0, target, run: key ? (this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold.run?.id : this.record.phases[key]?.stop?.run?.id) : undefined, controls: tokenControls, pause: this.record.pause, settings: this.record.settings, current: this.current && { key: this.current.phaseKey, session: this.current.session?.sessionId, attempt: this.current.session?.runs.length, running: this.current.processRunning }, authority: this.record.developmentAuthorization, billingHold: this.record.billing?.hold, billingRevision: this.record.billing?.revision, afterDelivery: this.record.afterDelivery && { pulls: this.record.afterDelivery.pullRequests.map(row => [row.repository, row.number, row.state, row.headSha ?? null]), merge: this.record.afterDelivery.merge && { id: this.record.afterDelivery.merge.operationId, closed: !!this.record.afterDelivery.merge.closedAt } },
-      unsent: this.commands?.unsent(target).map(r => r.id) ?? [] };
+      unsent: this.commands?.unsent(target).map(r => r.id) ?? [], exit: { hold: this.exitHold?.by ?? null, held: this.heldAtBoundary } };
     return { token: `${this.record.executionId!}:${createHash("sha256").update(JSON.stringify(fingerprint)).digest("base64url")}`, target, controls };
   }
 
@@ -982,6 +1024,7 @@ export class Engine {
     if (action === "reset") return this.applyReset(receipt);
     // Neither does Exit Kiln, which changes nothing but its receipt (Kiln After Delivery AC-EXIT-02).
     if (action === "exit") return this.applyExit(inputs);
+    if (action === "cancel-exit") return this.applyCancelExit();
     // Commands that judge or start work rerun the folder check first; the live and settings controls
     // only refuse while the mode is set (The Folder Check). Kiln's own resume at the end of a usage
     // wait is checked in its wait check, before the completion check (recheckWait).
@@ -2909,6 +2952,8 @@ export class Engine {
 
   /** Why Start is unavailable while a row asks (find repositories anywhere "Asking Before Start"). */
   get startBlockedBy(): string | undefined {
+    // An exit hold keeps Start unavailable on the page as on a press (technical design, "Exit after the current step", Controls).
+    if (this.exitHoldReason) return this.exitHoldReason;
     // A named repository Kiln couldn't check holds Start, named on the page as a failed check.
     if (this.record.startedAt === undefined && (this.repositoryProblems.length > 0 || this.resetCheckFailing)) return FIX_WHAT_FAILED;
     const asking = this.locatingRepositories;
@@ -2962,6 +3007,84 @@ export class Engine {
     return () => this.exitListeners.delete(listener);
   }
 
+  /** Who holds this run for Exit after the current step, if anyone (technical design, "Exit after the current step"). */
+  get exitHoldBy(): "home" | "self" | undefined { return this.exitHold?.by; }
+
+  /** Whether the run has stopped at the hold: it starts nothing more and is not working. */
+  get heldForExit(): boolean { return !!this.exitHold && this.heldAtBoundary; }
+
+  /**
+   * The home that started this run waits to exit after the current step (AC-EXIT-04, AC-EXIT-05):
+   * the run finishes its current activity and starts no new one. A run already holding for its own
+   * exit keeps that hold; the two never meet, since only a run no live home started exits itself.
+   *
+   *   engine.holdForHomeExit()   // the home said `waiting`
+   *   engine.liftExitHold("home") // the home said `open`, or it is gone
+   */
+  holdForHomeExit(): void {
+    if (this.exitHold) return;
+    this.exitHold = { by: "home" };
+    this.changed();
+  }
+
+  /**
+   * Lifts the hold, as Keep Kiln open does: a run held at a boundary runs its loop again from there.
+   * `by` names whose hold this lifts, so the home's `open` never lifts a run's own waiting exit.
+   */
+  liftExitHold(by: "home" | "self"): void {
+    if (this.exitHold?.by !== by) return;
+    const held = this.heldAtBoundary;
+    this.exitHold = undefined;
+    this.heldAtBoundary = false;
+    this.changed();
+    if (held && !this.stopping && !this.exiting) this.kick();
+  }
+
+  /** At a boundary where the run would start a new activity: true when the hold keeps it from starting, which marks the run held. */
+  private holdsHere(): boolean {
+    if (!this.exitHold) return false;
+    if (!this.heldAtBoundary) { this.heldAtBoundary = true; this.changed(); }
+    return true;
+  }
+
+  /** The reason the hold gives each control whose own effect is launching a session or setting the run going; the snapshot's `exit.holds`. */
+  get exitHoldReason(): string | undefined {
+    if (!this.exitHold) return undefined;
+    return this.exitHold.by === "home" ? EXIT_HOLD_HOME_REASON : EXIT_HOLD_SELF_REASON;
+  }
+
+  /** The probe's last answer, until the engine next changes. */
+  private workingCache: boolean | undefined;
+  private probingWork = false;
+
+  /**
+   * Builds a view with the engine's own reading of working, then keeps what `read` says of that view
+   * as the answer until the next change, so a snapshot never builds a second one to ask.
+   *
+   *   const view = engine.readingWork(() => buildSnapshot(engine), view => runLine(engine, view).working);
+   */
+  readingWork<T>(build: () => T, read: (built: T) => boolean): T {
+    const outer = this.probingWork;
+    this.probingWork = true;
+    let built: T;
+    try { built = build(); } finally { this.probingWork = outer; }
+    this.workingCache = read(built);
+    return built;
+  }
+
+  /** Whether the run is working now (technical design, "What working means"). */
+  private workingNow(): boolean {
+    if (this.heldAtBoundary) return false;
+    if (this.workingProbe && this.workingCache !== undefined) return this.workingCache;
+    // The probe builds a snapshot, which asks this again: inside it, the engine's own reading answers.
+    if (this.workingProbe && !this.probingWork) {
+      this.probingWork = true;
+      try { return this.workingCache = this.workingProbe(); } finally { this.probingWork = false; }
+    }
+    const state = this.controlRunState();
+    return !this.folderMissing && (this.settingUp || state === "implementing" || state === "waiting");
+  }
+
   /** Live text of a working session as it is written, replaced in the view by the finished line (AC-WATCH-05). */
   onPartial(listener: (sessionId: string, partial: PartialText) => void): () => void {
     this.partialListeners.add(listener);
@@ -2982,6 +3105,8 @@ export class Engine {
    */
   async start(body: { refinementConfirmed?: boolean; previewId?: string } = {}): Promise<CommandResult> {
     const { record } = this;
+    // Start sets the run going: an exit hold keeps it unavailable (technical design, "Exit after the current step").
+    if (this.exitHoldReason) return refuse(this.exitHoldReason);
     if (this.isUnderway) { const refused = await this.folderRefusal(); if (refused) return refused; }
     if (this.currentlyComplete) return refuse("The feature is complete.");
     // A press never rides on a billing approval saved after it (Kiln Billing Safeguards, Concurrency), so this one doesn't wait.
@@ -3911,7 +4036,7 @@ export class Engine {
     if (!held && this.requirementsStageCanRetry(key)) return { offered: false, available: false };
     if (!held && (!this.conversationBegan(key) || this.reopenCheck(key).state !== "unavailable")) return { offered: false, available: false };
     const hold = this.record.liveControl?.takeover;
-    const reason = (held && (hold?.carryOnObstacle ?? (!acknowledging && this.liveView()?.reviewRequired?.length ? "Acknowledge each message Kiln isn't sure was delivered first." : undefined))) || this.launchBusy() || this.launchRestriction();
+    const reason = this.exitHoldReason || (held && (hold?.carryOnObstacle ?? (!acknowledging && this.liveView()?.reviewRequired?.length ? "Acknowledge each message Kiln isn't sure was delivered first." : undefined))) || this.launchBusy() || this.launchRestriction();
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -3926,7 +4051,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -3960,40 +4085,110 @@ export class Engine {
   }
 
   /**
-   * Exit Kiln's availability (Kiln After Delivery AC-EXIT-01, "Exit Kiln"): on a finished run
-   * whenever no session process is running and Kiln is not starting one. A plan check or delivery
-   * reading in progress is abandoned, unless a journalled command or a push past Done waits on it.
-   * `applying` leaves out the exit's own receipt, which is the command applying.
+   * Exit Kiln's availability (Kiln Home Status and Navigation AC-EXIT-01, AC-EXIT-08; technical
+   * design "A run's own Exit Kiln"): on any run no live home started, finished or not; on a run a
+   * live home started, unavailable with a reason that says to exit the home screen. `applying`
+   * leaves out the exit's own receipt, which is the command applying.
    */
   exitControl(applying = false): { available: boolean; reason?: string } {
-    if (!this.finished) return { available: false, reason: "Exit Kiln is offered once every phase is done. Ctrl+C stops Kiln now." };
+    if (this.startedByLiveHome?.()) return { available: false, reason: EXIT_STARTED_BY_HOME_REASON };
     if (this.exiting) return { available: false, reason: "Kiln is exiting." };
-    if (openPlanPush(this.record)?.doneAt) return { available: false, reason: "Kiln is checking for new phases after pushing the plan. Exit Kiln returns once Kiln has started the build or shown what it found." };
-    if (this.current?.processRunning || this.orphanStop || this.driving) return { available: false, reason: "Exit Kiln returns once the session ends, or once Kiln has started it. Ctrl+C still stops everything, the session included." };
-    if (this.settingUp || this.pendingContinuation()) return { available: false, reason: "Kiln is setting up the build Continue started. Exit Kiln returns once it has started." };
     if (this.stopping) return { available: false, reason: "Kiln is stopping." };
     if (!applying && this.commands?.busy) return { available: false, reason: "Kiln is applying a command. Exit Kiln returns once it is done." };
     return { available: true };
   }
 
+  /**
+   * The modes that fit now (technical design, "A run's own Exit Kiln", The control): while the run
+   * works, Exit after the current step and Exit now (only Exit now once it already waits to exit);
+   * otherwise the one Exit Kiln.
+   */
+  exitModes(): ExitMode[] {
+    if (!this.workingNow()) return ["nothing_working"];
+    return this.exitHold?.by === "self" ? ["now"] : ["after_current_step", "now"];
+  }
+
+  /** The run's exit as its exit page reads it: available or why not, the modes, whether it waits, and whether it is working. */
+  exitView(): { available: boolean; reason?: string; modes: ExitMode[]; waiting?: true; working: boolean } {
+    const control = this.exitControl();
+    const working = this.workingNow();
+    return { ...control, modes: control.available ? this.exitModes() : [], ...(this.exitHold?.by === "self" ? { waiting: true as const } : {}), working };
+  }
+
   /** The command that opens this PRD in Kiln again, as Exit Kiln says it. */
   get reopenCommand(): string { return `kiln run ${this.paths.prdDirectoryFromRoot}`; }
 
+  /** What the run is doing, for an exit notice: set by the local server from the status `line`. */
+  doingProbe: (() => string | undefined) | undefined;
+
   /**
-   * Exit Kiln (Kiln After Delivery "Exit Kiln"): the receipt completes and is flushed and the caller
-   * gets its answer; then every open page is told, and after the delay a reset already uses the run
-   * ends through the ordinary stop path with exit code 0. Nothing but the receipt is written.
+   * Exit Kiln on a run no live home started (Kiln After Delivery "Exit Kiln"; Kiln Home Status and
+   * Navigation AC-EXIT-08). `nothing_working` and `now` end the run: the receipt completes and is
+   * flushed and the caller gets its answer; then every open page is told, and after the delay the
+   * run ends through the ordinary stop path with exit code 0, `now` recording the running session
+   * interrupted as Ctrl+C does. `after_current_step` holds the run, which ends once it is no longer
+   * working (`exitIfDone`). Nothing but the receipt is written.
    */
   private applyExit(inputs: Record<string, unknown>): { ok: boolean; outcome?: string; reason?: string; code?: string; status?: number } {
     const control = this.exitControl(true);
     if (!control.available) return { ok: false, code: "exit_unavailable", reason: control.reason!, status: 409 };
-    const exit: ExitNotice = { at: this.now().toISOString(), via: inputs.via === "command_line" ? "command_line" : "browser", command: this.reopenCommand };
+    const mode = (inputs.mode ?? "nothing_working") as ExitMode;
+    const via = inputs.via === "command_line" ? "command_line" : "browser";
+    if (!this.exitModes().includes(mode)) {
+      const reason = exitModeRefusal(mode, this.exitModes());
+      return { ok: false, code: "exit_unavailable", reason, status: 409 };
+    }
+    if (mode === "after_current_step") {
+      this.exitHold = { by: "self", via };
+      this.changed();
+      // A run that holds or stops before anything settles still ends once its receipt is flushed.
+      void this.commands.settled().then(() => this.exitIfDone());
+      return { ok: true, outcome: "exit_waiting" };
+    }
+    this.exitRun(via, mode === "now");
+    return { ok: true, outcome: "exited" };
+  }
+
+  /** Keep Kiln open on the run's own waiting exit (`cancel-exit`): the hold lifts and the run carries on. Succeeds when nothing waits. */
+  private applyCancelExit(): { ok: boolean; outcome?: string } {
+    if (this.exitHold?.by !== "self") return { ok: true, outcome: "not_waiting" };
+    this.liftExitHold("self");
+    return { ok: true, outcome: "exit_cancelled" };
+  }
+
+  /**
+   * After the run's own Exit after the current step: ends the run, interrupting nothing, once it is
+   * no longer working, whether it stopped at the hold or its step ended at a stop. The local server
+   * calls it on every change while the run waits.
+   */
+  exitIfDone(): void {
+    if (this.exitHold?.by !== "self" || this.exiting || this.stopping || this.commands?.busy || this.workingNow()) return;
+    this.exitRun(this.exitHold.via, false);
+  }
+
+  /** Ends the run as Exit Kiln does, with its notice told to every open page first. */
+  private exitRun(via: "browser" | "command_line", interrupting: boolean): void {
+    const doing = interrupting && this.current?.processRunning ? this.doingProbe?.() : undefined;
+    const exit: ExitNotice = { at: this.now().toISOString(), via, command: this.reopenCommand, what: "run", name: this.paths.featureName, ...(interrupting && this.current?.processRunning ? { interrupted: [{ title: this.paths.featureName, ...(doing ? { doing } : {}) }] } : {}) };
+    this.announceExit(exit);
+  }
+
+  /**
+   * Stopped by the home screen that started it (technical design, "Stopping a run"): the stop path a
+   * signal runs, recorded as Ctrl+C's interruption, with the home's notice told to every open page.
+   */
+  stopForHome(notice: ExitNotice): void {
+    if (this.exiting) return;
+    this.announceExit(notice);
+  }
+
+  private announceExit(exit: ExitNotice): void {
     this.exiting = exit;
+    this.changed();
     void this.commands.settled().then(() => {
       for (const listener of this.exitListeners) listener(exit);
       setTimeout(() => this.options.onExit?.(exit), EXIT_DELAY_MS).unref();
     });
-    return { ok: true, outcome: "exited" };
   }
 
   /** Settles with what `POST /api/reset` answers, once a reset this engine admitted is over. */
@@ -4516,7 +4711,12 @@ export class Engine {
 
   private async runStop(cause: InterruptCause): Promise<StopReport> {
     // Exit Kiln stops as SIGTERM does, with its own last line (Kiln After Delivery AC-EXIT-02); no session runs to record it.
-    const report = this.exiting && cause === "sigterm" ? { text: `Kiln exited from ${this.exiting.via === "browser" ? "the page" : "the command line"}.`, grey: `Run ${this.exiting.command} to open it again.` } : this.describeStop();
+    const exiting = cause === "sigterm" ? this.exiting : undefined;
+    // An exit that interrupts records the running session as Ctrl+C does, so it picks up there next time (AC-EXIT-04, AC-EXIT-08).
+    if (exiting && this.current?.session?.runs.at(-1)?.endedAt === undefined && this.current?.session?.runs.length) cause = "sigint";
+    const interrupted = exiting && cause === "sigint" ? this.describeStop().text : undefined;
+    const from = exiting?.what === "home" ? `the home screen's ${exiting.via === "browser" ? "page" : "command line"}` : exiting?.via === "browser" ? "the page" : "the command line";
+    const report = exiting ? { text: `${exiting.what === "home" ? `${this.paths.featureName} stopped` : "Kiln exited"} from ${from}.${interrupted ? ` ${interrupted}` : ""}`, grey: `Run ${this.reopenCommand} to open it again.` } : this.describeStop();
     this.stopping = cause;
 
     // 1. The interruption is written on the live run before anything else.
@@ -4764,6 +4964,9 @@ export class Engine {
   }
 
   private continuationControl(instruction: import("../control/commands.js").Instruction) {
+    // An exit hold withdraws Start on the Folder missing page, and Continue with N phases and Retry on a finished run; Kiln's own acceptance after its push of the plan is admitted (technical design, "Exit after the current step").
+    const holdReason = this.exitHoldReason;
+    if (holdReason && (instruction.action === "folder-setup-start" || instruction.action === "continuation-retry" || instruction.action === "continuation-accept" && typeof instruction.inputs.plan_push !== "string")) return { available: false, reason: holdReason };
     // Start on the Folder missing page is offered while the mode is set; its own checks say why it can't act.
     if (instruction.action === "folder-setup-start") return { available: !!this.folderMissing, reason: this.folderMissing ? null : "The run’s folders are in place; there is nothing to set up again." };
     // Cancel is admitted wherever a Pause now hold exists; its own step decides stale target or already paused.
@@ -5120,6 +5323,7 @@ export class Engine {
     if (offer.kind === "closed") return { offered: false, available: false, reason: "A pull request of this delivery was closed on GitHub without merging." };
     if (offer.kind === "unreadable") return { offered: false, available: false, reason: "GitHub could not be read for this delivery's pull requests." };
     if (this.mergeBusy(false)) return { offered: true, available: false, reason: MERGE_BUSY };
+    if (this.exitHoldReason) return { offered: true, available: false, reason: this.exitHoldReason };
     const plan = this.routesFor(MERGE_KEY);
     if (plan.policy === "everything" && plan.alternatives.length) {
       const reason = this.previewRoute(MERGE_KEY).problem;
@@ -5346,7 +5550,10 @@ export class Engine {
     this.phaseFacts(key);
     // Every launch and resume checks the activity's folders first (technical design, "Gates").
     const resuming = this.pendingResume === key;
-    const folder = resuming || !this.latestSession(key)?.runs.some(run => run.pid !== undefined) ? await ops.folder() : undefined;
+    const started = this.latestSession(key)?.runs.some(run => run.pid !== undefined) ?? false;
+    // The merge or plan push is a new activity: an exit hold stops before its launch checks, recording nothing.
+    if (!resuming && !started && this.holdsHere()) return "stopped";
+    const folder = resuming || !started ? await ops.folder() : undefined;
     if (this.stopping) return "stopped";
     if (folder) {
       this.pendingResume = undefined;
@@ -5359,7 +5566,7 @@ export class Engine {
     } else {
       // Once per activity: the one session is only ever resumed, never launched again.
       // A session that never started (a failed spawn) is not a second session: launching again is allowed.
-      if (this.latestSession(key)?.runs.some(run => run.pid !== undefined)) return "stopped";
+      if (started) return "stopped";
       this.current = { phaseKey: key, commits: [], processRunning: false };
       this.changed();
       if (!await this.launchReadiness(key)) return "stopped";
@@ -6426,6 +6633,8 @@ export class Engine {
 
   private async drive(): Promise<void> {
     const { record } = this;
+    // The run works again until it reaches the next boundary, where a hold still in place stops it again.
+    if (this.heldAtBoundary) { this.heldAtBoundary = false; this.changed(); }
     for (;;) {
       const continuation = this.pendingContinuation();
       if (continuation && !this.commands.blocked && !this.stopping) { await this.prepareContinuation(continuation); if (this.record.executionId === continuation.completedExecutionId) return; }
@@ -6433,6 +6642,8 @@ export class Engine {
       if (this.commands.blocked || this.stopping || this.exiting || !this.isUnderway || this.currentlyComplete || this.record.billing?.hold && !this.requestedResume && !this.requestedLaunch) return;
       if (this.folderMissing) return;
       if (!this.requirementsOpen && this.requestedResume !== undefined && this.requestedResume.cause === "limit_resume" && this.record.preflight?.due) {
+        // An exit hold keeps the pending resume and holds before the preflight, which stays due (technical design, "Exit after the current step").
+        if (this.holdsHere()) return;
         // A wait that held when the mark was set: the preflight comes before the waiting session is resumed.
         if (await this.drivePreflight() !== "go_on") { this.requestedResume = undefined; this.checking = false; this.changed(); return; }
       }
@@ -6520,6 +6731,8 @@ export class Engine {
       const audit = next.kind === "audit" ? next.activity : undefined;
       const leaf = next.kind === "phase" ? next.leaf : undefined;
       const nextKey = audit ? auditKey(audit) : leaf?.id ?? PR_PHASE_KEY;
+      // An exit hold stops before the next phase, audit or pull request session's launch checks: it adds no repository, announces nothing and records no stop.
+      if (this.holdsHere()) { this.current = undefined; this.changed(); return; }
       this.current = { phaseKey: nextKey, commits: [], processRunning: false };
       this.changed();
       // A repository the next phase names that the workspace lacks is added before it starts (multi-repo AC-ADD-04).
@@ -7147,6 +7360,8 @@ export class Engine {
     if (this.reviewStop) return false;
     const last = state.stages.at(-1);
     const pending = last && !this.record.phases[`req-${last.activityId}`]?.doneAt ? last : undefined;
+    // Before the next requirements stage an exit hold comes first: no plan read and no review stop until it lifts.
+    if (!pending && this.holdsHere()) return false;
     if (!pending) {
       // A changed method is read, and waited for, at a stage boundary; a stage already running finished on its copy (AC-PLAN-07).
       // At Start nothing waits, and a PRD that shows no plan yet waits for nothing: its session runs as the Next stage row and the plan fills in (AC-PLAN-05).
@@ -7578,6 +7793,8 @@ export class Engine {
     if (state?.due) {
       if (activity) { delete state.due; this.save(); }
       else {
+        // The preflight is a new activity: an exit hold stops before it is allocated, leaving it due.
+        if (this.holdsHere()) return "stopped";
         const trigger = state.due.trigger;
         const resolved = await this.resolvePreflightSkill();
         if (this.stopping) return "stopped";
@@ -8328,6 +8545,8 @@ export class Engine {
       await verifyPreparation(this.preparationContext(), () => this.deliveryCommands(session.sessionId), run.startedAt);
       if (this.stopping || this.commands.blocked) return { kind: "stopped" };
       if (this.pauseDue || this.record.pause.activeSince) { if (!this.record.pause.activeSince) this.activatePause(); return { kind: "stopped" }; }
+      // The prepared phase's implementation is a new activity: an exit hold stops at its admission.
+      if (this.holdsHere()) return { kind: "stopped" };
       if ((await preparationCheckpoint(this.preparationContext())).id !== state.verifiedCheckpoint!.id) throw new Error("The prepared checkpoint changed before implementation admission.");
       // Mark prerequisite receipts only after Git integration and the agent’s project tests pass.
       const baseline = readBaseline(this.stateDirectory, this.record.planReconciliation!.baselineId!);
@@ -8355,6 +8574,8 @@ export class Engine {
       await this.runProcess(key, session, args, prompt, "resume", cwd, undefined, () => {
         // runProcess's billing/provider read precedes this final dispatch hook.
         if (this.pauseDue || this.record.pause.activeSince || this.stopping) return false;
+        // Its final dispatch hook holds too, on both routes that dispatch it.
+        if (this.holdsHere()) return false;
         delete this.record.phases[key]!.stop; return true;
       });
       if (session.runs.length <= state.implementationRun) return { kind: "stopped" };
@@ -12313,6 +12534,7 @@ export class Engine {
   }
 
   private changed(): void {
+    this.workingCache = undefined;
     for (const listener of this.listeners) listener();
   }
 

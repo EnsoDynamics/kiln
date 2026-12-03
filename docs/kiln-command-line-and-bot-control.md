@@ -100,6 +100,29 @@ For a running Claude Code or Cursor CLI phase or audit, `kiln message <PRD-path>
 
 `reply` resumes a stopped conversation. `request-pause` lets the entire phase/audit and its completion checks finish first. These remain separate from live messaging and takeover. If delivery is uncertain, inspect the message receipt and conversation, then use `resume`, `verify-and-advance` or, when the conversation can't be reopened, `carry-on` with `--message-reviewed <receipt-id>` for each reviewed uncertain message. Review never resends or confirms provider receipt; only successful explicit hand-back releases the hold. See each command's `--help`.
 
+## The home screen from a terminal
+
+`kiln home` does what the home screen does, for the home screen of the folder the command is run in, found as `kiln` finds it: the repository the folder is in, else the repositories directly inside it. When a home screen is running for that folder the command asks it, since only it knows which runs it started and whether it is waiting to exit. Otherwise `list`, `set-aside`, `put-back` and `fetch` do the work in the command's own process. None takes a PRD path, a command ID or a status token, apart from the exit token below; each takes `--json`.
+
+```sh
+kiln home list --json
+kiln home set-aside docs/changes/gift-wrap
+kiln home put-back docs/changes/gift-wrap
+kiln home fetch
+kiln home exit [--after-current-step | --now] [--only-if-status-matches <exit-token>]
+kiln home keep-open
+```
+
+`list` gives each line in its group (`needs_you`, `working_now`, `idle`, `ready`, `not_ready`, `finished`, `set_aside`) with its state, sentence, steps, branch, `run_path`, `started_here`, and `controls` for `set-aside` and `put-back`, each available now or with the reason it isn't. The home's own `controls` cover `fetch`, `exit` once for each mode, with the runs it would stop, and `keep-open`; `data.exit.token` is the exit token. With no home screen running, `home.running` is false, `fetch`, `exit` and each line's `started_here` are `null`, and the exit controls are unavailable.
+
+A line is named by the path `kiln run` takes for it, resolved from the folder the command is run in; its PRD file, or the same path in a linked worktree, names it too. `set-aside` is refused, exit 3, where the line doesn't offer it, such as a line that needs you; setting aside a line already set aside, or putting back one that isn't, succeeds. `fetch` answers once the fetch has finished, with `data.fetch`: `state`, `last_fetched_at` and `unreachable`, the repositories whose origin couldn't be reached, which is not a failure. A running home that stops answering while the command waits for its fetch is `controller_unreachable`.
+
+`exit` stops what the home screen's exit page stops: the runs it started that are working, or whose state Kiln can't read. `--after-current-step` lets each finish its current step and then exits, `--now` interrupts them as Ctrl+C does, and with neither flag it is the one Exit Kiln, for when nothing it started is working. A mode that doesn't fit now is refused as `exit_unavailable`, and a token that no longer matches the runs it would stop as `stale_status_token`, both exit 3; the stale refusal carries the current list in `data.list`. `keep-open` cancels a waiting `--after-current-step`. With no home screen running, `exit` and `keep-open` succeed with `outcome` `not_running` and stop nothing, and `exit` needs no token; with one running, `exit` without the token is refused as `invalid_input`. `keep-open` against a home screen already exiting is refused as `exit_unavailable`, exit 3. Opening a line has no command: it only changes what the browser tab shows.
+
+## Exiting one run
+
+`kiln exit <PRD-path>` is the Exit Kiln in a run's header, for any run no live home screen started. With neither flag it exits a run that isn't working, interrupting nothing. While the run is working, `--after-current-step` lets the current step finish and exits once the run is no longer working, starting nothing new meanwhile, and `--now` interrupts the running session as Ctrl+C does and exits; `kiln cancel-exit <PRD-path>` cancels a waiting `--after-current-step`, as **Keep Kiln open** does. `kiln status <PRD-path> --json` lists `exit`, with the `modes` that fit now, and `cancel-exit` among the run's controls. A mode that doesn't fit is refused as `exit_unavailable`. On a run a live home screen started, `kiln exit` is refused as `control_unavailable` with `kiln home exit` as the next step, run in that home screen's folder. Both commands take the command ID and status-token flags above. The two flags and `kiln cancel-exit` need a run started with a Kiln that has them: an older run refuses them as `instance_incompatible`, and takes `kiln exit` with neither flag as before.
+
 ## Helper commands sessions use
 
 Sessions also use helper commands (`add-repository`, `audit`, `delivery`, `preparation`) for repository setup, audit evidence and delivery. `kiln --help` collapses them into one line with their count, and `kiln --help --json` lists each one with full metadata. They are not meant to be run by hand.

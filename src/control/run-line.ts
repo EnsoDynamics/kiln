@@ -9,7 +9,7 @@ import type { Snapshot } from "../engine/snapshot.js";
 
 export interface RunLine {
   working: boolean;
-  /** Always false until the home's exit hold is built. */
+  /** True from the moment an exit hold arrives: the run starts no new activity (technical design, "Exit after the current step"). */
   held: boolean;
   /** The run's header reads Paused: a restart review, a Pause after it reached, or a released Pause now hold. */
   paused: boolean;
@@ -26,9 +26,9 @@ export interface RunLine {
 export function runLine(engine: Engine, view: Snapshot): RunLine {
   const words = runWords(view);
   const folderMissing = view.feature.state === "folder_missing";
-  // Setting up after Start, and Kiln's own checks between sessions, are working too.
-  const working = !folderMissing && (engine.settingUp || wordsAreWorking(words.kind));
-  const line: RunLine = { working, held: false, paused: words.kind === "paused" };
+  // Setting up after Start, and Kiln's own checks between sessions, are working too; a run stopped at an exit hold is not.
+  const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
+  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" };
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
   if (next) line.next = next;

@@ -409,12 +409,27 @@ const withModelTiers = `(() => {
   return true;
 })()`;
 
+/**
+ * The header's Exit Kiln, which every page carries (Kiln Home Status and Navigation AC-EXIT-01), as
+ * that change's prototype draws it: a button after The Enso Method, in the header's row.
+ */
+const WITH_EXIT_KILN = `(() => {
+  const enso = [...document.querySelectorAll("a")].find((e) => e.textContent.trim() === "The Enso Method");
+  if (!enso) return true;
+  const exit = document.createElement("a");
+  exit.textContent = "Exit Kiln";
+  exit.style.cssText = "display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(237, 232, 221, 0.24); color: #ede8dd; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; box-sizing: border-box";
+  enso.after(exit);
+  return true;
+})()`;
+
 /** The text layout of a mockup, drawn with the view's fonts, after any `addition` to it runs. */
 async function mockupLayout(mockup: string, clock: number, addition?: string): Promise<TextBox[]> {
   const drawn = await chrome.open(new URL(mockup, MOCKUPS).href, { clock, timeZone: TIME_ZONE });
   try {
     await drawn.waitFor(`document.readyState === "complete"`);
     if (addition) await drawn.evaluate(addition);
+    await drawn.evaluate(WITH_EXIT_KILN);
     await drawn.evaluate(withModelTiers);
     await drawn.evaluate(WITH_AGENT_METADATA);
     await drawn.evaluate(USE_VIEW_FONTS);

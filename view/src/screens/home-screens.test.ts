@@ -22,6 +22,7 @@ const list = (change: Partial<HomeList> = {}): HomeList => ({
   scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
   plan: { status: "read" },
   counts: { needsYou: 1, working: 1 },
+  exit: { state: "open", token: "t1", stops: [], keepsRunning: [] },
   fetch: { state: "idle", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: [] },
   needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, sentence: "The early stakeholder review has been ready since 12:47 PM.", branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
   workingNow: [item("Customer returns", { group: "workingNow", button: "open", steps: building, built: { done: 2, of: 5 }, moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, sentence: "2 of 5 phases built. Next: phase 4.", alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],

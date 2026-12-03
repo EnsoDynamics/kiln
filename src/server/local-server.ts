@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import type { CommandResult, Engine } from "../engine/engine.js";
+import type { CommandResult, Engine, ExitNotice } from "../engine/engine.js";
 import { buildSnapshot, labelledExecution, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { NewerSchemaError, type Settings } from "../state/records.js";
@@ -117,12 +117,31 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const streams = new Set<SSEStreamingApi>();
   let closing = false;
   const snapshot = (): Snapshot => {
-    const view = buildSnapshot(engine, documents ?? engine.resetDocuments());
+    // Read once: the run's status line over this view says whether it works, for its exit control too.
+    const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
     const controls = engine.controlView();
     if (view.requirements?.review) view.requirements.review.resumeAvailable = controls.controls.some(action => action.name === "resume" && action.available);
-    const home = options.homeLink?.view();
-    return { ...view, controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
+    const link = options.homeLink?.view();
+    // The home that started this run waits to exit, and whether this run has stopped at that hold (technical design, "Exit after the current step").
+    const home = link && link.startedHere && options.homeLink!.exitWaiting ? { ...link, exiting: true as const, ...(engine.heldForExit ? { held: true as const } : {}) } : link;
+    // The run's own exit page names what it is doing and since when, as its status `line.doing` gives them (AC-EXIT-08).
+    const line = runLine(engine, view);
+    const exit = view.exit ? { ...view.exit, working: line.working, modes: view.exit.available ? engine.exitModes() : [], ...(line.doing ? { doing: line.doing } : {}) } : undefined;
+    return { ...view, ...(exit ? { exit } : {}), controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
   };
+  /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */
+  const probe = (target: Engine) => {
+    target.workingProbe = () => runLine(target, buildSnapshot(target, documents ?? target.resetDocuments())).working;
+    target.doingProbe = () => runLine(target, target.readingWork(() => buildSnapshot(target, documents ?? target.resetDocuments()), built => runLine(target, built).working)).doing?.text;
+    target.startedByLiveHome = () => options.homeLink?.startedByLiveHome ?? false;
+  };
+  probe(engine);
+  /** The home's exit state as this run holds by it: waiting holds, open or gone lifts (technical design, "Exit after the current step"). */
+  const followHomeExit = () => {
+    if (options.homeLink?.exitWaiting) engine.holdForHomeExit();
+    else engine.liftExitHold("home");
+  };
+  followHomeExit();
 
   bindLegacySessions(engine);
   let inspectionCacheError: string | undefined;
@@ -140,6 +159,13 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     pendingInspection.unref();
   };
   let offInspection = engine.onChange(onInspectionChange);
+  // After the run's own Exit after the current step, it ends once it is no longer working (AC-EXIT-08), read after the change settles.
+  let exitCheck: NodeJS.Immediate | undefined;
+  const watchExit = (target: Engine) => target.onChange(() => {
+    if (exitCheck || target.exitHoldBy !== "self") return;
+    exitCheck = setImmediate(() => { exitCheck = undefined; if (target === engine) target.exitIfDone(); });
+  });
+  let offExitWatch = watchExit(engine);
   /** Each open event stream's subscriptions, moved to a new engine by a reset. */
   const subscriptions = new Map<SSEStreamingApi, { bind: () => () => void; off: () => void; send: () => void }>();
 
@@ -176,10 +202,22 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (typeof message === "string") return c.json({ ok: false, code: "invalid_input", reason: message }, 400);
     if (!options.homeLink) return c.json({ ok: false, code: "control_unavailable", reason: "This run follows no home screen." }, 409);
     const accepted = options.homeLink.receive(message);
-    const view = snapshot();
-    return c.json({ ok: true, accepted, working: runLine(engine, view).working, held: false });
+    followHomeExit();
+    const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
+    const line = runLine(engine, view);
+    return c.json({ ok: true, accepted, working: line.working, held: line.held });
   });
-  const offHome = options.homeLink?.onChange(() => { for (const subscription of subscriptions.values()) subscription.send(); });
+  const offHome = options.homeLink?.onChange(() => { followHomeExit(); for (const subscription of subscriptions.values()) subscription.send(); });
+  // The home that started this run stops it as Ctrl+C would (technical design, "Stopping a run"): accepted only from that home.
+  app.post("/api/control/v1/stop", async (c) => {
+    const body = await c.req.json().catch(() => undefined) as { home?: { pid?: unknown; process_start_time?: unknown }; notice?: unknown } | undefined;
+    const home = body?.home;
+    const notice = exitNoticeOf(body?.notice);
+    if (!home || !Number.isSafeInteger(home.pid) || typeof home.process_start_time !== "string" || !notice) return c.json({ ok: false, code: "invalid_input", reason: "Send the home's identity and its exit notice." }, 400);
+    if (!options.homeLink?.isStartingHome({ pid: home.pid as number, process_start_time: home.process_start_time })) return c.json({ ok: false, code: "control_unavailable", reason: "Only the home screen that started this run stops it." }, 409);
+    engine.stopForHome(notice);
+    return c.json({ ok: true }, 202);
+  });
 
   await installInspectionRoutes(app, () => engine, () => inspectionCacheError, () => options.homeLink?.follows ?? false);
 
@@ -832,11 +870,15 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   // Exit Kiln (Kiln After Delivery AC-EXIT-02): the `exit` journal action, admitted only against the
   // page's own status token. It answers once the receipt settles; the run ends shortly after.
-  app.post("/api/exit", async (c) => {
+  // Its body names the mode (Kiln Home Status and Navigation AC-EXIT-08); none is the one Exit Kiln. `/api/exit/cancel` is Keep Kiln open.
+  for (const [route, action] of [["/api/exit", "exit"], ["/api/exit/cancel", "cancel-exit"]] as const) app.post(route, async (c) => {
     const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "Exit needs the page's status token and command id." }, 400);
+    const body = (await jsonBody(c)) ?? {};
+    const mode = body.mode;
+    if (action === "exit" && mode !== undefined && !["after_current_step", "now", "nothing_working"].includes(mode as string)) return c.json({ ok: false, code: "invalid_request", reason: "mode is after_current_step, now or nothing_working." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "exit", inputs: { via: "browser" } }, "caller", true);
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs: action === "exit" ? { via: "browser", ...(mode !== undefined ? { mode } : {}) } : {} }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
       await engine.commands.settled();
       const op = engine.commands.lookup(id).operation as Receipt;
@@ -934,9 +976,13 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     address: `http://127.0.0.1:${bound.port}/${folderName}`,
     replaceEngine: (next: Engine) => {
       offInspection();
+      offExitWatch();
       engine = next;
       documents = undefined;
       offInspection = engine.onChange(onInspectionChange);
+      offExitWatch = watchExit(engine);
+      probe(engine);
+      followHomeExit();
       bindLegacySessions(engine);
       preserveInspection();
       for (const subscription of subscriptions.values()) {
@@ -948,6 +994,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     close: async () => {
       closing = true;
       offInspection();
+      offExitWatch();
+      if (exitCheck) clearImmediate(exitCheck);
       if (pendingInspection) { clearTimeout(pendingInspection); pendingInspection = undefined; preserveInspection(); }
       offHome?.();
       for (const stream of streams) stream.abort();
@@ -989,6 +1037,16 @@ async function recoveryBody(c: Context): Promise<Record<string, unknown> | undef
     const body: unknown = JSON.parse(raw);
     return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : undefined;
   } catch { return undefined; }
+}
+
+/** Validates the exit notice a home's stop request carries (technical design, "Interfaces"). */
+function exitNoticeOf(value: unknown): ExitNotice | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const notice = value as Record<string, unknown>;
+  if (typeof notice.at !== "string" || typeof notice.command !== "string" || !["browser", "command_line"].includes(notice.via as string) || notice.what !== "home" || typeof notice.name !== "string") return undefined;
+  const list = (field: string) => Array.isArray(notice[field]) && (notice[field] as unknown[]).every(entry => !!entry && typeof entry === "object" && typeof (entry as { title?: unknown }).title === "string");
+  if (notice.interrupted !== undefined && !list("interrupted") || notice.keepsRunning !== undefined && !list("keepsRunning")) return undefined;
+  return notice as unknown as ExitNotice;
 }
 
 async function jsonBody(c: Context): Promise<Record<string, unknown> | undefined> {

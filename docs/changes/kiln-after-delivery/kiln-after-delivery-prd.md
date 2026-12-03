@@ -154,8 +154,10 @@ Whenever no session is running or being started on a finished run, the person ca
 - [ ] **AC-EXIT-01 — The finished page offers Exit Kiln.** A finished run's page shows one **Exit Kiln**: in the Kiln panel; once the run is Merged, as the pull request card's main button instead; at a stop of AC-MERGE-06, on the Needs you page; and, while a merge or push session waits for usage, on the waiting screen. A line beside it says it stops Kiln in its terminal and leaves the pull requests and worktrees. It is offered whenever no session is running or being started, including while Kiln checks for new phases, except the check after Continue's push, which may start the build (AC-BACK-05); otherwise it is unavailable and says why.
   - Replaces in part: AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (on a finished run the waiting screen also offers Exit Kiln)
   - Replaces in part: AC-AUTO-03 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (on a finished run, Exit Kiln also ends a merge or push session's wait; the next `kiln run` holds that session until Resume)
+  - Superseded in part by: AC-EXIT-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (where Exit Kiln is and when it is offered: in the header of every page of every run, finished or not, opening the exit page, in place of the finished run's own button).
 - [ ] **AC-EXIT-02 — Exit ends Kiln cleanly and says how to come back.** Pressing Exit Kiln ends the Kiln process with a success status, leaves no agent process behind, and changes no pull request, branch, worktree or saved record. The terminal's last line says Kiln was exited from the page and gives the command that opens the PRD again. The page says Kiln has exited, when, that it no longer updates, and the same command.
   - Replaces in part: AC-KEEP-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Kiln also ends when the person presses Exit Kiln on a finished run's page)
+  - Superseded in part by: AC-EXIT-07 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the page and header name the run instead of saying Kiln has exited, the page says where a working run was interrupted, and it keeps All work where a home screen listed the run; the rest remains).
 
 ### Name Closing-Audit Rows by What They Do
 
@@ -182,6 +184,7 @@ A person reading the list of activity should be able to tell an audit from the s
 Every control this change adds to the page has a command, as Kiln's other controls do.
 
 - [ ] **AC-BOT-01 — The new controls have commands.** Each control in the table can be used from the command line with the existing targeting and retry protection, and `kiln status` lists each among the controls with whether it is available and why not.
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (`kiln exit` no longer stops a run the home screen started; for a run started with `kiln run` it also exits one that is working, by either choice).
 
   | On the page | From the command line |
   |---|---|

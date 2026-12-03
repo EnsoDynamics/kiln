@@ -1,8 +1,9 @@
 // Kiln After Delivery, Phase 4: Exit Kiln on a finished run (AC-EXIT-01, AC-EXIT-02, AC-BOT-01,
-// AC-BOT-02) with real Git, a local bare origin, scripted provider sessions, the gh stand-in
+// AC-BOT-02), as Kiln Home Status and Navigation AC-EXIT-01 and AC-EXIT-08 replace them: offered on
+// every run no live home started, with a mode that fits whether the run is working, with real Git, a local bare origin, scripted provider sessions, the gh stand-in
 // replaying GitHub's recorded answers and the control journal. No paid model calls. The run's own
 // end (exit code 0, the last line, the lock) is proved through a real `kiln run` in
-// src/kiln-run-exit.integration.test.ts. Run with `umask 022` on a machine whose umask is 0002.
+// src/kiln-run-exit.integration.test.ts, and a working one's own exit in src/home/home-exit.integration.test.ts. Run with `umask 022` on a machine whose umask is 0002.
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
-import type { Engine, ExitNotice, StopReport } from "./engine.js";
+import { EXIT_STARTED_BY_HOME_REASON, type Engine, type ExitMode, type ExitNotice, type StopReport } from "./engine.js";
 
 let h: Harness | undefined;
 let claude: ScriptedClaude | undefined;
@@ -66,15 +67,15 @@ const exitControl = (engine: Engine = h!.engine) => engine.controlView().control
 const status = () => statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), h!.engine) as unknown as { controls: { name: string; available: boolean; reason: string | null; invocation: string[] }[] };
 const savedRecord = () => readFileSync(join(h!.stateDirectory, "prd.json"), "utf8");
 const gitState = () => ["show-ref", "worktree list --porcelain", "status --porcelain"].map(args => git(h!.sandbox, h!.repository, ...args.split(" "))).join("\n") + git(h!.sandbox, h!.engine.worktreePath, "status", "--porcelain");
-const RUNNING_REASON = "Exit Kiln returns once the session ends, or once Kiln has started it. Ctrl+C still stops everything, the session included.";
+const NOTICE = { at: expect.any(String), command: "kiln run docs/prds/customer-returns", what: "run", name: "Customer returns" };
 
 /** Presses Exit, and checks what AC-EXIT-02 promises: the receipt, the pages told, the run's end, nothing else written. */
-async function pressExit(via: "browser" | "command_line" = "browser"): Promise<void> {
+async function pressExit(via: "browser" | "command_line" = "browser", mode?: ExitMode): Promise<void> {
   const before = { record: savedRecord(), git: gitState(), gh: h!.ghCalls().length };
   const told: ExitNotice[] = []; h!.engine.onExited(exit => told.push(exit));
   const pressedAt = Date.now();
-  expect(await control("exit", { via })).toMatchObject({ state: "completed", outcome: "exited" });
-  expect(told).toEqual([{ at: expect.any(String), via, command: "kiln run docs/prds/customer-returns" }]);
+  expect(await control("exit", { via, ...(mode ? { mode } : {}) })).toMatchObject({ state: "completed", outcome: "exited" });
+  expect(told).toEqual([{ ...NOTICE, via }]);
   // The page's exit time is the press's own time, not a saved or made-up one.
   expect(Date.parse(told[0]!.at)).toBeGreaterThanOrEqual(pressedAt);
   expect(Date.parse(told[0]!.at)).toBeLessThanOrEqual(Date.now());
@@ -92,8 +93,8 @@ async function pressExit(via: "browser" | "command_line" = "browser"): Promise<v
 describe("Exit Kiln on the finished page (AC-EXIT-01, AC-EXIT-02)", () => {
   it("is offered on the finished page and in kiln status, and ends Kiln, writing nothing but its receipt", async () => {
     await finished([]);
-    expect(exitControl()).toMatchObject({ available: true, reason: null });
-    expect(buildSnapshot(h!.engine).exit).toEqual({ available: true, command: "kiln run docs/prds/customer-returns" });
+    expect(exitControl()).toMatchObject({ available: true, reason: null, modes: ["nothing_working"] });
+    expect(buildSnapshot(h!.engine).exit).toEqual({ available: true, modes: ["nothing_working"], working: false, command: "kiln run docs/prds/customer-returns" });
     expect(status().controls.find(one => one.name === "exit")).toMatchObject({ available: true, invocation: ["kiln", "exit", expect.any(String)] });
     await pressExit();
   });
@@ -118,21 +119,31 @@ describe("Exit Kiln on the finished page (AC-EXIT-01, AC-EXIT-02)", () => {
     expect(reports).toHaveLength(1);
   });
 
-  it("is unavailable, saying why, while the merge session runs, and offered again at its Needs you stop", async () => {
+  it("offers Exit after the current step and Exit now while the merge session runs, and Exit now records it interrupted as Ctrl+C does (AC-EXIT-08)", async () => {
     await finished([hanging()]);
     expect(h!.engine.commands.submit({ command_id: "merge-press", execution_id: h!.engine.record.executionId!, status_token: h!.engine.controlView().token, action: "merge", inputs: {} }).ok).toBe(true);
     await h!.engine.commands.settled();
     await waitFor(() => existsSync(join(h!.engine.worktreePath, "merge-started")));
-    // Kiln's own session launch is an instruction too; a press made before it settles is refused as busy instead.
     await waitFor(() => !h!.engine.commands.busy);
-    expect(exitControl()).toMatchObject({ available: false, reason: RUNNING_REASON });
-    expect(buildSnapshot(h!.engine).exit).toMatchObject({ available: false, reason: RUNNING_REASON });
-    // A press made anyway is refused, and nothing ends.
+    expect(exitControl()).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
+    expect(buildSnapshot(h!.engine).exit).toMatchObject({ available: true, working: true, modes: ["after_current_step", "now"] });
+    // The one Exit Kiln is refused while the run works, and nothing ends.
     const refused = h!.engine.commands.submit({ command_id: "exit-while-running", execution_id: h!.engine.record.executionId!, status_token: h!.engine.controlView().token, action: "exit", inputs: { via: "command_line" } });
+    // Refused at admission, so `kiln exit` answers exit 3 at once rather than accepting and failing later.
     expect(refused.ok).toBe(false);
-    expect(refused.errors[0]).toMatchObject({ message: RUNNING_REASON });
+    expect(refused.errors[0]).toMatchObject({ code: "exit_unavailable", message: "The run is working. Choose Exit after the current step or Exit now." });
     expect(exits).toEqual([]);
-  });
+    const session = h!.engine.current!.session!;
+    const told: ExitNotice[] = []; h!.engine.onExited(exit => told.push(exit));
+    expect(await control("exit", { via: "browser", mode: "now" })).toMatchObject({ state: "completed", outcome: "exited" });
+    // What it was doing comes from the run's status line, which the local server reads for the engine (proved through real runs in src/home/home-exit.integration.test.ts).
+    expect(told).toEqual([{ ...NOTICE, via: "browser", interrupted: [{ title: "Customer returns" }] }]);
+    await waitFor(() => reports.length > 0, 60_000);
+    // Recorded as Ctrl+C records it, so the run picks up there next time; its process is ended.
+    expect(session.runs.at(-1)).toMatchObject({ interruptedBy: "sigint" });
+    expect(reports[0]!.text).toMatch(/^Kiln exited from the page\. Interrupted /);
+    expect(h!.engine.current?.processRunning ?? false).toBe(false);
+  }, 120_000);
 
   it("is offered at a merge stop, on the Needs you page, and ends Kiln there", async () => {
     await finished([stopping("A required review is missing on #218.")]);
@@ -147,8 +158,9 @@ describe("Exit Kiln on the finished page (AC-EXIT-01, AC-EXIT-02)", () => {
     atLimit();
     await control("merge");
     expect(h!.engine.waitingPhaseKey()).toBe(MERGE_KEY);
-    expect(buildSnapshot(h!.engine)).toMatchObject({ feature: { state: "waiting" }, exit: { available: true } });
-    await pressExit();
+    // A usage wait is part of the current step, so the run is working: Exit now ends the wait, interrupting no process.
+    expect(buildSnapshot(h!.engine)).toMatchObject({ feature: { state: "waiting" }, exit: { available: true, modes: ["after_current_step", "now"] } });
+    await pressExit("browser", "now");
     // The next kiln run holds the session until Resume (AC-AUTO-03 as replaced by AC-EXIT-01).
     h!.engine = h!.reopenFromDisk();
     await h!.engine.refreshAgents();
@@ -180,12 +192,18 @@ describe("Exit Kiln on the finished page (AC-EXIT-01, AC-EXIT-02)", () => {
     await check;
   });
 
-  it("is never offered on a run still in progress", async () => {
+  it("is offered on a run still in progress, and refused on a run a live home screen started (AC-EXIT-01, AC-EXIT-08)", async () => {
     claude = new ScriptedClaude(() => new Date());
     claude.queue(...Array.from({ length: 10 }, () => signedIn([usageRow("session", 40)])));
     h = await createHarness({ sessions: [stopping("Waiting for a decision.")], engineOptions: { claude } });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
-    expect(exitControl()).toMatchObject({ available: false, reason: "Exit Kiln is offered once every phase is done. Ctrl+C stops Kiln now." });
-    expect(buildSnapshot(h.engine).exit).toBeUndefined();
+    // Stopped at Needs you, nothing works: the one Exit Kiln.
+    expect(exitControl()).toMatchObject({ available: true, modes: ["nothing_working"] });
+    expect(buildSnapshot(h.engine).exit).toMatchObject({ available: true, working: false, modes: ["nothing_working"] });
+    h.engine.startedByLiveHome = () => true;
+    expect(exitControl()).toMatchObject({ available: false, reason: EXIT_STARTED_BY_HOME_REASON, modes: [] });
+    const refused = h.engine.commands.submit({ command_id: "exit-home-run", execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "exit", inputs: { via: "command_line" } });
+    expect(refused.ok).toBe(false);
+    expect(refused.errors[0]).toMatchObject({ code: "control_unavailable", message: EXIT_STARTED_BY_HOME_REASON });
   });
 });

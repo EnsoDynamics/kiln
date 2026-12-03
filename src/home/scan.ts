@@ -60,6 +60,10 @@ export interface HomeItem {
   lastChanged?: string;
   /** A session works: the moving mark shows (AC-GROUP-03). */
   moving?: true;
+  /** This home screen started the line's run (technical design, "One Tab"). */
+  startedHere?: true;
+  /** The home waits for this run to finish its current step before it exits (AC-EXIT-05). */
+  waitedFor?: true;
   button?: "open" | "review_and_start";
   canSetAside: boolean;
   canPutBack: boolean;
@@ -640,6 +644,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         : { kind: "working", words: live?.line?.doing?.text ?? "Working", ...(since ? { since } : {}) };
     } else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
     else if (live && feature === "not_started") state = { kind: "not_started", words: "Open, not started" };
+    // A run that finished its current step and holds until the waiting home exits (technical design, "What a line says", A held line).
+    else if (live?.line?.held) state = { kind: "held", words: "Step finished · ends when the home screen exits" };
     else state = { kind: "not_running", words: "Not running" };
     return { place, state, moving: working && !live?.line?.limit };
   }

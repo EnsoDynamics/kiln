@@ -227,6 +227,8 @@ At each of these Needs you, **Check again** and **Resume** first run its checks:
 
 A session that ran nothing has nothing to commit and still reports its standing. A report whose `next.kind` is `build` counts `requirements_finished` as reached, by this session when it ran a stage and earlier when it ran nothing. So a stage session that ran nothing is followed by another only when the driver passed a stop or a hold between them (the early review held, or Continue); the table's last row stops it at every other standing, and no further check is made. The usage-limit wait, the terminal closing, Pause now and the restart review need nothing new: they act on activities.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit after the current step (while the home screen that started the run waits to exit, or while a run waits on its own Exit after the current step, a passing check pushes and starts nothing more).
+
 ## Feedback (AC-TALK-01 to 04)
 
 Feedback is a list on the record. Each message has an id and a state:
@@ -308,6 +310,8 @@ The two rows ship as AC-MODEL-02's table gives and behave as Tiers' rows do: fam
 **Opening an item.** Every button on a line posts `POST /api/home/open` for its item. The home server makes sure that item's Kiln is running and answers with its address, which the page opens in a new tab. When the item's instance lock has a live holder, that is all. Otherwise the home process starts `kiln run <start path>` as a child, with a flag that skips only opening the view at launch, since the page opens it, and waits for the child's lock to name a port. The child is an ordinary Kiln: its own lock, port, record and engine, and it still opens the review at a stop (§The Two Reviews). Its terminal lines print in the home's terminal, prefixed with its title. The home screen itself never starts a session or changes a run (AC-HOME-05), apart from the plan read (§Reading it), which belongs to no run. A PRD another terminal's Kiln is running opens there and can't be started twice, because the lock decides.
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §One Tab (Opening an item: the page goes to the run's address in the home screen's own tab).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit Kiln and §Stopping a run (the home holds the runs it started while it waits to exit, and stops them as Ctrl+C would when it exits).
 
 ### What it lists (AC-HOME-02 to 04, AC-HOME-10 to 13)
 
@@ -392,6 +396,8 @@ The home server's routes: `GET /home` and the view's assets; `GET /api/home/even
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`POST /api/home/set-aside` and `POST /api/home/put-back`).
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`POST /api/home/fetch`; the address `POST /api/home/open` answers is shown in the page's own tab).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`GET /home/exit`, `POST /api/home/exit`, `POST /api/home/keep-open` and the `exited` event).
 
 ### Snapshot
 

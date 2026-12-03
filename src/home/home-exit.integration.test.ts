@@ -1,0 +1,352 @@
+// Exit Kiln on the home screen (Kiln Home Status and Navigation AC-EXIT-02 to 07; technical design
+// "Exit Kiln", "Stopping a run"): a real home process and the real runs it starts, scripted provider
+// sessions gated on a file so a run is provably working, and the home's own routes as its exit page
+// sends them. No paid calls. The run's side of the hold is in src/engine/exit-hold.integration.test.ts.
+
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { waitFor } from "../test-support/engine-harness.js";
+import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { reservePortRange } from "../test-support/os-ports.js";
+import { landingSession } from "../test-support/engine-harness.js";
+import { prdStateDirectory, readJsonLines, stateRoot } from "../state/state-files.js";
+import { allLines } from "./place.js";
+import type { HomeList } from "./home.js";
+import type { Snapshot } from "../engine/snapshot.js";
+import { EXIT_HOLD_HOME_REASON, type ExitNotice } from "../engine/engine.js";
+
+let sandbox: Sandbox | undefined;
+const pids: number[] = [];
+interface KilnProcess { child: ChildProcess; out: () => string; exited: Promise<number | null> }
+let processes: KilnProcess[] = [];
+beforeEach(() => { processes = []; pids.length = 0; });
+afterEach(async () => {
+  for (const one of processes) if (one.child.exitCode === null && one.child.signalCode === null) one.child.kill("SIGKILL");
+  for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* Already ended. */ }
+  await Promise.all(processes.map(one => one.exited));
+  await sandbox?.cleanup(); sandbox = undefined;
+});
+
+const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+const FOLDER = "docs/prds/customer-returns";
+
+function kilnProcess(cwd: string, args: string[], env: NodeJS.ProcessEnv): KilnProcess {
+  const child = spawn(process.execPath, [CLI, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout!.setEncoding("utf8").on("data", (text: string) => (out += text));
+  child.stderr!.setEncoding("utf8").on("data", (text: string) => (out += text));
+  const exited = new Promise<number | null>(resolve => child.once("exit", code => resolve(code)));
+  const one = { child, out: () => out, exited };
+  processes.push(one);
+  return one;
+}
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+/**
+ * A repository holding the fixture build PRD and a quiet one, a home process in it, and the scenario
+ * its runs' sessions follow. `release` lets the first phase session land.
+ */
+async function setUp(sessions: (release: string) => unknown[]) {
+  sandbox = createSandbox();
+  const origin = createGithubOrigin(sandbox, "acme", "acme-shop");
+  const repo = createRepository(sandbox, "acme-shop", origin.url);
+  commitFiles(sandbox, repo, FOLDER, prdDirectoryFiles());
+  commitFiles(sandbox, repo, "docs/changes/gift-wrap", { "gift-wrap-prd.md": "# PRD: Gift wrap\n" });
+  // Two more build PRDs, so several runs can work at once.
+  for (const [folder, title] of [["order-export", "Order export"], ["stock-alerts", "Stock alerts"]]) {
+    commitFiles(sandbox, repo, `docs/prds/${folder}`, Object.fromEntries(Object.entries(prdDirectoryFiles()).map(([name, text]) => [name === "customer-returns-prd.md" ? `${folder}-prd.md` : name, name === "customer-returns-prd.md" ? text.replace("# PRD: Customer returns", `# PRD: ${title}`) : text])));
+  }
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const bin = join(sandbox.root, "bin");
+  installStandIns(bin);
+  const release = join(sandbox.root, "release");
+  const scenario = join(sandbox.root, "sessions.json");
+  writeFileSync(scenario, JSON.stringify({ sessions: sessions(release) }));
+  const first = Number((await reservePortRange()).split("-")[0]);
+  const env = { ...sandbox.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_NO_BROWSER: "1", PATH: [bin, sandbox.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` };
+  const home = kilnProcess(repo, [], env);
+  await waitFor(() => /is at (http:\S+\/home)/.test(home.out()), 30_000);
+  const address = /is at (http:\S+\/home)/.exec(home.out())![1]!;
+  const homeOrigin = new URL(address).origin;
+  const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]!;
+  const headers = { "X-Kiln-Token": token, Origin: homeOrigin, "Content-Type": "application/json" };
+  const list = async () => await (await fetch(`${homeOrigin}/api/home/list`, { headers })).json() as HomeList;
+  const post = async (route: string, body?: unknown) => {
+    const response = await fetch(`${homeOrigin}${route}`, { method: "POST", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() as { ok: boolean; outcome?: string; code?: string; reason?: string; list?: HomeList } };
+  };
+  /** Opens a line in a Kiln the home starts, and gives the run's page requests. */
+  const open = async (title: string) => {
+    await waitFor(async () => allLines(await list()).some(item => item.title === title), 20_000);
+    const item = allLines(await list()).find(one => one.title === title)!;
+    const opened = await post("/api/home/open", { item: item.id });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    const runAddress = (opened.body as { address?: string }).address!;
+    const runOrigin = new URL(runAddress).origin;
+    const runToken = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(runAddress)).text())![1]!;
+    const runHeaders = { "X-Kiln-Token": runToken, Origin: runOrigin, "Content-Type": "application/json" };
+    const pid = (await (await fetch(`${runOrigin}/api/control/v1/capabilities`, { headers: runHeaders })).json() as { instance: { pid: number } }).instance.pid;
+    pids.push(pid);
+    const snapshot = async () => await (await fetch(`${runOrigin}/api/snapshot`, { headers: runHeaders })).json() as Snapshot;
+    await waitFor(async () => (await snapshot()).home?.startedHere === true, 20_000);
+    return {
+      pid, snapshot, id: item.id,
+      start: async () => {
+        // Start as the harness presses it, no start preview; refused until Kiln has read the agents' models, as the page's button waits for.
+        let answer = "";
+        await waitFor(async () => {
+          const response = await fetch(`${runOrigin}/api/start`, { method: "POST", headers: runHeaders, body: JSON.stringify({ refinementConfirmed: true }) });
+          answer = await response.text();
+          return response.status === 200;
+        }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
+      },
+    };
+  };
+  /** The home's event stream, as its page holds it. */
+  const events = () => {
+    let received = "";
+    void fetch(`${homeOrigin}/api/home/events?token=${token}`).then(async response => {
+      const reader = response.body!.getReader();
+      for (;;) { const { done, value } = await reader.read(); if (done) break; received += Buffer.from(value).toString("utf8"); }
+    }).catch(() => undefined);
+    return () => received;
+  };
+  const calls = () => readJsonLines<{ prompt: string }>(`${scenario}.calls.jsonl`).length;
+  /** A `kiln` command run to its end in the repository, as a person or bot runs it, with its JSON answer. */
+  const cli = async (args: string[]) => {
+    const one = kilnProcess(repo, [...args, "--json"], env);
+    const code = await one.exited;
+    const out = one.out();
+    return { code, out, json: <T = CliAnswer>() => JSON.parse(out.slice(out.indexOf("{"))) as T };
+  };
+  /** A run started with `kiln run` in its own terminal, started building. */
+  const ownRun = async (folder: string) => {
+    const own = kilnProcess(repo, ["run", folder], { ...env, KILN_PORT_RANGE: await reservePortRange() });
+    await waitFor(() => /http:\/\/127\.0\.0\.1:\d+\/[\w-]+/.test(own.out()), 30_000);
+    const runAddress = /(http:\/\/127\.0\.0\.1:\d+\/[\w-]+)/.exec(own.out())![1]!;
+    const runOrigin = new URL(runAddress).origin;
+    const runToken = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(runAddress)).text())![1]!;
+    // Start is refused until Kiln has read the agents' models, as the page's button waits for.
+    let answer = "";
+    await waitFor(async () => {
+      const response = await fetch(`${runOrigin}/api/start`, { method: "POST", headers: { "X-Kiln-Token": runToken, Origin: runOrigin, "Content-Type": "application/json" }, body: JSON.stringify({ refinementConfirmed: true }) });
+      answer = await response.text();
+      return response.status === 200;
+    }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
+    return own;
+  };
+  const stateDirectory = prdStateDirectory(stateRoot(env), repo, "acme-shop", FOLDER);
+  return { repo, home, list, post, open, events, calls, cli, ownRun, stateDirectory, env, release: () => writeFileSync(release, "go") };
+}
+
+/** What a `kiln` command answers with `--json`. */
+interface CliAnswer<Data = Record<string, unknown>> { ok: boolean; data: Data; errors: { code: string; message: string; next_command?: string }[] }
+/** What `kiln status --json` answers for one PRD. */
+interface StatusAnswer { status_token: string; controls: { name: string; available: boolean; modes?: string[] }[] }
+
+const gated = (release: string, file = "src/intake.txt") => ({ actions: [{ waitForFile: release }, ...landingSession(file).actions] });
+const lastLine = (out: string) => out.trimEnd().split("\n").at(-1);
+
+/** Every JSON file under a directory, as text: where the session records sit. */
+function jsonUnder(directory: string): string {
+  let text = "";
+  for (const name of readdirSync(directory)) {
+    const path = join(directory, name);
+    if (statSync(path).isDirectory()) text += jsonUnder(path);
+    else if (name.endsWith(".json")) text += readFileSync(path, "utf8");
+  }
+  return text;
+}
+
+it("with nothing working, stops every run it started and exits with code 0 and its last line (AC-EXIT-02, AC-EXIT-07)", async () => {
+  const s = await setUp(() => []);
+  const gift = await s.open("Gift wrap");
+  const exit = (await s.list()).exit;
+  expect(exit).toMatchObject({ state: "open", stops: [] });
+  // A mode that doesn't fit is refused, and nothing stops.
+  expect(await s.post("/api/home/exit", { mode: "now", stops: exit.token })).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
+  const told = s.events();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(await s.post("/api/home/exit", { mode: "nothing_working", stops: exit.token })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
+  expect(await s.home.exited).toBe(0);
+  await waitFor(() => !alive(gift.pid), 15_000);
+  expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the page. Run cd ${s.repo} && kiln to open it again.`);
+  // Every page is told, with the home named and nothing interrupted.
+  const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
+  expect(notice).toMatchObject({ what: "home", via: "browser", command: `cd ${s.repo} && kiln` });
+  expect(notice.interrupted).toBeUndefined();
+}, 120_000);
+
+it("refuses a stale token with the current list, then waits for a working run's step, keeps open on request, and exits once the step ends (AC-EXIT-04, AC-EXIT-05, AC-EXIT-06)", async () => {
+  const s = await setUp(release => [gated(release), landingSession("src/credit.txt")]);
+  const returns = await s.open("Customer returns");
+  const before = (await s.list()).exit.token;
+  await returns.start();
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns"), 30_000);
+  const working = await s.list();
+  expect(working.exit.state).toBe("open");
+  // The list the page showed is no longer the list: refused with the current one, nothing stopped (AC-EXIT-06).
+  const stale = await s.post("/api/home/exit", { mode: "now", stops: before });
+  expect(stale).toMatchObject({ status: 409, body: { code: "stale_status_token" } });
+  expect(stale.body.list!.exit.token).toBe(working.exit.token);
+  expect(await s.post("/api/home/exit", { mode: "nothing_working", stops: working.exit.token })).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
+  // Exit after the current step: the home waits, the line says so, and the run hears it.
+  expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: working.exit.token })).toEqual({ status: 200, body: { ok: true, outcome: "exit_waiting" } });
+  expect((await s.list()).exit.state).toBe("waiting");
+  expect(allLines(await s.list()).find(item => item.title === "Customer returns")).toMatchObject({ startedHere: true, waitedFor: true });
+  await waitFor(async () => (await returns.snapshot()).home?.exiting === true, 10_000);
+  // Keep Kiln open: the wait is cancelled everywhere.
+  expect(await s.post("/api/home/keep-open")).toEqual({ status: 200, body: { ok: true, outcome: "kept_open" } });
+  expect((await s.list()).exit.state).toBe("open");
+  await waitFor(async () => (await returns.snapshot()).home?.exiting === undefined, 10_000);
+  expect(await s.post("/api/home/keep-open")).toEqual({ status: 200, body: { ok: true, outcome: "not_waiting" } });
+  // Again, and this time the step ends: the run starts no next phase and the home exits.
+  expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: (await s.list()).exit.token })).toMatchObject({ status: 200 });
+  s.release();
+  expect(await s.home.exited).toBe(0);
+  await waitFor(() => !alive(returns.pid), 15_000);
+  expect(s.calls()).toBe(1);
+  expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the page. Run cd ${s.repo} && kiln to open it again.`);
+}, 180_000);
+
+it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, and exits (AC-EXIT-04, AC-EXIT-07)", async () => {
+  const s = await setUp(release => [gated(release)]);
+  const returns = await s.open("Customer returns");
+  await returns.start();
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && !!stop.doing), 30_000);
+  // Where it was interrupted is the run's own status line, as the home list shows it.
+  const doing = (await s.list()).exit.stops.find(stop => stop.title === "Customer returns")!.doing!.text;
+  expect(doing).toBe("Implementing phase 1");
+  const told = s.events();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(await s.post("/api/home/exit", { mode: "now", stops: (await s.list()).exit.token, via: "command_line" })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
+  // While it stops its runs, Keep Kiln open is refused as the exit it is too late for, not left unanswered.
+  expect(await s.post("/api/home/keep-open")).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
+  expect(await s.home.exited).toBe(0);
+  await waitFor(() => !alive(returns.pid), 30_000);
+  const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
+  expect(notice).toMatchObject({ what: "home", via: "command_line", interrupted: [{ title: "Customer returns", doing }] });
+  expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the command line. Run cd ${s.repo} && kiln to open it again.`);
+  // Recorded as Ctrl+C records it, so the run picks up there next time.
+  expect(jsonUnder(s.stateDirectory)).toMatch(/"interruptedBy":\s*"sigint"/);
+}, 120_000);
+
+it("a home killed while it waits lifts the hold, and the run carries on (AC-EXIT-05, AC-NAV-04)", async () => {
+  const s = await setUp(release => [gated(release), landingSession("src/credit.txt"), { actions: [{ waitForFile: join(sandbox!.root, "never") }] }]);
+  const returns = await s.open("Customer returns");
+  await returns.start();
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns"), 30_000);
+  expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: (await s.list()).exit.token })).toMatchObject({ status: 200 });
+  await waitFor(async () => (await returns.snapshot()).home?.exiting === true, 10_000);
+  s.home.child.kill("SIGKILL");
+  await s.home.exited;
+  await waitFor(async () => (await returns.snapshot()).home === undefined, 10_000);
+  s.release();
+  // Phase 1 lands and phase 2 starts: nothing holds the run any more.
+  await waitFor(() => s.calls() >= 2, 60_000);
+  expect(alive(returns.pid)).toBe(true);
+}, 180_000);
+
+/** The repository's refs, worktrees and working state: what an exit must leave as it was. */
+function gitState(repo: string): string {
+  return ["for-each-ref", "worktree list --porcelain", "status --porcelain"].map(args => git(sandbox!, repo, ...args.split(" "))).join("\n");
+}
+
+it("from the command line: lists the exits a working home offers, waits after the current step with a run held under Idle and a line opened then held, refuses a started run's own exit, keeps open, then Exit now stops only the runs it started; the run in its own terminal then exits alone (AC-EXIT-01 to 05, AC-EXIT-08, AC-CLI-01, AC-CLI-02, AC-GROUP-04)", async () => {
+  const s = await setUp(release => [gated(release), gated(`${release}-b`, "src/credit.txt"), gated(`${release}-c`, "src/stock.txt"), { actions: [{ waitForFile: `${release}-never` }] }]);
+  const returns = await s.open("Customer returns");
+  await returns.start();
+  await waitFor(() => s.calls() >= 1, 30_000);
+  const orders = await s.open("Order export");
+  await orders.start();
+  await waitFor(() => s.calls() >= 2, 30_000);
+  // A run started in its own terminal, working too: the home's exit doesn't stop it (AC-EXIT-03).
+  const own = await s.ownRun("docs/prds/stock-alerts");
+  await waitFor(() => s.calls() >= 3, 30_000);
+  await waitFor(async () => (await s.list()).exit.stops.length === 2 && (await s.list()).exit.keepsRunning.length === 1, 30_000);
+  const exit = (await s.list()).exit;
+  expect(exit.stops.map(stop => stop.title).sort()).toEqual(["Customer returns", "Order export"]);
+  expect(exit.keepsRunning.map(run => run.title)).toEqual(["Stock alerts"]);
+
+  // kiln home list offers the two exits with the runs they stop, and not the one Exit Kiln (AC-CLI-02).
+  const listed = await s.cli(["home", "list"]);
+  expect(listed.code, listed.out).toBe(0);
+  const listAnswer = listed.json<CliAnswer<{ controls: { name: string; mode?: string; available: boolean; stops?: { title: string }[] }[]; exit: { token: string } }>>().data;
+  const controls = listAnswer.controls;
+  expect(controls.filter(one => one.name === "exit").map(one => [one.mode, one.available])).toEqual([["after_current_step", true], ["now", true], ["nothing_working", false]]);
+  expect(controls.find(one => one.mode === "now")!.stops!.map(stop => stop.title).sort()).toEqual(["Customer returns", "Order export"]);
+  const token = listAnswer.exit.token;
+  expect(token).toBe(exit.token);
+
+  // A run this home started can't exit alone: kiln exit points at kiln home exit (AC-EXIT-01).
+  const status = await s.cli(["status", FOLDER]);
+  const statusAnswer = status.json<StatusAnswer>();
+  expect(statusAnswer.controls.find(one => one.name === "exit")).toMatchObject({ available: false });
+  const alone = await s.cli(["exit", FOLDER, "--only-if-status-matches", statusAnswer.status_token, "--command-id", "exit-alone"]);
+  expect(alone.code, alone.out).toBe(3);
+  expect(alone.json().errors[0]).toMatchObject({ code: "control_unavailable" });
+  expect(alone.json().errors[0]!.next_command).toContain("kiln home exit");
+
+  // Exit after the current step from the command line: the home waits (AC-CLI-01, AC-EXIT-04).
+  const waiting = await s.cli(["home", "exit", "--after-current-step", "--only-if-status-matches", token]);
+  expect(waiting.code, waiting.out).toBe(0);
+  expect(waiting.json().data).toMatchObject({ outcome: "waiting", mode: "after_current_step" });
+  // Nothing more starts while it waits: a line opened now opens held, its Start unavailable (AC-EXIT-04; technical design §Exit Kiln).
+  const gift = await s.open("Gift wrap");
+  expect((await gift.snapshot()).exit?.holds).toBe(EXIT_HOLD_HOME_REASON);
+
+  // Customer returns finishes its step and holds: listed under Idle as held, with no time on it (`toEqual` admits no `since`) (AC-GROUP-04, AC-EXIT-05).
+  writeFileSync(join(sandbox!.root, "release"), "go");
+  await waitFor(async () => (await s.list()).idle.some(item => item.title === "Customer returns" && item.state?.kind === "held"), 30_000);
+  const held = (await s.list()).idle.find(item => item.title === "Customer returns")!;
+  expect(held.state).toEqual({ kind: "held", words: "Step finished · ends when the home screen exits" });
+  expect((await s.list()).workingNow.map(item => item.title).sort()).toEqual(["Order export", "Stock alerts"]);
+  expect(s.calls()).toBe(3);
+  expect(s.home.child.exitCode).toBeNull();
+
+  // Keep Kiln open from the command line: the held run carries on into its next phase (AC-CLI-01, AC-EXIT-05).
+  const kept = await s.cli(["home", "keep-open"]);
+  expect(kept.code, kept.out).toBe(0);
+  expect((await s.list()).exit.state).toBe("open");
+  await waitFor(() => s.calls() >= 4, 30_000);
+  await waitFor(async () => (await s.list()).workingNow.some(item => item.title === "Customer returns"), 30_000);
+
+  // Exit now from the command line: both runs it started are interrupted, the own-terminal run keeps working, and no ref, worktree or file changes (AC-EXIT-03, AC-EXIT-04).
+  const before = gitState(s.repo);
+  const told = s.events();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const now = await s.cli(["home", "exit", "--now", "--only-if-status-matches", (await s.list()).exit.token]);
+  expect(now.code, now.out).toBe(0);
+  expect(now.json().data).toMatchObject({ outcome: "exiting", mode: "now" });
+  expect(await s.home.exited).toBe(0);
+  await waitFor(() => !alive(returns.pid) && !alive(orders.pid), 30_000);
+  const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
+  expect(notice.interrupted!.map(run => run.title).sort()).toEqual(["Customer returns", "Order export"]);
+  expect(notice.keepsRunning).toEqual([{ title: "Stock alerts", doing: "Implementing phase 1" }]);
+  expect(own.child.exitCode).toBeNull();
+  expect(gitState(s.repo)).toBe(before);
+
+  // The run in its own terminal, still working, exits alone from the command line (AC-EXIT-08): after the current step waits, kiln cancel-exit keeps it open, and Exit now ends kiln run with code 0 and no agent process left.
+  const STOCK = "docs/prds/stock-alerts";
+  const ownStatus = async () => (await s.cli(["status", STOCK])).json<StatusAnswer>();
+  expect((await ownStatus()).controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
+  const ownWait = await s.cli(["exit", STOCK, "--after-current-step", "--only-if-status-matches", (await ownStatus()).status_token, "--command-id", "own-wait"]);
+  expect(ownWait.code, ownWait.out).toBe(0);
+  const outcome = async (id: string) => ((await s.cli(["command-status", STOCK, "--command-id", id])).json<{ operation: { outcome: string | null } }>()).operation.outcome;
+  await waitFor(async () => await outcome("own-wait") === "exit_waiting", 15_000);
+  const cancelled = await s.cli(["cancel-exit", STOCK, "--only-if-status-matches", (await ownStatus()).status_token, "--command-id", "own-cancel"]);
+  expect(cancelled.code, cancelled.out).toBe(0);
+  await waitFor(async () => await outcome("own-cancel") === "exit_cancelled", 15_000);
+  expect(own.child.exitCode).toBeNull();
+  const ownNow = await s.cli(["exit", STOCK, "--now", "--only-if-status-matches", (await ownStatus()).status_token, "--command-id", "own-now"]);
+  expect(ownNow.code, ownNow.out).toBe(0);
+  expect(await own.exited).toBe(0);
+  // Every process left started from the sandbox (each stand-in agent runs from its bin) is gone.
+  await waitFor(() => !execFileSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" }).includes(sandbox!.root), 10_000);
+  expect(gitState(s.repo)).toBe(before);
+}, 240_000);

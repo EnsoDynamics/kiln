@@ -143,6 +143,8 @@ All new commands accept `--json`. Read commands need no safety arguments. Run mu
 
 Reject unknown/duplicate flags, surplus positionals, incompatible selectors and absent targets. Mutations have no implicit current/last/all selection. Command IDs are caller-generated 1–128-character ASCII identifiers (`A–Z`, `a–z`, digits, `_`, `-`, `.`); recommend UUIDs. Status/cursor/operation identifiers are opaque values copied unchanged. Input reads are bounded to 32 KiB and 5 seconds. An input timeout is an error, never an empty reply. HTTP request bodies are capped at 64 KiB including transport overhead.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Command line (the `kiln home` commands and their side effect; `kiln exit`'s flags and `kiln cancel-exit`).
+
 ### Common result and errors
 
 This execution result/exit contract governs the new bot-control commands. Existing helper execution formats and exits remain as recorded in Existing Code; all commands expose text and JSON help (AC-CLI-01; SCOPE-001).
