@@ -610,8 +610,10 @@ if (at === 9) {
 const next = (it.done || 0) + (working ? 2 : 1);
 return next <= (it.total || 1) ? 'phase ' + next : 'delivery audit';
 }
-const after = this.fine()[working ? at + 1 : at];
-return after ? this.lower(after[1]) : 'merge';
+const i = working ? at + 1 : at;
+const after = this.fine()[i];
+if (after) return this.lower(after[1]);
+return i === this.fine().length ? 'the pull request' : 'merge';
 }
 
 stands(it, at, working) {
@@ -671,8 +673,8 @@ const idx = fine.map((f, i) => (f[0] === g ? i : -1)).filter((i) => i >= 0);
 const doneCount = idx.filter((i) => i < it.at).length;
 if (doneCount === idx.length) return { label: label, cls: 'done', fill: '100%' };
 if (idx.indexOf(it.at) < 0) return { label: label, cls: 'todo', fill: '0%' };
-let part = doneCount / idx.length;
-if (g === 4 && it.at === 9 && it.total) part = (it.done || 0) / it.total;
+let part = 0;
+if (g === 4) part = it.at > 9 ? 1 : it.total ? (it.done || 0) / it.total : 0;
 return { label: label, cls: 'cur', fill: Math.max(14, Math.round(part * 100)) + '%' };
 });
 }

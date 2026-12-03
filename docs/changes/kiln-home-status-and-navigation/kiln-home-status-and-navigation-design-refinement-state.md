@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-home-status-and-navigation
 
-Started: 2026-12-02   Current pass: 4   Status: In progress
+Started: 2026-12-02   Current pass: 5   Status: In progress
 Branch: feature/kiln-home-status-and-navigation
 Existing code posture: Preserve (source: TD)
 PRD words: at start 5297 · growth baseline 5297, blob 5a6152c16b7b4eefa0f02e71e31890749d7877b7
@@ -20,6 +20,7 @@ Last updated: 2026-12-02
 | 1 | 12 | 12 | 12 | 0 | 0 | 0 | 0 |
 | 2 | 10 | 10 | 10 | 0 | 0 | 0 | 0 |
 | 3 | 7 | 8 (incl. Q23 backlog) | 8 | 0 | 0 | 0 | 0 |
+| 4 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -54,6 +55,11 @@ Last updated: 2026-12-02
 | Q28 | 3 | For an activity run across several sessions, what time does line.doing.since use? | Technical | LOW | 65 → 90 | Resolved | TD §What a line says since, Design Decisions, §Interfaces |
 | Q29 | 3 | What does spendingHold say and where does it sit among the page's Start-hold reasons? | Technical | LOW | 75 → 90 | Resolved | TD §Billing Cards What holds Start |
 | Q30 | 3 | Which Idle state does a live run at its restart review or a reached Pause after carry (line.paused scope)? | Technical | LOW | 75 → 92 | Resolved | TD §What a line says Idle, §Interfaces line.paused, §Placing Pause now |
+| Q31 | 4 | During the build, what does the line's sentence give as "what comes next" (AC-TRACK-03)? | Technical | LOW | 80 → 90 | Resolved | TD §What a line says sentence, Design Decisions, §Interfaces line.next; PRD AC-TRACK-03; prototype |
+| Q32 | 4 | How full is the current step's bar when that step isn't Build (AC-TRACK-02 forbids a stage list)? | Technical | LOW | 85 → 93 | Resolved | TD §Steps (fixed fill, Build floor); prototype steps() |
+| Q33 | 4 | How is a PRD line placed and worded when Open can't start it yet (origin-only, no shared branch)? | Technical | LOW | 85 → 91 | Resolved | TD §Placing, §What a line says, §Branches, §Fetching Origin, Criteria Coverage |
+| Q34 | 4 | Is Source filled on a set-aside line whose source is ready to start? | Technical | LOW | 90 → 90 | Resolved | TD §Steps Source row |
+| Q35 | 4 | With no live run, every leaf closed and the run not complete (e.g. stopped before the delivery audit), should the sentence name the next step from the run's record rather than "Kiln continues from there" (AC-TRACK-03)? | Technical | LOW | 70 → 70 | Pending | — (raised by pass 4 conformance) |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred · Blocked · Dropped.
 
@@ -67,7 +73,7 @@ Status values: Pending · Investigating · Answered, not folded · Resolved · A
 
 ## Conflict check
 Pass 1: 2026-12-02 · 17 earlier criteria changed (14 already declared) · 5 Replaces lines written (AC-FETCH-01→v1 AC-GIT-01; AC-EXIT-04→v1 AC-KEEP-01; AC-NAV-03/AC-WHY-02→v1 AC-LOOK-01; AC-ASIDE-03→stages AC-HOME-13; AC-EXIT-04→handoff AC-VERIFY-01, stages AC-STAGE-02, waivers AC-WAIVE-04, v1 AC-STOP-07) + 2 scope narrowings (AC-WHY-01 to requirements stages, AC-WHY-02 to the standard Needs you page) · 0 raised as questions
-Changed after pass 1: AC-GROUP-04 (held Idle state), AC-GROUP-03 (example wording), AC-EXIT-02 (unreadable runs)
+Changed after pass 1: AC-GROUP-04 (held Idle state), AC-GROUP-03 (example wording), AC-EXIT-02 (unreadable runs), AC-TRACK-03 ("also says", pass 4)
 
 ## Register re-sort
 Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 settled by lookup (TRACK-001 part: five steps on every line, brief + AC-TRACK-01) · 0 moved to technical · 0 raised as Technical questions · 6 stay business (LIST-001, NAV-001, EXIT-001 above the line; BILL-001 moved below, TRACK-001 rest, LIST-002 below). Folded.
@@ -81,10 +87,14 @@ Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 s
 - Env vars marking a run as home-started leak into agent sessions' environment (hardening).
 - Children of a crashed home probably die on EPIPE from piped stdout (pre-existing).
 - An unfinished earlier PRD edited by a later PRD's branch is already read from and named by that branch today (pre-existing; Q2 may cover it).
+- A finished run whose merge session stopped, whose PRs were then merged on GitHub without Check again, stays under Needs you until opened (UX consequence).
+- A phase closed under a waiver has no **Closed:** line, so its delivered PRD never reaches Finished (intended per TD; visible consequence).
+- `kiln home …` inside one repository addresses that repository's home, not a folder-scope home in a parent folder (UX detail).
+- The fetch's no-credential-prompt for SSH origins is bounded only by the 60-second limit (hardening).
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
 |---|---|---|
 
 ## Next action
-Pass 4: discovery (implementation-readiness-check, scope-gated, conflict check skipped). Pass 3 conformance done: /home/exit token, pill helpers to src/, kiln home exit refusal, prototype working words.
+Pass 5: discovery, with Q35 (carried from pass 4 conformance) ranked first.
