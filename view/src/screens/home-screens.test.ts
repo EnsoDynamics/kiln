@@ -22,6 +22,7 @@ const list = (change: Partial<HomeList> = {}): HomeList => ({
   scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
   plan: { status: "read" },
   counts: { needsYou: 1, working: 1 },
+  fetch: { state: "idle", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: [] },
   needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, sentence: "The early stakeholder review has been ready since 12:47 PM.", branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
   workingNow: [item("Customer returns", { group: "workingNow", button: "open", steps: building, built: { done: 2, of: 5 }, moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, sentence: "2 of 5 phases built. Next: phase 4.", alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],
   idle: [
@@ -43,7 +44,8 @@ const page = (shown: HomeList) => text(markup(shown));
 
 it("groups lines by what the person does next, each with its five steps, its sentence, its state, its branch and its marks, with Finished and Set aside folded at the end (AC-TRACK-01 to 03, AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01)", () => {
   const shown = page(list());
-  expect(shown).toContain("Repository acme-shop Shared branch develop What are we building?");
+  expect(shown).toContain("1 needs you · 1 working");
+  expect(shown).toContain("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building? Bring in something new Everything Kiln found");
   const order = ["Needs you 1", "Working now 1", "Idle 3", "Ready to start 2", "Not ready yet 1", "Finished 1", "Set aside 1"].map(heading => shown.indexOf(heading));
   expect(order.every(at => at >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -68,9 +70,9 @@ it("groups lines by what the person does next, each with its five steps, its sen
   expect(html).toMatch(/data-step="design" data-state="current"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 35%;"/);
   expect(html).not.toMatch(/class="track[^"]* live"[^>]*aria-label="Source done, PRD done, Design on now/);
   expect(html).toContain('aria-label="Source done, PRD done, Design on now, Plan not reached, Build not reached"');
-  expect(shown).toContain("Not listed? Bring your source material in");
-  expect(shown).toContain("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on. Copy prompt");
-  expect(shown).toContain("Already know the folder? kiln run source-material/<name> opens it directly.");
+  // Bringing in something new is a button by the heading, its panel shut until pressed (AC-NAV-06).
+  expect(shown).not.toContain("Not listed? Bring your source material in");
+  expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Bring in something new<\/button>/);
 });
 
 it("shows a set-aside file Kiln can't use above the list (AC-ASIDE-03; technical design, Set Aside)", () => {
@@ -82,15 +84,13 @@ it("across a folder of repositories, names each line's repository, filters by re
     scope: { kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-infra", "acme-shop"], nothingFound: ["acme-docs", "acme-infra"] },
     needsYou: [], idle: [], workingNow: [item("Supplier contacts", { repository: "acme-admin", group: "workingNow", state: { kind: "working", words: "Running Write the PRD" } })],
   }));
-  expect(shown).toContain("Folder acme/ 4 repositories directly inside it What are we building?");
+  expect(shown).toContain("Folder acme/ 4 repositories directly inside it Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building?");
   expect(shown).toContain("This folder is not a repository, so Kiln looked in each repository inside it.");
   expect(shown).toContain("All repositories 6 acme-admin 1 acme-shop 5 Nothing found in acme-docs or acme-infra");
   expect(shown).toContain("Supplier contacts acme-admin · docs/prds/Supplier contacts/");
   // A group with no lines is not shown (AC-GROUP-01).
   expect(shown).not.toContain("Needs you");
   expect(shown).not.toContain("Idle");
-  expect(shown).toContain("commit it on the shared branch, and stop there.");
-  expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
 });
 
 it("with nothing found, leads with bringing source material in and what each kind becomes (AC-HOME-11)", () => {
@@ -108,6 +108,8 @@ it("with nothing found, leads with bringing source material in and what each kin
 it("in a folder where every repository is empty, names each of them (AC-HOME-09)", () => {
   const shown = page(list({ scope: { kind: "folder", name: "acme", repositories: ["acme-docs", "acme-infra"], nothingFound: ["acme-docs", "acme-infra"] }, ...empty }));
   expect(shown).toContain("Nothing found in acme-docs or acme-infra Start here Bring your source material in");
+  expect(shown).toContain("commit it on the shared branch, and stop there.");
+  expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
 });
 
 it("before Start, a PRD started by hand shows where it stands, the branch holding it selected under Start from, and the Next stage first (AC-BEGIN-04, AC-BEGIN-08)", () => {
@@ -129,4 +131,12 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
   expect(shown).toContain("The branch that holds this PRD's documents and hasn't merged. Every stage and phase lands on it");
   expect(shown).toContain("The first session finds where the PRD stands and runs its next stage.");
   expect(shown).toContain("Continues from where the PRD stands, on prd/return-labels. Stops at the early review, and at the final review before the build.");
+});
+
+it("says Fetching origin while a fetch runs, with no Fetch link until it ends, and offers Fetch before the first fetch has finished (AC-FETCH-02)", () => {
+  const fetching = markup(list({ fetch: { state: "fetching", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: ["acme-lost"] } }));
+  const top = (html: string) => text(/<p class="scope[^"]*" data-top-line[\s\S]*?<\/p>/.exec(html)![0]);
+  expect(top(fetching)).toBe("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Fetching origin");
+  expect(fetching).toMatch(/data-fetch="fetching" role="status"/);
+  expect(top(markup(list({ fetch: { state: "idle", unreachable: [] } })))).toBe("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Fetch");
 });

@@ -27,3 +27,9 @@ The billing cards and the README (Phase 4).
 - Exit Kiln is in the header of every page, a run started with `kiln run` included, and a finished run's pages lose their own button on every run: amended AC-EXIT-01 (EXIT-001).
 - A run started with `kiln run` exits alone from its own exit page, with the same two choices, Keep Kiln open and the page afterwards: new AC-EXIT-08, and AC-EXIT-07's second row.
 - `kiln exit` for such a run takes the exit choices, and a command cancels a waiting exit: amended AC-CLI-01.
+
+## Carried forward from Phase 2's build
+
+- The home's message is built and sent by `tellRuns` in `src/home/home.ts` after every list it builds, with `exit: "open"` only; this phase adds `waiting` and sends it at once when the exit state changes.
+- The run takes it at `POST /api/control/v1/home` in `src/server/local-server.ts`, which answers `held: false` for now; the run's side, including `startedHere` and noticing the home is gone, is `HomeLink` in `src/home/home-link.ts`. Lifting a hold and restoring the run's own `exit` control when the home is gone belong in its `homeGone`.
+- `kilnProcess` in `src/home/home.integration.test.ts` runs the built `kiln` as its own process; a home run that way can be killed outright to prove what its runs do.

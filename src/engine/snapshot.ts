@@ -55,7 +55,8 @@ import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
 import { labelAmong } from "./repository-labels.js";
 import type { Question } from "./repository-finding.js";
-import type { SavedQuestion } from "../state/records.js";
+import type { OwnStep, SavedQuestion } from "../state/records.js";
+import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
@@ -416,6 +417,8 @@ export interface RequirementsView {
   build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
+  /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
+  home?: HomeView;
   requirements?: RequirementsView;
   /** Set exactly when `feature.state` is `folder_missing` (AC-GONE-02). */
   folderMissing?: FolderMissingSnapshot;
@@ -553,6 +556,8 @@ export interface Snapshot {
   needsYou?: SessionIdentityView & {
     phaseId: string;
     kind: StopKind;
+    /** Kiln's own step that stopped a requirements stage, which heads the page (Kiln Home Status and Navigation AC-WHY-01); never at a billing hold. */
+    ownStep?: OwnStep;
     /** Each question the stop asks about where a repository is (find repositories anywhere AC-ASK-07); the plan stop's carry `phaseFile`. */
     locate?: (QuestionView & { phaseFile?: string })[];
     stoppedAt: string;
@@ -1246,6 +1251,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     // Only a phase carries the line; an audit, preflight or final delivery stop never shows the card.
     ...optional("attended", isPhaseKey(phaseKey) ? plan.find(phase => phase.id === judged)?.attended : undefined),
     ...optional("locate", locateView(engine, retainedStop?.locate ?? hold?.locate)),
+    // At a billing hold the hold's page is shown and its heading governs.
+    ...optional("ownStep", hold ? undefined : retainedStop?.ownStep),
   };
   const session = stop.kind === "plan" || stop.kind === "selection" ? undefined : sessionFor(engine, phaseKey);
   // Resume, reply and the terminal command read the latest conversation, or the latest launch when none began (run restart "A session record with no run").

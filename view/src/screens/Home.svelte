@@ -4,7 +4,8 @@
   // to 13): what Kiln found where `kiln` was run, from one repository or every repository directly
   // inside a folder, grouped by what the person does next. Each line shows the same five steps, a
   // sentence naming its stage and what comes next, its state and its branch. Finished and Set aside
-  // fold shut at the end. Each line opens in a Kiln of its own. The list keeps itself current.
+  // fold shut at the end. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
+  // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
   import { onDestroy, onMount } from "svelte";
   import type { HomeList } from "../../../src/home/home.js";
   import type { HomeItem } from "../../../src/home/scan.js";
@@ -13,7 +14,7 @@
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf } from "../lib/home.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it.
   let { config, initial }: { config: PageConfig; initial?: HomeList } = $props();
@@ -33,6 +34,16 @@
   let asideOpen = $state(false);
   let justSetAside = $state<HomeItem | undefined>();
   let busy = $state<string | undefined>();
+  // The panel for bringing source material in, opened from its button when anything is listed (AC-NAV-06).
+  let bringOpen = $state(false);
+
+  /** Asks the home to fetch each origin, or join the fetch running (AC-FETCH-01, AC-FETCH-02); the list shows the result. */
+  function fetchOrigin() {
+    void fetch("/api/home/fetch", { method: "POST", headers: { "X-Kiln-Token": config.token } }).catch(() => undefined);
+  }
+  // Each time the tab is shown again, the page asks for a fetch (AC-FETCH-01).
+  const onVisible = () => { if (document.visibilityState === "visible") fetchOrigin(); };
+  const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
 
   onMount(() => {
     source = new EventSource(`/api/home/events?token=${encodeURIComponent(config.token)}`);
@@ -40,8 +51,12 @@
     source.addEventListener("heartbeat", () => { connected = true; lastEventAt = Date.now(); });
     source.onerror = () => { connected = false; };
     ticker = setInterval(() => (now = Date.now()), 1000);
+    fetchOrigin();
+    document.addEventListener("visibilitychange", onVisible);
+    // Back from a run restores this page from the browser's cache with its stream closed and the line still "Opening…": load it afresh (AC-NAV-01).
+    window.addEventListener("pageshow", onPageShow);
   });
-  onDestroy(() => { source?.close(); clearInterval(ticker); });
+  onDestroy(() => { source?.close(); clearInterval(ticker); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
@@ -69,18 +84,17 @@
     finally { busy = undefined; }
   }
 
+  /** Opens the line's run in this tab once its Kiln answers (AC-NAV-01); the browser's Back returns to the list. */
   async function open(item: HomeItem) {
-    // The tab opens at once, so the browser allows it, and goes to the Kiln's address once it answers.
-    const tab = window.open("about:blank", "_blank");
     opening = item.id;
     reason = "";
     try {
       const response = await fetch("/api/home/open", { method: "POST", headers: { "X-Kiln-Token": config.token, "Content-Type": "application/json" }, body: JSON.stringify({ item: item.id }) });
       const answer = await response.json() as { ok: boolean; address?: string; reason?: string };
-      if (answer.ok && answer.address) { if (tab) tab.location.href = answer.address; else window.open(answer.address, "_blank"); }
-      else { tab?.close(); reason = `${item.title}: ${answer.reason ?? "Kiln couldn't open it."}`; }
-    } catch { tab?.close(); reason = "Kiln's home screen isn't answering. Is its terminal still open?"; }
-    finally { opening = undefined; }
+      if (answer.ok && answer.address) { window.location.assign(answer.address); return; }
+      reason = `${item.title}: ${answer.reason ?? "Kiln couldn't open it."}`;
+    } catch { reason = "Kiln's home screen isn't answering. Is its terminal still open?"; }
+    opening = undefined;
   }
 </script>
 
@@ -130,8 +144,8 @@
 {#snippet bringIn(lead: boolean)}
   <section class="card panel" class:lead aria-label="Bring your source material in">
     <div class="intro">
-      <p class="eyebrow">{lead ? "Start here" : "Not listed?"}</p>
-      <h2>Bring your source material in</h2>
+      {#if lead}<p class="eyebrow">Start here</p><h2>Bring your source material in</h2>
+      {:else}<div class="panel-head"><div class="intro"><p class="eyebrow">Not listed?</p><h2>Bring your source material in</h2></div><button type="button" class="button quiet" onclick={() => (bringOpen = false)}>Close</button></div>{/if}
       {#if lead}
         <p class="help">Source material is whatever says what you want built. Getting it into the repository is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln.</p>
         <p class="help">Kiln starts from a brief, an intake record or a planned PRD. Other folders in <code>source-material/</code>, such as a stakeholder's feedback, are not listed.</p>
@@ -163,13 +177,14 @@
   </section>
 {/snippet}
 
-<TopBar {connected} {lastEventAt} {now} home="/home" />
+<TopBar {connected} {lastEventAt} {now} home="/home" counts={list?.counts} countsHref="/home" />
 <main class="page-main home" class:narrow={empty}>
   {#if !connected}<p class="status" role="status">{list ? "Kiln's home screen isn't answering. Is its terminal still open?" : "Connecting to Kiln…"}</p>{/if}
   {#if list}
     <header>
-      <p class="scope">{#if folder}<span>Folder <span class="mono">{list.scope.name}/</span></span><span>{plural(list.scope.repositories.length, "repository", "repositories")} directly inside it</span>{:else}<span>Repository <span class="mono">{list.scope.name}</span></span>{#if list.scope.sharedBranch}<span>Shared branch <span class="mono">{list.scope.sharedBranch}</span></span>{/if}{/if}</p>
-      <h1>What are we building?</h1>
+      <!-- What Kiln read, and when origin was last fetched (AC-BRANCH-01, AC-FETCH-02, AC-FETCH-04). -->
+      <p class="scope" data-top-line>{#if folder}<span>Folder <span class="mono">{list.scope.name}/</span></span><span>{plural(list.scope.repositories.length, "repository", "repositories")} directly inside it</span>{:else}<span>Repository <span class="mono">{list.scope.name}</span></span>{#if list.scope.sharedBranch}<span>Shared branch <span class="mono">{list.scope.sharedBranch}</span></span>{/if}{/if}<span>Every branch, on this machine and on origin</span>{#if fetchWords(list.fetch, new Date(now))}<span class="fetch" data-fetch={list.fetch.state} role={list.fetch.state === "fetching" ? "status" : undefined}>{#if list.fetch.state === "fetching"}<span class="spin small" aria-hidden="true"></span>{/if}{fetchWords(list.fetch, new Date(now))}{#if list.fetch.state === "idle"}<button type="button" class="link" disabled={!connected} onclick={fetchOrigin}>Fetch</button>{/if}</span>{:else}<button type="button" class="link" disabled={!connected} onclick={fetchOrigin}>Fetch</button>{/if}{#if unreachableWords(list.fetch)}<span class="unreachable" data-unreachable>{unreachableWords(list.fetch)}</span>{/if}</p>
+      <div class="heading-row"><h1>What are we building?</h1>{#if !empty}<button type="button" class="button" aria-expanded={bringOpen} onclick={() => (bringOpen = !bringOpen)}>Bring in something new</button>{/if}</div>
       <p class="lead-in">{#if empty}Kiln found no source material and no PRDs in this {folder ? "folder's repositories" : "repository"} yet. It starts from source material, so that comes first.{:else if folder}This folder is not a repository, so Kiln looked in each repository inside it. Everything is in one list, and each line says which repository holds its documents.{:else}Everything Kiln found in this repository, wherever in it you ran <code>kiln</code>, from source material waiting for a PRD to builds in progress. Pick one to see what Kiln will do before anything runs.{/if}</p>
     </header>
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
@@ -189,6 +204,7 @@
           {#if list.scope.nothingFound.length}<span class="note">Nothing found in {list.scope.nothingFound.join(" or ")}</span>{/if}
         </nav>
       {/if}
+      {#if bringOpen}{@render bringIn(false)}{/if}
       <div class="columns">
         <div class="found">
           {#if list.setAsideProblem}<p class="problem" role="status">{list.setAsideProblem}</p>{/if}
@@ -196,7 +212,6 @@
           {#if shown(list.finished).length}{@render folded("finished", shown(list.finished), finishedOpen, () => (finishedOpen = !finishedOpen))}{/if}
           {#if shown(list.setAside).length}{@render folded("setAside", shown(list.setAside), asideOpen, () => (asideOpen = !asideOpen))}{/if}
         </div>
-        {@render bringIn(false)}
       </div>
     {/if}
   {/if}
@@ -210,6 +225,14 @@
   header { display: flex; flex-direction: column; gap: 14px; }
   .scope { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: var(--dim); }
   .scope .mono { color: var(--text); }
+  .scope { align-items: center; }
+  .fetch { display: inline-flex; align-items: center; gap: 8px; }
+  .link { font: inherit; font-size: 13px; color: var(--red); background: none; border: 0; padding: 0 4px; min-height: 32px; cursor: pointer; }
+  .link:disabled { color: var(--dim); cursor: default; }
+  .unreachable { color: var(--amber); }
+  .spin.small { width: 9px; height: 9px; border-width: 1.5px; border-color: var(--muted); border-right-color: transparent; }
+  .heading-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
   h1 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 7vw, 64px); line-height: 1.05; color: var(--text); }
   .lead-in { margin: 0; max-width: 640px; color: var(--muted); }
   code { font-family: var(--mono); font-size: 0.9em; }

@@ -77,3 +77,30 @@ export function repositoryFilters(list: HomeList): { name: string; count: number
   const items = allLines(list);
   return list.scope.repositories.map(name => ({ name, count: items.filter(item => item.repository === name).length })).filter(one => one.count > 0);
 }
+
+/**
+ * The header's counts (AC-NAV-03): how many lines are under Needs you and under Working now.
+ *
+ *   countsText({ needsYou: 2, working: 1 })  // "2 need you · 1 working"
+ *   countsText({ needsYou: 0, working: 0 })  // "Nothing needs you or is working"
+ */
+export function countsText(counts: { needsYou: number; working: number }): string {
+  const parts = [...(counts.needsYou ? [`${counts.needsYou} ${counts.needsYou === 1 ? "needs you" : "need you"}`] : []), ...(counts.working ? [`${counts.working} working`] : [])];
+  return parts.length ? parts.join(" · ") : "Nothing needs you or is working";
+}
+
+/**
+ * What the top line says of the fetch (AC-FETCH-02): "Fetching origin" while one runs, otherwise
+ * how long ago origin was fetched; undefined before the first fetch has finished.
+ *
+ *   fetchWords({ state: "idle", lastFetchedAt: fiveMinutesAgo, unreachable: [] }, now)  // "Origin fetched 5 min ago"
+ */
+export function fetchWords(fetch: HomeList["fetch"], now: Date): string | undefined {
+  if (fetch.state === "fetching") return "Fetching origin";
+  return fetch.lastFetchedAt ? `Origin fetched ${ago(fetch.lastFetchedAt, now)}` : undefined;
+}
+
+/** The repositories whose origin couldn't be reached (AC-FETCH-04): "Couldn't reach origin for acme-mobile". */
+export function unreachableWords(fetch: HomeList["fetch"]): string | undefined {
+  return fetch.state === "idle" && fetch.unreachable.length ? `Couldn't reach origin for ${fetch.unreachable.join(", ")}` : undefined;
+}

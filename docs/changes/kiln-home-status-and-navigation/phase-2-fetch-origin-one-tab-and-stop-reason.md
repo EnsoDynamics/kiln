@@ -1,5 +1,7 @@
 # Phase 2: Fetching origin, runs in one tab, and why Kiln stopped
 
+**Closed:** 2026-12-03
+
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Fetching Origin"; "The Home List" (Placing: a PRD the local shared branch doesn't hold yet; What a line says: a line the shared branch can't place yet; Branches); "One Tab"; "Why Kiln Stopped"; "Design Decisions" (how a run's pages learn the home's address and counts, how a line opens in the same tab, which home screen a run's pages lead to, what the fetch asks Git for, how Kiln knows its own step failed); "Interfaces" (`POST /api/home/fetch`; `POST /api/control/v1/home`; `follows_home` and `stop.own_step` in status; `home` and `needsYou.ownStep` in the snapshot); "Data Models" (the stop record); "Compatibility"; "Changes to Earlier Designs"
 **Phase plan:** [Execution order](kiln-home-status-and-navigation-phase-plan.md)

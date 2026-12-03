@@ -59,6 +59,8 @@ Claude Code and Codex through their existing adapters, Git, and the installed En
 | A PRD whose requirements finish with no phase documents (SCOPE-001) | Not built. The final review shows today's "No phase documents" start check as its own message, with Start the build unavailable, and the way forward is the final review's own: a session of the person's own, then Resume. Kiln's prompts never ask a session for a phase document | One way of building: every screen, stop, model rule, audit route and done check that reads phases stays the only one. A second way, a phase run with no document behind it, would need a prompt, a done check and audit routing of its own, kept working as the method changes, for a case the method change the PRD's Out of Scope names leaves only to older copies of the method and work finished by hand. What phase planning writes is the method's to decide, so Kiln asks for nothing the skills don't write |
 | Form of a remembered stage choice | The model's family when it has one, as a Model defaults row stores it, otherwise the exact model | A choice kept for every PRD must not pin last year's version (AC-MODEL-03) |
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Design Decisions (the home screen fetches each repository's origin; a line opens in the home screen's own tab, not a new one).
+
 ## What Kiln Knows About the Method
 
 **Four milestones** (AC-PLAN-08), the whole vocabulary of every report and plan entry:
@@ -305,6 +307,8 @@ The two rows ship as AC-MODEL-02's table gives and behave as Tiers' rows do: fam
 
 **Opening an item.** Every button on a line posts `POST /api/home/open` for its item. The home server makes sure that item's Kiln is running and answers with its address, which the page opens in a new tab. When the item's instance lock has a live holder, that is all. Otherwise the home process starts `kiln run <start path>` as a child, with a flag that skips only opening the view at launch, since the page opens it, and waits for the child's lock to name a port. The child is an ordinary Kiln: its own lock, port, record and engine, and it still opens the review at a stop (§The Two Reviews). Its terminal lines print in the home's terminal, prefixed with its title. The home screen itself never starts a session or changes a run (AC-HOME-05), apart from the plan read (§Reading it), which belongs to no run. A PRD another terminal's Kiln is running opens there and can't be started twice, because the lock decides.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §One Tab (Opening an item: the page goes to the run's address in the home screen's own tab).
+
 ### What it lists (AC-HOME-02 to 04, AC-HOME-10 to 13)
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §The Home List (the groups, the five steps, each line's sentence, state, branch and marks, and the order).
@@ -331,6 +335,8 @@ Items are placed by AC-HOME-13's table, first row that fits. The rules the table
 The page holds one event stream to the home server. The server sends the list on connect and after every scan the fingerprint triggers (§Design Decisions). The plan read the home screen may start (§Reading it) is the only session it ever launches.
 
 The panel's prompt and its copy (AC-HOME-06, AC-HOME-11) are view text, with the shared branch's name filled in.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Fetching Origin (the home also fetches each repository's origin when the page is shown, and rebuilds the list when the fetch brings something new).
 
 ## Interfaces
 
@@ -384,6 +390,8 @@ A plan block that doesn't parse, has another `kilnPlan`, has no stages, names an
 The home server's routes: `GET /home` and the view's assets; `GET /api/home/events`, a stream of the home list; `POST /api/home/open`, `{ item }`, which answers `{ address }`, or 502 with why the Kiln couldn't be started; `POST /api/requirements-plan/read`.
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`POST /api/home/set-aside` and `POST /api/home/put-back`).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`POST /api/home/fetch`; the address `POST /api/home/open` answers is shown in the page's own tab).
 
 ### Snapshot
 
@@ -502,6 +510,8 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 - Reads the installed method's files only to fingerprint them and date them.
 - Reads Git in each listed repository, and never fetches for the home screen. Pushes the feature branch after a requirements session.
 - Reads the files §What Kiln Knows About the Method lists, which the Enso Method's skills write.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Integration Points (the home screen fetches origin in each listed repository).
 
 ## Delivery
 

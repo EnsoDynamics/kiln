@@ -24,7 +24,7 @@ import type { RunProbe } from "../control/client.js";
 import { checkFoldersSync } from "../engine/folder-check.js";
 import { activityKeyKind } from "../state/activity-keys.js";
 import { phaseName } from "../engine/run-words.js";
-import type { PrdRecord } from "../state/records.js";
+import type { OwnStep, PrdRecord } from "../state/records.js";
 import { needsYouRow, placeWork, stepsOf, type Group, type PlaceFacts, type StepFacts, type Steps } from "./place.js";
 import { isSetAside, type SetAsideFile } from "./set-aside.js";
 
@@ -166,11 +166,19 @@ function recordNext(record: PrdRecord): string | undefined {
   return known?.next.title ? lowerFirst(known.next.title) : undefined;
 }
 
-/** The activity a stop recorded in the record is on, with the checks that failed (AC-GROUP-02). */
-function recordedStop(record: PrdRecord): { key: string; failed: string[] } | undefined {
+/** The activity a stop recorded in the record is on, with Kiln's own step when the stop names one, else the checks that failed (AC-GROUP-02). */
+function recordedStop(record: PrdRecord): { key: string; failed: string[]; ownStep?: OwnStep } | undefined {
   const found = Object.entries(record.phases).find(([, facts]) => facts.stop);
-  if (found) return { key: found[0], failed: found[1].stop!.checks.filter(check => !check.passed).map(check => check.name) };
+  // At a billing hold the hold's page governs, so its own step isn't named, as on the run's own page.
+  const stop = found?.[1].stop;
+  if (found && stop) return { key: found[0], failed: stop.checks.filter(check => !check.passed).map(check => check.name), ...(stop.ownStep && !record.billing?.hold ? { ownStep: stop.ownStep } : {}) };
   return record.billing?.hold ? { key: record.billing.hold.phaseKey ?? "", failed: [] } : undefined;
+}
+
+/** What a Needs you line says after a stop: Kiln's own step when it failed, else the checks Kiln couldn't confirm (AC-GROUP-02). */
+function stopWords(stop: { failed: string[]; ownStep?: OwnStep } | undefined): string {
+  if (stop?.ownStep) return " Kiln couldn't push the feature branch.";
+  return stop?.failed.length ? ` Kiln couldn't confirm: ${stop.failed.join(", ")}.` : "";
 }
 
 /** A stopped activity's name, as the run page names its row. */
@@ -527,8 +535,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         state = { kind: row, words: "Needs you" };
         const stop = begun ? recordedStop(begun) : undefined;
         const which = stop ? activityName(begun!, stop.key) : "The run";
-        const where = building && stop && activityKeyKind(stop.key) === "phase" ? `Build stopped in phase ${stop.key}, with ${closed} of ${leaves.length} phases built.` : `${which} stopped.`;
-        sentence = `${where}${stop?.failed.length ? ` Kiln couldn't confirm: ${stop.failed.join(", ")}.` : ""}`;
+        const where = building && stop && activityKeyKind(stop.key) === "phase" ? `Build stopped in phase ${stop.key}, with ${closed} of ${leaves.length} phases built.` : stop?.ownStep ? `${which} is committed.` : `${which} stopped.`;
+        sentence = `${where}${stopWords(stop)}`;
       } else {
         state = { kind: row, words: "Ready to merge" };
         sentence = `Every phase is built${begun?.completedAt ? " and its audits are done" : ""}. ${readName && readName !== shared ? `${readName} isn't` : "Its branch isn't"} merged into ${shared} yet.`;
@@ -582,7 +590,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const row = needsYouRow(placed.place);
       const stop = recordedStop(record);
       state = { kind: row, words: row === "folder_missing" ? "Folder missing" : row === "review" ? "Waiting for your review" : "Needs you" };
-      sentence = row === "folder_missing" ? "The folder Kiln set this run up in is gone. Open it to set the run up again." : row === "review" ? reviewSentence(record, probe) : `${stop ? activityName(record, stop.key) : "The run"} stopped.${stop?.failed.length ? ` Kiln couldn't confirm: ${stop.failed.join(", ")}.` : ""}`;
+      sentence = row === "folder_missing" ? "The folder Kiln set this run up in is gone. Open it to set the run up again." : row === "review" ? reviewSentence(record, probe) : `${stop ? activityName(record, stop.key) : "The run"} ${stop?.ownStep ? "is committed" : "stopped"}.${stopWords(stop)}`;
     } else {
       const stand = lastStageTitle(record) ?? documentsStand([], "");
       const next = probe.line ? probe.line.next : recordNext(record);

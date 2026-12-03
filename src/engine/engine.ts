@@ -196,7 +196,7 @@ import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
-import type { SavedQuestion } from "../state/records.js";
+import type { OwnStep, SavedQuestion } from "../state/records.js";
 import { giveNames, labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
 import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
 import { rememberLocation } from "../state/repository-locations.js";
@@ -7462,7 +7462,8 @@ export class Engine {
     // Check again at a stop whose conversation can't be reopened keeps that stop, so carry-on stays its way on (AC-STAGE-04).
     // A resume that never began a conversation stops as one that can't be reopened, as a phase's does.
     const kind = notResumable || this.record.phases[key]?.stop?.kind === "not_resumable" ? "not_resumable" : "done_check";
-    const stop = (checks: CheckResult[]): Verdict => { this.settleFeedback(key, stage, report, false); this.current = undefined; this.recordStop(key, kind, checks); return { kind: "stopped" }; };
+    // Kiln's own step is named only when the session reported its work finished, everything is committed and Kiln's push alone failed (AC-WHY-01).
+    const stop = (checks: CheckResult[], ownStep?: OwnStep): Verdict => { this.settleFeedback(key, stage, report, false); this.current = undefined; this.recordStop(key, kind, checks, undefined, undefined, undefined, undefined, ownStep); return { kind: "stopped" }; };
     if (safety) return stop([safety]);
     const committed = await this.requirementsCommitted();
     if (report) stage.report = report;
@@ -7485,7 +7486,7 @@ export class Engine {
       return stop([{ ...committed, passed: false }]);
     }
     const pushed = await this.pushRequirementsBranch();
-    if (pushed) return stop([committed, { name: CHECK_NAMES.pushed, passed: false, facts: [pushed] }]);
+    if (pushed) return stop([committed, { name: CHECK_NAMES.pushed, passed: false, facts: [pushed] }], report?.finished ? { step: "push", detail: pushed } : undefined);
     const at = this.now().toISOString();
     if (found.directory) this.record.prdDirectory = found.directory;
     const plan = this.requirementsPlan;
@@ -10060,7 +10061,7 @@ export class Engine {
     this.save();
   }
 
-  private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[]): void {
+  private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[], ownStep?: OwnStep): void {
     // A real stop replaces the overview with its own recovery controls.
     if (this.restartReview) { this.restartReview = undefined; this.reviewingRestart = false; }
     // A merge or push stop leaves the early-merge ledger's completion result as it was (Kiln After Delivery, "Ending").
@@ -10069,7 +10070,7 @@ export class Engine {
     const at = this.now().toISOString();
     const facts = this.phaseFacts(phaseKey);
     const alreadyStopped = facts.stop !== undefined || this.record.billing?.hold?.phaseKey === phaseKey;
-    facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}) };
+    facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}), ...(ownStep ? { ownStep } : {}) };
     this.save();
     // A session's requests are asked about on any stop its phase reaches, once the search finishes (AC-ASK-07).
     void this.refreshRequestQuestions(phaseKey);

@@ -450,7 +450,19 @@ function layoutDifferences(mockup: TextBox[], view: TextBox[]): string[] {
   return differences;
 }
 
-/** Opens the Details under a phase plan row, as a mockup draws them open. */
+/**
+ * Kiln Home Status and Navigation AC-WHY-02 moves a standard Needs you page's failing rows from the
+ * side panel into the main card, before the session's last message, and supersedes these mockups'
+ * layout in part. To compare the rest as drawn, the rows go back to the top of the side panel. Where
+ * they now show is proved in view/src/screens/home-navigation-screens.test.ts.
+ */
+const REASONS_IN_SIDE_PANEL = `(() => {
+  const why = document.querySelector("[data-why-stopped]");
+  const side = document.querySelector("aside.card.side");
+  if (why && side) { side.prepend(...why.childNodes); why.remove(); }
+  return true;
+})()`;
+
 const openDetails = (page: BrowserPage, phaseId: string) => page.evaluate(`document.querySelector('li[data-phase="${phaseId}"] summary').click()`);
 
 // AC-LIVE-03/04 replace only these regions. Their full layout is checked by
@@ -592,14 +604,17 @@ const SCREENS: {
     addition: both(EMPTY_NOTE, AT_A_STOP),
     copy: [
       "Customer returns Needs you Phase 2b · Store credit · Stopped 11:52 AM",
-      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended. exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
+      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
       "Last message from Claude Code Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
       "Full session output · 612 lines",
       "Let Kiln carry on Reply and continue in Kiln Kiln checks Git first. If the phase isn’t done, it picks up the same session, with its full history, and sends your reply before continuing with Phase 2b. Then the plan continues as usual. Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume Uses whichever Claude account is signed in now. Close the session first if you opened it in a terminal.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command Full history, right where it stopped. Kiln stays out of it.",
       "2 Finish the phase with Claude, the way you normally would Finish it however you like. It doesn’t matter how the phase gets closed, committed and pushed.",
       "3 Come back and check again Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase. Session can’t be opened? Copy a prompt for a fresh session instead",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
     ],
   },
   {
@@ -611,14 +626,17 @@ const SCREENS: {
     addition: AT_A_STOP,
     copy: [
       "Customer returns Needs you Phase 2b · Store credit · Stopped 2:28 PM",
-      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
+      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
       "Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
       "Two ways to carry on 1 Wait for the reset The 5-hour usage limit resets at 3:40 PM, in 1h 12m. Come back after that and press Resume.",
       "2 Or switch to another Claude account now In another terminal, sign in with an account that has usage left, then press Resume. The session picks up on that account. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
       "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. Close the session first if you opened it in a terminal.",
       "Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
     ],
   },
   {
@@ -646,10 +664,13 @@ const SCREENS: {
     addition: both(withResumeCard("Phase 3"), AT_A_STOP),
     copy: [
       "Needs you Phase 3 · Returns dashboard · Stopped 1:21 PM",
-      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote. exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
+      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
       "13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1",
       "Full session output · 2,031 lines",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet",
+      "Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
     ],
   },
   {
@@ -762,6 +783,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         }
         await page.evaluate(FONTS_LOADED);
         if (changedPause) await page.evaluate(LEGACY_PAUSE_LAYOUT);
+        await page.evaluate(REASONS_IN_SIDE_PANEL);
         // Continue Added Phases AC-FIND-01/02 supersede the old Complete layout by
         // adding the live check above delivery. Compare the retained history against
         // these legacy drawings; the actual panel is exercised with real Git/Chrome

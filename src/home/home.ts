@@ -16,7 +16,7 @@ import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { enumerateWork, privateJson, type SavedWork } from "../control/private-state.js";
-import { probeRun } from "../control/client.js";
+import { probeRun, tellRun, type RunProbe } from "../control/client.js";
 import { runGit } from "../engine/git-reads.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { openBrowser, type BrowserOpening } from "../platform/open-browser.js";
@@ -28,6 +28,9 @@ import { readPlanForHome } from "./home-plan.js";
 import { newestFirst, repositoriesIn, scanRepository, type HomeItem, type RepositoryScan } from "./scan.js";
 import { allLines, GROUPS, type Group } from "./place.js";
 import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-aside.js";
+import { OriginFetcher, type FetchState } from "./fetch.js";
+import { HOME_PID_ENV, HOME_START_TIME_ENV, type HomeMessage } from "./home-link.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import type { CommandContext } from "../kiln-command.js";
 
 /** The home list the page shows (Kiln Home Status and Navigation, technical design "The home list"): every line in one group, in the groups' order. */
@@ -36,6 +39,8 @@ export interface HomeList extends Record<Group, HomeItem[]> {
   plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true };
   /** How many lines are under Needs you and under Working now, whatever repository filter is chosen. */
   counts: { needsYou: number; working: number };
+  /** The fetch of each repository's origin: under way, or when the last finished and which origins couldn't be reached (AC-FETCH-01 to 04). */
+  fetch: FetchState;
   /** Set when the set-aside file can't be read: every line shows in its other group, and Set aside and Put back are unavailable. */
   setAsideProblem?: string;
 }
@@ -78,15 +83,21 @@ async function mainCheckoutOf(context: { git: string; env: NodeJS.ProcessEnv }, 
   try { return realpathSync.native(resolve(top.exitCode === 0 ? top.stdout.trim() : first)); } catch { return path; }
 }
 
-/** One list across the scope's repositories (AC-HOME-09): each line names its repository, and those with nothing found are named. */
-export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"]): Promise<HomeList> {
+/**
+ * One list across the scope's repositories (AC-HOME-09): each line names its repository, and those with nothing found are named.
+ * `onProbe` sees each recorded run's probe, so the home can send each live run its message.
+ */
+export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void } = {}): Promise<HomeList> {
   const works = enumerateWork(env).work;
   const root = stateRoot(env);
   const aside = readSetAside(root);
   const scans: RepositoryScan[] = [];
+  const probed = new Set<SavedWork>();
   for (const repository of scope.repositories) {
     const own = works.filter(work => resolve(work.record.repository.mainCheckoutPath) === repository.path);
-    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: work => probeRun(work), ...(aside.ok ? { setAside: aside.file } : {}) }));
+    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}) }));
+    // A live run the scan placed without asking it, such as one opened from source material and not yet started, is told about the home too.
+    if (extra.onProbe) for (const work of own) if (!probed.has(work) && existsSync(join(work.directory, "instance.lock"))) extra.onProbe(work, await probeRun(work));
   }
   const shared = new Set(scans.map(scan => scan.sharedBranch));
   const lines = scans.flatMap(scan => scan.items);
@@ -99,7 +110,7 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
   const only = [...shared][0];
   return {
     scope: { kind: scope.kind, name: scope.name, ...(shared.size === 1 && only ? { sharedBranch: only } : {}), repositories: scope.repositories.map(one => one.name), nothingFound: scans.filter(scan => !scan.items.length).map(scan => scan.name) },
-    plan, ...groups, counts: { needsYou: groups.needsYou.length, working: groups.workingNow.length },
+    plan, ...groups, counts: { needsYou: groups.needsYou.length, working: groups.workingNow.length }, fetch: extra.fetch ?? { state: "idle", unreachable: [] },
     ...(aside.ok ? {} : { setAsideProblem: aside.problem }),
   };
 }
@@ -123,7 +134,8 @@ async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string
       try { hash.update(`${work.directory}/${file}:${statSync(join(work.directory, file)).mtimeMs}`); } catch { hash.update(`${work.directory}/${file}:-`); }
     }
     // A live run's state and its `line`: new words rebuild the list even when the state hasn't changed, and the clock alone never does.
-    if (existsSync(join(work.directory, "instance.lock"))) { const probe = await probeRun(work); hash.update(`${probe.state}\0${JSON.stringify(probe.line ?? null)}`); }
+    // Whether it follows a live home too: when the home a run followed is gone, this home rebuilds and tells the run about itself (One Tab).
+    if (existsSync(join(work.directory, "instance.lock"))) { const probe = await probeRun(work); hash.update(`${probe.state}\0${JSON.stringify(probe.line ?? null)}\0${probe.followsHome ?? "-"}`); }
   }
   try { hash.update(String(statSync(join(root, "requirements-plan.json")).mtimeMs)); } catch { /* No plan file yet. */ }
   // A change made by another home screen or by a command shows (Set Aside).
@@ -167,11 +179,50 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const children = new Set<Child>();
   const streams = new Set<SSEStreamingApi>();
   let plan: HomeList["plan"] = { status: "none" };
-  let list = await buildHomeList(scope, context.env, git, plan);
+  // The home's identity, which each run it starts carries in its environment and each message names (One Tab).
+  const homeStart = await processStartTime(process.pid).catch((error: unknown) => {
+    context.stderr.write(`kiln: couldn't read this home screen's process start time, so runs won't show All work or the counts: ${error instanceof Error ? error.message : String(error)}\n`);
+    return undefined;
+  });
+  // Each repository's origin, fetched in the background whenever the page is shown (AC-FETCH-01): the list never waits for it.
+  const fetcher = new OriginFetcher({ git, env: context.env, signal: abort.signal }, scope.repositories, state => {
+    const show = () => { list = { ...list, fetch: state }; publish(); };
+    // The refs a fetch changed change the fingerprint: the list is rebuilt before the page says origin was fetched, so it never says so over a list missing what the fetch found.
+    if (state.state === "idle") void checkFingerprint().catch(() => undefined).then(show);
+    else show();
+  });
+  // Each recorded run probed while the list was built, for the message the home sends each live one.
+  let probed = new Map<string, { work: SavedWork; probe: RunProbe }>();
+  const build = async () => {
+    const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
+    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }) });
+    probed = seen;
+    // The fetch's state as it is now, not as it was when this build began: builds overlap, and a slow one must not bring back "fetching".
+    return { ...built, fetch: fetcher.state };
+  };
+  let list = await build();
   let print = await fingerprint(scope, context.env, git);
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of listeners) listener(); };
-  const rescan = async () => { list = await buildHomeList(scope, context.env, git, plan); publish(); };
+  // Known once the server is listening; until then no run is told anything.
+  let homeAddress: string | undefined = undefined;
+  /**
+   * The home's message to each live run it lists, after every list it builds (One Tab): its address,
+   * name and identity, and the two counts, so every page of the run shows All work and the counts.
+   */
+  const tellRuns = () => {
+    if (!homeAddress || !homeStart) return;
+    const message: HomeMessage = { home: { directory: scope.path, address: homeAddress, name: scope.name, pid: process.pid, process_start_time: homeStart }, needs_you: list.counts.needsYou, working: list.counts.working, exit: "open" };
+    for (const { work, probe } of probed.values()) {
+      if (!probe.takesHome || !probe.controller || probe.state === "not_running" || probe.state === "unreadable") continue;
+      void tellRun(work, probe.controller, message);
+    }
+  };
+  const rescan = async () => { list = await build(); publish(); tellRuns(); };
+  const checkFingerprint = async () => {
+    const next = await fingerprint(scope, context.env, git).catch(() => print);
+    if (next !== print) { print = next; await rescan(); }
+  };
 
   // The plan read the home screen starts when it opens, for each repository it lists (AC-PLAN-03).
   const readPlans = async (force = false) => {
@@ -194,9 +245,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   };
   void readPlans();
 
-  const timer = setInterval(() => {
-    void fingerprint(scope, context.env, git).then(async next => { if (next !== print) { print = next; await rescan(); } }).catch(() => undefined);
-  }, FINGERPRINT_MS);
+  const timer = setInterval(() => { void checkFingerprint().catch(() => undefined); }, FINGERPRINT_MS);
   timer.unref();
 
   const viewDirectory = options.viewDirectory ?? fileURLToPath(new URL("../../dist/view/", import.meta.url));
@@ -248,6 +297,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       return c.json({ ok: true });
     });
   }
+  // Fetch, from the page's first load, its Fetch link and each time its tab is shown (AC-FETCH-01, AC-FETCH-02): starts a fetch or joins the one running, and answers at once.
+  app.post("/api/home/fetch", (c) => { void fetcher.fetch(); return c.json({ ok: true, fetch: fetcher.state }); });
   app.post("/api/requirements-plan/read", async (c) => {
     if (plan.status === "reading") return refuse(c, 409, "Kiln is reading the plan now.");
     void readPlans(true);
@@ -273,6 +324,10 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     (started as Server).once("error", reject);
   });
   const address = viewAddress(lock.port, "home");
+  homeAddress = address;
+  tellRuns();
+  // The home fetches each origin when it starts (AC-FETCH-01).
+  void fetcher.fetch();
 
   /** Makes sure the item's Kiln is running and answers its address (technical design, "Opening an item"). */
   async function ensureKiln(item: HomeItem): Promise<string> {
@@ -283,9 +338,14 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     if (live) return viewAddress(live.port, folder);
     const command = options.kilnCommand ?? [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))];
     const args = [...command.slice(1), "run", item.path, ...(item.startBranch ? ["--branch", item.startBranch] : []), "--no-open"];
-    const child = spawn(command[0]!, args, { cwd: item.checkout, env: { ...context.env, ...options.childEnv }, stdio: ["ignore", "pipe", "pipe"],
+    // The home's identity in the run's environment, and a standard input the home holds open and never writes to:
+    // its end tells the run this home is gone, however the home ends (One Tab, "Noticing the home is gone").
+    const identity = homeStart ? { [HOME_PID_ENV]: String(process.pid), [HOME_START_TIME_ENV]: homeStart } : {};
+    const child = spawn(command[0]!, args, { cwd: item.checkout, env: { ...context.env, ...options.childEnv, ...identity }, stdio: ["pipe", "pipe", "pipe"],
       // Its own process group, so a terminal's Ctrl+C reaches it once, from the home, as its own Ctrl+C would.
       detached: process.platform !== "win32" });
+    // Never written to; an error on it as the run ends is nothing to report.
+    child.stdin?.on("error", () => undefined);
     const entry: Child = { process: child, item };
     children.add(entry);
     // Its terminal lines print in the home's terminal, prefixed with its title.

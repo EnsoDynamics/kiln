@@ -38,6 +38,8 @@ import { editSkillChoice, type SkillChange, chooseForPrd, saveSettings, settings
 import type { SaveTarget, SettingsChange } from "../models/settings-change.js";
 import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
+import { homeMessageOf, type HomeLink } from "../home/home-link.js";
+import { runLine } from "../control/run-line.js";
 import { strictJson, REPORT_LIMIT } from "../audit/storage.js";
 
 export interface LocalServerOptions {
@@ -57,6 +59,8 @@ export interface LocalServerOptions {
   heartbeatMs?: number;
   /** npm's newer Kiln, when there is one, asked once as this `kiln` started (newer version notice, AC-NEWER-01). */
   newerVersion?: Promise<string | undefined>;
+  /** The home screen this run follows, whose message `POST /api/control/v1/home` takes and whose address and counts the snapshot carries (Kiln Home Status and Navigation, "One Tab"). */
+  homeLink?: HomeLink;
 }
 
 export interface LocalServer {
@@ -116,7 +120,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const view = buildSnapshot(engine, documents ?? engine.resetDocuments());
     const controls = engine.controlView();
     if (view.requirements?.review) view.requirements.review.resumeAvailable = controls.controls.some(action => action.name === "resume" && action.available);
-    return { ...view, controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })) };
+    const home = options.homeLink?.view();
+    return { ...view, controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
   };
 
   bindLegacySessions(engine);
@@ -165,7 +170,18 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     await next();
   });
 
-  await installInspectionRoutes(app, () => engine, () => inspectionCacheError);
+  // The home's message (Kiln Home Status and Navigation, "Interfaces"): accepted from the home this run follows; answers whether the run is working.
+  app.post("/api/control/v1/home", async (c) => {
+    const message = homeMessageOf(await c.req.json().catch(() => undefined));
+    if (typeof message === "string") return c.json({ ok: false, code: "invalid_input", reason: message }, 400);
+    if (!options.homeLink) return c.json({ ok: false, code: "control_unavailable", reason: "This run follows no home screen." }, 409);
+    const accepted = options.homeLink.receive(message);
+    const view = snapshot();
+    return c.json({ ok: true, accepted, working: runLine(engine, view).working, held: false });
+  });
+  const offHome = options.homeLink?.onChange(() => { for (const subscription of subscriptions.values()) subscription.send(); });
+
+  await installInspectionRoutes(app, () => engine, () => inspectionCacheError, () => options.homeLink?.follows ?? false);
 
   app.get("/api/delivery/evidence/:digest", c => {
     const digest = c.req.param("digest");
@@ -933,6 +949,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       closing = true;
       offInspection();
       if (pendingInspection) { clearTimeout(pendingInspection); pendingInspection = undefined; preserveInspection(); }
+      offHome?.();
       for (const stream of streams) stream.abort();
       await new Promise<void>((resolveClose) => {
         server.close(() => resolveClose());

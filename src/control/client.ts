@@ -304,7 +304,16 @@ export function runStateOf(feature: string): RunState {
  *
  *   await probeRun(work)  // { state: "waiting_for_you", address: "http://127.0.0.1:4712/return-labels", feature: "early_review" }
  */
-export interface RunProbe { state: RunState; address?: string; feature?: string; /** A run with the status `line` says what the home shows for it (Kiln Home Status and Navigation). */ line?: RunLine }
+export interface RunProbe {
+  state: RunState; address?: string; feature?: string;
+  /** A run with the status `line` says what the home shows for it (Kiln Home Status and Navigation). */
+  line?: RunLine;
+  /** Whether the run follows a live home screen (Kiln Home Status and Navigation, "One Tab"). */
+  followsHome?: boolean;
+  /** The run's control address and whether it takes the home's message (`home` in its features). */
+  controller?: string;
+  takesHome?: boolean;
+}
 
 export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): Promise<RunProbe> {
   let owner: Controller;
@@ -317,6 +326,23 @@ export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): P
     const answer = await request(work, owner, "status", Math.max(1, deadline - Date.now()));
     const feature = String(answer.state);
     const line = (answer as { line?: RunLine }).line;
-    return { state: runStateOf(feature), address, feature, ...(line ? { line } : {}) };
+    const follows = (answer as { follows_home?: unknown }).follows_home;
+    return { state: runStateOf(feature), address, feature, ...(line ? { line } : {}), ...(typeof follows === "boolean" ? { followsHome: follows } : {}), controller: owner.address, takesHome: owner.features?.includes("home") ?? false };
   } catch { return { state: "unreadable", address }; }
+}
+
+/**
+ * Sends a home screen's message to a run (Kiln Home Status and Navigation, "Interfaces",
+ * `POST /api/control/v1/home`), with the run's own token. Resolves with the run's answer, or
+ * undefined when it didn't answer within five seconds.
+ *
+ *   await tellRun(work, "http://127.0.0.1:4712", message)  // { accepted: true, working: true, held: false }
+ */
+export async function tellRun(work: SavedWork, controller: string, message: unknown): Promise<{ accepted: boolean; working: boolean; held: boolean } | undefined> {
+  try {
+    const response = await fetch(`${controller}/api/control/v1/home`, { method: "POST", headers: { Origin: controller, "X-Kiln-Token": work.record.token, "Content-Type": "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000), body: JSON.stringify(message) });
+    if (!response.ok) return undefined;
+    const answer = await response.json() as { accepted?: unknown; working?: unknown; held?: unknown };
+    return { accepted: answer.accepted === true, working: answer.working === true, held: answer.held === true };
+  } catch { return undefined; }
 }

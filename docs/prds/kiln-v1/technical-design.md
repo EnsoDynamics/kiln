@@ -465,6 +465,8 @@ Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-ru
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (What `kiln run` accepts: a method run part-way through fails the start with its own line in place of the clean-checkout line).
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Fetching Origin (the home screen's fetch also moves origin's remote-tracking refs; it changes no local branch, checkout or worktree).
+
 Done once, when Start is pressed on Documents found, and the only Git state Kiln ever changes (AC-GIT-01): the feature branch and its worktree. The base check's fetch adds objects but moves no ref. Kiln never resets, stashes, cleans, force-pushes or deletes (AC-GIT-02).
 
 **Defaults (AC-START-07):** branch `feature/<PRD folder name>`; worktree `.worktrees/<PRD folder name>/<repository folder>` in the folder that holds the repository, where the Enso Method puts its worktrees; base `develop` when origin has it, otherwise the branch origin's `HEAD` points to, both read with one `git ls-remote --symref` (below). The base field is a select listing every branch on origin: `develop`, then the branch origin's `HEAD` points to, then the rest by name.

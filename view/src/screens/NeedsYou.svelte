@@ -128,6 +128,8 @@
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
   const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));
+  // On the standard page the failing rows lead the main card, before the session's last message, so a narrow window doesn't put them at the foot of the page (Kiln Home Status and Navigation AC-WHY-02).
+  const reasonsFirst = $derived(!stop.rowsAreCompletionChecks && reasonRows.length > 0);
   const checkedText = $derived(stop.checking ? "Checking…" : stop.checkedAt ? `${stop.checkRun?.origin === "recheck" ? stop.checkRun.finished ? "Checked again" : "Checked" : "Checked when Kiln stopped,"} ${clockTime(stop.checkedAt, nowDate, { afterWord: true })}.` : "Not yet checked");
   const runsAll = $derived(!stop.rowsAreCompletionChecks && stop.recheckRunsAll ? `Check again runs all of ${activityInSentence(stop.phaseId, snapshot)}’s completion checks.` : undefined);
   // A stopped phase's case (run restart AC-CASE-01): its own headline, first card and way forward.
@@ -203,8 +205,8 @@
   <div class="restart">
     {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
     <div class="headline">
-      <h2>{restart?.headline ?? copy.headline}</h2>
-      <p class="line">{restart?.line ?? copy.line}</p>
+      <h2>{stop.ownStep ? copy.headline : restart?.headline ?? copy.headline}</h2>
+      <p class="line">{stop.ownStep ? copy.line : restart?.line ?? copy.line}</p>
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
@@ -293,6 +295,7 @@
           <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
         </div>
+        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
         {#if copy.showFacts && ending}
@@ -450,8 +453,7 @@
 
     <div class="column-side">
       <aside class="card side">
-        <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
+        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}{/if}
         {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
@@ -543,6 +545,7 @@
   .fresh-link { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; align-self: flex-start; }
   .fresh-link span { color: var(--red); font-weight: 600; }
   .side { gap: 18px; }
+  .why { display: flex; flex-direction: column; gap: 10px; }
   .checks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .mark { width: 20px; height: 20px; border-radius: 999px; border: 1px dashed rgba(230, 180, 80, 0.5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }

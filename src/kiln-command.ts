@@ -38,6 +38,8 @@ import type { FoundRepository } from "./engine/repositories.js";
 import type { NamedRepositoryRow } from "./engine/plan-repositories.js";
 import { featureNameFor, resolvePrdPath, type PrdLocation } from "./prd-location.js";
 import { startLocalServer, type LocalServer } from "./server/local-server.js";
+import { HomeLink, startingHome } from "./home/home-link.js";
+import type { Readable } from "node:stream";
 import { runStartChecks, startChecksPassed } from "./start-checks.js";
 import { newPrdRecord } from "./state/new-record.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE } from "./state/instance-lock.js";
@@ -65,6 +67,8 @@ export interface CommandContext {
   openBrowser?: (address: string) => Promise<BrowserOpening>;
   /** Called once the browser view is served, with its address; for tests. */
   onServing?: (address: string) => void;
+  /** Standard input: a run the home screen started watches it end to notice that home is gone (Kiln Home Status and Navigation, "One Tab"). */
+  stdin?: Readable;
 }
 
 /** Exit code for a command line Kiln can't act on: no path, an unknown command, a path that isn't one PRD. */
@@ -255,7 +259,9 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   }
 
   const stop = new StopControl(context);
-  const run: KilnRun = { location, tools, context, stop, stateDirectory, port: lock.port, resumeImmediately, repositoryLinesSaid: new Set(), ...(branchName !== undefined ? { branch: branchName } : {}), ...(noOpen ? { noOpen } : {}) };
+  // The home screen this run follows, the one that started it when its environment names one (Kiln Home Status and Navigation, "One Tab").
+  const homeLink = new HomeLink({ ...(startingHome(context.env) ? { started: startingHome(context.env)! } : {}), ...(context.stdin ? { stdin: context.stdin } : {}) });
+  const run: KilnRun = { location, tools, context, stop, stateDirectory, port: lock.port, resumeImmediately, repositoryLinesSaid: new Set(), homeLink, ...(branchName !== undefined ? { branch: branchName } : {}), ...(noOpen ? { noOpen } : {}) };
   try {
     let record: PrdRecord | undefined;
     try {
@@ -279,6 +285,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
     stop.status.clear();
     stop.engine?.close();
     await stop.server?.close();
+    homeLink.dispose();
     lock.release();
     stop.finish();
   }
@@ -311,6 +318,7 @@ interface KilnRun {
   branch?: string;
   /** `--no-open`: started by the home screen, whose page opens the view. */
   noOpen?: boolean;
+  homeLink: HomeLink;
 }
 
 /** What the start checks need beyond the location: the saved repositories, the lines said, and for a PRD started by hand the branches no candidate (AC-BEGIN-08). */
@@ -521,6 +529,7 @@ async function serveAndOpen(run: KilnRun, engine: Engine, documents?: Parameters
     folderName: run.location.folderName,
     featureName: run.location.featureName,
     token: engine.record.token,
+    homeLink: run.homeLink,
   });
   run.stop.server = server;
   run.context.onServing?.(server.address);
