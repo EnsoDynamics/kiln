@@ -517,7 +517,7 @@ items: [
 { id: 'data-audit-viewer', kind: 'run', title: 'Data audit viewer', repo: 'acme-shop', branch: 'prd/data-audit-viewer', unmerged: true, path: 'docs/prds/data-audit-viewer/', at: 8, state: 'waiting', detail: 'Phase plan of 4 written. The final stakeholder review has been ready since yesterday, 6:32 PM.', age: '' },
 { id: 'saved-carts', kind: 'run', title: 'Saved carts', repo: 'acme-shop', branch: 'prd/saved-carts', unmerged: true, path: 'docs/changes/saved-carts/', at: 9, done: 2, total: 4, state: 'missing', detail: 'Build stopped with 2 of 4 phases done. The folder Kiln set this run up in is gone.', age: '' },
 { id: 'tax-rule-editor', kind: 'run', title: 'Tax rule editor', repo: 'acme-admin', branch: 'prd/tax-rule-editor', unmerged: true, path: 'docs/changes/tax-rule-editor/', at: 9, done: 1, total: 3, state: 'stopped', detail: 'Build stopped in phase 2 of 3. Kiln could not confirm the phase was done.', age: '' },
-{ id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3 of 5', since: '42 min on this phase' },
+{ id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3', since: '42 min on this phase' },
 { id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done. Next: early stakeholder review.', age: '', doing: 'PRD refinement, round 2', since: '18 min on this stage' },
 { id: 'push-notification-settings', kind: 'run', title: 'Push notification settings', repo: 'acme-mobile', branch: 'prd/push-notification-settings', unmerged: true, path: 'docs/changes/push-notification-settings/', at: 4, state: 'idle', detail: 'PRD written and refined. Next: technical design.', age: 'Changed 2 days ago.' },
 { id: 'return-labels', kind: 'run', title: 'Return labels', repo: 'acme-shop', branch: 'prd/return-labels', unmerged: true, path: 'docs/changes/return-labels/', at: 9, done: 3, total: 3, built: true, state: 'idle', detail: 'All 3 phases built and both audits done. Its branch is not merged yet.', age: '' },
@@ -583,7 +583,7 @@ if (name === 'run') { patch.view = 'run'; patch.openId = 'customer-returns'; }
 if (name === 'own-tab') { patch.view = 'run'; patch.openId = 'staff-schedule-import'; }
 if (name === 'exit') patch.view = 'exit';
 if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it)); patch.view = 'exit'; }
-if (name === 'exiting') { patch.exiting = true; items = items.map((it) => (it.id === 'push-notification-settings' ? Object.assign({}, it, { state: 'held', at: 5, detail: 'Technical design done. Next: design review.', age: 'Held since 2:14 PM. Changed 3 min ago.' }) : it)); }
+if (name === 'exiting') { patch.exiting = true; items = items.map((it) => (it.id === 'push-notification-settings' ? Object.assign({}, it, { state: 'held', at: 5, detail: 'Technical design done. Next: design review.', age: 'Changed 3 min ago.' }) : it)); }
 patch.items = items;
 this.setState(patch);
 if (name === 'exited') { this.renderVals().exitNow(); this.setState({ jump: 'exited' }); }
@@ -601,7 +601,7 @@ this.setState({ items: this.state.items.map((it) => (it.id === id ? Object.assig
 
 working(it, at) {
 const fine = this.fine();
-if (at === 9) return 'Implementing phase ' + Math.min((it.done || 0) + 1, it.total || 1) + ' of ' + (it.total || 1);
+if (at === 9) return 'Implementing phase ' + Math.min((it.done || 0) + 1, it.total || 1);
 return fine[at][1];
 }
 

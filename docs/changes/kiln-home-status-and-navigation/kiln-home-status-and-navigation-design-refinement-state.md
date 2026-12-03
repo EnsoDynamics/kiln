@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-home-status-and-navigation
 
-Started: 2026-12-02   Current pass: 1   Status: In progress
+Started: 2026-12-02   Current pass: 2   Status: In progress
 Branch: feature/kiln-home-status-and-navigation
 Existing code posture: Preserve (source: TD)
 PRD words: at start 5297 · growth baseline 5297, blob 5a6152c16b7b4eefa0f02e71e31890749d7877b7
@@ -18,6 +18,7 @@ Last updated: 2026-12-02
 | Pass | Surfaced (new) | Taken | Resolved | Assumptions | Deferred | Blocked | Dropped |
 |---|---|---|---|---|---|---|---|
 | 1 | 12 | 12 | 12 | 0 | 0 | 0 | 0 |
+| 2 | 10 | 10 | 10 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -34,6 +35,17 @@ Last updated: 2026-12-02
 | Q10 | 1 | Which count fills the Build step and "N of M built" (record vs leaf docs)? | Technical | LOW | 70 → 92 | Resolved | TD §Steps Build count, §What a line says |
 | Q11 | 1 | What happens to the home's own plan-read agent session at exit? | Technical | LOW | 75 → 92 | Resolved | TD §The home's own plan read |
 | Q12 | 1 | Does "folder missing" apply to completed records? | Technical | LOW | 85 → 97 | Resolved | TD §Placing folder row + note |
+| Q13 | 2 | Which run controls does the exit hold make unavailable vs. leave available-but-starting-nothing (busy gate vs AC-EXIT-04 Replaces lines)? | Technical | MEDIUM | 70 → 90 | Resolved | TD §Exit after the current step Controls |
+| Q14 | 2 | Where does a run paused by Pause now go on the home list (done_check stop reads needs_you)? | Technical | MEDIUM | 75 → 90 | Resolved | TD §Placing 'A run paused by Pause now', §Interfaces working/line.paused |
+| Q15 | 2 | What does the Start-held rule (agentsHoldStart, account billing, cursorModels) read once agents[].spendingRoutes is removed? | Technical | MEDIUM | 75 → 90 | Resolved | TD §Billing Cards 'What holds Start', §Interfaces snapshot |
+| Q16 | 2 | Where does the shared "what this run is doing" function live (view/ vs src/), and how is line.doing kept stable? | Technical | MEDIUM | 80 → 92 | Resolved | TD Design Decisions 'What a working line says', §What a line says; PRD AC-GROUP-03 example; prototype |
+| Q17 | 2 | Does a run's own plan refresh at a requirements-stage boundary get past the exit hold? | Technical | LOW | 70 → 90 | Resolved | TD §Exit after the current step (where checked; not held) |
+| Q18 | 2 | For a started run's line, which copy does "documents last changed" read? | Technical | LOW | 85 → 92 | Resolved | TD §What a line says 'When its documents last changed', §Placing order |
+| Q19 | 2 | Where does a held line's "held since" come from (no status field)? | Technical | LOW | 85 → 90 | Resolved | TD §What a line says held bullet; prototype |
+| Q20 | 2 | How does a run notice the home it names is gone (isProcessLive spawns ps)? | Technical | LOW | 85 → 90 | Resolved | TD §One Tab 'Noticing the home is gone', §Interfaces |
+| Q21 | 2 | When the hold lifts because the home died, does the run start its next activity unattended? | Technical | LOW | 70 → 90 | Resolved | TD §Exit after the current step (hold lift on home death) |
+| Q22 | 2 | How does a run with no home identity (kiln run, or whose starting home ended) notice the home it shows (AC-NAV-02) has gone? | Technical | MEDIUM | 60 → 90 | Resolved | TD §One Tab (five-second check), §Interfaces follows_home, Open Questions |
+| Q23 | 2 | Is it true that `kiln run` finishes an unreleased Pause now hold when it starts again (basis for placing such a not-running run as not_running)? | Technical | LOW | 70 → 70 | Pending | — |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred · Blocked · Dropped.
 
@@ -47,12 +59,13 @@ Status values: Pending · Investigating · Answered, not folded · Resolved · A
 
 ## Conflict check
 Pass 1: 2026-12-02 · 17 earlier criteria changed (14 already declared) · 5 Replaces lines written (AC-FETCH-01→v1 AC-GIT-01; AC-EXIT-04→v1 AC-KEEP-01; AC-NAV-03/AC-WHY-02→v1 AC-LOOK-01; AC-ASIDE-03→stages AC-HOME-13; AC-EXIT-04→handoff AC-VERIFY-01, stages AC-STAGE-02, waivers AC-WAIVE-04, v1 AC-STOP-07) + 2 scope narrowings (AC-WHY-01 to requirements stages, AC-WHY-02 to the standard Needs you page) · 0 raised as questions
-Changed after pass 1: AC-GROUP-04 (held Idle state)
+Changed after pass 1: AC-GROUP-04 (held Idle state), AC-GROUP-03 (example wording)
 
 ## Register re-sort
 Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 settled by lookup (TRACK-001 part: five steps on every line, brief + AC-TRACK-01) · 0 moved to technical · 0 raised as Technical questions · 6 stay business (LIST-001, NAV-001, EXIT-001 above the line; BILL-001 moved below, TRACK-001 rest, LIST-002 below). Folded.
 
 ## Noticed, out of scope
+- Home fingerprint probes each live run sequentially (up to 2 s each), stretching the 5 s cycle with many live runs (hygiene).
 - Home fetch and a run's base-branch sync can contend for the origin remote-tracking ref lock; run's sync fails softly (hardening).
 - Tab-visibility fetches have no throttle; many repositories fetch on every tab switch (hygiene).
 - Env vars marking a run as home-started leak into agent sessions' environment (hardening).
@@ -64,4 +77,4 @@ Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 s
 |---|---|---|
 
 ## Next action
-Pass 1 complete and checkpointed. Next: pass 2 discovery (Phase 2).
+Pass 2 complete and checkpointed. Next: pass 3 discovery; Q23 (from pass 2 conformance) is carried as backlog and goes first.
