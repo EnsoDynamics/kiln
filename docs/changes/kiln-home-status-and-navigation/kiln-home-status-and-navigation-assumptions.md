@@ -82,6 +82,7 @@ Ctrl+C in the home screen's terminal already stops the home screen and every run
 **Confirm or Correct**:
 - [ ] Correct — Exit Kiln in every header, stopping what Ctrl+C in that run's terminal would stop, and no second button
 - [ ] Wrong — on a run the home screen started, the header's button stops only that run
+- [ ] Wrong — a finished run keeps its own Exit Kiln beside the header's
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 90% | **Impact**: 🟢 LOW
