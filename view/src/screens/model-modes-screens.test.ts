@@ -1,7 +1,7 @@
 // What the plan rows, the card, the Models card and the model lines say while one model runs
 // everything or the fallback is used for everything, and where the Preflight and pull request rows
-// offer Change (Kiln Model Modes AC-MODE-02, AC-MODE-03, AC-WHEN-02, AC-WHEN-03, AC-ROW-01;
-// mockup 7, states B and E).
+// offer Change (Kiln Model Modes AC-MODE-02, AC-MODE-03, AC-WHEN-02, AC-WHEN-03; Kiln Preflight and
+// Pull Request Models AC-SPLIT-01; mockup 7, states B and E).
 process.env.TZ = "America/New_York";
 
 import { render } from "svelte/server";
@@ -76,7 +76,7 @@ describe("the plan before Start while the fallback is used for everything (AC-WH
     expect(row).not.toContain(" Fallback ");
   });
 
-  it("offers Change on the Preflight row, for this PRD's Preflight and pull request choice", () => {
+  it("offers Change on the Preflight row, for this PRD's Preflight choice", () => {
     const page = documentsFound(plan());
     const preflight = text(page.split("preflight-row")[1]!.split("</li>")[0]!);
     expect(preflight).toContain("PF Preflight checks access and stops, then goes straight on Codex · GPT Sol · medium Fallback Change");
@@ -144,12 +144,12 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   });
 });
 
-describe("Change on the Preflight and pull request rows (AC-ROW-01)", () => {
-  it("targets the Preflight and pull request choice from a Preflight or pull request row, whatever phase id it carries", () => {
-    expect(rowModelTarget({ id: "pr", kind: "final_delivery" })).toBe("preflight_pr");
-    expect(rowModelTarget({ id: "planned-pull-request", kind: "final_delivery", plannedActivity: true })).toBe("preflight_pr");
-    expect(rowModelTarget({ id: "preflight-7f3a", kind: "preflight" })).toBe("preflight_pr");
-    expect(rowModelTarget({ id: "preflight-planned", kind: "preflight" })).toBe("preflight_pr");
+describe("Change on the Preflight and pull request rows (Kiln Preflight and Pull Request Models AC-SPLIT-01)", () => {
+  it("targets the Preflight choice from a Preflight row and the Pull request choice from a pull request row, whatever phase id it carries", () => {
+    expect(rowModelTarget({ id: "pr", kind: "final_delivery" })).toBe("pull_request");
+    expect(rowModelTarget({ id: "planned-pull-request", kind: "final_delivery", plannedActivity: true })).toBe("pull_request");
+    expect(rowModelTarget({ id: "preflight-7f3a", kind: "preflight" })).toBe("preflight");
+    expect(rowModelTarget({ id: "preflight-planned", kind: "preflight" })).toBe("preflight");
     expect(rowModelTarget({ id: "planned-test-audit", kind: "test_audit", plannedActivity: true })).toBe("audits");
     expect(rowModelTarget({ id: "3" })).toEqual({ phase: "3" });
     // The merge and a plan push run once the run is complete: their rows offer no Change.

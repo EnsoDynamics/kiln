@@ -538,8 +538,8 @@ describe("automatic completion activities", () => {
       ["Phase", false, "opus", "medium"],
       ["Delivery audit", false, "sonnet", "low"],
       ["Test audit", false, "sonnet", "low"],
-      // The pull request session no longer runs on the Audits choice: Preflight and pull request's Claude Code · Opus · medium.
-      ["Final pull request", false, "opus", "medium"],
+      // The pull request session no longer runs on the Audits choice: the Pull request row's Claude Code · Opus · high (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+      ["Final pull request", false, "opus", "high"],
     ]);
   });
   it("carries a test audit's item through its repair to the next delivery audit, which must settle it, and names it in the final pull request (AC-NEUTRAL-03)", { timeout: 120_000 }, async () => {

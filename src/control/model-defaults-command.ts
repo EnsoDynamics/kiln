@@ -9,7 +9,7 @@ import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/curs
 import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
 import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
-import { DEFAULTS_ROWS, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
+import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
 import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
@@ -88,8 +88,8 @@ function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "
   return { agentId: agent, family: model, ...(typeof effort === "string" ? { effort } : {}) };
 }
 
-/** `--row`'s value as a row: the flag spells the fifth row `preflight-pr`. */
-function rowOfFlag(value: string): DefaultsRow { return (value === "preflight-pr" ? "preflight_pr" : value === "refining-design" ? "refining_design" : value) as DefaultsRow; }
+/** `--row`'s value as a row: the flag spells rows with a hyphen, `pull-request` and `refining-design`. */
+function rowOfFlag(value: string): DefaultsRow { return (value === "pull-request" ? "pull_request" : value === "refining-design" ? "refining_design" : value) as DefaultsRow; }
 
 const USE_FLAGS = { never: "never", "at-threshold": "threshold", "for-everything": "everything", on: "threshold", off: "never" } as const;
 
@@ -134,7 +134,9 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
     return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...(threshold === undefined ? {} : { threshold: Number(threshold) }) } };
   }
   const row = flags.row;
-  if (typeof row !== "string" || !DEFAULTS_ROWS.includes(rowOfFlag(row))) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical, audits, preflight-pr, requirements or refining-design.", 2);
+  // The row the Preflight and Pull request rows replaced (Kiln Preflight and Pull Request Models AC-SPLIT-02).
+  if (row === "preflight-pr") throw new ControlFailure("removed_command", REMOVED_PREFLIGHT_PR_ROW, 2);
+  if (typeof row !== "string" || !DEFAULTS_ROWS.includes(rowOfFlag(row))) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical, audits, preflight, pull-request, requirements or refining-design.", 2);
   const first = sideFlags(flags, "first"); const fallback = sideFlags(flags, "fallback");
   const fallback2 = sideFlags(flags, "fallback-2");
   const remove = flags["remove-fallback"];

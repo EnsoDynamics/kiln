@@ -91,7 +91,7 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(30);
+    expect(SCHEMA_VERSION).toBe(31);
   });
 
   it("retires legacy spending permission while retaining launch evidence and the execution", () => {
@@ -120,7 +120,7 @@ describe("migrating a schema 1 record", () => {
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(twentySix.settings).not.toHaveProperty(retired);
   });
 
-  it("copies a schema 27 record's Audits entry into the Preflight and pull request entry, a choice or Use the default alike (Kiln Model Modes AC-CARRY-01)", () => {
+  it("copies a schema 27 record's Audits entry into the Preflight and Pull request entries, a choice or Use the default alike (Kiln Model Modes AC-CARRY-01; AC-SPLIT-03)", () => {
     const schema27 = (modelChoices: PrdRecord["settings"]["modelChoices"]) => {
       const record = { ...schemaOne({}), schemaVersion: 2, repositories: [] } as PrdRecord;
       migrateRecord(record);
@@ -130,23 +130,42 @@ describe("migrating a schema 1 record", () => {
     // An Audits choice changed for one PRD is kept for its audits, and for its preflight, pull request, merge and push sessions.
     const changed = schema27({ phases: { "2": { agentId: "claude_code", model: "sonnet", effort: "low" } }, audits });
     expect(changed.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(changed.settings.modelChoices).toEqual({ phases: { "2": { agentId: "claude_code", model: "sonnet", effort: "low" } }, audits, preflightPr: audits });
-    expect(changed.settings.modelChoices.preflightPr).not.toBe(changed.settings.modelChoices.audits);
-    expect(schema27({ phases: {}, audits: "default", kept: { agentId: "claude_code", model: "opus", effort: "high" } }).settings.modelChoices).toEqual({ phases: {}, audits: "default", preflightPr: "default", kept: { agentId: "claude_code", model: "opus", effort: "high" } });
+    expect(changed.settings.modelChoices).toEqual({ phases: { "2": { agentId: "claude_code", model: "sonnet", effort: "low" } }, audits, preflight: audits, pullRequest: audits });
+    expect(changed.settings.modelChoices.preflight).not.toBe(changed.settings.modelChoices.audits);
+    expect(changed.settings.modelChoices.pullRequest).not.toBe(changed.settings.modelChoices.preflight);
+    expect(schema27({ phases: {}, audits: "default", kept: { agentId: "claude_code", model: "opus", effort: "high" } }).settings.modelChoices).toEqual({ phases: {}, audits: "default", preflight: "default", pullRequest: "default", kept: { agentId: "claude_code", model: "opus", effort: "high" } });
     // With no Audits entry there is nothing to copy: both follow their rows, or the kept choice.
     expect(schema27({ phases: {} }).settings.modelChoices).toEqual({ phases: {} });
   });
 
-  it("leaves a current record's Preflight and pull request entry as the person set it", () => {
+  it("splits a schema 30 record's Preflight and pull request entry into both entries, a choice or Use the default alike (AC-SPLIT-03)", () => {
+    const schema30 = (modelChoices: unknown) => {
+      const record = { ...schemaOne({}), schemaVersion: 2, repositories: [] } as PrdRecord;
+      migrateRecord(record);
+      return migrateRecord({ ...JSON.parse(JSON.stringify(record)), schemaVersion: 30, settings: { ...record.settings, modelChoices } } as PrdRecord);
+    };
+    const shared = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
+    const audits = { agentId: "codex" as const, model: "gpt-6.2-sol", effort: "high" };
+    const changed = schema30({ phases: {}, audits, preflightPr: shared });
+    expect(changed.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(changed.settings.modelChoices).toEqual({ phases: {}, audits, preflight: shared, pullRequest: shared });
+    expect(schema30({ phases: {}, preflightPr: "default" }).settings.modelChoices).toEqual({ phases: {}, preflight: "default", pullRequest: "default" });
+    // A schema 30 record with an Audits entry and no shared entry had the person's choices already: nothing is copied.
+    expect(schema30({ phases: {}, audits }).settings.modelChoices).toEqual({ phases: {}, audits });
+  });
+
+  it("leaves a current record's Preflight and Pull request entries as the person set them", () => {
     const record = { ...schemaOne({}), schemaVersion: 2, repositories: [] } as PrdRecord;
     migrateRecord(record);
     const own = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
-    record.settings.modelChoices = { phases: {}, audits: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }, preflightPr: own };
-    expect(migrateRecord(record).settings.modelChoices.preflightPr).toEqual(own);
+    record.settings.modelChoices = { phases: {}, audits: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }, preflight: own, pullRequest: "default" };
+    expect(migrateRecord(record).settings.modelChoices).toMatchObject({ preflight: own, pullRequest: "default" });
     record.settings.modelChoices = { phases: {}, audits: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" } };
-    expect(migrateRecord(record).settings.modelChoices.preflightPr).toBeUndefined();
-    record.settings.modelChoices = { phases: {}, preflightPr: { agentId: "claude_code", model: "" } as never };
-    expect(() => migrateRecord(record)).toThrow("Malformed Preflight and pull request model choice.");
+    expect(migrateRecord(record).settings.modelChoices).toEqual({ phases: {}, audits: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" } });
+    record.settings.modelChoices = { phases: {}, preflight: { agentId: "claude_code", model: "" } as never };
+    expect(() => migrateRecord(record)).toThrow("Malformed Preflight model choice.");
+    record.settings.modelChoices = { phases: {}, pullRequest: { agentId: "claude_code", model: "" } as never };
+    expect(() => migrateRecord(record)).toThrow("Malformed Pull request model choice.");
   });
 
   it("reads a v1 record as schema 3 with Resume after a usage limit on, and keeps a schema 3 record's own choice (AC-AUTO-04)", () => {

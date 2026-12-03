@@ -7,14 +7,14 @@ import type { Tier } from "../plan/phase-document.js";
 import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { ROW_NAMES, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
-import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey } from "../state/activity-keys.js";
+import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
 import { startingSession } from "../models/start-line.js";
 import { effectiveRecordedClosed } from "./waivers.js";
 import { requirement } from "../agents/tooling-minimums.js";
 
 /** The key a planned row resolves its choice under: an audit key with no facts, so the Audits choice (AC-OTHER-01). */
 export const PLANNED_AUDITS_KEY = "audit-planned";
-/** The key the planned Preflight row resolves its choice under: a preflight key with no facts, so the Preflight and pull request choice (AC-ROW-01). */
+/** The key the planned Preflight row resolves its choice under: a preflight key with no facts, so the Preflight choice (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
 export const PLANNED_PREFLIGHT_KEY = "preflight-planned";
 
 /** Why an agent is needed (Kiln Phase Model Tiers, "Agents"): the plan rows that run on it, and whether only a fallback names it. */
@@ -132,19 +132,27 @@ export interface ModelContext {
 export function isPhaseActivity(key: string): boolean { return isPhaseKey(key) && key !== PR_PHASE_KEY; }
 
 /**
- * Which choice an activity that isn't a phase runs on (AC-ROW-01, ROW-002): an audit on the Audits
- * choice; the preflight and the pull request session, and the merge and plan push after delivery,
- * on the Preflight and pull request choice.
+ * Which choice an activity that isn't a phase runs on (Kiln Preflight and Pull Request Models
+ * AC-SPLIT-01, PULL-002): an audit on the Audits choice; the preflight on the Preflight choice; the
+ * pull request session, and the merge and plan push after delivery, on the Pull request choice.
+ * The merge and plan push are a group of their own because they run once the run is complete.
  *
- *   activityGroup("audit-7f3a")  // "audits"
- *   activityGroup("pr")          // "preflight_pr"
- *   activityGroup("merge")       // "after_delivery"
+ *   activityGroup("audit-7f3a")      // "audits"
+ *   activityGroup("preflight-9c1e")  // "preflight"
+ *   activityGroup("pr")              // "pull_request"
+ *   activityGroup("merge")           // "after_delivery"
  */
-export function activityGroup(key: string): "phase" | "audits" | "preflight_pr" | "after_delivery" | "requirements" {
+export function activityGroup(key: string): "phase" | "audits" | "preflight" | "pull_request" | "after_delivery" | "requirements" {
   if (activityKeyKind(key) === "requirements") return "requirements";
   if (isPhaseActivity(key)) return "phase";
   if (isAuditKey(key)) return "audits";
-  return isAfterDeliveryKey(key) ? "after_delivery" : "preflight_pr";
+  if (isPreflightKey(key)) return "preflight";
+  return isAfterDeliveryKey(key) ? "after_delivery" : "pull_request";
+}
+
+/** The Model defaults row an activity that isn't a phase runs on, by its group: the merge and plan push run on the Pull request row, and a requirements stage with no row of its own on Requirements stages. */
+export function rowOfGroup(group: Exclude<ReturnType<typeof activityGroup>, "phase">): DefaultsRow {
+  return group === "after_delivery" ? "pull_request" : group;
 }
 
 /**
@@ -195,21 +203,21 @@ export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: strin
   if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it in ${settingsPage(own)}.` };
   if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the requirements plan." };
   if (origin.from === "changed") {
-    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the requirements plan." : group === "phase" ? "Change it on its row in the phase plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight_pr" ? `Change it on ${PREFLIGHT_PR_ROWS}.` : "It can't be changed once the run is complete.";
+    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the requirements plan." : group === "phase" ? "Change it on its row in the phase plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight" || group === "pull_request" ? `Change it on ${PLAN_ROW[group]}.` : "It can't be changed once the run is complete.";
     return { from: "a change for this PRD", where };
   }
   if (origin.from === "one_model") {
-    const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the requirements plan" : group === "phase" ? ", or on its row in the phase plan" : group === "preflight_pr" ? `, or on ${PREFLIGHT_PR_ROWS}` : "";
+    const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the requirements plan" : group === "phase" ? ", or on its row in the phase plan" : group === "preflight" || group === "pull_request" ? `, or on ${PLAN_ROW[group]}` : "";
     return { from: `the one model in ${settingsName(own)}`, where: `Change the one model in ${settingsPage(own)}${onRow}.` };
   }
   const from = own ? `this PRD's own settings (${row} row)` : `Model defaults (${row} row)`;
   if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row in ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the requirements plan"}.` };
   if (group === "audits") return { from, where: auditsChangePlace("model_defaults", own) };
-  return { from, where: `Change the ${row} row in ${settingsPage(own)}${group === "preflight_pr" ? `, or change it for this PRD on ${PREFLIGHT_PR_ROWS}` : ""}.` };
+  return { from, where: `Change the ${row} row in ${settingsPage(own)}${group === "preflight" || group === "pull_request" ? `, or change it for this PRD on ${PLAN_ROW[group]}` : ""}.` };
 }
 
-/** The two rows whose Change sets this PRD's Preflight and pull request choice (AC-ROW-01). */
-const PREFLIGHT_PR_ROWS = "the Preflight row or the pull request row in the phase plan";
+/** The plan row whose Change sets this PRD's Preflight choice or its Pull request choice (AC-SPLIT-01). */
+const PLAN_ROW = { preflight: "the Preflight row in the phase plan", pull_request: "the pull request row in the phase plan" } as const;
 
 /**
  * Where a launch's choice came from and where to change it, as a stopped session and the
@@ -246,11 +254,11 @@ export function rowOfActivity(plan: RecordedPlanPhase[], key: string, record?: P
     return key === "req-design" || record?.requirements?.designSpan ? "refining_design" : "requirements";
   }
   const group = activityGroup(key);
-  if (group !== "phase") return defaultsRowFor(group === "audits" ? "audits" : "preflight_pr");
+  if (group !== "phase") return rowOfGroup(group);
   return defaultsRowFor(plan.find(phase => phase.id === key)?.modelTier?.tier);
 }
 
-/** The activity's own entry (resolver step 2): a phase's, by its id; an audit's, the Audits entry; every other activity's, the Preflight and pull request entry. */
+/** The activity's own entry (resolver step 2): a phase's, by its id; an audit's, the Audits entry; the preflight's, the Preflight entry; every other activity's, the Pull request entry. */
 function entryOf(record: PrdRecord, key: string) {
   const choices = record.settings.modelChoices;
   if (activityKeyKind(key) === "requirements") {
@@ -259,7 +267,7 @@ function entryOf(record: PrdRecord, key: string) {
   }
 
   const group = activityGroup(key);
-  return group === "phase" ? choices.phases[key] : group === "audits" ? choices.audits : choices.preflightPr;
+  return group === "phase" ? choices.phases[key] : group === "audits" ? choices.audits : group === "preflight" ? choices.preflight : choices.pullRequest;
 }
 
 /** The key a plan read resolves its choice under: Requirements stages, with no entry of its own and no remembered choice. */

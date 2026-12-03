@@ -120,11 +120,11 @@ describe("the installed method checked is the preflight's own agent, from its Au
 });
 
 /**
- * A run on both agents with a schema 2 Model defaults file: the phases and Audits on `audits`'
- * agent, the Preflight and pull request row on `preflightPr`'s, and `build-preflight` installed
- * only in `skillIn`'s method.
+ * A run on both agents with a Model defaults file: the phases, Audits and the Pull request row on
+ * `audits`' agent, the Preflight row on `preflight`'s, and `build-preflight` installed only in
+ * `skillIn`'s method.
  */
-async function rowsRun(audits: "claude_code" | "codex", preflightPr: "claude_code" | "codex", skillIn: "claude_code" | "codex") {
+async function rowsRun(audits: "claude_code" | "codex", preflight: "claude_code" | "codex", skillIn: "claude_code" | "codex") {
   h = await createHarness({ sessions: [], preflight: skillIn === "claude_code" });
   f = codexWorkFixture();
   Object.assign(h.tools, { codex: f.options.executable });
@@ -133,7 +133,7 @@ async function rowsRun(audits: "claude_code" | "codex", preflightPr: "claude_cod
   const codex = { agentId: "codex" as const, family: "sol", effort: "high" };
   const claude = { agentId: "claude_code" as const, family: "sonnet", effort: "high" };
   const on = (agent: "claude_code" | "codex") => agent === "codex" ? { first: codex, fallback: claude } : { first: claude, fallback: codex };
-  writeSettings(h.env, { rows: { demanding: on(audits), standard: on(audits), mechanical: on(audits), audits: on(audits), preflight_pr: on(preflightPr) } });
+  writeSettings(h.env, { rows: { demanding: on(audits), standard: on(audits), mechanical: on(audits), audits: on(audits), preflight: on(preflight), pull_request: on(audits) } });
   h.engine.close();
   const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
   h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] } });
@@ -143,12 +143,12 @@ async function rowsRun(audits: "claude_code" | "codex", preflightPr: "claude_cod
   await h.engine.refreshAgents();
   await reviewCodexFixtureWarning(h.engine, h.env);
   expect(h.engine.selectionError).toBeUndefined();
-  expect([h.engine.auditsAgent, h.engine.preflightPrAgent]).toEqual([audits, preflightPr]);
+  expect([h.engine.auditsAgent, h.engine.preflightAgent, h.engine.notStartedChoice("pr").agentId]).toEqual([audits, preflight, audits]);
   return { h, f };
 }
 
-describe("the installed method checked is the Preflight and pull request row's agent, not the Audits row's (Kiln Model Modes AC-ROW-01)", () => {
-  it("Audits on Claude Code, the new row on Codex, the skill only in Codex's method: the Preflight row shows and the preflight launches on Codex", async () => {
+describe("the installed method checked is the Preflight row's agent, not the Audits or Pull request row's (Kiln Preflight and Pull Request Models AC-SPLIT-01)", () => {
+  it("Audits and Pull request on Claude Code, Preflight on Codex, the skill only in Codex's method: the Preflight row shows and the preflight launches on Codex", async () => {
     const { h, f } = await rowsRun("claude_code", "codex", "codex");
     expect(h.engine.readers.claude_code.state.optionalSkills).toEqual({ buildPreflight: false });
     expect(h.engine.readers.codex.state.optionalSkills).toEqual({ buildPreflight: true });
@@ -161,7 +161,7 @@ describe("the installed method checked is the Preflight and pull request row's a
     await h.engine.settled();
   });
 
-  it("Audits on Codex, the new row on Claude Code, the skill only in Codex's method: no Preflight row, and the first session is Phase 1", async () => {
+  it("Audits and Pull request on Codex, Preflight on Claude Code, the skill only in Codex's method: no Preflight row, and the first session is Phase 1", async () => {
     const { h } = await rowsRun("codex", "claude_code", "codex");
     expect(h.engine.readers.claude_code.state.optionalSkills).toEqual({ buildPreflight: false });
     expect(h.engine.readers.codex.state.optionalSkills).toEqual({ buildPreflight: true });

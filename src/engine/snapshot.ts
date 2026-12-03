@@ -424,7 +424,7 @@ export interface Snapshot {
   liveControl?: import("../live/target.js").LiveView;
   /** A finished run's delivery as GitHub last showed it (Kiln After Delivery "Interfaces"). */
   afterDelivery?: AfterDeliveryView;
-  /** The agent the merge session runs on (AC-ROW-01): the one it started on, else the Preflight and pull request row's choice for this PRD, which Merge with {agent} names before the press. */
+  /** The agent the merge session runs on (AC-ROW-01): the one it started on, else the Pull request row's choice for this PRD (Kiln Preflight and Pull Request Models AC-SPLIT-01), which Merge with {agent} names before the press. */
   mergeAgent: string;
   /** Exit Kiln on a finished run (Kiln After Delivery AC-EXIT-01): offered, or unavailable with why, and the command that opens the PRD again. */
   exit?: { available: boolean; reason?: string; command: string };
@@ -1704,7 +1704,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     const facts = record.phases[PR_PHASE_KEY];
     const firstSession = engine.sessionRecord(PR_PHASE_KEY, facts?.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;
-    // Its kind is set here, not only from the activity history, so a pull request session that is next but hasn't launched keeps its Change on the Preflight and pull request choice (AC-ROW-01).
+    // Its kind is set here, not only from the activity history, so a pull request session that is next but hasn't launched keeps its Change on the Pull request choice (AC-SPLIT-01).
     const row: PhaseView = { id: PR_PHASE_KEY, kind: "final_delivery", title: deliveryEnabled(record) ? "Finalize delivery" : PR_TITLE, file: "pull request session", state: "planned", finishedByPerson: facts?.finishedByPerson ?? false };
     if (engine.finished) Object.assign(row, { state: "done", ...optional("doneAt", facts?.doneAt) });
     else if (facts?.stop) row.state = "needs_you";
@@ -1721,8 +1721,8 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     }
     Object.assign(row, waivedFacts(engine, PR_PHASE_KEY, row.state === "done"));
     row.model = rowModel(engine, PR_PHASE_KEY, row.state === "done");
-    // The pull request row changes this PRD's Preflight and pull request choice while it hasn't started (AC-ROW-01).
-    Object.assign(row.model, engine.preflightPrControls(PR_PHASE_KEY, row.title, row.model));
+    // The pull request row changes this PRD's Pull request choice while it hasn't started (AC-SPLIT-01).
+    Object.assign(row.model, engine.preflightOrPullRequestControls(PR_PHASE_KEY, row.title, row.model));
     rows.push(row);
   }
   const merge = mergeRow(engine, includeTiming);
@@ -2229,8 +2229,8 @@ function preflightRow(engine: Engine, key: string, state: FeatureState, includeT
   }
   Object.assign(row, waivedFacts(engine, key, row.state === "done"));
   row.model = rowModel(engine, key, row.state === "done");
-  // The Preflight row changes this PRD's Preflight and pull request choice while it hasn't started (AC-ROW-01).
-  Object.assign(row.model, engine.preflightPrControls(key, PREFLIGHT_TITLE, row.model));
+  // The Preflight row changes this PRD's Preflight choice while it hasn't started (AC-SPLIT-01).
+  Object.assign(row.model, engine.preflightOrPullRequestControls(key, PREFLIGHT_TITLE, row.model));
   return row;
 }
 
@@ -2266,8 +2266,8 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  * The planned rows (Kiln Phase Model Tiers, "Planned rows"): in a run underway, after the last
  * row, one for each audit kind the routing still expects and has no open activity of, Delivery
  * audit then Test audit, then the pull request session's until it is allocated. An audit's reads
- * Will run on with the Audits choice, the pull request session's with the Preflight and pull
- * request choice (AC-ROW-01); it has no steps, timing or details.
+ * Will run on with the Audits choice, the pull request session's with the Pull request
+ * choice (Kiln Preflight and Pull Request Models AC-SPLIT-01); it has no steps, timing or details.
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
@@ -2277,8 +2277,8 @@ function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): Ph
   const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
   const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
   const planned: PhaseView[] = [];
-  // A planned Delivery audit or Test audit row offers Change, which changes this PRD's Audits choice (AC-OTHER-01); the pull request row's changes its Preflight and pull request choice (AC-ROW-01).
-  const row = (id: string, kind: NonNullable<PhaseView["kind"]>, title: string): PhaseView => ({ id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: kind === "final_delivery" ? { ...pullRequest, ...engine.preflightPrControls(PR_PHASE_KEY, title, pullRequest) } : { ...model, ...engine.modelControls(PLANNED_AUDITS_KEY, title, model) } });
+  // A planned Delivery audit or Test audit row offers Change, which changes this PRD's Audits choice (AC-OTHER-01); the pull request row's changes its Pull request choice (AC-SPLIT-01).
+  const row = (id: string, kind: NonNullable<PhaseView["kind"]>, title: string): PhaseView => ({ id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: kind === "final_delivery" ? { ...pullRequest, ...engine.preflightOrPullRequestControls(PR_PHASE_KEY, title, pullRequest) } : { ...model, ...engine.modelControls(PLANNED_AUDITS_KEY, title, model) } });
   if (expected.includes("delivery_audit") && !open("delivery_audit")) planned.push(row("planned-delivery-audit", "delivery_audit", "Delivery audit"));
   if (expected.includes("test_audit") && !open("test_audit")) planned.push(row("planned-test-audit", "test_audit", "Test audit"));
   if (!rows.some(one => one.id === PR_PHASE_KEY)) planned.push(row("planned-pull-request", "final_delivery", deliveryEnabled(record) ? "Finalize delivery" : "Pull request"));
@@ -2299,9 +2299,9 @@ function preflightPlanned(engine: Engine, state: FeatureState, documents?: Docum
     || state === "paused" && unallocated && (record.pause.activeSince !== undefined || engine.restartReview !== undefined && !preflightSettled(record))
     || state === "complete" && !!record.completedPlanCheck?.result?.proposal;
   if (!due && !nextStart) return {};
-  // The planned Preflight row shows the Preflight and pull request choice, as an activity with no start, and offers its Change (Kiln Phase Model Tiers, "The planned Preflight row"; AC-ROW-01).
+  // The planned Preflight row shows the Preflight choice, as an activity with no start, and offers its Change (Kiln Phase Model Tiers, "The planned Preflight row"; AC-SPLIT-01).
   const planned = engine.activityModel(PLANNED_PREFLIGHT_KEY, { finished: false });
-  const model = { ...planned, ...engine.preflightPrControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) };
+  const model = { ...planned, ...engine.preflightOrPullRequestControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) };
   if (state === "not_started") {
     const leaf = documents?.start?.startAt?.id ?? documents?.plan?.phases.find(phase => !phase.splitInto && !phase.closed)?.id;
     return { preflight: { planned: { before: leaf ?? "end", model } } };
@@ -2314,16 +2314,16 @@ function preflightPlanned(engine: Engine, state: FeatureState, documents?: Docum
 /**
  * While the requirements run, the planned Preflight row sits just above the build: above the first
  * phase at the final review, and above the Build row on the requirements plan (Kiln Requirements
- * Stages AC-FINAL-04). It runs at Start the build, on the Preflight and pull request choice.
+ * Stages AC-FINAL-04). It runs at Start the build, on the Preflight choice.
  */
 function requirementsPreflight(engine: Engine, leaves: { id: string; closed?: boolean }[]): Pick<Snapshot, "preflight"> {
-  if (!engine.readers[engine.preflightPrAgent].state.optionalSkills?.buildPreflight) return {};
+  if (!engine.readers[engine.preflightAgent].state.optionalSkills?.buildPreflight) return {};
   const first = leaves.find(leaf => !leaf.closed)?.id;
   // At a final review with no phase documents there is no build to sit above (AC-FINAL-06).
   if (engine.reviewStop === "final" && !first) return {};
   const before = engine.reviewStop === "final" ? first! : "build";
   const planned = engine.activityModel(PLANNED_PREFLIGHT_KEY, { finished: false });
-  return { preflight: { planned: { before, model: { ...planned, ...engine.preflightPrControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) } } } };
+  return { preflight: { planned: { before, model: { ...planned, ...engine.preflightOrPullRequestControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) } } } };
 }
 
 /** The loop an audit row is, with the limit in force (Kiln Deliver When Audit Loops Run Out AC-STOP-05); phase rows and sessions of test fixes carry none. */

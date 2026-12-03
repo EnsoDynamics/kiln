@@ -126,11 +126,11 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     await finished([pushing([{ sleepFor: 1_500 }]), building]);
     writeFileSync(join(h!.repository, "scratch.txt"), "uncommitted, not Kiln's\n");
     // The run's effort changed after the build: the push session takes the run's agent, model and effort as they are now (AC-MERGE-05).
-    // It runs on the Audits choice (Kiln Phase Model Tiers AC-OTHER-01), changed here the way the page changes it.
+    // It runs on the Pull request choice (Kiln Preflight and Pull Request Models AC-SPLIT-01), changed here the way the page changes it.
     const choice = h!.engine.launchChoice(planPushKey("not-yet-started"));
     if (choice.agentId !== "claude_code") throw new Error("Expected the installed Claude Code choice.");
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
-    h!.engine.record.settings.modelChoices.preflightPr = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
+    h!.engine.record.settings.modelChoices.pullRequest = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
     const proposal = await offer();
     expect(proposal.commits).toEqual([{ sha: localHead(), subject: "docs(comet): add lending", onlyDocuments: true }]);
     const finishedExecution = h!.engine.record.executionId!;

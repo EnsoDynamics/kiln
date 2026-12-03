@@ -94,7 +94,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -651,7 +651,7 @@ export class Engine {
     const savedCursorChoices = () => {
       const current = settingsInForce(this.settingsPaths).read;
       const saved = this.record.settings.modelChoices;
-      const values = [saved.kept, saved.audits, saved.preflightPr, ...Object.values(saved.phases)];
+      const values = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases)];
       const defaults = current.ok ? [current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks])] : [];
       return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
@@ -1011,7 +1011,7 @@ export class Engine {
       case "message": return this.acceptLiveMessage(inputs.target, inputs.text, receipt);
       case "message-review": return this.reviewMessages(inputs.target, inputs.receipt_ids);
       case "take-over": return this.acceptTakeover(inputs.target, receipt);
-      case "model": answer = typeof inputs.stage === "string" ? await this.changeStageModel(inputs.stage, inputs.use_default === true ? "default" : controlModelChoice(inputs)!, inputs.remember === true) : await this.changeModel(typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight_pr === true ? "preflight_pr" : "audits", inputs.use_default === true ? "default" : controlModelChoice(inputs)!);
+      case "model": answer = typeof inputs.stage === "string" ? await this.changeStageModel(inputs.stage, inputs.use_default === true ? "default" : controlModelChoice(inputs)!, inputs.remember === true)  : await this.changeModel(typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight === true ? "preflight" : inputs.pull_request === true ? "pull_request" : "audits", inputs.use_default === true ? "default" : controlModelChoice(inputs)!);
         break;
       case "request-pause": answer = this.pause(); break;
       case "cancel-pause": answer = this.cancelPause(); break;
@@ -2011,11 +2011,11 @@ export class Engine {
   get auditsAgent(): AgentId { return this.previewRoute(PLANNED_AUDITS_KEY).choice.agentId; }
 
   /**
-   * The agent of the Preflight and pull request choice (AC-ROW-01; Kiln Model Modes, "Skills and
-   * checks on an agent"): the preflight's skill and the check for a planned preflight follow it,
-   * and so do the reads that name no activity, which follow the pull request session's choice.
+   * The agent of the Preflight choice (Kiln Preflight and Pull Request Models AC-SPLIT-01; Kiln
+   * Model Modes, "Skills and checks on an agent"): the preflight's skill and the check for a
+   * planned preflight follow it.
    */
-  get preflightPrAgent(): AgentId { return this.previewRoute(PR_PHASE_KEY).choice.agentId; }
+  get preflightAgent(): AgentId { return this.previewRoute(PLANNED_PREFLIGHT_KEY).choice.agentId; }
 
   /**
    * What an activity's next session launches on (AC-PICK-01, AC-PICK-04): a started activity's
@@ -2404,7 +2404,7 @@ export class Engine {
    * Every activity not yet finished that Kiln will run, with the plan row Start's reason names it
    * by: the preflight while planned or allocated and unfinished, each leaf phase not finished,
    * each allocated audit not finished, then the audit kinds still expected, on the Audits choice,
-   * and the pull request session, on the Preflight and pull request choice, until it finishes.
+   * and the pull request session, on the Pull request choice, until it finishes.
    */
   private unfinishedActivityKeys(): { key: string; row: string }[] {
     if (this.requirementsOpen) {
@@ -2609,28 +2609,30 @@ export class Engine {
   }
 
   /**
-   * What the Preflight row, the planned Preflight row and the planned or allocated pull request row
-   * offer (AC-ROW-01): Change and Use the default, following the row's own state as a Delivery
-   * audit row's does, for this PRD's Preflight and pull request choice. None once the run is
-   * complete, when only the merge and a plan push could still take the choice.
+   * What the Preflight row and the planned Preflight row offer for this PRD's Preflight choice, and
+   * the planned or allocated pull request row for its Pull request choice (Kiln Preflight and Pull
+   * Request Models AC-SPLIT-01): Change and Use the default, following the row's own state as a
+   * Delivery audit row's does. None once the run is complete, when only the merge and a plan push
+   * could still take the Pull request choice.
    */
-  preflightPrControls(key: string, label: string, view: ModelView): Pick<ModelView, "change" | "useDefault"> {
+  preflightOrPullRequestControls(key: string, label: string, view: ModelView): Pick<ModelView, "change" | "useDefault"> {
     return this.record.completedAt ? {} : this.modelControls(key, label, view);
   }
 
   /**
-   * A change of model for one phase, for this PRD's audits, or for its preflight and pull request
-   * session (AC-PICK-03, AC-OTHER-01, AC-ROW-01, `POST /api/model`): the choice checked against its
-   * agent's list with its effort filled in, then the phase's state, read after its sessions'
-   * histories. "default" returns the row to its tier's choice, the Audits row's or the Preflight
-   * and pull request row's. The Audits and the Preflight and pull request entries are never
-   * refused for an activity's state: an activity launching or running keeps its saved decision and
-   * takes the new choice only if it ends with no response. The Preflight and pull request entry is
-   * refused once the run is complete, when only the merge and a plan push could still take it.
+   * A change of model for one phase, for this PRD's audits, for its preflight, or for its pull
+   * request session (AC-PICK-03, AC-OTHER-01, Kiln Preflight and Pull Request Models AC-SPLIT-01,
+   * `POST /api/model`): the choice checked against its agent's list with its effort filled in, then
+   * the phase's state, read after its sessions' histories. "default" returns the row to its tier's
+   * choice, or the Audits, Preflight or Pull request row's. The Audits, Preflight and Pull request
+   * entries are never refused for an activity's state: an activity launching or running keeps its
+   * saved decision and takes the new choice only if it ends with no response. The Preflight and
+   * Pull request entries are refused once the run is complete, when only the merge and a plan push
+   * could still take the Pull request choice.
    */
   checkModelChange(target: ModelTarget, choice: ModelChoice | "default"): { ok: true; key: string; choice: ModelChoice | "default" } | Extract<CommandResult, { ok: false }> {
-    let key: string = target === "audits" ? PLANNED_AUDITS_KEY : PR_PHASE_KEY;
-    if (target === "preflight_pr" && this.record.completedAt) return { ok: false, status: 409, reason: RUN_COMPLETE_REASON };
+    let key: string = target === "audits" ? PLANNED_AUDITS_KEY : target === "preflight" ? PLANNED_PREFLIGHT_KEY : PR_PHASE_KEY;
+    if ((target === "preflight" || target === "pull_request") && this.record.completedAt) return { ok: false, status: 409, reason: RUN_COMPLETE_REASON };
     if (typeof target !== "string") {
       const leaves = this.shownPlan.filter(phase => phase.splitInto === undefined);
       if (!leaves.some(phase => phase.id === target.phase)) return { ok: false, status: 422, reason: `${target.phase} isn't a phase Kiln builds in this plan. Phases: ${leaves.map(phase => phase.id).join(", ")}.` };
@@ -2697,7 +2699,8 @@ export class Engine {
       if (refused) return { ok: false, status: 409, reason: refused };
       choices.phases[target.phase] = checked.choice;
     } else if (target === "audits") choices.audits = checked.choice;
-    else choices.preflightPr = checked.choice;
+    else if (target === "preflight") choices.preflight = checked.choice;
+    else choices.pullRequest = checked.choice;
     this.save();
     this.modelChoicesChanged();
     return { ok: true };
@@ -12327,23 +12330,23 @@ class AuditSkillUnresolved extends Error {}
 /**
  * A choice that can't be used, as its stop names it (AC-PICK-06; Kiln Model Modes, "Resolving a
  * Choice"): whose choice it is, the choice, where it came from, why it can't be used, and where
- * to change it. The audits are one subject; the preflight and the pull request session another,
- * on the Preflight and pull request row (AC-ROW-01); the merge and a plan push each their own.
+ * to change it. The audits are one subject; the preflight, the pull request session, the merge and
+ * a plan push each their own (Kiln Preflight and Pull Request Models AC-SPLIT-01).
  *
  *   choiceStopFact(choice, "2")  // "Phase 2 runs on Claude Code · Fable · high from Model defaults (Demanding row): Claude Code doesn't offer Fable on this account. Change the Demanding row in Model defaults."
- *   choiceStopFact(choice, "pr") // "The preflight and the pull request session run on Claude Code · Opus · medium from Model defaults (Preflight and pull request row): …"
+ *   choiceStopFact(choice, "pr") // "The pull request session runs on Claude Code · Opus · high from Model defaults (Pull request row): …"
  */
 export function choiceStopFact(choice: ActivityChoice, key: string, title?: string): string {
   const group = activityGroup(key);
   const stage = key === PLAN_READ_KEY ? "The session reading the requirements plan" : title && title !== key ? title : "The next requirements stage";
-  const who = group === "requirements" ? stage : group === "phase" ? `Phase ${key}` : group === "audits" ? "The audits" : group === "preflight_pr" ? "The preflight and the pull request session" : key === MERGE_KEY ? "The merge session" : "The push session";
+  const who = group === "requirements" ? stage : group === "phase" ? `Phase ${key}` : group === "audits" ? "The audits" : group === "preflight" ? "The preflight" : group === "pull_request" ? "The pull request session" : key === MERGE_KEY ? "The merge session" : "The push session";
   const named = [AGENT_NAMES[choice.agentId], choice.modelName, choice.effort].filter(Boolean).join(" · ");
   // A choice taken from a row carries it; any other source names no row, and the activity's own stands in.
-  const row = choice.row ?? (group === "phase" ? "standard" : group === "audits" ? "audits" : "preflight_pr");
+  const row = choice.row ?? (group === "phase" ? "standard" : rowOfGroup(group));
   const origin = choiceOrigin({ key, from: choice.from, row, ownSettings: choice.ownSettings, fallback: choice.everything ? "everything" : undefined });
   // Where the settings in force can't be read, the reason names the file and its remedy; changing the choice wouldn't help.
   const where = choice.settingsUnreadable ? "" : ` ${origin.where}`;
-  return `${who} ${group === "audits" || group === "preflight_pr" ? "run" : "runs"} on ${named || "a choice"} from ${origin.from}: ${choice.problem}${where}`;
+  return `${who} ${group === "audits" ? "run" : "runs"} on ${named || "a choice"} from ${origin.from}: ${choice.problem}${where}`;
 }
 
 /** How often a running Kiln reads the two settings files' revision, to notice either created, changed or removed. */
@@ -12352,8 +12355,8 @@ const SETTINGS_READ_MS = 1_000;
 /** Why a model command or Change is refused on a finished run. */
 const RUN_COMPLETE_REASON = "The run is complete; no activity is left to change.";
 
-/** What `POST /api/model` and `kiln model` change: one phase's choice, this PRD's Audits choice, or its Preflight and pull request choice. */
-export type ModelTarget = { phase: string } | "audits" | "preflight_pr";
+/** What `POST /api/model` and `kiln model` change: one phase's choice, this PRD's Audits choice, its Preflight choice or its Pull request choice. */
+export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_request";
 
 /**
  * The decision a launch on the resolver's choice saves (Kiln Model Modes, "Launching"): where the

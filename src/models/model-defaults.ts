@@ -1,6 +1,6 @@
 // Model settings (Kiln Phase Model Tiers, technical design "Model defaults file"; Kiln Model
 // Modes, "Settings in Force" and "Settings files"): how models are picked, the one model, the
-// choice for each tier, for audits and for the preflight and pull request, and when the fallback
+// choice for each tier, for audits, for the preflight and for the pull request, and when the fallback
 // is used. Model defaults are one owner-only file at the state root, for every PRD on the
 // computer; a PRD's own settings are a second file of the same schema in its state directory.
 // A file holds only what the person set; every missing field is Kiln's shipped choice
@@ -15,12 +15,17 @@ import { stateRoot } from "../state/state-files.js";
 export const MODEL_DEFAULTS_FILE = "model-defaults.json";
 /** A PRD's own settings, in that PRD's state directory (Kiln Model Modes, "Storage"). */
 export const MODEL_SETTINGS_FILE = "model-settings.json";
-export const MODEL_DEFAULTS_SCHEMA = 3;
+export const MODEL_DEFAULTS_SCHEMA = 4;
 
-export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight_pr" | "requirements" | "refining_design";
-export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight_pr", "requirements", "refining_design"];
+export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight" | "pull_request" | "requirements" | "refining_design";
+export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight", "pull_request", "requirements", "refining_design"];
 /** The rows as the page, the stops and the refusals name them. */
-export const ROW_NAMES: Record<DefaultsRow, string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", audits: "Audits", preflight_pr: "Preflight and pull request", requirements: "Requirements stages", refining_design: "Refining the design" };
+export const ROW_NAMES: Record<DefaultsRow, string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", audits: "Audits", preflight: "Preflight", pull_request: "Pull request", requirements: "Requirements stages", refining_design: "Refining the design" };
+
+/** Why `--preflight-pr`, and its journal input, are refused (Kiln Preflight and Pull Request Models AC-SPLIT-02): either of the two that replace it would change only half of what it meant. */
+export const REMOVED_PREFLIGHT_PR = "--preflight-pr was replaced by --preflight, for the preflight, and --pull-request, for the pull request session and the merge and push sessions after delivery. Change each you mean.";
+/** Why `--row preflight-pr` is refused (AC-SPLIT-02). */
+export const REMOVED_PREFLIGHT_PR_ROW = "The preflight-pr row was replaced by preflight, for the preflight, and pull-request, for the pull request session and the merge and push sessions after delivery. Set each you mean.";
 
 /** The two ways of picking models (AC-MODE-01). */
 export type ModelMode = "recommended" | "one_model";
@@ -32,7 +37,7 @@ export type FamilyChoice = { agentId: "claude_code" | "codex"; family: string; e
 /** A choice for one activity: the agent's model-list value. */
 export type ModelChoice = { agentId: "claude_code" | "codex"; model: string; effort?: string } | CursorChoice;
 
-/** AC-DEFAULT-01's table (DEF-001, DEF-002) with AC-ROW-01's fifth row. */
+/** AC-DEFAULT-01's table (DEF-001, DEF-002) with the Preflight and Pull request rows (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
 export const SHIPPED_DEFAULTS: Record<DefaultsRow, { first: FamilyChoice; fallback: FamilyChoice }> = {
   demanding: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
   standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
@@ -40,7 +45,8 @@ export const SHIPPED_DEFAULTS: Record<DefaultsRow, { first: FamilyChoice; fallba
   requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "astra", effort: "high" } },
   refining_design: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
   audits: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "xhigh" } },
-  preflight_pr: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
+  preflight: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
+  pull_request: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
 };
 export const SHIPPED_FALLBACK: { use: FallbackUse; threshold: number } = { use: "never", threshold: 95 };
 
@@ -197,7 +203,7 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   }
   if (!isObject(raw)) return unreadable("isn't a settings object");
   if (typeof raw.schemaVersion === "number" && raw.schemaVersion > MODEL_DEFAULTS_SCHEMA) return refuse(`${noun} at ${path} was written by a newer Kiln; update Kiln.`, false);
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2 && raw.schemaVersion !== MODEL_DEFAULTS_SCHEMA) return unreadable("has no schema version Kiln reads");
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== MODEL_DEFAULTS_SCHEMA) return unreadable("has no schema version Kiln reads");
   const legacy = raw.schemaVersion === 1;
   const fields = ["schemaVersion", "rows", "fallback"];
   if (!legacy) fields.push("mode", "oneModel");
@@ -224,14 +230,17 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   }
   if (raw.rows !== undefined) {
     if (!isObject(raw.rows)) return unreadable("has rows Kiln can't read");
+    // Schemas 2 and 3 had one Preflight and pull request row, read into both of the rows that replace it below (AC-SPLIT-03).
+    const shared = raw.schemaVersion === 2 || raw.schemaVersion === 3;
     for (const [name, value] of Object.entries(raw.rows)) {
-      // Schema 1 had no Preflight and pull request row: it is carried from the Audits row below.
-      if (!DEFAULTS_ROWS.includes(name as DefaultsRow) || legacy && name === "preflight_pr") return unreadable(`has a row Kiln doesn't know: ${name}`);
-      // Schema 3 writes the ordered `fallbacks` list. A development build of Kiln Requirements Stages wrote
+      // Schema 1 had no row for the preflight or the pull request: they are carried from the Audits row below.
+      const known = shared ? name === "preflight_pr" || DEFAULTS_ROWS.includes(name as DefaultsRow) && name !== "preflight" && name !== "pull_request" : DEFAULTS_ROWS.includes(name as DefaultsRow);
+      if (!known || legacy && (name === "preflight" || name === "pull_request")) return unreadable(`has a row Kiln doesn't know: ${name}`);
+      // Schemas 3 and 4 write the ordered `fallbacks` list. A development build of Kiln Requirements Stages wrote
       // schema 3 with one `fallback`, read here as a list of one; a row never holds both.
-      const plural = raw.schemaVersion === MODEL_DEFAULTS_SCHEMA && !(isObject(value) && "fallback" in value && !("fallbacks" in value));
+      const plural = (raw.schemaVersion as number) >= 3 && !(isObject(value) && "fallback" in value && !("fallbacks" in value));
       if (!isObject(value) || Object.keys(value).some(side => side !== "first" && side !== (plural ? "fallbacks" : "fallback"))) return unreadable(`has a ${name} row Kiln can't read`);
-      const row = defaults.rows[name as DefaultsRow];
+      const row = name === "preflight_pr" ? defaults.rows.preflight : defaults.rows[name as DefaultsRow];
       if (value.first !== undefined) {
         const first = familyChoice(value.first);
         if (!first) return unreadable(`has a ${name} first choice Kiln can't read`);
@@ -248,6 +257,7 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
       }
       const agents = [row.first, ...row.fallbacks].map(choice => choice.agentId);
       if (new Set(agents).size !== agents.length) return unreadable(`has the ${name} row's first choice and fallback on the same agent, or repeated fallback agents`);
+      if (name === "preflight_pr") defaults.rows.pull_request = setSides(row, defaults.rows.pull_request);
     }
   }
   if (raw.fallback !== undefined) {
@@ -268,14 +278,30 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
 }
 
 /**
- * The fifth row for someone who changed Audits before it existed (AC-CARRY-01, CARRY-001): when a
- * schema 1 file set either side of the Audits row, the Preflight and pull request row takes both
- * of the Audits row's sides, so the preflight and the pull request session keep what they ran on.
+ * The rows for someone who changed Audits before the preflight and the pull request had one
+ * (Kiln Model Modes AC-CARRY-01, CARRY-001; Kiln Preflight and Pull Request Models AC-SPLIT-03):
+ * when a schema 1 file set either side of the Audits row, the Preflight and Pull request rows
+ * take both of the Audits row's sides, so the activities on them keep what they ran on.
  */
 function carryAuditsRow(defaults: ModelDefaults): void {
   const audits = defaults.rows.audits;
   if (!audits.firstSet && !audits.fallbackSet) return;
-  defaults.rows.preflight_pr = { first: { ...audits.first }, fallbacks: audits.fallbacks.map(choice => ({ ...choice })), firstSet: true, fallbackSet: true };
+  const carried = { ...copyRow(audits), firstSet: true, fallbackSet: true };
+  defaults.rows.preflight = carried;
+  defaults.rows.pull_request = copyRow(carried);
+}
+
+function copyRow(row: DefaultsRowView): DefaultsRowView {
+  return { first: { ...row.first }, fallbacks: row.fallbacks.map(choice => ({ ...choice })), firstSet: row.firstSet, fallbackSet: row.fallbackSet };
+}
+
+/** `into` with each side `from` set taken from it; a side `from` never set keeps `into`'s, so it follows that row's shipped choice (AC-SPLIT-03). */
+function setSides(from: DefaultsRowView, into: DefaultsRowView): DefaultsRowView {
+  const sides = copyRow(from);
+  return {
+    first: from.firstSet ? sides.first : into.first, firstSet: from.firstSet,
+    fallbacks: from.fallbackSet ? sides.fallbacks : into.fallbacks, fallbackSet: from.fallbackSet,
+  };
 }
 
 function familyChoice(value: unknown): FamilyChoice | undefined {

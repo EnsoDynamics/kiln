@@ -3,8 +3,9 @@
   // on or ran on, with the note that Claude Code isn't installed (AC-DEFAULT-04) and a choice
   // that can't be used (AC-PICK-06). Where the row offers it, Change opens the agent, model and
   // effort choices, and a choice Changed by you offers Use the default (AC-PICK-03); a Delivery
-  // audit or Test audit row's change is this PRD's Audits choice (AC-OTHER-01), and a Preflight or
-  // pull request row's its Preflight and pull request choice (Kiln Model Modes AC-ROW-01). Every
+  // audit or Test audit row's change is this PRD's Audits choice (AC-OTHER-01), a Preflight row's
+  // its Preflight choice, and a pull request row's its Pull request choice (Kiln Preflight and Pull
+  // Request Models AC-SPLIT-01). Every
   // row whose choice is the PRD's own is marked Changed by you, Change or not (AC-PICK-03,
   // AC-KEEP-02). While the fallback is used for everything, a row that hasn't started shows its
   // fallback with the Fallback tag, or says why it has none (AC-WHEN-02, AC-WHEN-03).
