@@ -215,7 +215,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const group = placeWork(facts);
     const marks = draft.mark && draft.mark !== "no_branch" ? [draft.mark] : [];
     scan.items.push({ id: draft.id, repository: name, checkout: cwd, title: draft.title, path: draft.path, where: draft.where, ...(draft.kind ? { kind: draft.kind } : {}), group,
-      steps: stepsOf({ source: where === "ready", prd: false, design: false, plan: false, build: false }), sentence: draft.line,
+      steps: stepsOf({ source: where === "ready", prd: false, design: false, plan: false, build: false }), sentence: draft.sentence,
       ...(shared && draft.mark !== "no_branch" ? { branch: { name: shared, marks } } : {}),
       ...(group === "ready" ? { button: "review_and_start" as const } : {}),
       canSetAside: !!asideFile && (group === "ready" || group === "notReady"), canPutBack: !!asideFile && group === "setAside",
@@ -294,29 +294,29 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // Any other folder under source-material/ is not listed (AC-HOME-13).
     if (!local && !remote && !checkout && !received) continue;
     const words = featureNameFor(folder);
-    if (!shared) { addSource("notReady", item(path, { title: words, where: `${path}/`, mark: "no_branch", line: "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed." })); continue; }
+    if (!shared) { addSource("notReady", item(path, { title: words, where: `${path}/`, mark: "no_branch", sentence: "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed." })); continue; }
     // A folder holding received/ with no intake record on the local shared branch is an intake not finished, even beside a brief: the first row that fits is Not ready yet, with the one step left (HOME-004, AC-HOME-03).
     if (received && !found.local.includes(intake)) {
       const record = `${path}/${intake}`;
       const onBranch = async () => { for (const ref of [...refs.local.values(), ...refs.remote.values()]) if (ref.name !== shared && ref.tip !== sharedLocal && ref.tip !== sharedRemote && (await filesAt(git, cwd, ref.tip, "source-material")).includes(record)) return ref.name; return undefined; };
       const inWorktree = worktreePathsOf(listedWorktrees, cwd).some(worktree => existsSync(join(worktree, record)));
       const branchHolding = await onBranch();
-      const line = found.remote.includes(intake) ? `Its intake record is committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.`
+      const sentence = found.remote.includes(intake) ? `Its intake record is committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.`
         : inWorktree || branchHolding ? `Its intake record isn't committed on ${shared}${branchHolding ? `, only on ${branchHolding}` : ""}. Commit ${record} there and it moves up.`
         : `Material brought in under received/${found.local.length || found.remote.length || onDisk.has(folder) || !elsewhere.has(folder) ? "" : `, only on ${elsewhere.get(folder)}`}, and its intake record isn't written yet. When it is, this moves up.`;
-      addSource("notReady", item(path, { title: words, where: `${path}/`, mark: found.remote.includes(intake) ? "origin_only" : "not_committed", line }));
+      addSource("notReady", item(path, { title: words, where: `${path}/`, mark: found.remote.includes(intake) ? "origin_only" : "not_committed", sentence }));
       continue;
     }
     if (local && sharedLocal) {
       const kind: HomeKind = local === brief ? "brief" : "intake";
       const step = await uncommitted(path);
-      if (step) { addSource("notReady", item(path, { title: words, where: `${path}/`, kind, mark: "not_committed", line: step })); continue; }
+      if (step) { addSource("notReady", item(path, { title: words, where: `${path}/`, kind, mark: "not_committed", sentence: step })); continue; }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/${local}`, kind, line: "" }));
+      addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/${local}`, kind, sentence: "" }));
       continue;
     }
-    if (remote) addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", mark: "origin_only", line: `Committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.` }));
-    else if (checkout) addSource("notReady", item(path, { title: words, where: `${path}/`, kind: checkout === brief ? "brief" : "intake", mark: "not_committed", line: `${checkout === brief ? kindWords.brief : kindWords.intake} not yet committed on ${shared}${elsewhere.has(folder) && !onDisk.has(folder) ? `, only on ${elsewhere.get(folder)}` : ""}. Commit it there and it moves up.` }));
+    if (remote) addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", mark: "origin_only", sentence: `Committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.` }));
+    else if (checkout) addSource("notReady", item(path, { title: words, where: `${path}/`, kind: checkout === brief ? "brief" : "intake", mark: "not_committed", sentence: `${checkout === brief ? kindWords.brief : kindWords.intake} not yet committed on ${shared}${elsewhere.has(folder) && !onDisk.has(folder) ? `, only on ${elsewhere.get(folder)}` : ""}. Commit it there and it moves up.` }));
   }
 
   // ---- Planned PRDs, read from the shared branch only -----------------------------------
@@ -352,7 +352,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       if (!local && one.problem && readLocal.some(other => other.folder === one.folder)) continue;
       if (!local && !pulledContract(one.folder) && readLocal.some(other => other.folder === one.folder && other.problem)) continue;
       if (one.problem) {
-        if (!listed.has(one.folder)) addSource("notReady", item(one.folder, { title: one.heading, where: one.list, mark: local ? undefined : "origin_only", line: local ? `${one.problem} Its planned PRDs appear once it is.` : behind }));
+        if (!listed.has(one.folder)) addSource("notReady", item(one.folder, { title: one.heading, where: one.list, mark: local ? undefined : "origin_only", sentence: local ? `${one.problem} Its planned PRDs appear once it is.` : behind }));
         listed.add(one.folder);
         continue;
       }
@@ -363,10 +363,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         if (listed.has(path) || plannedWritten(row, one.initiative, path)) continue;
         listed.add(path);
         const title = `${one.heading}: ${row.name}`;
-        if (!local || step) { addSource("notReady", item(path, { title, where: one.list, kind: "planned_prd", mark: step ? "not_committed" : "origin_only", line: step ?? behind })); continue; }
+        if (!local || step) { addSource("notReady", item(path, { title, where: one.list, kind: "planned_prd", mark: step ? "not_committed" : "origin_only", sentence: step ?? behind })); continue; }
         // Its build waits for each PRD it depends on that the initiative doesn't mark in production (AC-HOME-02).
         const waits = row.dependsOn.filter(dependency => !rows.find(other => other.name.toLowerCase() === dependency.toLowerCase())?.status.startsWith("in production"));
-        addSource("ready", item(path, { title, where: one.list, kind: "planned_prd", line: waits.length ? `Its build waits for ${waits.join(", ")}.` : "", ...(waits.length ? { buildWaitsFor: waits } : {}) }));
+        addSource("ready", item(path, { title, where: one.list, kind: "planned_prd", sentence: waits.length ? `Its build waits for ${waits.join(", ")}.` : "", ...(waits.length ? { buildWaitsFor: waits } : {}) }));
       }
     }
   }
@@ -399,14 +399,14 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       try { rows = await cached(`rows\0${cwd}\0${copy.ref}\0${copy.list}\0${copy.markdown}`, () => initiativeRows(git, cwd, copy.ref, copy.folder, copy.markdown)); }
       catch {
         // Its rows can't be read until what it links is committed too: the list is one line, one step from ready.
-        if (!committed && !listed.has(copy.folder)) { listed.add(copy.folder); addSource("notReady", item(copy.folder, { title: heading, where: copy.list, mark: "not_committed", line: step })); }
+        if (!committed && !listed.has(copy.folder)) { listed.add(copy.folder); addSource("notReady", item(copy.folder, { title: heading, where: copy.list, mark: "not_committed", sentence: step })); }
         continue;
       }
       for (const row of rows.filter(entry => entry.status === "planned")) {
         const path = `${copy.folder}/${row.directory}`;
         if (listed.has(path) || committed?.rows?.some(other => other.directory === row.directory) || plannedWritten(row, copy.initiative, path)) continue;
         listed.add(path);
-        addSource("notReady", item(path, { title: `${heading}: ${row.name}`, where: copy.list, kind: "planned_prd", mark: "not_committed", line: step }));
+        addSource("notReady", item(path, { title: `${heading}: ${row.name}`, where: copy.list, kind: "planned_prd", mark: "not_committed", sentence: step }));
       }
     }
   }
@@ -497,8 +497,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // The round part-way through whose work isn't committed: `kiln run` refuses the start until it finishes or stops (AC-BEGIN-04).
     const heldRound = inProgress && !begun ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
 
-    const line = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !shared });
-    const group = placeWork(line.place);
+    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !shared });
+    const group = placeWork(placed.place);
     const steps = stepsOf(stepFacts({ record: begun, names, folder, leaves, finished: group === "finished" }));
     const building = steps.build === "current";
     const built = building || group === "finished" ? { done: closed, of: leaves.length } : undefined;
@@ -518,7 +518,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     let sentence = "";
     let state: HomeItem["state"];
     if (group === "needsYou") {
-      const row = needsYouRow(line.place);
+      const row = needsYouRow(placed.place);
       if (row === "folder_missing") { state = { kind: row, words: "Folder missing" }; sentence = "The folder Kiln set this run up in is gone. Open it to set the run up again."; }
       else if (row === "review") {
         state = { kind: row, words: "Waiting for your review" };
@@ -555,13 +555,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         return documentsStand(names, folder).startsWith("PRD written") && !begun ? "Kiln continues from there, with the early review once the PRD is refined." : "Kiln continues from there.";
       })();
       sentence = `${sentenceEnd(stand)} ${next}`;
-      if (line.state) state = line.state;
+      if (placed.state) state = placed.state;
     }
 
     const finished = group === "finished" ? { phases: leaves.length, mergedInto: shared!, ...(await mergedAtOf(mergedCopy!, directory, phaseNames)) } : undefined;
     const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, steps, ...(built ? { built } : {}), sentence,
       ...(state ? { state } : {}), ...(branch ? { branch } : {}), ...(holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
-      ...(state?.kind === "working" && line.moving ? { moving: true as const } : {}),
+      ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
       canSetAside: !!asideFile && (group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable", canPutBack: !!asideFile && group === "setAside",
       ...(finished ? { finished } : {}), alsoChanges };
@@ -573,13 +573,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const record = work.record;
     if (!record.origin || record.prdDirectory || record.startedAt === undefined || record.completedAt) continue;
     const probe = await input.probe(work);
-    const line = facts({ work, record, running: record, probe, everyPhaseBuilt: false, merged: false, roundPartWay: false, path: record.origin.path, noShared: !shared });
-    const group = placeWork(line.place);
+    const placed = facts({ work, record, running: record, probe, everyPhaseBuilt: false, merged: false, roundPartWay: false, path: record.origin.path, noShared: !shared });
+    const group = placeWork(placed.place);
     const steps = stepsOf(stepFacts({ record, names: [], folder: "", leaves: [], finished: false }));
     let sentence: string;
-    let state = line.state;
+    let state = placed.state;
     if (group === "needsYou") {
-      const row = needsYouRow(line.place);
+      const row = needsYouRow(placed.place);
       const stop = recordedStop(record);
       state = { kind: row, words: row === "folder_missing" ? "Folder missing" : row === "review" ? "Waiting for your review" : "Needs you" };
       sentence = row === "folder_missing" ? "The folder Kiln set this run up in is gone. Open it to set the run up again." : row === "review" ? reviewSentence(record, probe) : `${stop ? activityName(record, stop.key) : "The run"} stopped.${stop?.failed.length ? ` Kiln couldn't confirm: ${stop.failed.join(", ")}.` : ""}`;
@@ -591,7 +591,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const runRef = refOf(record.settings.featureBranch);
     scan.items.push({ id: `${name}:${record.origin.path}`, repository: name, checkout: cwd, title: record.origin.title, path: record.origin.path, where: `${record.origin.path}/`, group, steps, sentence,
       ...(state ? { state } : {}), branch: { name: record.settings.featureBranch, marks: runRef?.ref.startsWith("refs/remotes/") ? ["origin_only"] : [] },
-      ...(state?.kind === "working" && line.moving ? { moving: true as const } : {}),
+      ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}),
       ...(group === "setAside" ? {} : { button: "open" as const }),
       canSetAside: !!asideFile && group === "idle" && state?.kind !== "unreadable", canPutBack: !!asideFile && group === "setAside", alsoChanges: [] });
   }
@@ -662,7 +662,7 @@ function stepFacts(input: { record: PrdRecord | undefined; names: string[]; fold
 }
 
 /** A line found for source material, before it is placed. */
-interface SourceDraft { id: string; path: string; title: string; where: string; kind?: HomeKind; line: string; mark?: BranchMark | "no_branch" | undefined; buildWaitsFor?: string[] }
+interface SourceDraft { id: string; path: string; title: string; where: string; kind?: HomeKind; sentence: string; mark?: BranchMark | "no_branch" | undefined; buildWaitsFor?: string[] }
 
 const worktreePathsOf = (listed: Awaited<ReturnType<typeof listWorktrees>>, cwd: string) => listed.ok ? listed.worktrees.map(one => one.path) : [cwd];
 
