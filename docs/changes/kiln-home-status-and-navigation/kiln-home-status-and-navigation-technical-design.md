@@ -55,8 +55,8 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 | Where set aside is kept (AC-ASIDE-03) | One file in the state root, keyed by the repository's main checkout and the line's start path | It has to hold on every home screen on the computer that lists the work, whichever folder that screen was opened from, and nothing may be written into a repository |
 | When set aside ends by itself (AC-ASIDE-04) | Whoever builds the list removes the entry of any line placed under Needs you, Working now or Finished | The criterion says the line is no longer set aside, so it must not fold away again when it next goes quiet |
 | What the fetch asks Git for (AC-FETCH-03) | Origin's branches only: no tags, no submodules, no credential prompt, a time limit, and remote-tracking branches origin no longer has are removed | Tags are local refs, and the criterion allows no local change. Without the removal, a branch deleted on origin after a squash merge keeps a "Not merged" line once the shared branch's copy changes again |
-| When work counts as merged (AC-DONE-02) | Either copy of the shared branch, local or origin's as fetched, holds the PRD directory with every leaf phase closed, and no branch holds a differing copy | The phase documents and Git decide, whatever Kiln's record says. Origin's copy counts because a merge on GitHub reaches it first |
-| The date on a Finished line (AC-DONE-01) | The committer date of the newest commit on the shared branch's first-parent line that changes the PRD directory | That is the merge commit for a merged pull request and the squashed commit for a squash merge, read with one Git log |
+| When work counts as merged (AC-DONE-02) | Either copy of the shared branch, local or origin's as fetched, holds the PRD directory with every leaf phase closed, and no branch holds the directory by the scan's existing rule: commits of its own that change it, and a copy neither shared copy has | The phase documents and Git decide, whatever Kiln's record says. Origin's copy counts because a merge on GitHub reaches it first. A branch cut from the shared branch before the merge has no commits of its own there, so it holds nothing |
+| The date on a Finished line (AC-DONE-01) | The committer date of the newest commit on the shared branch's first-parent line that changes a phase document in the PRD directory | That is the merge commit for a merged pull request and the squashed commit for a squash merge, read with one Git log. Later work adds `Superseded in part by:` lines to an earlier PRD and design, never to its phase documents, so those edits don't move the date |
 | Which milestones the steps read (AC-TRACK-02) | Those in the PRD's record when Kiln has one, whatever state its run is in. With no record, the documents alone | A milestone counts once a Kiln session has found it reached, and the record is where a session's report is kept |
 | How Kiln knows its own step failed (AC-WHY-01) | The stop record names the step when Kiln writes the stop | A build phase's failed Pushed row has the same name and is not Kiln's step. Reading the name would be a guess, which Kiln never makes about a stop |
 | Where the billing cards are put together (AC-BILL-02, AC-BILL-06) | In the snapshot, one card per account, grouping the readings Kiln already takes for each choice | The page and `kiln status` must say the same thing, and one account can be reached by several activities' choices |
@@ -101,7 +101,7 @@ The first step not done is `current`. While it is Build, the line carries how ma
 
 - **The sentence.** With a record that has a requirements side: the last stage finished and the next one, in the titles the sessions reported, as today's line gives them. During the build: phases built out of how many. With no record: the documents that exist, in today's words, and that Kiln continues from there. No sentence says who started the work.
 - **A Needs you line** carries the state and sentence of AC-GROUP-02's first row that fits. After a stop, the sentence names the activity that stopped. It adds Kiln's own step when the stop record names one (§Why Kiln Stopped), and otherwise the names of the checks that failed.
-- **A working line** carries the run's own words and since when, both from the run's status answer (§Interfaces). Waiting for a usage limit, it carries the limit's name and reset time from the same answer. The moving mark is the one the run pages use. On the home screen it stops under the browser's reduced-motion setting and while the run waits.
+- **A working line** carries the run's own words and since when, both from the run's status answer (§Interfaces). Waiting for a usage limit, it carries the limit's name and reset time from the same answer. The fingerprint hashes each live run's `line` along with its state, so new words rebuild the list even when the state hasn't changed. The moving mark is the one the run pages use. On the home screen it stops under the browser's reduced-motion setting and while the run waits.
 - **An Idle line** says paused, open with Start not yet pressed, or not running, and how long ago its documents last changed. One whose state can't be read says so and gives the address.
 - **The button** is **Open** on any line with a PRD or a run and **Review and start** on source material under Ready to start. Finished lines have none, and Set aside lines have only **Put back**.
 
@@ -127,7 +127,7 @@ The fetch changes remote-tracking refs and nothing else (§Design Decisions).
 
 A line can be set aside when it is under Idle, Ready to start or Not ready yet and its run's state can be read. Set aside writes the line's repository and start path to the set-aside file, and Put back removes it. Undo on the page is Put back for the line just set aside.
 
-The placing function reads the file as one of its facts, so a set-aside line that is working, waits for the person or is finished is placed by the rows above the Set aside row. Whoever built the list then removes that line's entry (§Design Decisions). An entry whose line the scan no longer finds is dropped at the next write for its repository.
+The placing function reads the file as one of its facts, so a set-aside line that is working, waits for the person or is finished is placed by the rows above the Set aside row. Whoever built the list then removes that line's entry (§Design Decisions). Nothing else removes an entry: a scan whose Git read fails lists fewer lines without saying so, and an entry kept for a line the scan didn't find costs a few bytes, while dropping it would bring the line back unasked.
 
 The file's modification time joins the fingerprint, so a change made by another home screen or by a command shows within five seconds. A file written by a newer Kiln is not read: the list shows every line in its other group, and Set aside and Put back are unavailable with that reason.
 
@@ -158,8 +158,8 @@ A client route of the home's view, at `/home/exit`. It reads the list. The runs 
 ### Exit after the current step
 
 1. The home's exit state becomes `waiting` and it sends the message to every run it started, waiting up to five seconds for each answer.
-2. Each such run **holds**. It launches no activity, whichever kind is next, and a control that would start a session is unavailable, saying the home screen is exiting after the current step and that Keep Kiln open there carries on. A session already running finishes. A usage-limit wait on the current step is waited out and its session resumed. A run the home starts while it waits is held from its first message, and the home starts no plan read of its own.
-3. A held run answers that it is not working. Until then the home's list marks each run it waits for, and the page says what it is waiting for.
+2. Each such run **holds**. It launches no new session, whichever kind is next, and a control that would start a session is unavailable, saying the home screen is exiting after the current step and that Keep Kiln open there carries on. The hold is checked where a requested pause is checked before a new agent process starts: at the session launch, which every activity's first session and every fresh session go through, and at the dispatch of a prepared phase's implementation, the one new step that starts its process directly. The session the current step is on is not held: a usage-limit wait is waited out and that session resumed, and a relaunch of the same activity on its fallback goes ahead. Kiln's own work between sessions, such as its checks and its push, starts no agent and finishes. A run the home starts while it waits gets the hold in its environment with the home's directory, because `kiln run` on started work carries on at once, before any message could reach it. The home starts no plan read of its own while it waits.
+3. A held run answers that it is not working. Until then the home's list marks each run it waits for, and the page says what it is waiting for. A run it started whose state can't be read counts as working: the home keeps waiting, the page names that run and says Kiln can't read it, and Exit now stays available.
 4. When no run the home started is working, the home stops each of them (§Stopping a run) and exits with code 0.
 
 **Keep Kiln open** sets the state back to `open` and sends the message again. Each held run carries on from the boundary it held at, as if it had just reached it.
@@ -210,7 +210,9 @@ A run whose every activity is on a subscription has no card with a warning, a ti
 
 **Each activity's choices on its row (AC-BILL-05).** The model facts on every activity's row gain its choices in order, first choice then fallbacks. Each says whether it will be used, is an alternative or will be skipped, and why. They come from the place that decides today which choice is required and which is skipped. The rows show them before Start.
 
-**Wording (AC-BILL-01).** Every reason that today sends the person to review spending, on the page, in a refusal or in `kiln status`, names the account's card and what to do there. The refusal codes and the rules behind them are unchanged.
+**What else read the spending routes.** The snapshot's per-agent spending routes also feed two command results: the Cursor `model_usage` in the account facts of `kiln status` and `kiln account`, and the spending reading a `kiln handoff` makes for a run that isn't running, from the run's saved inspection snapshot. Both read the billing cards instead, with their contracts unchanged. A saved inspection snapshot written before this change holds the routes and no cards, and keeps its version, so these readers accept either shape.
+
+**Wording (AC-BILL-01).** Every reason that today sends the person to review spending, on the page, in a refusal, in `kiln status` or in `kiln handoff`, names the account's card and what to do there. The refusal codes and the rules behind them are unchanged.
 
 ## Interfaces
 
@@ -326,7 +328,7 @@ kiln home keep-open
 
 A file with a higher `schemaVersion` is refused with a message naming a newer Kiln, and nothing is written to it.
 
-**Stop record** gains `ownStep?: { step: "push", detail: string }`. It is optional and absent on every stop written before this change, which keeps today's heading. The record's schema version doesn't change: an older Kiln reading the record ignores the field and shows today's page.
+**Stop record** gains `ownStep?: { step: "push", detail: string }`. It is optional and absent on every stop written before this change, which keeps today's heading. The record's schema version doesn't change, as for the optional `testWork` Kiln Planned Test Fix Batches added: a Kiln refuses only a record of a higher version, so an older Kiln reads this one, ignores the field and shows today's page.
 
 **Held in memory only:** the home's exit state, its fetch state, and the runs it started; a run's `home` message and its hold.
 
@@ -379,8 +381,6 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 
 ## Open Questions
 
-None is a business question. Three technical points are for the design review to check against the code:
+None is a business question.
 
-- **Removing remote-tracking branches.** Whether any running Kiln reads a remote-tracking ref of a branch that origin has deleted, which the fetch would remove under it.
-- **The hold's place.** Whether one check on the activity launch path covers the work that follows a merge or push session with no session of its own, such as the plan check, or whether that work needs the check too so that nothing new starts while the home waits.
-- **The stop record's schema version.** Whether the repository's rule for the record allows an optional field without raising the version, as this design assumes.
+- **A branch left behind by a squash merge.** After a squash merge, a feature branch kept on this machine has commits of its own that change the PRD directory. Once a later change edits that directory on the shared branch, the branch's copy differs from both shared copies, so by the holding rule it holds the directory and the work leaves Finished for Idle, marked Not merged. Check how often such branches stay behind where Kiln is used, and whether a rule can tell one from an unmerged amendment branch, for example by whether the branch's copy has any phase document the shared copy lacks or differs in. Until then Set aside clears the line.
