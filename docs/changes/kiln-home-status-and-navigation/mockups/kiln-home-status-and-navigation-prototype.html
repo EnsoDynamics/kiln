@@ -518,7 +518,7 @@ items: [
 { id: 'saved-carts', kind: 'run', title: 'Saved carts', repo: 'acme-shop', branch: 'prd/saved-carts', unmerged: true, path: 'docs/changes/saved-carts/', at: 9, done: 2, total: 4, state: 'missing', detail: 'Build stopped with 2 of 4 phases done. The folder Kiln set this run up in is gone.', age: '' },
 { id: 'tax-rule-editor', kind: 'run', title: 'Tax rule editor', repo: 'acme-admin', branch: 'prd/tax-rule-editor', unmerged: true, path: 'docs/changes/tax-rule-editor/', at: 9, done: 1, total: 3, state: 'stopped', detail: 'Build stopped in phase 2 of 3. Kiln could not confirm the phase was done.', age: '' },
 { id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3', since: '42 min on this phase' },
-{ id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done. Next: early stakeholder review.', age: '', doing: 'PRD refinement, round 2', since: '18 min on this stage' },
+{ id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done. Next: early stakeholder review.', age: '', doing: 'Running PRD refinement', since: '18 min on this stage' },
 { id: 'push-notification-settings', kind: 'run', title: 'Push notification settings', repo: 'acme-mobile', branch: 'prd/push-notification-settings', unmerged: true, path: 'docs/changes/push-notification-settings/', at: 4, state: 'idle', detail: 'PRD written and refined. Next: technical design.', age: 'Changed 2 days ago.' },
 { id: 'return-labels', kind: 'run', title: 'Return labels', repo: 'acme-shop', branch: 'prd/return-labels', unmerged: true, path: 'docs/changes/return-labels/', at: 9, done: 3, total: 3, built: true, state: 'idle', detail: 'All 3 phases built and both audits done. Its branch is not merged yet.', age: '' },
 { id: 'wishlist-sharing', kind: 'run', title: 'Wishlist sharing', repo: 'acme-shop', branch: 'develop', path: 'docs/prds/wishlist-sharing/', at: 6, state: 'idle', detail: 'Design refinement is part-way through. Next: phase plan.', age: 'Changed 4 days ago.' },
@@ -563,8 +563,8 @@ return [
 ['folds', 'Finished open', 'Finished, newest merge first, every step filled and no buttons (AC-TRACK-01, AC-DONE-01).'],
 ['run', 'A run opened', 'A run the home screen started, in its tab, with All work, the header counts and Exit Kiln (AC-NAV-01 to 03, AC-EXIT-01).'],
 ['own-tab', 'A run started with kiln run', 'A run started with kiln run, while a home screen lists it, in either tab: All work and the counts, no Exit Kiln in the header (AC-NAV-02, AC-NAV-03, AC-NAV-05, AC-EXIT-01).'],
-['exit', 'Exit page', 'What Exit Kiln stops, and the two ways to exit (AC-EXIT-02 to 04).'],
-['exit-idle', 'Exit page, nothing working', 'Exiting when nothing the home screen started is working (AC-EXIT-06).'],
+['exit', 'Exit page', 'What Exit Kiln stops, including a run whose state Kiln can\'t read, and the two ways to exit (AC-EXIT-02 to 04).'],
+['exit-idle', 'Exit page, nothing working', 'Exiting when nothing the home screen started is working and Kiln can read every run\'s state (AC-EXIT-02, AC-EXIT-03, AC-EXIT-06).'],
 ['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says it is exiting, and a run that finished its step holds under Idle until it exits (AC-EXIT-04, AC-EXIT-05, AC-GROUP-04).'],
 ['exited', 'Exited', 'After the home screen\'s Exit now: what exited, what was interrupted, what keeps running and how to come back (AC-EXIT-07).']
 ];
@@ -582,7 +582,7 @@ if (name === 'folds') patch.finishedOpen = true;
 if (name === 'run') { patch.view = 'run'; patch.openId = 'customer-returns'; }
 if (name === 'own-tab') { patch.view = 'run'; patch.openId = 'staff-schedule-import'; }
 if (name === 'exit') patch.view = 'exit';
-if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it)); patch.view = 'exit'; }
+if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it.state === 'unread' ? Object.assign({}, it, { state: 'idle', detail: 'Technical design done. Next: design review.', age: 'Changed 1 hour ago.' }) : it)); patch.view = 'exit'; }
 if (name === 'exiting') { patch.exiting = true; items = items.map((it) => (it.id === 'push-notification-settings' ? Object.assign({}, it, { state: 'held', at: 5, detail: 'Technical design done. Next: design review.', age: 'Changed 3 min ago.' }) : it)); }
 patch.items = items;
 this.setState(patch);
@@ -602,7 +602,7 @@ this.setState({ items: this.state.items.map((it) => (it.id === id ? Object.assig
 working(it, at) {
 const fine = this.fine();
 if (at === 9) return 'Implementing phase ' + Math.min((it.done || 0) + 1, it.total || 1);
-return fine[at][1];
+return 'Running ' + fine[at][1];
 }
 
 nextAfter(it, at, working) {
@@ -624,7 +624,7 @@ partWay(it, word) { return word + ' part-way through ' + this.stepName(it) + '. 
 
 act(it) {
 const fine = this.fine();
-if (it.kind === 'ready') return this.change(it.id, { kind: 'run', state: 'working', at: 1, branch: 'prd/' + it.id, unmerged: true, detail: 'Source material committed. Next: PRD refinement.', age: '', doing: 'PRD draft', since: 'Just started' });
+if (it.kind === 'ready') return this.change(it.id, { kind: 'run', state: 'working', at: 1, branch: 'prd/' + it.id, unmerged: true, detail: 'Source material committed. Next: PRD refinement.', age: '', doing: 'Running PRD draft', since: 'Just started' });
 if (it.state === 'waiting') {
 const at = it.at + 1;
 const patch = { state: 'working', at: at, age: '', since: 'Just started' };
@@ -691,7 +691,7 @@ uncommitted: !!it.uncommitted,
 canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused' || it.state === 'held')),
 doing: it.doing || '',
 sinceText: this.state.exiting && it.state === 'working' && !it.ownTerminal ? 'Home screen exits after this' : (it.since || ''),
-doingLine: (it.doing || '') + (it.since ? ' · ' + it.since : ''),
+doingLine: it.state === 'unread' ? 'Kiln can\'t read its state' : (it.doing || '') + (it.since ? ' · ' + it.since : ''),
 trackLabel: it.kind === 'finished' ? 'Finished: every step done' : 'Stage: ' + fine[it.at][1],
 open: () => this.setState({ view: 'run', openId: it.id, toast: null }),
 setAside: () => { this.change(it.id, { aside: true }); this.setState({ toast: { id: it.id, text: it.title + ' set aside.' } }); },
@@ -722,7 +722,8 @@ const workingAll = open.filter((it) => it.kind === 'run' && it.state === 'workin
 const needs = needsAll.filter(inRepo);
 const workingList = workingAll.filter(inRepo);
 const idle = open.filter((it) => it.kind === 'run' && !isNeed(it) && it.state !== 'working').filter(inRepo);
-const stops = workingAll.filter((it) => !it.ownTerminal);
+const stops = open.filter((it) => it.kind === 'run' && !it.ownTerminal && (it.state === 'working' || it.state === 'unread'));
+const unreadStops = stops.filter((it) => it.state === 'unread');
 const keeps = workingAll.filter((it) => it.ownTerminal);
 const ready = open.filter((it) => it.kind === 'ready').filter(inRepo);
 const notReady = open.filter((it) => it.kind === 'notready').filter(inRepo);
@@ -765,21 +766,21 @@ connText: s.view !== 'exited' ? 'Connected to Kiln' : 'Home screen exited',
 connColor: s.view === 'exited' ? '#8c8577' : '#9cc49a',
 askExit: () => this.setState({ view: 'exit', toast: null }),
 exiting: s.exiting && stops.length > 0,
-exitingText: stops.length === 1 ? 'The home screen exits when ' + stops[0].title + ' finishes ' + this.stepName(stops[0]) + '.' : 'The home screen exits when ' + stops.length + ' runs finish their current step.',
+exitingText: (stops.length === 1 ? 'The home screen exits when ' + stops[0].title + ' finishes ' + (stops[0].state === 'unread' ? 'its current step' : this.stepName(stops[0])) + '.' : 'The home screen exits when ' + stops.length + ' runs finish their current step.') + unreadStops.map((it) => ' Kiln can\'t read ' + it.title + '\'s state.').join(''),
 keepOpen: () => this.setState({ exiting: false }),
 exitTitle: stops.length ? 'Exit Kiln and stop ' + this.plural(stops.length, 'run', 'runs') + '?' : 'Exit Kiln?',
 stops: stops, hasStops: stops.length > 0, noStops: stops.length === 0, stopsCount: String(stops.length),
 keeps: keeps, hasKeeps: keeps.length > 0, keepsCount: String(keeps.length),
 keepsText: keeps.length === 1 ? keeps[0].title + ' was started in its own terminal and keeps running.' : keeps.map((it) => it.title).join(', ') + ' were started in their own terminals and keep running.',
-afterNote: stops.length === 1 ? 'It finishes ' + this.stepName(stops[0]) + ' first.' : 'Each finishes its current step first.',
+afterNote: stops.length === 1 && stops[0].state !== 'unread' ? 'It finishes ' + this.stepName(stops[0]) + ' first.' : stops.length === 1 ? 'It finishes its current step first.' : 'Each finishes its current step first.',
 nowNote: 'Interrupted part-way. Picks up there next time.',
 exitAfter: () => this.setState({ exiting: true, view: 'home' }),
 exitNow: () => {
 const ids = stops.map((it) => it.id);
 this.setState({
 view: 'exited', exiting: false, toast: null,
-interrupted: stops.map((it) => ({ title: it.title, note: 'Interrupted part-way through ' + this.stepName(it) + '. It picks up there next time.' })),
-items: s.items.map((it) => (ids.indexOf(it.id) < 0 ? it : Object.assign({}, it, { state: 'idle', detail: this.partWay(it, 'Interrupted'), age: '', doing: '', since: '' })))
+interrupted: stops.map((it) => ({ title: it.title, note: it.state === 'unread' ? 'Stopped; Kiln couldn\'t read what it was doing.' : 'Interrupted part-way through ' + this.stepName(it) + '. It picks up there next time.' })),
+items: s.items.map((it) => (ids.indexOf(it.id) < 0 ? it : Object.assign({}, it, { state: 'idle', detail: it.state === 'unread' ? 'Stopped when the home screen exited. Kiln couldn\'t read what it was doing.' : this.partWay(it, 'Interrupted'), age: '', doing: '', since: '' })))
 });
 },
 interrupted: s.interrupted, hasInterrupted: s.interrupted.length > 0,

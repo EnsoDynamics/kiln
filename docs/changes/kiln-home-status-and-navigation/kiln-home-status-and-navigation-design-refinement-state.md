@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-home-status-and-navigation
 
-Started: 2026-12-02   Current pass: 2   Status: In progress
+Started: 2026-12-02   Current pass: 4   Status: In progress
 Branch: feature/kiln-home-status-and-navigation
 Existing code posture: Preserve (source: TD)
 PRD words: at start 5297 · growth baseline 5297, blob 5a6152c16b7b4eefa0f02e71e31890749d7877b7
@@ -19,12 +19,13 @@ Last updated: 2026-12-02
 |---|---|---|---|---|---|---|---|
 | 1 | 12 | 12 | 12 | 0 | 0 | 0 | 0 |
 | 2 | 10 | 10 | 10 | 0 | 0 | 0 | 0 |
+| 3 | 7 | 8 (incl. Q23 backlog) | 8 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
 |---|---|---|---|---|---|---|---|
 | Q1 | 1 | Where does the exit hold sit, and which launches (limit resume, relaunch, fallback) pass it? | Technical | HIGH | 60 → 92 | Resolved | TD §Exit after the current step, §Design Decisions hold row |
-| Q2 | 1 | Does a later branch adding Superseded-in-part lines pull earlier PRDs out of Finished (merged rule)? | Technical | HIGH | 70 → 90 | Resolved | TD §Design Decisions merged, §Branches, Open Questions |
+| Q2 | 1 | Does a later branch adding Superseded-in-part lines pull earlier PRDs out of Finished (merged rule)? | Technical | HIGH | 70 → 90 | Resolved | TD §Design Decisions merged, §Branches |
 | Q3 | 1 | What is the billing card grouping key (agent, route, payer)? | Technical | MEDIUM | 60 → 90 | Resolved | TD §Billing Cards |
 | Q4 | 1 | Is "started by this home" safe resting on the home directory alone (reopened home, surviving child)? | Technical | MEDIUM | 65 → 92 | Resolved | TD §One Tab, §Exit after the current step, §Interfaces /stop |
 | Q5 | 1 | What does status.line.working mean (controlRunState vs processRunning)? | Technical | MEDIUM | 70 → 90 | Resolved | TD §Interfaces 'What working means', §Placing pointer |
@@ -44,8 +45,15 @@ Last updated: 2026-12-02
 | Q19 | 2 | Where does a held line's "held since" come from (no status field)? | Technical | LOW | 85 → 90 | Resolved | TD §What a line says held bullet; prototype |
 | Q20 | 2 | How does a run notice the home it names is gone (isProcessLive spawns ps)? | Technical | LOW | 85 → 90 | Resolved | TD §One Tab 'Noticing the home is gone', §Interfaces |
 | Q21 | 2 | When the hold lifts because the home died, does the run start its next activity unattended? | Technical | LOW | 70 → 90 | Resolved | TD §Exit after the current step (hold lift on home death) |
-| Q22 | 2 | How does a run with no home identity (kiln run, or whose starting home ended) notice the home it shows (AC-NAV-02) has gone? | Technical | MEDIUM | 60 → 90 | Resolved | TD §One Tab (five-second check), §Interfaces follows_home, Open Questions |
-| Q23 | 2 | Is it true that `kiln run` finishes an unreleased Pause now hold when it starts again (basis for placing such a not-running run as not_running)? | Technical | LOW | 70 → 70 | Pending | — |
+| Q22 | 2 | How does a run with no home identity (kiln run, or whose starting home ended) notice the home it shows (AC-NAV-02) has gone? | Technical | MEDIUM | 60 → 90 | Resolved | TD §One Tab (five-second check), §Interfaces follows_home |
+| Q23 | 2 | Is it true that `kiln run` finishes an unreleased Pause now hold when it starts again (basis for placing such a not-running run as not_running)? | Technical | LOW | 70 → 90 | Resolved | TD §Placing Pause now, §Exit after the current step |
+| Q24 | 3 | Can kiln handoff (terminalSpending) and kiln status (Cursor model_usage) read billingCards[] with contracts unchanged? | Technical | MEDIUM | 65 → 92 | Resolved | TD §Billing Cards, §Interfaces snapshot |
+| Q25 | 3 | On the exit page, is a home-started run whose state can't be read listed as stopping / counted as working? | Technical | MEDIUM | 75 → 90 | Resolved | TD §The exit page, §Interfaces exit; PRD AC-EXIT-02; prototype |
+| Q26 | 3 | Does the exit hold also withdraw Continue with N phases, Retry (continuation) and Folder missing Start? | Technical | LOW | 70 → 90 | Resolved | TD §Exit after the current step Controls, §Interfaces What working means |
+| Q27 | 3 | What words does a working line carry while its run sets up after Start? | Technical | LOW | 70 → 92 | Resolved | TD Design Decisions working line, §What a line says |
+| Q28 | 3 | For an activity run across several sessions, what time does line.doing.since use? | Technical | LOW | 65 → 90 | Resolved | TD §What a line says since, Design Decisions, §Interfaces |
+| Q29 | 3 | What does spendingHold say and where does it sit among the page's Start-hold reasons? | Technical | LOW | 75 → 90 | Resolved | TD §Billing Cards What holds Start |
+| Q30 | 3 | Which Idle state does a live run at its restart review or a reached Pause after carry (line.paused scope)? | Technical | LOW | 75 → 92 | Resolved | TD §What a line says Idle, §Interfaces line.paused, §Placing Pause now |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred · Blocked · Dropped.
 
@@ -59,12 +67,14 @@ Status values: Pending · Investigating · Answered, not folded · Resolved · A
 
 ## Conflict check
 Pass 1: 2026-12-02 · 17 earlier criteria changed (14 already declared) · 5 Replaces lines written (AC-FETCH-01→v1 AC-GIT-01; AC-EXIT-04→v1 AC-KEEP-01; AC-NAV-03/AC-WHY-02→v1 AC-LOOK-01; AC-ASIDE-03→stages AC-HOME-13; AC-EXIT-04→handoff AC-VERIFY-01, stages AC-STAGE-02, waivers AC-WAIVE-04, v1 AC-STOP-07) + 2 scope narrowings (AC-WHY-01 to requirements stages, AC-WHY-02 to the standard Needs you page) · 0 raised as questions
-Changed after pass 1: AC-GROUP-04 (held Idle state), AC-GROUP-03 (example wording)
+Changed after pass 1: AC-GROUP-04 (held Idle state), AC-GROUP-03 (example wording), AC-EXIT-02 (unreadable runs)
 
 ## Register re-sort
 Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 settled by lookup (TRACK-001 part: five steps on every line, brief + AC-TRACK-01) · 0 moved to technical · 0 raised as Technical questions · 6 stay business (LIST-001, NAV-001, EXIT-001 above the line; BILL-001 moved below, TRACK-001 rest, LIST-002 below). Folded.
 
 ## Noticed, out of scope
+- Home's Ctrl+C ends children with child.process.kill, which on Windows ends them outright so their interruption isn't recorded (pre-existing).
+- Ordering Working now by documents-last-changed reshuffles lines whenever a run commits (UX detail).
 - Home fingerprint probes each live run sequentially (up to 2 s each), stretching the 5 s cycle with many live runs (hygiene).
 - Home fetch and a run's base-branch sync can contend for the origin remote-tracking ref lock; run's sync fails softly (hardening).
 - Tab-visibility fetches have no throttle; many repositories fetch on every tab switch (hygiene).
@@ -77,4 +87,4 @@ Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 s
 |---|---|---|
 
 ## Next action
-Pass 2 complete and checkpointed. Next: pass 3 discovery; Q23 (from pass 2 conformance) is carried as backlog and goes first.
+Pass 4: discovery (implementation-readiness-check, scope-gated, conflict check skipped). Pass 3 conformance done: /home/exit token, pill helpers to src/, kiln home exit refusal, prototype working words.
