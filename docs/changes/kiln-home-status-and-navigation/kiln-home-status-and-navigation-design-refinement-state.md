@@ -22,6 +22,7 @@ Last updated: 2026-12-02
 | 3 | 7 | 8 (incl. Q23 backlog) | 8 | 0 | 0 | 0 | 0 |
 | 4 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
 | 5 | 4 (+1 from conformance) | 6 (incl. Q35 carried, Q40) | 6 | 0 | 0 | 0 | 0 |
+| 6 | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -66,6 +67,7 @@ Last updated: 2026-12-02
 | Q38 | 5 | Does a Needs you line during the build also carry the phase count and "Next:" (AC-TRACK-03 vs AC-GROUP-02)? | Technical | LOW | 75 → 90 | Resolved | TD §What a line says Needs you bullet; prototype |
 | Q39 | 5 | What does `kiln home fetch` answer, and when, with and without a home running? | Technical | LOW | 75 → 90 | Resolved | TD §Interfaces Command line |
 | Q40 | 5 | When origin renames its default branch, the prune leaves origin/HEAD naming a gone branch — can Kiln tell the shared branch? | Technical | LOW | 90 → 92 | Resolved | TD §Placing (raised by pass 5 conformance; settled by reading sharedBranchOf: symbolic-ref returns a dangling target, so origin/HEAD counts only when it names a branch origin still has) |
+| Q41 | 6 | The home fetch's --prune deletes refs the person's config maps under refs/remotes/origin/ (e.g. origin/pr/N) on every fetch — should it spare them? | Technical | MEDIUM | 70 → 92 | Resolved | TD §Fetching Origin, Design Decisions fetch row |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred · Blocked · Dropped.
 
@@ -101,10 +103,13 @@ Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 s
 - The home's fetch overwrites the person's .git/FETCH_HEAD; --no-write-fetch-head would avoid it (hygiene).
 - A repository with no origin can never have a shared branch Kiln can tell, so "git remote set-head origin --auto" can't help there (pre-existing).
 - The Ready to merge sentence ("any audit Kiln runs after them is done") says nothing useful for a PRD built by hand with no record (wording).
+- The scan, branches.ts and source.ts read every ref under refs/remotes/origin/ except HEAD as an origin branch, including config-mapped refs like origin/pr/N (pre-existing).
+- With no origin anywhere in scope, the home must still stamp lastFetchedAt when a fetch round completes, or `kiln home fetch` never returns (obvious reading).
+- A fetch that changes no ref doesn't change the fingerprint, so fetch.state's fetching→idle change needs its own push to the event stream (obvious reading).
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
 |---|---|---|
 
 ## Next action
-Pass 6: discovery.
+Phase 7: growth check not tripped (PRD 5297 → ~5510); final conformance done with pass 6. Next: conflict re-check of Changed after pass 1, final verification, completion report, delete state file, completion commit; then Phase 8.
