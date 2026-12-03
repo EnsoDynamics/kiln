@@ -26,16 +26,18 @@ import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } f
 import { ensurePrivateDirectory, newToken, prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { readPlanForHome } from "./home-plan.js";
 import { newestFirst, repositoriesIn, scanRepository, type HomeItem, type RepositoryScan } from "./scan.js";
+import { allLines, GROUPS, type Group } from "./place.js";
+import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-aside.js";
 import type { CommandContext } from "../kiln-command.js";
 
-/** The home list the page shows (technical design, "Snapshot", the home list). */
-export interface HomeList {
+/** The home list the page shows (Kiln Home Status and Navigation, technical design "The home list"): every line in one group, in the groups' order. */
+export interface HomeList extends Record<Group, HomeItem[]> {
   scope: { kind: "repository" | "folder"; name: string; sharedBranch?: string; repositories: string[]; nothingFound: string[] };
   plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true };
-  underWay: HomeItem[];
-  ready: HomeItem[];
-  notReady: HomeItem[];
-  folded: HomeItem[];
+  /** How many lines are under Needs you and under Working now, whatever repository filter is chosen. */
+  counts: { needsYou: number; working: number };
+  /** Set when the set-aside file can't be read: every line shows in its other group, and Set aside and Put back are unavailable. */
+  setAsideProblem?: string;
 }
 
 export interface HomeScope { kind: "repository" | "folder"; path: string; name: string; repositories: { name: string; path: string }[] }
@@ -79,22 +81,31 @@ async function mainCheckoutOf(context: { git: string; env: NodeJS.ProcessEnv }, 
 /** One list across the scope's repositories (AC-HOME-09): each line names its repository, and those with nothing found are named. */
 export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"]): Promise<HomeList> {
   const works = enumerateWork(env).work;
+  const root = stateRoot(env);
+  const aside = readSetAside(root);
   const scans: RepositoryScan[] = [];
   for (const repository of scope.repositories) {
     const own = works.filter(work => resolve(work.record.repository.mainCheckoutPath) === repository.path);
-    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: work => probeRun(work) }));
+    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: work => probeRun(work), ...(aside.ok ? { setAside: aside.file } : {}) }));
   }
   const shared = new Set(scans.map(scan => scan.sharedBranch));
-  const all = (key: "underWay" | "ready" | "notReady" | "folded") => scans.flatMap(scan => scan[key]);
-  const underWay = all("underWay").sort((a, b) => Number(!!b.waitsForYou) - Number(!!a.waitsForYou) || newestFirst(a, b));
-  const folded = all("folded").sort(newestFirst);
-  const empty = (scan: RepositoryScan) => !scan.underWay.length && !scan.ready.length && !scan.notReady.length && !scan.folded.length;
+  const lines = scans.flatMap(scan => scan.items);
+  // A set-aside line that starts working, needs the person or is finished is no longer set aside (AC-ASIDE-04).
+  if (aside.ok) {
+    const remove = lines.filter(line => (line.group === "needsYou" || line.group === "workingNow" || line.group === "finished") && isSetAside(aside.file, line.checkout, line.path)).map(line => ({ checkout: line.checkout, path: line.path }));
+    if (remove.length) await changeSetAside(root, { remove });
+  }
+  const groups = Object.fromEntries(GROUPS.map(group => [group, lines.filter(line => line.group === group).sort(group === "finished" ? newestMerge : newestFirst)])) as Record<Group, HomeItem[]>;
   const only = [...shared][0];
   return {
-    scope: { kind: scope.kind, name: scope.name, ...(shared.size === 1 && only ? { sharedBranch: only } : {}), repositories: scope.repositories.map(one => one.name), nothingFound: scans.filter(empty).map(scan => scan.name) },
-    plan, underWay, ready: all("ready"), notReady: all("notReady"), folded,
+    scope: { kind: scope.kind, name: scope.name, ...(shared.size === 1 && only ? { sharedBranch: only } : {}), repositories: scope.repositories.map(one => one.name), nothingFound: scans.filter(scan => !scan.items.length).map(scan => scan.name) },
+    plan, ...groups, counts: { needsYou: groups.needsYou.length, working: groups.workingNow.length },
+    ...(aside.ok ? {} : { setAsideProblem: aside.problem }),
   };
 }
+
+/** Finished lines, the newest merge first (AC-DONE-01). */
+const newestMerge = (a: HomeItem, b: HomeItem) => (b.finished?.mergedAt ? Date.parse(b.finished.mergedAt) : 0) - (a.finished?.mergedAt ? Date.parse(a.finished.mergedAt) : 0);
 
 /** A cheap read that changes whenever the list could: each repository's refs and the status of the folders it lists, Kiln's records, each running Kiln's state. */
 async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string): Promise<string> {
@@ -111,9 +122,12 @@ async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string
     for (const file of ["prd.json", "instance.lock"]) {
       try { hash.update(`${work.directory}/${file}:${statSync(join(work.directory, file)).mtimeMs}`); } catch { hash.update(`${work.directory}/${file}:-`); }
     }
-    if (existsSync(join(work.directory, "instance.lock"))) hash.update((await probeRun(work)).state);
+    // A live run's state and its `line`: new words rebuild the list even when the state hasn't changed, and the clock alone never does.
+    if (existsSync(join(work.directory, "instance.lock"))) { const probe = await probeRun(work); hash.update(`${probe.state}\0${JSON.stringify(probe.line ?? null)}`); }
   }
   try { hash.update(String(statSync(join(root, "requirements-plan.json")).mtimeMs)); } catch { /* No plan file yet. */ }
+  // A change made by another home screen or by a command shows (Set Aside).
+  hash.update(setAsideStamp(root));
   return hash.digest("hex");
 }
 
@@ -214,11 +228,26 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   app.get("/api/home/list", (c) => c.json(list));
   app.post("/api/home/open", async (c) => {
     const body = await c.req.json().catch(() => undefined) as { item?: unknown } | undefined;
-    const item = [...list.underWay, ...list.ready, ...list.notReady, ...list.folded].find(one => one.id === body?.item);
+    const item = allLines(list).find(one => one.id === body?.item);
     if (!item) return refuse(c, 404, "Kiln no longer lists that item. Reload the page.");
     try { return c.json({ ok: true, address: await ensureKiln(item) }); }
     catch (error) { return c.json({ ok: false, reason: (error as Error).message }, 502); }
   });
+  // Set aside and Put back (AC-ASIDE-01, AC-ASIDE-02): only where the line offers it; setting aside a line already set aside, or putting back one that isn't, succeeds.
+  const routes: [string, (one: HomeItem) => boolean, "add" | "remove"][] = [["set-aside", one => one.canSetAside || one.group === "setAside", "add"], ["put-back", () => true, "remove"]];
+  for (const [route, offered, change] of routes) {
+    app.post(`/api/home/${route}`, async (c) => {
+      const body = await c.req.json().catch(() => undefined) as { item?: unknown } | undefined;
+      const item = allLines(list).find(one => one.id === body?.item);
+      if (!item) return refuse(c, 404, "Kiln no longer lists that line. Reload the page.");
+      if (list.setAsideProblem) return refuse(c, 409, list.setAsideProblem);
+      if (!offered(item)) return refuse(c, 409, setAsideRefusal(item));
+      const changed = await changeSetAside(root, { [change]: [{ checkout: item.checkout, path: item.path }] });
+      if (!changed.ok) return refuse(c, 409, changed.problem);
+      await rescan();
+      return c.json({ ok: true });
+    });
+  }
   app.post("/api/requirements-plan/read", async (c) => {
     if (plan.status === "reading") return refuse(c, 409, "Kiln is reading the plan now.");
     void readPlans(true);
@@ -253,7 +282,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     const live = liveLock(stateDirectory);
     if (live) return viewAddress(live.port, folder);
     const command = options.kilnCommand ?? [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))];
-    const args = [...command.slice(1), "run", item.path, ...(item.branch ? ["--branch", item.branch] : []), "--no-open"];
+    const args = [...command.slice(1), "run", item.path, ...(item.startBranch ? ["--branch", item.startBranch] : []), "--no-open"];
     const child = spawn(command[0]!, args, { cwd: item.checkout, env: { ...context.env, ...options.childEnv }, stdio: ["ignore", "pipe", "pipe"],
       // Its own process group, so a terminal's Ctrl+C reaches it once, from the home, as its own Ctrl+C would.
       detached: process.platform !== "win32" });
@@ -324,6 +353,15 @@ function liveLock(stateDirectory: string): InstanceLockContent | undefined {
 const lastLines = (text: string) => text.trim().split(/\r?\n/).slice(-4).join("\n");
 
 const CONTENT_TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".svg": "image/svg+xml", ".png": "image/png" };
+
+/** Why a line has no Set aside (AC-ASIDE-01). */
+function setAsideRefusal(item: HomeItem): string {
+  if (item.group === "needsYou") return "A line that needs you can't be set aside.";
+  if (item.group === "workingNow") return "A line that is working can't be set aside.";
+  if (item.group === "finished") return "A finished line can't be set aside.";
+  if (item.state?.kind === "unreadable") return "Kiln can't read this run's state, so it may be working; it can't be set aside.";
+  return "This line can't be set aside.";
+}
 
 function refuse(c: Context, status: 403 | 404 | 409, reason: string) { return c.json({ ok: false, reason }, status); }
 function escapeHtml(text: string): string { return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`); }

@@ -1,4 +1,5 @@
-// The home screen (Kiln Requirements Stages AC-HOME-01 to 13): `kiln` with nothing named lists
+// The home screen (Kiln Requirements Stages AC-HOME-01 to 13; Kiln Home Status and Navigation
+// AC-GROUP-01 to 04, AC-DONE-01, AC-DONE-02, AC-BRANCH-02): `kiln` with nothing named lists
 // what Kiln found by file names and Git, keeps the list current, opens each item in a Kiln of its
 // own, and across a folder of repositories shows one list.
 
@@ -13,12 +14,14 @@ import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, type HomeList } from "./home.js";
+import { allLines } from "./place.js";
 import { methodOf, updatePlanFile } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { writePrdRecord, type PrdRecord } from "../state/records.js";
 import { defaultSettings } from "../engine/worktree-setup.js";
 import { prdStateDirectory, stateRoot, readJsonLines } from "../state/state-files.js";
+import { readSetAside, setAsidePath } from "./set-aside.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 
@@ -57,7 +60,7 @@ function env(): NodeJS.ProcessEnv {
 }
 
 /** `kiln` in `cwd` until `whileRunning` is done with its page, then Ctrl+C. */
-async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = []) {
+async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = []) {
   let out = "";
   let address = "";
   const signals = new EventEmitter();
@@ -92,6 +95,10 @@ async function home(cwd: string, whileRunning: (page: { address: string; list():
         const response = await fetch(`${origin}/api/home/open`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ item: id }) });
         return { status: response.status, body: await response.json() as { ok: boolean; address?: string; reason?: string } };
       },
+      post: async (route, id) => {
+        const response = await fetch(`${origin}/api/home/${route}`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ item: id }) });
+        return { status: response.status, body: await response.json() as { ok: boolean; reason?: string } };
+      },
     }, () => out); } finally { for (const stream of streams) stream.abort(); }
   } finally {
     if (code === undefined) signals.emit("SIGINT");
@@ -115,18 +122,12 @@ async function openedRun(address: string) {
   };
 }
 
-async function openFromHome(homeAddress: string, itemId: string, action: string, options: { folded?: boolean; details?: string[] } = {}) {
+async function openFromHome(homeAddress: string, itemId: string, action: string, options: { details?: string[] } = {}) {
   chrome ??= await launchChrome();
   const page = await chrome.open(homeAddress);
-  const selector = `li[data-item=${JSON.stringify(itemId)}] button`;
+  const selector = `li[data-item=${JSON.stringify(itemId)}] button[data-open]`;
   const button = `document.querySelector(${JSON.stringify(selector)})`;
   await page.waitFor(`${button}?.textContent.trim() === ${JSON.stringify(action)} && !${button}.disabled`);
-  if (options.folded) {
-    await page.waitFor('document.querySelector("details.folded")');
-    expect(await page.evaluate("document.querySelector('details.folded').open")).toBe(false);
-    await page.click("details.folded summary");
-    expect(await page.evaluate(`${button}.checkVisibility()`)).toBe(true);
-  }
   for (const detail of options.details ?? []) expect(await page.evaluate(`${button}.closest("li").innerText`)).toContain(detail);
   await page.click(selector);
   await waitFor(async () => (await page.popupUrls()).some(url => url.startsWith("http:"))).catch(async error => {
@@ -188,18 +189,23 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     const titles = (items: HomeList["ready"]) => items.map(item => item.title);
     expect(titles(list.ready).sort()).toEqual(["Gift card balance lookup", "Loyalty program: Points earning", "Loyalty program: Redemption", "Wholesale price lists"]);
     expect(list.ready.find(item => item.title === "Gift card balance lookup")).toMatchObject({ kind: "brief", path: "source-material/gift-card-balance", where: "source-material/gift-card-balance/gift-card-balance-brief.md" });
-    expect(list.ready.find(item => item.title === "Loyalty program: Redemption")).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/loyalty-program/redemption", buildWaitsFor: ["Points earning"], line: "Its build waits for Points earning." });
-    expect(list.notReady.map(item => [item.title, item.line])).toEqual(expect.arrayContaining([
+    expect(list.ready.find(item => item.title === "Loyalty program: Redemption")).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/loyalty-program/redemption", buildWaitsFor: ["Points earning"], sentence: "Its build waits for Points earning." });
+    expect(list.notReady.map(item => [item.title, item.sentence])).toEqual(expect.arrayContaining([
       ["Email digest", "A brief not yet committed on develop. Commit it there and it moves up."],
       ["Store locator", "Material brought in under received/, and its intake record isn't written yet. When it is, this moves up."],
     ]));
-    expect(list.notReady.find(item => item.title === "Promo codes")?.line).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
+    expect(list.notReady.find(item => item.title === "Promo codes")?.sentence).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
     expect(list.notReady).toHaveLength(3);
-    expect(titles(list.underWay).sort()).toEqual(["Data viewer", "Order export", "Return labels"]);
-    expect(list.underWay.find(item => item.title === "Data viewer")?.line).toBe("Started by hand, on the branch prd/data-viewer, not merged yet. Phase plan of 4, 4 built.");
-    expect(list.underWay.find(item => item.title === "Return labels")).toMatchObject({ startedByHand: true, branch: "prd/return-labels", state: "not_running", line: "Started by hand, on the branch prd/return-labels, not merged yet. PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined." });
-    expect(list.folded.map(item => item.title)).toEqual(["Saved addresses"]);
-    expect(list.folded[0]!.line).toMatch(/^PRD written, no technical design yet\. Last changed /);
+    // Every phase built on a branch not merged, with no run: only the merge is left (AC-GROUP-01, AC-GROUP-02).
+    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Data viewer", "ready_to_merge", "Every phase is built. prd/data-viewer isn't merged into develop yet."]]);
+    expect(list.workingNow).toEqual([]);
+    expect(titles(list.idle).sort()).toEqual(["Order export", "Return labels", "Saved addresses"]);
+    expect(list.idle.find(item => item.title === "Return labels")).toMatchObject({ branch: { name: "prd/return-labels", marks: ["not_merged"] }, startBranch: "prd/return-labels", state: { kind: "not_running" }, button: "open", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined." });
+    // A leaf closed puts it in the build: phases built out of how many, then the first leaf not closed (AC-TRACK-02, AC-TRACK-03).
+    expect(list.idle.find(item => item.title === "Order export")).toMatchObject({ sentence: "1 of 4 phases built. Next: phase 1.", built: { done: 1, of: 4 }, steps: { plan: "done", build: "current" } });
+    // Every leaf closed on develop: Finished, folded at the end with its phases and where it merged (AC-DONE-01, AC-DONE-02).
+    expect(list.finished.map(item => [item.title, item.finished?.phases, item.finished?.mergedInto, item.steps.build])).toEqual([["Customer returns", 4, "develop", "done"]]);
+    expect(list.counts).toEqual({ needsYou: 1, working: 0 });
 
     // Source material committed while the page is open appears under Ready to start, pushed to the open page (AC-HOME-07).
     const pushed = page.events();
@@ -231,13 +237,15 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   // Ctrl+C stopped the Kiln it started too.
   expect(out).toContain("Gift card balance lookup · Kiln stopped.");
 
-  // Review and continue opens the hand-authored PRD in its own Kiln on its existing branch.
+  // Open opens the hand-authored PRD in its own Kiln on its existing branch.
   await home(repo, async page => {
-    const labels = (await page.list()).underWay.find(item => item.title === "Return labels")!;
-    const continued = await openFromHome(page.address, labels.id, "Review and continue");
+    const labels = (await page.list()).idle.find(item => item.title === "Return labels")!;
+    const continued = await openFromHome(page.address, labels.id, "Open");
     expect(continued).toMatch(/\/return-labels$/);
     const labelsRun = await openedRun(continued);
     expect(await labelsRun.snapshot()).toMatchObject({ feature: { state: "not_started" }, settings: { featureBranch: "prd/return-labels" } });
+    // Opening it moves nothing: still Idle, now open with Start not yet pressed (AC-GROUP-05, AC-GROUP-04).
+    await waitFor(async () => (await page.list()).idle.some(item => item.id === labels.id && item.state?.kind === "not_started"));
     expect(calls()).toEqual([]);
     // Only an explicit Start on that PRD's page begins work.
     await waitFor(async () => {
@@ -247,17 +255,18 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     const started = await labelsRun.start((await labelsRun.snapshot()).requirements!.start!.previewId);
     expect(started.status, await started.text()).toBe(200);
     await waitFor(async () => (await labelsRun.snapshot()).feature.state === "needs_you");
-    await waitFor(async () => (await page.list()).underWay.some(item => item.title === "Return labels" && !item.startedByHand && item.state === "waiting_for_you"));
-    stoppedId = (await page.list()).underWay.find(item => item.title === "Return labels")!.id;
+    // Stopped at Needs you, it moves there, saying which activity stopped (AC-GROUP-02).
+    await waitFor(async () => (await page.list()).needsYou.some(item => item.title === "Return labels" && item.state?.kind === "needs_you"));
+    stoppedId = (await page.list()).needsYou.find(item => item.title === "Return labels")!.id;
     expect((await page.open(stoppedId)).body.address).toBe(continued);
     expect(calls()).toHaveLength(1);
   });
 
   // Open also restores a saved run whose Kiln is no longer live, without resuming it.
   await home(repo, async page => {
-    const labels = (await page.list()).underWay.find(item => item.id === stoppedId)!;
-    expect(labels).toMatchObject({ title: "Return labels", state: "not_running" });
-    expect(labels.startedByHand).toBeUndefined();
+    // A stop saved in the record keeps it under Needs you with no Kiln running (technical design, "Placing").
+    const labels = (await page.list()).needsYou.find(item => item.id === stoppedId)!;
+    expect(labels).toMatchObject({ title: "Return labels", state: { kind: "needs_you" } });
     const again = await openFromHome(page.address, labels.id, "Open");
     expect(again).toMatch(/\/return-labels$/);
     expect((await openedRun(again).then(run => run.snapshot())).feature.state).toBe("needs_you");
@@ -271,22 +280,22 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   commitFiles(sandbox, refining, "docs/changes/invoice-export", { "invoice-export-prd.md": "# PRD: Invoice export\n" });
   writeFileSync(join(refining, "docs/changes/invoice-export/invoice-export-prd-refinement-state.md"), "round 1\n");
   await home(repo, async (page) => {
-    const invoice = (await page.list()).underWay.find(item => item.title === "Invoice export")!;
+    const invoice = allLines(await page.list()).find(item => item.title === "Invoice export")!;
     const refused = await page.open(invoice.id);
     expect(refused.status).toBe(502);
     expect(refused.body.reason).toContain(`The PRD refinement is part-way through in ${refining}`);
   });
 });
 
-it("opens a folded PRD in its own Kiln after expanding the group (AC-HOME-12)", async () => {
+it("opens a quiet PRD from Idle in its own Kiln (AC-GROUP-01, AC-GROUP-04)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
   sandbox.env.GIT_COMMITTER_DATE = "2026-11-18T12:00:00Z";
   commitFiles(sandbox, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses" });
   await home(repo, async page => {
-    const [saved] = (await page.list()).folded;
-    expect(saved?.title).toBe("Saved addresses");
-    const opened = await openFromHome(page.address, saved!.id, "Open", { folded: true, details: ["PRD written, no technical design yet. Last changed Nov 18."] });
+    const [saved] = (await page.list()).idle;
+    expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: "2026-11-18T12:00:00Z" });
+    const opened = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", "Documents changed", "Not running"] });
     expect(new URL(opened).pathname).toBe("/saved-addresses");
     expect((await (await openedRun(opened)).snapshot()).feature.state).toBe("not_started");
   });
@@ -327,10 +336,10 @@ it("starts a planned PRD and its first build phase while its built dependency is
     const dir = "docs/prds/box-count";
     const { ready } = await page.list();
     const independent = ready.find(item => item.path === initiative + "/rotas");
-    expect(independent).toMatchObject({ title: "Shifts: Rotas", line: "" });
+    expect(independent).toMatchObject({ title: "Shifts: Rotas", sentence: "" });
     expect(independent).not.toHaveProperty("buildWaitsFor");
     const planned = ready.find(item => item.path === initiative + "/box-count")!;
-    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, line: "Its build waits for Scanner." });
+    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, sentence: "Its build waits for Scanner." });
     const address = await openFromHome(page.address, planned.id, "Review and start", { details: ["Shifts: Warehouse counts", "Planned PRD", initiative + "/" + listFile, "Its build waits for Scanner."] });
     expect(new URL(address).pathname).toBe("/box-count");
     const run = await openedRun(address);
@@ -411,7 +420,8 @@ it("covers each repository directly inside a folder in one list, naming its repo
     const list = await page.list();
     expect(list.scope).toMatchObject({ kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-ops", "acme-shop"], nothingFound: ["acme-admin", "acme-docs"] });
     expect(list.ready.map(item => [item.repository, item.title])).toEqual([["acme-ops", "Stock counts"], ["acme-shop", "Gift card balance lookup"]]);
-    expect(list.underWay.map(item => [item.repository, item.title, item.alsoChanges])).toEqual([["acme-shop", "Customer returns", ["acme-admin"]], ["acme-ops", "Restock", []]]);
+    // The run stopped in phase 1 is Needs you; the PRD with a phase open and no run is Idle.
+    expect([...list.needsYou, ...list.workingNow, ...list.idle].map(item => [item.repository, item.group, item.title, item.alsoChanges])).toEqual([["acme-shop", "needsYou", "Customer returns", ["acme-admin"]], ["acme-ops", "idle", "Restock", []]]);
     chrome = await launchChrome();
     const browser = await chrome.open(page.address);
     const titles = "Array.from(document.querySelectorAll('li[data-item] strong'), el => el.textContent).sort()";
@@ -429,7 +439,7 @@ it("covers each repository directly inside a folder in one list, naming its repo
   // With nothing found, the screen leads with bringing source material in (AC-HOME-11): the list is empty.
   await home(join(folder, "acme-docs"), async (page) => {
     const list = await page.list();
-    expect([list.underWay, list.ready, list.notReady, list.folded].every(items => items.length === 0)).toBe(true);
+    expect(allLines(list)).toEqual([]);
     expect(list.scope.nothingFound).toEqual(["acme-docs"]);
   }, ["new"]);
 });
@@ -467,5 +477,84 @@ it("shows the reason the plan read it just made failed, never an older method's 
   await home(repo.path, async (page) => {
     await waitFor(async () => (await page.list()).plan.status === "failed", 20_000);
     expect((await page.list()).plan).toEqual({ status: "failed", failure: "This method's read failed." });
+  });
+});
+
+it("sets a line aside and puts it back from the page, keeps the choice in the state root, refuses lines that need the person, and drops the choice once a line needs them (AC-ASIDE-01 to 04)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
+  commitFiles(sandbox, repo, "docs/prds/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
+  // Two PRDs merged on different days: Finished, newest merge first (AC-DONE-01).
+  for (const [folder, at] of [["older-merge", "2026-11-10T12:00:00Z"], ["newer-merge", "2026-11-20T12:00:00Z"]] as const) {
+    sandbox.env.GIT_COMMITTER_DATE = at;
+    commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, "phase-1-one.md": closed("# Phase 1: One\n"), "phase-2-two.md": closed("# Phase 2: Two\n") });
+  }
+  delete sandbox.env.GIT_COMMITTER_DATE;
+  // Every phase built on a branch not merged: Needs you, which can't be set aside.
+  git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer");
+  commitFiles(sandbox, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "phase-1-one.md": closed("# Phase 1: One\n") });
+  git(sandbox, repo, "switch", "-q", "develop");
+  const root = stateRoot(sandbox.env);
+  // An entry left for a line that now needs the person is dropped when the list is built.
+  mkdirSync(root, { recursive: true });
+  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/older-merge": { at: "2026-12-01T00:00:00Z" } } } }));
+  await home(repo, async page => {
+    const first = await page.list();
+    const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
+    const viewer = first.needsYou.find(item => item.title === "Data viewer")!;
+    expect(first.finished.map(item => [item.title, item.finished])).toEqual([
+      ["newer-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T12:00:00Z" }],
+      ["older-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-10T12:00:00Z" }],
+    ]);
+    expect(brief.canSetAside).toBe(true);
+    expect(viewer.canSetAside).toBe(false);
+    // Entries for a line that needs the person or is finished are dropped (AC-ASIDE-04).
+    const read = readSetAside(root);
+    expect(read.ok && read.file.repositories).toEqual({});
+    expect(await page.post("set-aside", viewer.id)).toEqual({ status: 409, body: { ok: false, reason: "A line that needs you can't be set aside." } });
+
+    // Set aside from the page: the line folds into Set aside, and Undo puts it back (AC-ASIDE-01, AC-ASIDE-02).
+    chrome = await launchChrome();
+    const browser = await chrome.open(page.address);
+    const row = `li[data-item=${JSON.stringify(brief.id)}]`;
+    const button = (words: string) => `Array.from(document.querySelectorAll('${row} button, .toast button')).find(el => el.textContent.trim() === ${JSON.stringify(words)})`;
+    await browser.waitFor(`${button("Set aside")} && !${button("Set aside")}.disabled`);
+    await browser.evaluate(`${button("Set aside")}.click()`);
+    await browser.waitFor(`document.querySelector('.toast')?.textContent.includes("Gift card balance lookup is set aside.")`);
+    await browser.waitFor(`!document.querySelector('section[data-group="ready"] ${row}')`);
+    expect((await page.list()).setAside.map(item => item.title)).toEqual(["Gift card balance lookup"]);
+    const saved = readSetAside(root);
+    expect(saved.ok && Object.keys(saved.file.repositories[repo] ?? {})).toEqual(["source-material/gift-card-balance"]);
+    // Nothing is written into the repository for it (AC-ASIDE-03).
+    expect(git(sandbox!, repo, "status", "--porcelain")).toBe("");
+    await browser.evaluate(`${button("Undo")}.click()`);
+    await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
+    // Finished folds shut; opened, each line says its phases, where it merged and when, with no buttons (AC-DONE-01).
+    expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li').length`)).toBe(0);
+    await browser.click('section[data-group="finished"] button.fold');
+    await browser.waitFor(`document.querySelectorAll('section[data-group="finished"] li').length === 2`);
+    const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
+    expect(finished[0]).toMatch(/^newer-merge 2 phases · merged into develop · Nov 20, 2026/);
+    expect(finished[1]).toMatch(/^older-merge 2 phases · merged into develop · Nov 10, 2026/);
+    expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li button').length`)).toBe(0);
+    expect((await page.list()).setAside).toEqual([]);
+    await browser.close();
+
+    // Through the routes: set aside, again (no change), put back (AC-ASIDE-02, AC-ASIDE-03).
+    const quiet = (await page.list()).idle.find(item => item.title === "Saved addresses")!;
+    expect(await page.post("set-aside", quiet.id)).toEqual({ status: 200, body: { ok: true } });
+    expect(await page.post("set-aside", quiet.id)).toEqual({ status: 200, body: { ok: true } });
+    expect((await page.list()).setAside).toMatchObject([{ title: "Saved addresses", canPutBack: true }]);
+    expect(await page.post("put-back", quiet.id)).toEqual({ status: 200, body: { ok: true } });
+    expect((await page.list()).idle.map(item => item.title)).toContain("Saved addresses");
+
+    // A file a newer Kiln wrote: every line shows in its own group, the page says why, and both routes refuse (AC-ASIDE-03; technical design "Set Aside").
+    writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 2, repositories: { [repo]: { "docs/prds/saved-addresses": { at: "x" } } } }));
+    await waitFor(async () => !!(await page.list()).setAsideProblem, 20_000);
+    const refused = await page.list();
+    expect(refused.setAsideProblem).toBe(`${setAsidePath(root)} was written by a newer Kiln. Update Kiln to set work aside or put it back.`);
+    expect(refused.idle.find(item => item.title === "Saved addresses")).toMatchObject({ canSetAside: false, canPutBack: false });
+    expect((await page.post("set-aside", quiet.id)).status).toBe(409);
   });
 });

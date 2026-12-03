@@ -1,5 +1,7 @@
 # Phase 1: The home screen's list, steps and Set aside
 
+**Closed:** 2026-12-03
+
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "The Home List" (Placing; Steps; What a line says; Branches); "Set Aside"; "Design Decisions" (what a working line says, what comes next on a live run, where set aside is kept and when it ends, when work counts as merged, the date on a Finished line, which milestones the steps read); "Interfaces" (the status `line` and What working means; The home list; the set-aside routes); "Data Models" (the set-aside file); "Compatibility"; "Changes to Earlier Designs"
 **Phase plan:** [Execution order](kiln-home-status-and-navigation-phase-plan.md)

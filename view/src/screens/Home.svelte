@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The home screen (Kiln Requirements Stages AC-HOME-01 to 13; mockups 1, 2 and 3): what Kiln
-  // found where `kiln` was run, from one repository or every repository directly inside a folder.
-  // Under way first, anything waiting for the person on top; then source material ready to start,
-  // material one step from ready, and the PRDs with nothing showing live work, folded away. Each
-  // line opens in a Kiln of its own, in a new tab. The list keeps itself current.
+  // The home screen (Kiln Home Status and Navigation AC-TRACK-01 to 04, AC-GROUP-01 to 05,
+  // AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01 to 04; the prototype; Kiln Requirements Stages AC-HOME-01
+  // to 13): what Kiln found where `kiln` was run, from one repository or every repository directly
+  // inside a folder, grouped by what the person does next. Each line shows the same five steps, a
+  // sentence naming its stage and what comes next, its state and its branch. Finished and Set aside
+  // fold shut at the end. Each line opens in a Kiln of its own. The list keeps itself current.
   import { onDestroy, onMount } from "svelte";
   import type { HomeList } from "../../../src/home/home.js";
   import type { HomeItem } from "../../../src/home/scan.js";
@@ -11,7 +12,8 @@
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
-  import { bringInPrompt, buttonFor, KIND_WORDS, repositoryFilters, STATE_WORDS } from "../lib/home.js";
+  import { allLines, type Group } from "../../../src/home/place.js";
+  import { atItFor, bringInPrompt, doingWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf } from "../lib/home.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it.
   let { config, initial }: { config: PageConfig; initial?: HomeList } = $props();
@@ -26,6 +28,11 @@
   let lastEventAt = $state<number | undefined>();
   let now = $state(Date.now());
   let ticker: ReturnType<typeof setInterval> | undefined;
+  // The folded groups, and the line just set aside, which Undo puts back (AC-ASIDE-02).
+  let finishedOpen = $state(false);
+  let asideOpen = $state(false);
+  let justSetAside = $state<HomeItem | undefined>();
+  let busy = $state<string | undefined>();
 
   onMount(() => {
     source = new EventSource(`/api/home/events?token=${encodeURIComponent(config.token)}`);
@@ -38,15 +45,28 @@
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
-  const empty = $derived(!!list && !list.underWay.length && !list.ready.length && !list.notReady.length && !list.folded.length);
+  const empty = $derived(!!list && !allLines(list).length);
   const prompt = $derived(list ? bringInPrompt(list) : "");
-  // A Kiln waiting for the person takes the accent; one working is outlined; one not running is quiet (mockup 1).
-  const STATE_TONES: Record<NonNullable<HomeItem["state"]>, PillTone> = { waiting_for_you: "red", working: "strong-outline", paused: "outline", not_running: "dashed", unreadable: "dashed" };
+  // A line waiting for the person takes the accent; one working is outlined; one quiet is dashed.
+  const STATE_TONES: Record<NonNullable<HomeItem["state"]>["kind"], PillTone> = { folder_missing: "red", review: "red", needs_you: "red", ready_to_merge: "red", working: "strong-outline", usage_limit: "outline", paused: "outline", not_started: "dashed", held: "outline", not_running: "dashed", unreadable: "dashed" };
   const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
   async function readAgain() {
     const response = await fetch("/api/requirements-plan/read", { method: "POST", headers: { "X-Kiln-Token": config.token } });
     if (!response.ok) reason = ((await response.json()) as { reason?: string }).reason ?? "Kiln couldn't read the plan again.";
+  }
+
+  /** Set aside, Put back and Undo (AC-ASIDE-01, AC-ASIDE-02). */
+  async function setAside(item: HomeItem, route: "set-aside" | "put-back") {
+    busy = item.id;
+    reason = "";
+    try {
+      const response = await fetch(`/api/home/${route}`, { method: "POST", headers: { "X-Kiln-Token": config.token, "Content-Type": "application/json" }, body: JSON.stringify({ item: item.id }) });
+      const answer = await response.json() as { ok: boolean; reason?: string };
+      if (!answer.ok) reason = `${item.title}: ${answer.reason ?? "Kiln couldn't do that."}`;
+      else justSetAside = route === "set-aside" ? item : undefined;
+    } catch { reason = "Kiln's home screen isn't answering. Is its terminal still open?"; }
+    finally { busy = undefined; }
   }
 
   async function open(item: HomeItem) {
@@ -64,26 +84,46 @@
   }
 </script>
 
-{#snippet line(item: HomeItem, section: "underWay" | "ready" | "notReady" | "folded")}
-  {@const button = buttonFor(item, section)}
-  <li class="item" data-item={item.id}>
+{#snippet track(item: HomeItem)}
+  <span class="track" class:live={item.moving} role="img" aria-label={trackLabel(item)}>
+    {#each trackOf(item) as step (step.name)}<span class="st {step.state}" data-step={step.name} data-state={step.state}><span class="bar"><span class="fill" style:width={`${Math.round(step.fill * 100)}%`}></span></span><span class="lbl">{step.label}</span></span>{/each}
+  </span>
+{/snippet}
+
+{#snippet line(item: HomeItem, group: Group)}
+  {@const quiet = group === "idle" || group === "setAside" ? quietFor(item, new Date(now)) : undefined}
+  {@const atIt = atItFor(item, new Date(now))}
+  <li class="item" data-item={item.id} data-group={group}>
     <div class="names">
       <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
-      <span class="where mono">{#if folder}<b>{item.repository}</b>{" · "}{/if}{item.where}</span>
-      {#if item.line}<span class="detail">{item.line}</span>{/if}
+      <span class="where mono">{#if folder}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{item.finished.phases} {item.finished.phases === 1 ? "phase" : "phases"} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
+      {#if item.sentence && !item.finished}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
+      {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
     </div>
+    {@render track(item)}
     <div class="actions">
-      {#if section === "underWay" && item.state}<span class="state" data-state={item.state}><Pill tone={STATE_TONES[item.state]}>{STATE_WORDS[item.state]}</Pill></span>{/if}
-      {#if button}<button type="button" class="button" class:solid={section === "ready"} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : button}</button>{/if}
+      {#if item.state && (item.state.kind === "working" || item.state.kind === "usage_limit")}
+        <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if atIt}<span class="since">{atIt}</span>{/if}</span>
+      {:else if item.state && group !== "setAside"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
+      {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
+      {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
+      {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || group === "needsYou"} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
     </div>
   </li>
 {/snippet}
 
-{#snippet group(label: string, note: string, items: HomeItem[], section: "underWay" | "ready" | "notReady")}
-  <section class="group" aria-label={label}>
-    <div class="group-head"><h2 class="eyebrow">{label}</h2><span class="note">{note}</span></div>
-    <ul class="items">{#each items as item (item.id)}{@render line(item, section)}{/each}</ul>
+{#snippet group(key: Group, items: HomeItem[])}
+  <section class="group" aria-label={GROUP_HEADINGS[key]} data-group={key}>
+    <div class="group-head"><h2 class="eyebrow" class:accent={key === "needsYou"}>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></h2>{#if key === "ready"}<span class="note">Source material on {folder ? "each repository's shared branch" : list?.scope.sharedBranch ?? "the shared branch"} with no PRD or initiative yet</span>{:else if key === "notReady"}<span class="note">One step from ready to start</span>{/if}</div>
+    <ul class="items">{#each items as item (item.id)}{@render line(item, key)}{/each}</ul>
+  </section>
+{/snippet}
+
+{#snippet folded(key: "finished" | "setAside", items: HomeItem[], open: boolean, toggle: () => void)}
+  <section class="group folded" data-group={key}>
+    <button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>
+    {#if open}<ul class="items">{#each items as item (item.id)}{@render line(item, key)}{/each}</ul>{/if}
   </section>
 {/snippet}
 
@@ -144,27 +184,24 @@
     {:else}
       {#if folder}
         <nav class="filters" aria-label="Repositories">
-          <button type="button" class="chip" aria-pressed={!filter} onclick={() => (filter = undefined)}>All repositories <span class="n">{[...list.underWay, ...list.ready, ...list.notReady, ...list.folded].length}</span></button>
+          <button type="button" class="chip" aria-pressed={!filter} onclick={() => (filter = undefined)}>All repositories <span class="n">{allLines(list).length}</span></button>
           {#each repositoryFilters(list) as one}<button type="button" class="chip" aria-pressed={filter === one.name} onclick={() => (filter = one.name)}>{one.name} <span class="n">{one.count}</span></button>{/each}
           {#if list.scope.nothingFound.length}<span class="note">Nothing found in {list.scope.nothingFound.join(" or ")}</span>{/if}
         </nav>
       {/if}
       <div class="columns">
         <div class="found">
-          {#if shown(list.underWay).length}{@render group("Under way", "Anything waiting for you comes first", shown(list.underWay), "underWay")}{/if}
-          {#if shown(list.ready).length}{@render group("Ready to start", `Source material on ${folder ? "each repository's shared branch" : list.scope.sharedBranch ?? "the shared branch"} with no PRD or initiative yet`, shown(list.ready), "ready")}{/if}
-          {#if shown(list.notReady).length}{@render group("Not ready yet", "One step from ready to start", shown(list.notReady), "notReady")}{/if}
-          {#if shown(list.folded).length}
-            <details class="folded">
-              <summary>{plural(shown(list.folded).length, "PRD", "PRDs")} with requirements but no phase plan</summary>
-              <p class="note">Kiln can't tell from the files whether these were built by hand or left unfinished. Newest change first.</p>
-              <ul class="items">{#each shown(list.folded) as item (item.id)}{@render line(item, "folded")}{/each}</ul>
-            </details>
-          {/if}
+          {#if list.setAsideProblem}<p class="problem" role="status">{list.setAsideProblem}</p>{/if}
+          {#each OPEN_GROUPS as key (key)}{#if shown(list[key]).length}{@render group(key, shown(list[key]))}{/if}{/each}
+          {#if shown(list.finished).length}{@render folded("finished", shown(list.finished), finishedOpen, () => (finishedOpen = !finishedOpen))}{/if}
+          {#if shown(list.setAside).length}{@render folded("setAside", shown(list.setAside), asideOpen, () => (asideOpen = !asideOpen))}{/if}
         </div>
         {@render bringIn(false)}
       </div>
     {/if}
+  {/if}
+  {#if justSetAside}
+    <div class="toast" role="status"><span>{justSetAside.title} is set aside.</span><button type="button" class="button" disabled={!connected || busy === justSetAside.id} onclick={() => setAside(justSetAside!, "put-back")}>Undo</button><button type="button" class="button quiet" onclick={() => (justSetAside = undefined)}>Dismiss</button></div>
   {/if}
 </main>
 
@@ -190,7 +227,6 @@
   .group-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
   .items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 18px 0; border-bottom: 1px solid var(--line); }
-  .folded .item:last-child { border-bottom: 0; }
   .names { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .title-line strong { font-size: 16px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
@@ -198,14 +234,39 @@
   .where { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .where b { font-weight: 600; color: var(--muted); }
   .detail { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+  .eyebrow.accent { color: var(--red); }
+  .count { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-left: 4px; }
+  .br { display: inline-flex; align-items: center; color: var(--muted); }
+  .br::before { content: "⎇"; margin-right: 5px; color: var(--dim); }
+  .mark { font-family: var(--sans, inherit); font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
+  .mark[data-mark="not_committed"] { border-color: var(--amber); color: var(--amber); }
+  .where { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .age { color: var(--dim); }
+  .track { flex: 0 1 300px; min-width: 250px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .st { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .bar { display: block; height: 4px; border-radius: 999px; background: rgba(237, 232, 221, 0.16); overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 999px; background: var(--text); }
+  .st.done .fill { background: var(--dim); }
+  .lbl { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+  .st.done .lbl { color: var(--muted); }
+  .st.current .lbl { color: var(--text); font-weight: 600; }
+  @keyframes livepulse { 50% { opacity: 0.4; } }
+  .track.live .st.current .fill { animation: livepulse 1.8s ease-in-out infinite; }
+  .doing { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
+  .doing .act { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .doing .since { font-size: 12.5px; color: var(--dim); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { width: 12px; height: 12px; border-radius: 999px; border: 2px solid var(--text); border-right-color: transparent; animation: spin 1s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .track.live .st.current .fill, .spin { animation: none; } }
+  .fold { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
+  .fold:hover { color: var(--text); }
+  .turn { display: inline-block; transition: transform 0.15s; }
+  .turn.open { transform: rotate(90deg); }
+  .button.quiet { border-color: transparent; }
+  .toast { position: sticky; bottom: 20px; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 8px 6px 20px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; }
+  .toast .button { color: var(--bg); border-color: rgba(18, 17, 14, 0.35); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin-left: auto; }
   .state { display: inline-flex; }
-  .folded { font-size: 13.5px; color: var(--muted); }
-  .folded summary { cursor: pointer; }
-  .folded summary::before { content: "▸"; display: inline-block; width: 14px; color: var(--dim); }
-  .folded[open] summary::before { content: "▾"; }
-  .folded .note { padding-top: 6px; font-size: 12.5px; }
-  .folded .items { margin-top: 6px; }
   .panel { flex: 1 1 340px; min-width: 0; gap: 20px; }
   .intro { display: flex; flex-direction: column; gap: 8px; }
   .panel h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 30px; line-height: 1.15; color: var(--text); }

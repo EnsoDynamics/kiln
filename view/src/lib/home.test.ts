@@ -1,0 +1,24 @@
+// A working line's words and how long it has been at it (Kiln Home Status and Navigation AC-GROUP-03).
+process.env.TZ = "America/New_York";
+
+import { expect, it } from "vitest";
+import { atItFor, doingWords } from "./home.js";
+
+const now = new Date("2026-12-03T15:42:00Z");
+
+it("says what a working run is doing and, under it, how long it has been at this step", () => {
+  const working = { state: { kind: "working" as const, words: "Implementing phase 3", since: "2026-12-03T15:00:00Z" } };
+  expect(doingWords(working, now)).toBe("Implementing phase 3");
+  expect(atItFor(working, now)).toBe("42 min on this step");
+  expect(atItFor({ state: { kind: "working", words: "Setting up the worktree…" } }, now)).toBeUndefined();
+});
+
+it("says the usage limit a run waits for and when it resets, and how long it has waited (AC-GROUP-03)", () => {
+  const limited = { state: { kind: "usage_limit" as const, words: "Waiting for Claude's 5-hour limit", since: "2026-12-03T14:30:00Z", resetsAt: "2026-12-03T22:00:00Z" } };
+  expect(doingWords(limited, now)).toBe("Waiting for Claude's 5-hour limit, resets 5:00 PM");
+  expect(atItFor(limited, now)).toBe("1h 12m on this step");
+});
+
+it("gives an Idle or Needs you line no time at it", () => {
+  expect(atItFor({ state: { kind: "paused", words: "Paused", since: "2026-12-03T15:00:00Z" } }, now)).toBeUndefined();
+});

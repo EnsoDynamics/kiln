@@ -1,4 +1,5 @@
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
+import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
@@ -361,7 +362,9 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   // The activity status reports: the current one, else the next (Kiln Phase Model Tiers, "Command line").
   const reportedRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? view?.activities?.find(a => a.state === "next" || a.state === "planned");
   const reportedChoice = reportedRow?.model?.choice;
-  const answer = result({ ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
+  // A live run says what the home screen shows for it (Kiln Home Status and Navigation, "Interfaces").
+  const line = engine && view ? runLine(engine, view) : undefined;
+  const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
     controller: reachable ? "reachable" : "stopped", working_sessions: active ? 1 : 0, facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },

@@ -372,7 +372,7 @@ plan:     as today
 fetch:    { state: "fetching" | "idle", lastFetchedAt?, unreachable: string[] }
 counts:   { needsYou, working }
 exit:     { state: "open" | "waiting", token, stops: [ { id, title, doing?, unreadable?: true } ], keepsRunning: [ { id, title, doing } ] }
-setAside?: { problem }                                    when the set-aside file can't be read
+setAsideProblem?: string                                  when the set-aside file can't be read (not `setAside`, which names the group)
 needsYou[], workingNow[], idle[], ready[], notReady[], finished[], setAside[]:
   { id, repository, checkout, title, path, where, kind?,
     steps: { source, prd, design, plan, build }, built?: { done, of },

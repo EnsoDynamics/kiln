@@ -12,7 +12,8 @@ import { auditName, positionText, type AuditName } from "../../../src/audit/audi
 import type { PauseNowView } from "../../../src/live/pause-now.js";
 import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requirements.js";
 
-export const PR_ID = "pr";
+export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
+import { PR_ID, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
 export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
@@ -20,18 +21,6 @@ export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">):
   return auditName({ kind: row.kind === "delivery_audit" ? "delivery_audit" : "test_audit", ...(loop ? { loop: { number: loop.number, limit: loop.limit } } : {}), ...(row.fixing ? { fixing: row.fixing } : {}) });
 }
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
-
-/** An audit's, the preflight's or the merge's key: a row named by its title, never "phase <id>" (one shared key classifier). */
-export function namedActivity(id: string): boolean {
-  const kind = activityKeyKind(id);
-  return kind === "audit" || kind === "preflight" || kind === "merge" || kind === "plan_push";
-}
-
-/** "phase 2b", "the pull request" (AC-PR-05), an audit's title or "preflight". */
-export function phaseName(id: string, snapshot?: Snapshot): string {
-  if (activityKeyKind(id) === "requirements") return snapshot?.requirements?.rows.find(row => id === `req-${row.activityId}`)?.title ?? "requirements stage";
-  return namedActivity(id) ? ((snapshot?.activities?.find(r => r.id === id)?.title ?? (activityKeyKind(id) === "preflight" ? "Preflight" : "This audit")).toLowerCase()) : id === PR_ID ? "the pull request" : `phase ${id}`;
-}
 
 /**
  * The plan's rows with the planned Preflight row in place (build preflight "Display Contract"):
@@ -129,13 +118,15 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
   // Before the phase plan is written a run counts its requirements stages, not phases (Kiln Requirements Stages AC-STAGE-03).
   const done = snapshot.requirements && feature.phasesTotal === 0 ? stagesDone(snapshot) : `${feature.phasesDone} of ${feature.phasesTotal} phases done`;
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
+  // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
+  const words = runWords(snapshot).label;
   // Pause now reads Pausing, then Paused, never Needs you, while the feature state underneath stays needs_you (Kiln Pause Now, "The Pause Now State").
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) {
     const name = phaseName(pauseNow.activityKey, snapshot);
-    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: `Paused in ${name}`, facts: [done, `Paused ${clockTime(pauseNow.releasedAt, now, { afterWord: true })}`, ago(pauseNow.releasedAt, now)] };
+    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: words, facts: [done, `Paused ${clockTime(pauseNow.releasedAt, now, { afterWord: true })}`, ago(pauseNow.releasedAt, now)] };
     if (!connected) return { kind: "interrupted", label: `Last known: Pausing ${name}`, facts: [done] };
-    return { kind: "pausing", label: `Pausing ${name}`, facts: [done] };
+    return { kind: "pausing", label: words, facts: [done] };
   }
   // A run in its requirements names the stage running with how many stages are done, or the review it waits at and what the wait means (Kiln Requirements Stages AC-STAGE-03).
   const requirements = snapshot.requirements;
@@ -143,12 +134,11 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
     const stages = requirements.rows.filter(row => row.key !== "build");
     const counted = stagesDone(snapshot);
     // A review is a planned stop, not a problem: the accent, with what the wait means (mockups 8, 9, 12 and 14).
-    if (feature.state === "early_review") return { kind: "review", label: "Waiting for your review", facts: [requirements.review?.refreshedAt ? "Your feedback is worked in. No design work has started, and nothing is spent while Kiln waits." : "The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] };
-    if (feature.state === "final_review") return { kind: "review", label: "Waiting for your final review", facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
-    const running = stages.find(row => row.state === "running");
+    if (feature.state === "early_review") return { kind: "review", label: words, facts: [requirements.review?.refreshedAt ? "Your feedback is worked in. No design work has started, and nothing is spent while Kiln waits." : "The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] };
+    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
     const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
     const stop = stages.find(row => row.state !== "done" && row.stop && (row.stop === "final" || waits))?.stop;
-    return { kind: "implementing", label: running ? `Running ${running.title}` : "Starting the next requirements stage", facts: [counted, ...(stop ? [`Kiln stops next at the ${stop} review`] : [])] };
+    return { kind: "implementing", label: words, facts: [counted, ...(stop ? [`Kiln stops next at the ${stop} review`] : [])] };
   }
   switch (feature.state) {
     case "needs_you": {
@@ -187,19 +177,18 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
       if (feature.completedAt) facts.push(`Finished ${clockTime(feature.completedAt, now, { afterWord: true })}`);
       // After delivery (Kiln After Delivery "Display Contract"): Merging while the merge session runs or starts, Merged once GitHub shows every pull request merged.
       const after = snapshot.afterDelivery;
-      if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: "Merging", facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
+      if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
       // Continue's push of the plan: Pushing the plan while its session runs; past Done, the plan check in progress.
-      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: "Pushing the plan", facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };
-      if (after?.planPush?.state === "accepting") return { kind: "implementing", label: "Checking for new phases", facts: [done] };
-      if (after && after.pullRequests.length > 0 && after.pullRequests.length === (snapshot.pullRequests ?? []).length && after.pullRequests.every(pull => pull.state === "merged")) return { kind: "complete", label: "Merged", facts };
-      return { kind: "complete", label: snapshot.developmentDelivery?.authorization.enabled ? (snapshot.developmentDelivery.repositoryResults.some(one => one.state === "mixed") || snapshot.developmentDelivery.repositoryResults.some(one => one.state === "delivered") && snapshot.developmentDelivery.repositoryResults.some(one => one.state === "review") ? "Development delivered; review remaining" : snapshot.developmentDelivery.repositoryResults.some(one => one.state === "review") ? "Ready for review" : "Development delivered") : snapshot.mergedBranches?.length ? (snapshot.pullRequests?.length ? "Ready for review · some work already merged" : "Already merged") : "PR ready for review", facts };
+      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };
+      if (after?.planPush?.state === "accepting") return { kind: "implementing", label: words, facts: [done] };
+      if (after && after.pullRequests.length > 0 && after.pullRequests.length === (snapshot.pullRequests ?? []).length && after.pullRequests.every(pull => pull.state === "merged")) return { kind: "complete", label: words, facts };
+      return { kind: "complete", label: words, facts };
     }
     default:
       // A review that was on screen when the connection dropped is named as the review, not as a phase.
       if (!connected && (feature.state === "early_review" || feature.state === "final_review")) return { kind: "interrupted", label: `Last known: waiting for your ${feature.state === "final_review" ? "final " : ""}review`, facts: [done] };
       if (!connected) return { kind: "interrupted", label: `Last known: ${current ? phaseName(current, snapshot) : snapshot.requirements ? "requirements" : phaseName("")}`, facts: [done] };
-      if (snapshot.auditLoops?.position) return { kind: "implementing", label: positionText(snapshot.auditLoops.position), facts: [done] };
-      return { kind: "implementing", label: current && namedActivity(current) ? `Running ${phaseName(current, snapshot)}` : `Implementing ${phaseName(current ?? "")}`, facts: [done] };
+      return { kind: "implementing", label: words, facts: [done] };
   }
 }
 

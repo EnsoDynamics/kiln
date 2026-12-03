@@ -174,6 +174,8 @@ Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*`
 
 ## Status, Conversations and Handoff
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `line`).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §The Folder Check (a run whose folder is missing reports `folder_missing` and offers no resume or continuation).
 
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Bot Extension (live message/takeover commands, exact-attempt status and phase/audit message-review hand-back; existing controls and durable retry rules remain).

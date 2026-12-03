@@ -307,6 +307,8 @@ The two rows ship as AC-MODEL-02's table gives and behave as Tiers' rows do: fam
 
 ### What it lists (AC-HOME-02 to 04, AC-HOME-10 to 13)
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §The Home List (the groups, the five steps, each line's sentence, state, branch and marks, and the order).
+
 One scan function per repository returns its items; the home screen merges repositories into one list. It reads:
 
 - **Kiln's records** for the repository, through the bounded, ownership-checked reads `kiln status` uses.
@@ -381,7 +383,11 @@ A plan block that doesn't parse, has another `kilnPlan`, has no stages, names an
 
 The home server's routes: `GET /home` and the view's assets; `GET /api/home/events`, a stream of the home list; `POST /api/home/open`, `{ item }`, which answers `{ address }`, or 502 with why the Kiln couldn't be started; `POST /api/requirements-plan/read`.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home server (`POST /api/home/set-aside` and `POST /api/home/put-back`).
+
 ### Snapshot
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home list (the list's groups and each line's fields, in place of `underWay`, `folded`, `line` and `startedByHand`).
 
 ```
 feature.state     gains "early_review" and "final_review"
@@ -433,6 +439,8 @@ kiln model-defaults forget --skill <name>
 `kiln status <path>` gains `requirements`: the rows with their models, the review the run waits at and since when, the feedback list and the build's confirmation need. `state` takes `early_review` and `final_review`, and the inventory counts them with the work waiting for the person. Every new command has an entry in `prompts/kiln-command-contracts.json`: `new` under the start group, the rest under the groups their neighbours are in.
 
 ## Data Models
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Data Models (the set-aside file in the state root).
 
 **PRD record**, schema 29, following the Model Modes schema 28 migration. `prdDirectory` becomes optional. New fields, all absent on a run with no requirements side, so the migration adds nothing to existing records:
 

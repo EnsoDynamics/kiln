@@ -1,4 +1,5 @@
 import { ResponseSpool, spoolResult, releaseResult } from "./spool.js";
+import type { RunLine } from "./run-line.js";
 import { readMessage } from "./input.js";
 import { messageInputProblem } from "../live/target.js";
 import { lookupReceipt, receiptResult, validateInstruction, validBy, type Action } from "./commands.js";
@@ -303,7 +304,9 @@ export function runStateOf(feature: string): RunState {
  *
  *   await probeRun(work)  // { state: "waiting_for_you", address: "http://127.0.0.1:4712/return-labels", feature: "early_review" }
  */
-export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): Promise<{ state: RunState; address?: string; feature?: string }> {
+export interface RunProbe { state: RunState; address?: string; feature?: string; /** A run with the status `line` says what the home shows for it (Kiln Home Status and Navigation). */ line?: RunLine }
+
+export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): Promise<RunProbe> {
   let owner: Controller;
   try { owner = await controller(work, deadline); } catch { return { state: "unreadable" }; }
   if (owner.state === "stopped") return { state: "not_running" };
@@ -313,6 +316,7 @@ export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): P
   try {
     const answer = await request(work, owner, "status", Math.max(1, deadline - Date.now()));
     const feature = String(answer.state);
-    return { state: runStateOf(feature), address, feature };
+    const line = (answer as { line?: RunLine }).line;
+    return { state: runStateOf(feature), address, feature, ...(line ? { line } : {}) };
   } catch { return { state: "unreadable", address }; }
 }
