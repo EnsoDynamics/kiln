@@ -19,7 +19,7 @@ No new service, repository, database or dependency. Nothing here writes into a r
 
 **Posture: Preserve.** Kiln is released. A run opened with `kiln run` behaves as today apart from what the PRD's Out of Scope allows on its pages.
 
-- **Reused:** the home process, its port, lock, token and event stream; the per-repository scan and its Git reads cached by commit; the fingerprint that triggers a rescan; `POST /api/home/open` and the child `kiln run` it starts; the authenticated probe of each run's status; the instance lock's process-liveness check; the run's ordinary stop path, which records an interruption and ends the session's processes; the stop record and its check rows; the billing readings, the acceptance of a separately billed route and `POST /api/billing/approval`; the command contracts file that drives parsing and help; the state root's owner-only atomic writes.
+- **Reused:** the home process, its port, lock, token and event stream; the per-repository scan and its Git reads cached by commit; the fingerprint that triggers a rescan; `POST /api/home/open` and the child `kiln run` it starts; the authenticated probe of each run's status; the instance lock's process-liveness check; the run's control state (`controlRunState()`), the early-review rule (`reviewDue`) and the folder check `kiln status` runs (`checkFoldersSync`); the run's ordinary stop path, which records an interruption and ends the session's processes; the stop record and its check rows; the billing readings, the acceptance of a separately billed route and `POST /api/billing/approval`; the command contracts file that drives parsing and help; the state root's owner-only atomic writes.
 - **Kept, and not visible from the code alone:**
   - A record that was never started places nothing. The files place the work, so opening a line creates a record and moves nothing (AC-GROUP-05).
   - A build phase's Pushed row reads a push the session made. Only after a requirements session does Kiln push, so the same row name means two different things.
@@ -49,15 +49,15 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 | How a line opens in the same tab (AC-NAV-01) | The page asks `POST /api/home/open` as today and then sends its own tab to the address it gets back. A run's pages are served only by that run's Kiln | The PRD keeps each run a Kiln of its own, and a run started with `kiln run` must show the same page in either tab (AC-NAV-05). The browser's Back button returns to the list with nothing built for it |
 | Which home screen a run's pages lead to | The one that started the run. For a run started with `kiln run`, the first live home screen that told it about itself, until that one is gone | Two home screens can list one repository. The run needs one answer that doesn't flip between them |
 | What a working line says (AC-GROUP-03) | The run says it. One function writes "what this run is doing" from the snapshot, used by the run's header and by the status answer | The criterion asks for the words the run's own page uses. A second wording in the home scan would drift from it |
-| How "Exit after the current step" holds a run (AC-EXIT-04, AC-EXIT-05) | A hold in the run's memory, set by the home's message, checked where every activity is launched, lifted when the home says so or its process is gone | A requested pause is refused during a usage-limit wait and for the preflight, pull request, merge and push sessions, which the PRD counts as steps. A saved pause would also outlive a home that died, and Keep Kiln open has to leave each run exactly as it was |
+| How "Exit after the current step" holds a run (AC-EXIT-04, AC-EXIT-05) | A hold in the run's memory, set by the home's message, checked at each boundary where the run decides to start a new activity, before its launch checks, lifted when the home says so or its process is gone | A requested pause is refused during a usage-limit wait and for the preflight, pull request, merge and push sessions, which the PRD counts as steps. A saved pause would also outlive a home that died, and Keep Kiln open has to leave each run exactly as it was |
 | How the home stops a run it started | A request on the run's control API that runs the stop path a signal runs, recorded as Ctrl+C's interruption. A run that doesn't answer in five seconds is signalled as today | On Windows a signal sent to another process ends it with no handler run, so nothing would record the interruption or end the session's processes (AC-EXIT-04) |
 | What an exit request carries (AC-EXIT-02) | A token made from the runs the caller was shown as stopping. The home refuses a request whose token no longer matches, and answers with the current list | A run can start working between the list being shown and the button being pressed. This is the guard `--only-if-status-matches` gives every control that changes a run |
 | Where set aside is kept (AC-ASIDE-03) | One file in the state root, keyed by the repository's main checkout and the line's start path | It has to hold on every home screen on the computer that lists the work, whichever folder that screen was opened from, and nothing may be written into a repository |
 | When set aside ends by itself (AC-ASIDE-04) | Whoever builds the list removes the entry of any line placed under Needs you, Working now or Finished | The criterion says the line is no longer set aside, so it must not fold away again when it next goes quiet |
-| What the fetch asks Git for (AC-FETCH-03) | Origin's branches only: no tags, no submodules, no credential prompt, a time limit, and remote-tracking branches origin no longer has are removed | Tags are local refs, and the criterion allows no local change. Without the removal, a branch deleted on origin after a squash merge keeps a "Not merged" line once the shared branch's copy changes again |
-| When work counts as merged (AC-DONE-02) | Either copy of the shared branch, local or origin's as fetched, holds the PRD directory with every leaf phase closed, and no branch holds the directory by the scan's existing rule: commits of its own that change it, and a copy neither shared copy has | The phase documents and Git decide, whatever Kiln's record says. Origin's copy counts because a merge on GitHub reaches it first. A branch cut from the shared branch before the merge has no commits of its own there, so it holds nothing |
+| What the fetch asks Git for (AC-FETCH-03) | Origin's branches only: no tags, no submodules, no credential prompt, a time limit, and remote-tracking branches origin no longer has are removed | Tags are local refs, and the criterion allows no local change. Without the removal, a branch deleted on origin after a squash merge keeps a "Not merged" line once the shared branch changes one of its phase documents again |
+| When work counts as merged (AC-DONE-02) | Either copy of the shared branch, local or origin's as fetched, holds the PRD directory with every leaf phase closed, and no branch carries phase work the shared branch lacks. A branch carries phase work when it has commits of its own that add or change a phase document in the directory, and that document is missing from both shared copies or differs from both. While the work counts as merged, the line reads the shared copy that showed it | The phase documents and Git decide, whatever Kiln's record says. Origin's copy counts because a merge on GitHub reaches it first. Later work adds `Superseded in part by:` lines and amendments to an earlier PRD and design, never to its phase documents, so its branch leaves the earlier PRD under Finished. A branch left behind by a squash merge has phase documents the shared branch matches, and a branch cut before the merge has no commits of its own there. If the shared branch later edits a phase document such a leftover branch also changed, the work leaves Finished until the leftover branch is deleted |
 | The date on a Finished line (AC-DONE-01) | The committer date of the newest commit on the shared branch's first-parent line that changes a phase document in the PRD directory | That is the merge commit for a merged pull request and the squashed commit for a squash merge, read with one Git log. Later work adds `Superseded in part by:` lines to an earlier PRD and design, never to its phase documents, so those edits don't move the date |
-| Which milestones the steps read (AC-TRACK-02) | Those in the PRD's record when Kiln has one, whatever state its run is in. With no record, the documents alone | A milestone counts once a Kiln session has found it reached, and the record is where a session's report is kept |
+| Which milestones the steps read (AC-TRACK-02) | Every milestone named in the reports of the requirements stages Kiln accepted, whatever state its run is in. With no record, or none accepted, the documents alone | A milestone counts once a Kiln session has found it reached, and the record is where a session's report is kept |
 | How Kiln knows its own step failed (AC-WHY-01) | The stop record names the step when Kiln writes the stop | A build phase's failed Pushed row has the same name and is not Kiln's step. Reading the name would be a guess, which Kiln never makes about a stop |
 | Where the billing cards are put together (AC-BILL-02, AC-BILL-06) | In the snapshot, one card per account, grouping the readings Kiln already takes for each choice | The page and `kiln status` must say the same thing, and one account can be reached by several activities' choices |
 | Where the home commands run (AC-CLI-02) | When a home screen is running for the folder, the command asks it. Otherwise the command builds the list, or does the work, itself with the same functions | Only a running home screen knows which runs it started and whether it is waiting to exit. The list, Set aside, Put back and Fetch must work with none running |
@@ -73,13 +73,15 @@ The scan reads what it reads today and hands one set of facts for each piece of 
 | The run's Kiln is live and its state can't be read | The status probe, as today |
 | Every phase built | Every leaf phase document closed, in the copy the line reads |
 | Merged | §Design Decisions, "When work counts as merged" |
-| The run is working | The run's status answer: a session is running, or it waits for a usage limit |
+| The run is working | `line.working` in the run's status answer (§Interfaces, What working means) |
 | Stopped at Needs you | A live run's state; for a run that isn't running, a stop in its record |
 | A review is ready | The record's requirements phase is the early or final review |
 | Only the merge is left (LIST-002) | Every phase built, not merged, and either no started record or a record whose run is complete |
-| The run's folder is missing | A live run's state; for a run that isn't running, its recorded worktree folder doesn't exist |
+| The run's folder is missing | A live run's state is `folder_missing`. For a run that isn't running, the folder check `kiln status` already runs fails: a set-up repository's saved folder is missing or holds something other than the run's worktree |
 | A round is part-way through | The refinement and feedback files the scan checks today |
 | Set aside | The set-aside file |
+
+The folder check covers only a run that has started, finished setting up and not completed. A record with `completedAt` set is never Folder missing, even while a merge or push after delivery is open. A finished, unmerged line whose worktree was removed is therefore Ready to merge. Merging needs only the branch and the pull request, as AC-DONE-02 requires ("whether or not the folder Kiln set it up in still exists"). If a merge session Kiln started finds its worktree gone, the merge activity checks its own folder and stops at Needs you with a check row naming that folder. The line then carries AC-GROUP-02's Needs you row.
 
 The list is `needsYou`, `workingNow`, `idle`, `ready`, `notReady`, `finished`, `setAside`, in that order. Within a group, lines keep today's order, lines changed latest first, except Finished, which is newest merge first. The folded group of PRDs with nothing showing live work goes; those PRDs are Idle lines.
 
@@ -90,24 +92,29 @@ Every line carries the five steps, each `done`, `current` or `empty`. A step is 
 | Step | Done when |
 |---|---|
 | Source | The line is a PRD or a run, or source material placed under Ready to start |
-| PRD | The record says `prd_refined` and its phase is not the early review; or the directory holds a technical design |
+| PRD | The record says `prd_refined`, its phase is not the early review, and the early-review rule finds no early review due, given the record's milestones and requirements state and whether the directory holds a technical design; or the directory holds a technical design |
 | Design | The record says `design_ready`; or the directory holds a phase document |
-| Plan | The record says `requirements_finished` and its phase is not the final review; or a leaf phase is closed; or the record shows a phase started |
+| Plan | The record's requirements phase is `closed`, which Start the build at the final review sets; or a leaf phase is closed; or the record shows a phase started |
 | Build | The line is under Finished |
 
-The first step not done is `current`. While it is Build, the line carries how many leaf phases are closed out of how many, and the step is filled by that share. A step the documents can't show done, with no record saying so, stays current.
+The milestones the record says are those named in the report of any requirements stage Kiln accepted (a stage with `pushedSha`), however the stage ended, by a session or by hand. Stages are never removed from the record, so a milestone once reported stays reported, even after a stage finished by hand leaves the standing unknown. With no accepted stage, the record names no milestone and the steps follow the documents alone. These are also the milestones the PRD row gives the early-review rule.
+
+The first step not done is `current`. A review's step stays current from the moment the review is due until the person leaves it. That covers the review being made, waiting, and being refreshed after feedback or Resume. The early review is left with Continue, with feedback sent without Stop here again, or when Kiln makes it without stopping because the wait is off. The final review is left only by Start the build. A step the documents can't show done, with no record saying so, stays current.
+
+While the current step is Build, the line carries how many leaf phase documents are closed out of how many there are, in the copy §Placing reads for the line, and the step is filled by that share. This is the reading behind "Every phase built", so the two numbers are equal exactly when that fact holds. There is always at least one, because Build is current only once Plan is done, and each way Plan is done needs a phase document: Start the build is refused with none, and a phase started or closed is one. Split parents are not counted. Completion phases the delivery audit adds are leaves. Kiln's record is not consulted: a phase Kiln closed under a waiver has no `**Closed:**` line and is not counted until its document is closed (AC-DONE-02).
 
 ### What a line says (AC-TRACK-03, AC-TRACK-04, AC-GROUP-02 to 04)
 
-- **The sentence.** With a record that has a requirements side: the last stage finished and the next one, in the titles the sessions reported, as today's line gives them. During the build: phases built out of how many. With no record: the documents that exist, in today's words, and that Kiln continues from there. No sentence says who started the work.
+- **The sentence.** With a record that has a requirements side: the last stage finished and the next one, in the titles the sessions reported, as today's line gives them. During the build: phases built out of how many, the Build step's count (§Steps). With no record: the documents that exist, in today's words, and that Kiln continues from there. No sentence says who started the work.
 - **A Needs you line** carries the state and sentence of AC-GROUP-02's first row that fits. After a stop, the sentence names the activity that stopped. It adds Kiln's own step when the stop record names one (§Why Kiln Stopped), and otherwise the names of the checks that failed.
 - **A working line** carries the run's own words and since when, both from the run's status answer (§Interfaces). Waiting for a usage limit, it carries the limit's name and reset time from the same answer. The fingerprint hashes each live run's `line` along with its state, so new words rebuild the list even when the state hasn't changed. The moving mark is the one the run pages use. On the home screen it stops under the browser's reduced-motion setting and while the run waits.
 - **An Idle line** says paused, open with Start not yet pressed, or not running, and how long ago its documents last changed. One whose state can't be read says so and gives the address.
+- **A held line.** A run that the waiting home started, has finished its current step and holds (§Exit Kiln, Exit after the current step) is not working. It is listed under Idle with the state `held`, worded "Step finished · ends when the home screen exits", and shows since when it has held and how long ago its documents last changed, as any Idle line does. Only a run that is underway and would start its next activity holds this way. A run that is paused, or open with Start not yet pressed, keeps that state, and only its Start control carries the hold reason. It is placed by `line.working` (§Interfaces, What working means), never by the run's feature state, which still reads `implementing` while it holds. Keep Kiln open returns it to Working now as it starts its next step.
 - **The button** is **Open** on any line with a PRD or a run and **Review and start** on source material under Ready to start. Finished lines have none, and Set aside lines have only **Put back**.
 
 ### Branches (AC-BRANCH-01, AC-BRANCH-02)
 
-Each line outside Finished names the branch of the copy it reads: the run's branch, else the unmerged branch that holds the documents, else the shared branch. Its marks:
+Each line outside Finished names the branch of the copy it reads: the run's branch; otherwise the newest branch carrying phase work (§Design Decisions, "When work counts as merged"); otherwise the newest unmerged branch that holds the documents by the scan's rule, commits of its own that change the directory and a copy neither shared copy has; otherwise the shared branch. So a branch that changed only the PRD, design or assumptions, such as a `prd/` branch during the requirements stages, is still the line's branch. Its marks:
 
 - `not_merged`: the copy is on a branch that holds documents the shared branch lacks.
 - `origin_only`: the copy read exists only as origin's branch, or only origin's copy of the shared branch holds it.
@@ -141,7 +148,7 @@ The file's modification time joins the fingerprint, so a change made by another 
 - **The counts**, as in "2 need you · 2 working", linking to the same place. With both at zero it says nothing needs the person or is working.
 - **Exit Kiln**, only on a run that home started, linking to the home's exit page.
 
-When the home is gone, the next snapshot has no `home` and all three go. A run is "started by" a home when the home started its process: the home passes its state directory to the child in the child's environment, and the child compares it with the directory in the message. It is not saved.
+When the home is gone, the next snapshot has no `home` and all three go. A run is "started by" a home when that home process started it. The home passes its process identity, its pid and its start time as the lock's liveness check reads them, to the child in the child's environment, and the child counts a message as its home's only when the message names that same identity. It is not saved. A home reopened for the same scope reuses the state directory and token but is a different process, so a run the earlier home started, still running after that home died, is started by no live home: it shows no Exit Kiln of the home's, keeps its own `exit` control, and is neither held nor stopped by the new home, exactly as a run started with `kiln run`.
 
 **The home's own header** shows the same counts from its list, whatever repository filter is chosen, and Exit Kiln.
 
@@ -158,21 +165,32 @@ A client route of the home's view, at `/home/exit`. It reads the list. The runs 
 ### Exit after the current step
 
 1. The home's exit state becomes `waiting` and it sends the message to every run it started, waiting up to five seconds for each answer.
-2. Each such run **holds**. It launches no new session, whichever kind is next, and a control that would start a session is unavailable, saying the home screen is exiting after the current step and that Keep Kiln open there carries on. The hold is checked where a requested pause is checked before a new agent process starts: at the session launch, which every activity's first session and every fresh session go through, and at the dispatch of a prepared phase's implementation, the one new step that starts its process directly. The session the current step is on is not held: a usage-limit wait is waited out and that session resumed, and a relaunch of the same activity on its fallback goes ahead. Kiln's own work between sessions, such as its checks and its push, starts no agent and finishes. A run the home starts while it waits gets the hold in its environment with the home's directory, because `kiln run` on started work carries on at once, before any message could reach it. The home starts no plan read of its own while it waits.
-3. A held run answers that it is not working. Until then the home's list marks each run it waits for, and the page says what it is waiting for. A run it started whose state can't be read counts as working: the home keeps waiting, the page names that run and says Kiln can't read it, and Exit now stays available.
+2. Each such run **holds**: it starts no new activity, whichever kind is next. The current step is the activity the run is on, with its usage-limit wait and resume, its relaunch on a fallback, and Kiln's own checks after it.
+   - **Where it is checked.** At each boundary where the engine loop decides to start a new activity, before that activity's launch checks, so a held step announces nothing and records no stop. These are the boundaries where a requested pause is checked (before the next phase, audit or pull request session, and before the next requirements stage), and three a pause never reaches: the preflight, before it is allocated and its due mark consumed, so an exit leaves it due; the launch of the merge or plan push; and the dispatch of a prepared phase's implementation, at its admission and in its final dispatch hook, on both routes that dispatch it (from the loop and when the preparation turn settles).
+   - **What a held boundary does.** It returns from the loop. It activates no pause, records no stop and throws nothing.
+   - **What is not held.** Whatever continues the current activity reaches its launch without crossing a boundary: the end of a usage-limit wait (a resume, or a fresh session for an activity that hadn't started), a relaunch on the fallback, and Kiln's own resume after an interruption. When the preflight comes due at the end of a wait, the run keeps the pending resume and holds there.
+   - **Controls.** The hold's reason joins the gate every session-starting control shares, so Resume, Carry on, Start again and Check Preflight again are unavailable, saying the home screen is exiting after the current step and that Keep Kiln open there carries on. Kiln's own resume at the end of a wait doesn't pass through that gate, so it goes ahead.
+   - **Its header.** While a run holds, its own header says so in place of the step it would start next: "Home screen exiting", with the reason its controls give. The words are the build's choice; they say the home screen, not Kiln, as AC-EXIT-07 does. The snapshot's `home` carries `held: true` once the run has stopped at the hold, when the status answer has `line.held` and not `line.working`.
+   - **A hold that arrives during the launch checks** counts as arriving after the step started, as a requested pause does: the run answers that it is working, and the home waits for that step.
+   - A run the home starts while it waits gets the hold in its environment with the home's process identity (§One Tab), because `kiln run` on started work carries on at once, before any message could reach it, and the hold lifts once that process is gone even if no message ever arrived. The home starts no new plan read of its own while it waits; one already running is handled as §The home's own plan read says.
+3. A held run answers that it is not working (§Interfaces, What working means), even while a saved wait or a pending resume remains. Until then the home's list marks each run it waits for, and the page says what it is waiting for. A run it started whose state can't be read counts as working: the home keeps waiting, the page names that run and says Kiln can't read it, and Exit now stays available.
 4. When no run the home started is working, the home stops each of them (§Stopping a run) and exits with code 0.
 
-**Keep Kiln open** sets the state back to `open` and sends the message again. Each held run carries on from the boundary it held at, as if it had just reached it.
+**Keep Kiln open** sets the state back to `open` and sends the message again. Each held run runs its loop again from the boundary it held at, as if it had just reached it. A run held at a preflight that came due at the end of a wait runs the preflight, then resumes that session; on exit, its wait stays saved.
 
 The hold is never saved. It lifts when the home says `open` or when the home's process is gone, so a run can't be left held by a home that died.
 
 ### Exit now, and exit with nothing working
 
-The home answers the request, sends its pages the `exited` event, stops every run it started and exits with code 0 once they have ended. Exit now is accepted from the open state and from the waiting state. With nothing working, the one **Exit Kiln** does the same and interrupts nothing.
+The home answers the request, sends its pages the `exited` event, stops every run it started and exits with code 0 once they have ended. Exit now is accepted from the open state and from the waiting state. With nothing working, the one **Exit Kiln** does the same and interrupts no run.
+
+### The home's own plan read
+
+However the home exits, it aborts a plan read in progress, as Ctrl+C does: the read's agent process tree is ended and no failure is saved, so the next home screen reads the plan again. Under Exit after the current step the read is not waited for. It runs on while the home waits and is aborted when the home exits. The read belongs to no run, so the exit page doesn't list it. A read that hasn't launched its agent when the abort arrives doesn't launch it.
 
 ### Stopping a run
 
-The home posts a stop request to the run's control API with the exit notice. The run accepts it only from the home that started it. It then runs the stop path a signal runs: a running session is recorded as interrupted, as Ctrl+C records it, and its processes are ended, including any left-over process the stop is still seeing through. The run's pages receive `exited` with the home's notice, and the run ends. No pull request, branch or worktree is touched, because the stop path touches none.
+The home posts a stop request to the run's control API with the exit notice. The run accepts it only from the home that started it (§One Tab). It then runs the stop path a signal runs: a running session is recorded as interrupted, as Ctrl+C records it, and its processes are ended, including any left-over process the stop is still seeing through. The run's pages receive `exited` with the home's notice, and the run ends. No pull request, branch or worktree is touched, because the stop path touches none.
 
 The home's last terminal line says it was exited from the page or the command line and gives the command that opens it again.
 
@@ -186,11 +204,11 @@ The `exited` event carries what exited and its name. A page shows that, and its 
 
 ## Why Kiln Stopped (AC-WHY-01, AC-WHY-02)
 
-**The record.** When a requirements session reported its work finished, the Everything committed check passed, and Kiln's push of the feature branch then failed, the stop Kiln writes names its own step: `push`, with what Git said. It is written at the one place that knows all three facts. Nothing else sets it, so a build phase's failed Pushed row never does.
+**The record.** When a requirements session reported its work finished, the Everything committed check passed, and Kiln's push of the feature branch then failed, the stop Kiln writes names its own step: `push`, with what Git said. It is written at the one place that knows all three facts. Nothing else sets it, so a build phase's failed Pushed row never does. The rule holds both for the judgment Kiln makes when a session ends and for Check again, resume and carry on at the stage's stop. Each reads the session's own report and sets the own step only when that report says finished, Everything committed passed and the push alone failed. A stage the person finished by hand, whose session never reported finished, keeps today's heading even when the push is what fails. Each stop records its own step afresh, so a later Check again that fails on another check shows no own step. At a billing hold the hold's page is shown and its heading governs. The stop the hold keeps behind it is left as it was.
 
 **The heading.** With an own step on the stop, the Needs you page is headed by that step, with Git's words under it. It doesn't say the session ended before it was done or that Kiln doesn't interpret why. The session's last message follows. The controls are unchanged.
 
-**Where the reason shows.** On every Needs you stop, the failing rows under Why Kiln stopped leave the side panel for the main card, placed before the session's last message: beside it in a wide window and above it in a narrow one. The rows that passed stay in the side panel.
+**Where the reason shows.** On the standard Needs you page, the failing rows under Why Kiln stopped leave the side panel for the main card, placed before the session's last message: beside it in a wide window and above it in a narrow one. The rows that passed stay in the side panel.
 
 `kiln status` carries the own step in `stop`, and the home line reads it from the record or the status answer.
 
@@ -198,11 +216,15 @@ The `exited` event carries what exited and its name. A page shows that, and its 
 
 **The spending card goes.** The card, its Recheck spending button and the snapshot field that fed it are removed. What it showed moves to two places.
 
-**One card per account.** The snapshot gains `billingCards[]`. Each groups the readings Kiln takes for an agent's choices by the account they name: the same agent, payer and route. A card shows wherever a billing card shows today, and Cursor CLI gets one where today it is left out. Each card carries:
+**One card per account.** The snapshot gains `billingCards[]`, grouping the readings Kiln takes for an agent's choices. A card's key is the agent and the account its reading's base charge names: that charge's payer and route, the reading's first charge (`SpendingEvidence.charges[0]`). Further charges in the same reading, such as Claude's first-use model credits, are more charges on the same card. The key must not change with the model: a Cursor reading's summary route starts at `settings` and becomes `subscription` only for a qualifying model, and one Cursor account is one card. Two readings of one agent that name different payers get two cards.
+
+Only a usable reading has charges. A reading with none, because Kiln can't use the route or is still checking it, names no payer Kiln trusts. It joins its agent's card when that agent has exactly one card with a charge. When the agent has none, its readings without a charge share one card, headed from the reading as today's card is (for example "Configured provider · Payer identity unavailable"). When the agent has more than one, each such reading gets a card of its own.
+
+A card shows wherever a billing card shows today, and Cursor CLI gets one where today it is left out. Each card carries:
 
 - The account, its plan and how it is billed, as today's card says them.
 - For Cursor CLI, the usage reading with the time it was read. Kiln shows its last reading however old, and "Unknown" with the reason only when it has none, so an unread reading is never 0%. The separate Cursor usage lines on the account panels go, since this card carries them.
-- The billing used at the agent's last launch, once it has run.
+- The billing used at the agent's last launch, once it has run, on the card its base charge matches, or else on that agent's first card.
 - **For a route billed separately:** the warning with today's charge terms, the activities that would use it and as which choice, and the acceptance. The tick posts today's `POST /api/billing/approval` with the card's reading, and an accepted route says so, read-only. It shows before Start and at a billing hold, because both render the same card.
 - **For a route Kiln can't use, or is still checking:** the reason, or that it is checking, and the activities that will run on another choice because of it.
 
@@ -238,8 +260,8 @@ POST /api/control/v1/home
   → { working: boolean, held: boolean }
 
 POST /api/control/v1/stop
-  { home: { directory }, notice: <exit notice> }
-  → 202; 409 control_unavailable unless that home started this run
+  { home: { pid, process_start_time }, notice: <exit notice> }
+  → 202; 409 control_unavailable unless it names the home identity in the run's environment
 ```
 
 `capabilities.features` gains `home`. The home sends neither request to a run without it.
@@ -254,10 +276,19 @@ stop.own_step?: { step: "push", detail }
 billing_cards[], and choices[] on each activity's model facts, as the snapshot has them
 ```
 
+**What working means.** A run is working while it is carrying out a step. `working`, in the status `line` and in the answer to the home's message, is true when `controlRunState()` reads `implementing` or `waiting`, or while the run sets up after Start. It is false while the run's folder is missing and once the run has stopped at the exit hold. Working therefore covers:
+
+- any running session: preflight, a phase, a requirements stage, an audit, the pull request, the merge or a push of the plan
+- Kiln's own checks, push and acceptance re-check between sessions
+- a requested pause that the current session has not yet reached
+- a usage-limit wait
+
+It does not cover a Needs you stop, a billing hold, a ready review, an active pause, a run that a restart left waiting for the person, or a complete run. Working has to stay true while a merge or plan push runs after the run's feature state reads `complete`, and between sessions while Kiln checks and pushes, when no session's process is running; otherwise a line would drop to Idle during Kiln's own checks, and Exit after the current step would stop a run in the middle of its push. `held` is true from the moment the hold arrives. `working` turns false only when the run reaches a boundary where it would start a new activity (§Exit after the current step); until then its current session, that session's usage-limit wait and Kiln's own work count as working. `controlRunState()` and its values don't change. A run without the `home` feature is placed from its status `state` as today (`runStateOf`).
+
 ### A run's snapshot
 
 ```
-home?:               { address, name, needsYou, working, startedHere: boolean, exiting?: true }
+home?:               { address, name, needsYou, working, startedHere: boolean, exiting?: true, held?: true }
 needsYou.ownStep?:   { step: "push", detail }
 exit:                unchanged in form; unavailable with its reason on a run a live home started
 billingCards[]:      { agentId, title, identity?, plan?, billed: "subscription" | "separate" | "unknown", line,
@@ -297,7 +328,7 @@ needsYou[], workingNow[], idle[], ready[], notReady[], finished[], setAside[]:
     alsoChanges[], buildWaitsFor? }
 ```
 
-`state.kind` is one of `folder_missing`, `review`, `needs_you`, `ready_to_merge`, `working`, `usage_limit`, `paused`, `not_started`, `not_running`, `unreadable`.
+`state.kind` is one of `folder_missing`, `review`, `needs_you`, `ready_to_merge`, `working`, `usage_limit`, `paused`, `not_started`, `held`, `not_running`, `unreadable`.
 
 ### Command line (AC-CLI-01, AC-CLI-02)
 
@@ -342,7 +373,10 @@ A run started with `kiln run` by an older Kiln can still be listed. It has no `h
 
 Each line is added to the earlier section, as `Superseded in part by:`, in the commit that builds the change.
 
-- Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Design Decisions (the home screen fetches origin; a line opens in the home's tab), §The Home Screen, Process (Opening an item: the same tab; the home holds and stops the runs it started when it exits), §What it lists (the groups, steps, states, branches and order), §Staying current (the fetch), §Interfaces, HTTP (the home server's routes) and Snapshot (the home list), §Data Models (the set-aside file), §Integration Points (the fetch).
+- Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Design Decisions (the home screen fetches origin; a line opens in the home's tab), §The Home Screen, Process (Opening an item: the same tab; the home holds and stops the runs it started when it exits), §What it lists (the groups, steps, states, branches and order), §Staying current (the fetch), §Interfaces, HTTP (the home server's routes) and Snapshot (the home list), §Data Models (the set-aside file), §Integration Points (the fetch), §How a stage ends (while the home screen that started the run waits to exit, a passing check pushes and starts nothing more).
+- Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Worktree and Branch Setup (the home screen's fetch also moves origin's remote-tracking refs) and §Where a Feature Stands: what `kiln run` does (while the home screen that started the run waits to exit, a passing Check again at a broken-plan stop starts nothing).
+- Replaces in part: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Evaluate, then act (while the home screen that started the run waits to exit, an advance starts no next activity).
+- Replaces in part: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Mark Complete and §Normal Order Under a Waived Problem (while the home screen that started the run waits to exit, a saved waiver starts no next activity).
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Exit Kiln (unavailable on a run a live home started; the `exited` event names what exited and may carry the home's notice), §Interfaces (`kiln exit` refused for such a run; `exit` in the snapshot).
 - Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Command grammar (the `kiln home` commands and their side effect), §Status, Conversations and Handoff (`line`, `stop.own_step`, `billing_cards` and each activity's `choices`).
 - Replaces in part: `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`, §Spending authority (where the warning, the choices and the acceptance are shown: the account's card and the activity's row; what they require is unchanged).
@@ -357,7 +391,7 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 ## Delivery
 
 - **Before the build:**
-  - The test audit of Kiln Cursor CLI and Ordered Fallbacks ends, either `Done` or with its remaining row accepted by Doug. On 2026-12-02 its status was `stuck: AC-RUN-07`. It holds tests on the spending card's wording, which the billing cards change. Only the billing cards wait for it, so phase planning puts them last and the rest of the build doesn't wait.
+  - The test audit of Kiln Cursor CLI and Ordered Fallbacks ends, either `Done` or with its remaining row accepted by Doug. It holds tests on the spending card's wording, which the billing cards change. Only the billing cards wait for it, so phase planning puts them last and the rest of the build doesn't wait.
   - Claude Code, Codex and Cursor CLI installed and signed in on the build computer, Cursor on a plan whose usage Kiln can read, provided by whoever starts the build. The Cursor account card is proved against the real CLI's account and usage reads (AC-BILL-04).
 - **Expected build spend:** about $10 of agent usage. It covers two short real sessions with each of the three agents on a small fixture repository: one interrupted by Exit now, to prove no agent process is left behind and the interruption is recorded (AC-EXIT-04), and one left to finish under Exit after the current step (AC-EXIT-04, AC-EXIT-05). Everything else runs on scripted sessions and on fixture repositories with a local bare `origin`.
 - **After the build:** once the PRD's audits have closed and its pull request has merged, add the changelog entries under Unreleased (Added: the grouped home screen with steps, Set aside, fetching origin, Exit Kiln from the header, the `kiln home` commands, Cursor CLI's account card; Changed: a run opens in the same tab, the Needs you heading and where its reason shows, separate charges are allowed in the account's card; Removed: the spending card, Review and continue). Release as a minor version: saved records load unchanged, and `kiln exit` for a run the home started refuses with what to use instead. Publish through the repository's publish gate.
@@ -381,6 +415,4 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 
 ## Open Questions
 
-None is a business question.
-
-- **A branch left behind by a squash merge.** After a squash merge, a feature branch kept on this machine has commits of its own that change the PRD directory. Once a later change edits that directory on the shared branch, the branch's copy differs from both shared copies, so by the holding rule it holds the directory and the work leaves Finished for Idle, marked Not merged. Check how often such branches stay behind where Kiln is used, and whether a rule can tell one from an unmerged amendment branch, for example by whether the branch's copy has any phase document the shared copy lacks or differs in. Until then Set aside clears the line.
+None.

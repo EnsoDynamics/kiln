@@ -565,7 +565,7 @@ return [
 ['own-tab', 'A run started with kiln run', 'A run started with kiln run, while a home screen lists it, in either tab: All work and the counts, no Exit Kiln in the header (AC-NAV-02, AC-NAV-03, AC-NAV-05, AC-EXIT-01).'],
 ['exit', 'Exit page', 'What Exit Kiln stops, and the two ways to exit (AC-EXIT-02 to 04).'],
 ['exit-idle', 'Exit page, nothing working', 'Exiting when nothing the home screen started is working (AC-EXIT-06).'],
-['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says it is exiting (AC-EXIT-05).'],
+['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says it is exiting, and a run that finished its step holds under Idle until it exits (AC-EXIT-04, AC-EXIT-05, AC-GROUP-04).'],
 ['exited', 'Exited', 'After the home screen\'s Exit now: what exited, what was interrupted, what keeps running and how to come back (AC-EXIT-07).']
 ];
 }
@@ -583,7 +583,7 @@ if (name === 'run') { patch.view = 'run'; patch.openId = 'customer-returns'; }
 if (name === 'own-tab') { patch.view = 'run'; patch.openId = 'staff-schedule-import'; }
 if (name === 'exit') patch.view = 'exit';
 if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it)); patch.view = 'exit'; }
-if (name === 'exiting') patch.exiting = true;
+if (name === 'exiting') { patch.exiting = true; items = items.map((it) => (it.id === 'push-notification-settings' ? Object.assign({}, it, { state: 'held', at: 5, detail: 'Technical design done. Next: design review.', age: 'Held since 2:14 PM. Changed 3 min ago.' }) : it)); }
 patch.items = items;
 this.setState(patch);
 if (name === 'exited') { this.renderVals().exitNow(); this.setState({ jump: 'exited' }); }
@@ -660,6 +660,7 @@ if (it.built && it.state !== 'working') return ['Ready to merge', 'now'];
 if (it.state === 'unread') return ['State not read', 'dash'];
 if (it.state === 'working') return ['Working', 'work'];
 if (it.state === 'paused') return ['Paused', 'out'];
+if (it.state === 'held') return ['Step finished · ends when the home screen exits', 'out'];
 return ['Not running', 'dash'];
 }
 
@@ -687,7 +688,7 @@ isWorking: it.state === 'working',
 unmerged: !!it.unmerged,
 originOnly: !!it.originOnly,
 uncommitted: !!it.uncommitted,
-canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused')),
+canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused' || it.state === 'held')),
 doing: it.doing || '',
 sinceText: this.state.exiting && it.state === 'working' && !it.ownTerminal ? 'Home screen exits after this' : (it.since || ''),
 doingLine: (it.doing || '') + (it.since ? ' · ' + it.since : ''),
@@ -733,11 +734,11 @@ const chips = [{ label: 'All repositories', count: live.length, on: !s.repo, cls
 const current = all.find((it) => it.id === s.openId);
 let run = { note: '', title: '', stages: [], pillText: '', pillCls: 'dash', detail: '', repo: '', branch: '', path: '', actLabel: '', hasAct: false, isWorking: false, act: () => {} };
 if (current) {
-const word = current.kind === 'ready' ? 'Next' : current.state === 'working' ? 'Working now' : current.state === 'waiting' ? 'Waiting for you' : current.state === 'paused' ? 'Paused' : current.state === 'missing' || current.state === 'stopped' ? 'Stopped' : current.built ? 'Done, not merged' : 'Next';
+const word = current.kind === 'ready' ? 'Next' : current.state === 'working' ? 'Working now' : current.state === 'waiting' ? 'Waiting for you' : current.state === 'paused' ? 'Paused' : current.state === 'held' ? 'Home screen exiting' : current.state === 'missing' || current.state === 'stopped' ? 'Stopped' : current.built ? 'Done, not merged' : 'Next';
 run = Object.assign({}, current, {
 note: current.state === 'working' ? current.doingLine : current.detail,
 actLabel: this.actLabel(current),
-hasAct: !current.built && current.state !== 'unread',
+hasAct: !current.built && current.state !== 'unread' && current.state !== 'held',
 act: () => this.act(current),
 stages: fine.map((f, i) => ({
 title: i === 9 && current.total ? 'Build, ' + (current.done || 0) + ' of ' + current.total + ' phases done' : f[1],

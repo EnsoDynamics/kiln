@@ -33,7 +33,7 @@
 
 **Assumption**: Yes. A PRD with nothing showing whether it is finished (no Kiln run, no phase plan, no refinement or feedback round part-way through, no documents on an unmerged branch) is **under Idle**, like any PRD that isn't running. Its line has **its five steps**, a sentence naming the documents it has and saying Kiln continues from there, how long ago they last changed, and **Open** and **Set aside**. That covers a PRD built in a single session and **a PRD someone is working on by hand between sessions**, whose files look the same. A built one leaves the list with **one press of Set aside**, and stays out.
 
-**If they choose otherwise**: They would go in a folded list of their own at the end, without steps, saying Kiln can't tell whether each was built, as today's home screen does. In a repository where PRDs are refined and then left until later, that list would hold most of the work waiting there, out of sight.
+**If they choose otherwise**: A separate folded group at the end for PRDs Kiln can't tell were built, instead of Idle lines that each need one press of Set aside. In a repository where PRDs are refined and then left until later, that group would hold most of the work waiting there, out of sight.
 
 **Example**: `docs/changes/kiln-needs-you-handoff/` in Kiln's repository has a PRD and a technical design, no phase documents, and was built in one session. A PRD whose design someone finished by hand yesterday has the same files. Both are under Idle with PRD filled and Design marked as the step they are on, saying "PRD and technical design written" and that Kiln continues from there. The person sets the built one aside once.
 
@@ -47,7 +47,7 @@ Against: the owner, 2026-12-02: "There's a bunch of stuff in it that is outdated
 
 **Confirm or Correct**:
 - [ ] Correct — under Idle with their steps, each built one set aside once
-- [ ] Wrong — a folded list of their own at the end, naming the documents each has, with no steps
+- [ ] Wrong — a folded group of their own at the end, each with its steps
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 65% | **Impact**: 🟡 MEDIUM
@@ -60,7 +60,7 @@ Against: the owner, 2026-12-02: "There's a bunch of stuff in it that is outdated
 
 **Assumption**: Yes. A run started with `kiln run` in its own terminal opens in its own tab. While a home screen that lists it is running, its pages show **All work**, leading to that home screen, and the header counts, whether they are in its own tab or opened from the home screen in that screen's tab. With none running, its pages look as they do today, with neither.
 
-**If they choose otherwise**: All work would be on every run page, as the brief words it. Pressed with no home screen running, it would start one for the run's folder, which no page of Kiln does today.
+**If they choose otherwise**: All work on every run page, and pressing it with no home screen running starts one for the run's folder, a launch path no page has today.
 
 **Evidence**: The brief approved 2026-12-02: "A run's page has an 'All work' link" and "every run has a way back". The owner: "wherever you're at, navigate back to this main screen", and of the two ways to start, "If you did a bunch of separate Kiln run statements, then it would just launch separate tabs… so I guess both are fine" (2026-12-02). A run started in its own terminal was not opened from a list, so with no home screen running there is nothing to go back to. When the home screen opens a run, Kiln already makes sure that run's Kiln is running rather than send the person to an address that no longer answers (Kiln Requirements Stages, 2026-11-23); an All work link with no home screen behind it would do just that.
 
@@ -75,19 +75,19 @@ Against: the owner, 2026-12-02: "There's a bunch of stuff in it that is outdated
 
 ---
 
-### EXIT-001. Does every Exit Kiln a page shows stop the run on that page, with never two on one page?
+### EXIT-001. Does each page show only one Exit Kiln, the one that stops the run on that page, though the brief puts the same button in every header?
 
-**Assumption**: Yes. What a person sees on each page:
+**Assumption**: Yes. This **departs from the brief's rule** that "Exit Kiln is the same button in the header of every page": the pages of a run started in its own terminal have **none in the header**. What a person sees on each page:
 
 | Page | Exit Kiln on it | What it stops |
 |---|---|---|
 | The home screen | In the header | The home screen and every run it started, after the exit page says which |
-| A run opened from the home screen that wasn't already running from `kiln run` | In the header, and **nowhere else**: a finished run's pages lose their own | The same as on the home screen, this run included |
+| A run the home screen started | In the header, and **nowhere else**: a finished run's pages lose their own | The same as on the home screen, this run included |
 | A run started with `kiln run` in its own terminal, in its own tab or opened from the home screen | **None in the header**. A finished run's pages keep their own | That run alone. The page after it names that run as the one that exited, never says Kiln has exited or that nothing is running, and keeps All work where a home screen listed the run |
 
 So any Exit Kiln a person sees stops the run on that page, and no page has two. A run the home screen started can't be stopped alone: `kiln exit` naming it stops nothing and says to exit the home screen instead.
 
-**If they choose otherwise**: Keeping a finished run's own button on a run the home screen started, renamed **Close this run**, would let the person close one finished run and leave the rest working. Putting Exit Kiln in the header of a run started with `kiln run` too would have it stop that run alone there, so the same header button would stop different things on different pages.
+**If they choose otherwise**: A **Close this run** button on finished runs the home screen started, or a header Exit Kiln on `kiln run` pages that stops only that run, so the same header button would stop different things on different pages.
 
 **Evidence**: The owner asked for Exit Kiln as "the same button in the header of every page", called the result "still just one web app", and said "I can't tell within a glance, super quickly and easily, what it's stopping and what it's not" (2026-12-02). Today a finished run's own button says it stops Kiln in its terminal, and the page after it says nothing is running. For a run the home screen started, both are false: the home screen and its other runs keep going. For a run started with `kiln run` while a home screen lists it, the second is false. On a run started with `kiln run`, the home screen's Exit Kiln would not stop the run on the page, since the home screen stops only the runs it started, and that holds in whichever tab the page is: opened from the home screen, it is the same page.
 
@@ -105,13 +105,62 @@ Kiln After Delivery left out "Exit Kiln on the pages of a run still in progress.
 
 ---
 
-## Billing Card Assumptions
+## Decided by the Project Team
+
+> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. A stakeholder can still correct any of them.
+
+### TRACK-001. Are the five steps named Source, PRD, Design, Plan and Build, with the reviews counted inside PRD and Plan?
+
+**Assumption**: Yes. The steps are **Source, PRD, Design, Plan, Build**, each covering the stages below. A line is on the first step that isn't finished:
+
+| Step | What it covers |
+|---|---|
+| Source | Bringing the source material in, or breaking an initiative into PRDs |
+| PRD | The PRD draft, its refinement and the early review |
+| Design | The technical design, its review and its refinement |
+| Plan | The phase plan and the final review |
+| Build | The phases and both audits, until the work is merged |
+
+**If they choose otherwise**: Different labels on every line, or a review counted in another step, which moves the step a line shows as current. Giving each review a step of its own would make seven steps and a narrower track.
+
+**Evidence**: The owner asked, 2026-12-02: "do we have at least a PRD? Have we done refinement of the PRD? Are we somewhere in the middle of the requirements phase?" The steps answer those questions in order. The owner clicked through a prototype with these five names and said "it works reasonably well", and the brief approved the same day names the same five, while saying the prototype's data and wording are placeholders. The points Kiln already records (PRD refined, design ready, final review made, requirements finished) each fall where one step ends and the next begins. The notes with the prototype list the names, and which stages each covers, as not final.
+
+**Researched**: 2026-12-02, second pass; same answer, found nothing new that changes it; the names stay placeholders, easy to correct after release. Tried: the brief and prototype; the owner's 2026-12-02 words; the milestones Kiln records for the requirements stages; the order of the method's stages; how comparable tools show a pipeline's stages. Not tried: the chat in which the prototype was made.
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — use these names and boundaries: _______________
+
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+
+---
+
+### LIST-002. Is a finished build that only waits to be merged listed under Needs you?
+
+**Assumption**: Yes: **Needs you**, marked **Ready to merge**, once every phase is built and any audit Kiln runs after them is done. Its sentence says so, and that its branch is not merged yet. The run's own page keeps its header, **PR ready for review**: that page knows its pull request, while the home screen reads only files and Git, and work built without Kiln may have none. While its run is working on it, in a merge, pull request or push session or waiting for a usage limit, it is under Working now. Otherwise it is under Needs you, marked Ready to merge, or saying where it stopped if Kiln stopped at Needs you, unless its state can't be read, which lists it under Idle. Like every Needs you line, it can't be set aside, so a pull request left open for weeks stays at the top until it merges. It moves to Finished by itself once merged.
+
+**If they choose otherwise**: Idle with Set aside available, instead of Needs you marked Ready to merge with no Set aside. A pull request left open for someone else's review would then stay out of the top group.
+
+**Evidence**: The owner kept Needs you first because "a run waiting on the person is stalled until they act" (2026-12-02). A finished build merges only on the person's press: Kiln 1.5.1's release notes (2026-11-26) say one press of **Merge with {agent}** merges each pull request in order, and "the press authorizes that delivery only". A running Kiln already reports a finished, unmerged run as waiting for the person, and a comparable multi-agent tool keeps work ready for review in one inbox with questions and failures. Pull requests here rarely wait: all of Kiln's last 30 merged within a day, so a line waiting weeks at the top is rare.
+
+Against it: nothing the owner said covers this case directly. Kiln has kept this state calm on purpose: since 1.3.0 (2026-11-16) a finished feature whose pull request hasn't merged "stays **Complete**" instead of showing **Plan needs reconciliation**, and elsewhere in Kiln "Needs you" means Kiln stopped. So the line is marked **Ready to merge**, the next step, not a stop. And a pull request left open on purpose stays at the top with no way to set it aside.
+
+**Researched**: 2026-12-02, third pass; same answer. New, all supporting: the release notes on the merge press and on a finished, unmerged run, and how a comparable tool groups finished work; nothing new from the owner. Tried: the owner's 2026-12-02 and 2026-11-21 words; the Kiln After Delivery criteria, the run page's header and that work's stakeholder review; Kiln's release notes; the decisions on delivering when audit loops run out and on completion waivers; how the home screen and a running Kiln report a finished run today; how long the owner's pull requests waited to merge; comparable multi-agent tools. Not tried: the chat in which the brief was written.
+
+**Confirm or Correct**:
+- [ ] Correct — Needs you, marked Ready to merge
+- [ ] Wrong — Idle, where it can be set aside
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+---
 
 ### BILL-001. Should the warning before separate charges, and its tick, move into the card of the account that would be charged?
 
 **Assumption**: Yes. With the spending card gone, **the account card of whoever would be charged** shows the warning and the tick, and only when the run can use a route billed separately from a subscription. It shows them **before Start**, and when a route set up part-way through **holds a run**. Today one route needs the tick: **Claude Code signed in with an Anthropic API key**, so in practice it is Claude Code's card. Which model each activity uses, and its fallbacks, stay on that activity's row in the plan.
 
-**If they choose otherwise**: Keeping a short spending section would leave one block under the account cards, shown only when a separately billed route exists. A tick beside Start instead would be missing when a run is held part-way through, where Start isn't shown.
+**If they choose otherwise**: A separate short block under the account cards holds the warning and tick, instead of the paying account's card.
 
 **Example**: A run whose Audits use Claude Code signed in with an Anthropic API key. Today the spending card lists every stage for every agent, then the API charge and the tick. After this change Claude Code's card, headed **Anthropic API**, says charges are separate, that Anthropic bills them, names Audits, and holds "Allow separate charges for this run." A run on subscriptions shows no such wording anywhere.
 
@@ -130,64 +179,11 @@ Until 2026-11-29 the tick sat in Claude Code's account card; a build that day mo
 
 ---
 
-## Decided by the Project Team
-
-> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. A stakeholder can still correct any of them.
-
-### TRACK-001. Are the five steps named Source, PRD, Design, Plan and Build, shown on every line, with the reviews counted inside PRD and Plan?
-
-**Assumption**: Yes. Every line shows **Source, PRD, Design, Plan, Build**, the folded Finished and Set aside lines included, with every step filled on a Finished line. A line is on the first step that isn't finished:
-
-| Step | What it covers |
-|---|---|
-| Source | Bringing the source material in, or breaking an initiative into PRDs |
-| PRD | The PRD draft, its refinement and the early review |
-| Design | The technical design, its review and its refinement |
-| Plan | The phase plan and the final review |
-| Build | The phases and both audits, until the work is merged |
-
-**Depends on**: LIST-001
-
-**If they choose otherwise**: Other names or a different number of steps change the labels on every line. Giving each review a step of its own would make seven steps and a narrower track. Showing the steps only in the open groups, as the prototype draws them, would leave Not ready yet, Finished and Set aside lines without them.
-
-**Evidence**: The owner asked, 2026-12-02: "do we have at least a PRD? Have we done refinement of the PRD? Are we somewhere in the middle of the requirements phase?" The steps answer those questions in order. The owner clicked through a prototype with these five names and said "it works reasonably well", and the brief approved the same day says "Every line shows the same five steps". The prototype draws none on Not ready yet, Finished and Set aside lines. The points Kiln already records (PRD refined, design ready, final review made, requirements finished) each fall where one step ends and the next begins. The notes with the prototype list the names, and which stages each covers, as not final. GitLab likewise shows every stage on every pipeline, finished ones included.
-
-**Researched**: 2026-12-02, second pass; same answer, found nothing new that changes it; the names stay placeholders, easy to correct after release. Tried: the brief and prototype; the owner's 2026-12-02 words; the milestones Kiln records for the requirements stages; the order of the method's stages; how comparable tools show a pipeline's stages. Not tried: the chat in which the prototype was made.
-
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — use these steps: _______________
-- [ ] Wrong — steps only on lines in the open groups
-
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
-
----
-
-### LIST-002. Is a finished build that only waits to be merged listed under Needs you?
-
-**Assumption**: Yes: **Needs you**, marked **Ready to merge**, once every phase is built and any audit Kiln runs after them is done. Its sentence says so, and that its branch is not merged yet. The run's own page keeps its header, **PR ready for review**: that page knows its pull request, while the home screen reads only files and Git, and work built without Kiln may have none. While its run is working on it, in a merge, pull request or push session or waiting for a usage limit, it is under Working now. Otherwise it is under Needs you, marked Ready to merge, or saying where it stopped if Kiln stopped at Needs you, unless its state can't be read, which lists it under Idle. Like every Needs you line, it can't be set aside, so a pull request left open for weeks stays at the top until it merges. It moves to Finished by itself once merged.
-
-**If they choose otherwise**: Under Idle, it would sit among work nobody is moving and could be set aside. A pull request left open for someone else's review would then stay out of the top group.
-
-**Evidence**: The owner kept Needs you first because "a run waiting on the person is stalled until they act" (2026-12-02). A finished build merges only on the person's press: Kiln 1.5.1's release notes (2026-11-26) say one press of **Merge with {agent}** merges each pull request in order, and "the press authorizes that delivery only". A running Kiln already reports a finished, unmerged run as waiting for the person, and a comparable multi-agent tool keeps work ready for review in one inbox with questions and failures. Pull requests here rarely wait: all of Kiln's last 30 merged within a day, so a line waiting weeks at the top is rare.
-
-Against it: nothing the owner said covers this case directly. Kiln has kept this state calm on purpose: since 1.3.0 (2026-11-16) a finished feature whose pull request hasn't merged "stays **Complete**" instead of showing **Plan needs reconciliation**, and elsewhere in Kiln "Needs you" means Kiln stopped. So the line is marked **Ready to merge**, the next step, not a stop. And a pull request left open on purpose stays at the top with no way to set it aside.
-
-**Researched**: 2026-12-02, third pass; same answer. New, all supporting: the release notes on the merge press and on a finished, unmerged run, and how a comparable tool groups finished work; nothing new from the owner. Tried: the owner's 2026-12-02 and 2026-11-21 words; the Kiln After Delivery criteria, the run page's header and that work's stakeholder review; Kiln's release notes; the decisions on delivering when audit loops run out and on completion waivers; how the home screen and a running Kiln report a finished run today; how long the owner's pull requests waited to merge; comparable multi-agent tools. Not tried: the chat in which the brief was written.
-
-**Confirm or Correct**:
-- [ ] Correct — Needs you, marked Ready to merge
-- [ ] Wrong — Idle, where it can be set aside
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 80% | **Impact**: 🟢 LOW
-
----
-
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
 | BILL-001 (part) | Cursor CLI gets an account card like Claude Code's and Codex's, holding what the spending card showed for it: account, plan, usage reading and the billing at its last launch | Answered 2026-12-02 | The owner, 2026-11-28: "the Cursor CLI should be supported in as similar a way as possible to how we already support Claude Code and Codex". Cursor CLI never needs the tick: Kiln refuses its separately billed routes as unusable. PRD AC-BILL-04 |
 | SCOPE-001 | The home screen's controls (Set aside, Put back, Fetch, and the exit choices) have commands, and a command lists the home screen's lines with what each allows now; opening a line stays in the browser | Written up 2026-12-02 | Follows from the owner's rule that a bot can do what a person can click: "there is no human only thing in here either… the same option needs to be exposed to the CLI interface so that bots can do it as well" (2026-11-02); "make sure that any of the options that you can click on these screens are command line options" (2026-11-18). Kiln After Delivery's SCOPE-002 was written up from the same rule. PRD AC-CLI-01, AC-CLI-02 |
+| TRACK-001 (part) | Every line shows the five steps, the folded Finished and Set aside lines included | Answered 2026-12-02 | The brief the owner approved 2026-12-02: "Every line shows the same five steps (Source, PRD, Design, Plan, Build)" and "a five-step track on every line". PRD AC-TRACK-01 |
 | SET-001 | Every line known not to be working or waiting for the person has Set aside: those under Idle, Ready to start and Not ready yet, source material included | Answered 2026-12-02 | The brief the owner approved 2026-12-02: "A line that is not running has a Set aside button… A line that is working or waiting for the person has no Set aside." A line whose run's state can't be read may be running, so has none. PRD AC-ASIDE-01 |
