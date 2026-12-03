@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-home-status-and-navigation
 
-Started: 2026-12-02   Current pass: 5   Status: In progress
+Started: 2026-12-02   Current pass: 6   Status: In progress
 Branch: feature/kiln-home-status-and-navigation
 Existing code posture: Preserve (source: TD)
 PRD words: at start 5297 · growth baseline 5297, blob 5a6152c16b7b4eefa0f02e71e31890749d7877b7
@@ -21,6 +21,7 @@ Last updated: 2026-12-02
 | 2 | 10 | 10 | 10 | 0 | 0 | 0 | 0 |
 | 3 | 7 | 8 (incl. Q23 backlog) | 8 | 0 | 0 | 0 | 0 |
 | 4 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
+| 5 | 4 (+1 from conformance) | 6 (incl. Q35 carried, Q40) | 6 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -59,7 +60,12 @@ Last updated: 2026-12-02
 | Q32 | 4 | How full is the current step's bar when that step isn't Build (AC-TRACK-02 forbids a stage list)? | Technical | LOW | 85 → 93 | Resolved | TD §Steps (fixed fill, Build floor); prototype steps() |
 | Q33 | 4 | How is a PRD line placed and worded when Open can't start it yet (origin-only, no shared branch)? | Technical | LOW | 85 → 91 | Resolved | TD §Placing, §What a line says, §Branches, §Fetching Origin, Criteria Coverage |
 | Q34 | 4 | Is Source filled on a set-aside line whose source is ready to start? | Technical | LOW | 90 → 90 | Resolved | TD §Steps Source row |
-| Q35 | 4 | With no live run, every leaf closed and the run not complete (e.g. stopped before the delivery audit), should the sentence name the next step from the run's record rather than "Kiln continues from there" (AC-TRACK-03)? | Technical | LOW | 70 → 70 | Pending | — (raised by pass 4 conformance) |
+| Q35 | 4 | With no live run, every leaf closed and the run not complete (e.g. stopped before the delivery audit), should the sentence name the next step from the run's record rather than "Kiln continues from there" (AC-TRACK-03)? | Technical | LOW | 70 → 92 | Resolved | TD Design Decisions 'What comes next' rationale (PRD fallback applies) |
+| Q36 | 5 | Which refspec does the home's fetch use (explicit all-branches vs configured; origin/HEAD; AC-BRANCH-01)? | Technical | MEDIUM | 65 → 95 | Resolved | TD §Fetching Origin, Design Decisions fetch row |
+| Q37 | 5 | For a working line in the requirements stages, what does the sentence give as "what comes next" (line.next beyond the build)? | Technical | LOW | 65 → 90 | Resolved | TD §What a line says sentence, Design Decisions 'on a live run', Criteria Coverage |
+| Q38 | 5 | Does a Needs you line during the build also carry the phase count and "Next:" (AC-TRACK-03 vs AC-GROUP-02)? | Technical | LOW | 75 → 90 | Resolved | TD §What a line says Needs you bullet; prototype |
+| Q39 | 5 | What does `kiln home fetch` answer, and when, with and without a home running? | Technical | LOW | 75 → 90 | Resolved | TD §Interfaces Command line |
+| Q40 | 5 | When origin renames its default branch, the prune leaves origin/HEAD naming a gone branch — can Kiln tell the shared branch? | Technical | LOW | 90 → 92 | Resolved | TD §Placing (raised by pass 5 conformance; settled by reading sharedBranchOf: symbolic-ref returns a dangling target, so origin/HEAD counts only when it names a branch origin still has) |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred · Blocked · Dropped.
 
@@ -91,10 +97,14 @@ Pass 1: 2026-12-02 · 6 open entries · 0 moved to design · 0 written up · 1 s
 - A phase closed under a waiver has no **Closed:** line, so its delivered PRD never reaches Finished (intended per TD; visible consequence).
 - `kiln home …` inside one repository addresses that repository's home, not a folder-scope home in a parent folder (UX detail).
 - The fetch's no-credential-prompt for SSH origins is bounded only by the 60-second limit (hardening).
+- With no shared branch Kiln can tell, "the first branch found holding its directory" is by ref-name order, not newest (matches today's code; rare).
+- The home's fetch overwrites the person's .git/FETCH_HEAD; --no-write-fetch-head would avoid it (hygiene).
+- A repository with no origin can never have a shared branch Kiln can tell, so "git remote set-head origin --auto" can't help there (pre-existing).
+- The Ready to merge sentence ("any audit Kiln runs after them is done") says nothing useful for a PRD built by hand with no record (wording).
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
 |---|---|---|
 
 ## Next action
-Pass 5: discovery, with Q35 (carried from pass 4 conformance) ranked first.
+Pass 6: discovery.
