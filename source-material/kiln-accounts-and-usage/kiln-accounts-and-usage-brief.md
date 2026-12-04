@@ -23,7 +23,7 @@ A single threshold for every agent doesn't fit accounts on different plans.
 
 Today a run's side column holds an account card for each agent the plan needs (Claude Code's with meters), a billing card for each agent ("Billing used to launch this session", "Billing for the next run"), and a "Spending for this execution" card. Cursor CLI gets a card only when the plan's routes use it, and it is one line of text. Model defaults, where the fallback order is set, shows no usage at all. The owner on the billing cards: "okay, but it seems like the UI/UX of that can be improved"; on the spending card: "extremely low value and sometimes gets really verbose".
 
-Kiln Home Status and Navigation (`docs/changes/kiln-home-status-and-navigation/`, AC-BILL-01 to AC-BILL-06) already removes the spending card, moves the separate-charges warning into the account's card and gives Cursor CLI a card when the plan uses it. This idea goes further and should be reconciled with those criteria before either is built.
+Kiln Home Status and Navigation (`docs/changes/kiln-home-status-and-navigation/`, AC-BILL-01 to AC-BILL-06) already removes the spending card, moves the separate-charges warning into the account's card and gives Cursor CLI a card when the plan uses it. As of 2026-12-04 that change is built on its own branch (`feature/kiln-home-status-and-navigation`) and not yet merged, so the cards described above are the ones on the shared branch, not the ones this idea will replace. This idea goes further: its PRD starts from those criteria and says which of them it replaces.
 
 ## Where This Is Headed
 
@@ -123,7 +123,7 @@ Everything else rearranges or rewords what Kiln already knows.
 
 ## What It Touches
 
-Kiln's own account and usage readings for Claude Code, Codex and Cursor CLI, a run's pages and Model defaults. Claude's read, not confirmed: it changes screens people already use and overlaps the billing-card criteria of Kiln Home Status and Navigation, which has not been built yet, so the two need one agreed card before either build starts.
+Kiln's own account and usage readings for Claude Code, Codex and Cursor CLI, a run's pages and Model defaults. Claude's read, not confirmed: it changes screens people already use and overlaps the billing-card criteria of Kiln Home Status and Navigation, which is built but not yet merged, so this change builds on that one's cards and should start after it merges.
 
 ## People
 
