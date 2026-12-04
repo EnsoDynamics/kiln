@@ -1057,7 +1057,7 @@ function batchRows(engine: Engine, state: FeatureState): PhaseView[] {
   const waiting = waitingBatches(record);
   if (!waiting) return [];
   const loop = auditNameFacts(record, waiting.audit).loop?.number;
-  const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
+  const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: "test_audit" });
   const next = state === "paused" && batchIsNext(engine);
   return waiting.batches.map((batch, index) => {
     const fixing = { ...(loop !== undefined ? { loop } : {}), session: batch.number, batch };
@@ -2304,11 +2304,16 @@ function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): Ph
   if (state === "not_started" || state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
   const expected = engine.expectedAuditKinds();
   const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
-  const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
+  // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
+  const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });
   const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
   const planned: PhaseView[] = [];
   // A planned Delivery audit or Test audit row offers Change, which changes this PRD's Audits choice (AC-OTHER-01); the pull request row's changes its Preflight and pull request choice (AC-ROW-01).
-  const row = (id: string, kind: NonNullable<PhaseView["kind"]>, title: string): PhaseView => ({ id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: kind === "final_delivery" ? { ...pullRequest, ...engine.preflightPrControls(PR_PHASE_KEY, title, pullRequest) } : { ...model, ...engine.modelControls(PLANNED_AUDITS_KEY, title, model) } });
+  const row = (id: string, kind: "delivery_audit" | "test_audit" | "final_delivery", title: string): PhaseView => {
+    if (kind === "final_delivery") return { id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { ...pullRequest, ...engine.preflightPrControls(PR_PHASE_KEY, title, pullRequest) } };
+    const model = auditModel(kind);
+    return { id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { ...model, ...engine.modelControls(PLANNED_AUDITS_KEY, title, model) } };
+  };
   if (expected.includes("delivery_audit") && !open("delivery_audit")) planned.push(row("planned-delivery-audit", "delivery_audit", "Delivery audit"));
   if (expected.includes("test_audit") && !open("test_audit")) planned.push(row("planned-test-audit", "test_audit", "Test audit"));
   if (!rows.some(one => one.id === PR_PHASE_KEY)) planned.push(row("planned-pull-request", "final_delivery", deliveryEnabled(record) ? "Finalize delivery" : "Pull request"));

@@ -134,7 +134,9 @@ describe("Model defaults reach every activity that hasn't started (AC-PICK-01)",
     const path = writeModelDefaults(h.env, {});
     writeFileSync(path, "{ not json");
     h.engine.modelChoicesChanged();
-    expect(row(h.engine, "3").model?.problem).toContain(path);
+    // The row lists its first choice as skipped with the file's reason, stated there once (Kiln Home Status and Navigation AC-BILL-06).
+    expect(row(h.engine, "3").model?.choices?.[0]).toMatchObject({ standing: "skipped", why: expect.stringContaining(path) });
+    expect(row(h.engine, "3").model?.problem).toBeUndefined();
     const answer = await h.engine.start({ refinementConfirmed: true });
     expect(answer).toMatchObject({ ok: false });
     expect((answer as { reason: string }).reason).toContain(path);
@@ -146,7 +148,8 @@ describe("Model defaults reach every activity that hasn't started (AC-PICK-01)",
     const h = await fixture(allPhases());
     writeModelDefaults(h.env, { demanding: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
     h.engine.modelChoicesChanged();
-    expect(row(h.engine, "1").model).toMatchObject({ state: "will_run_on", choice: { modelName: "Mythos", effort: "high" }, problem: "Claude Code doesn't offer Mythos on this account." });
+    expect(row(h.engine, "1").model).toMatchObject({ state: "will_run_on", choice: { modelName: "Mythos", effort: "high" }, choices: [{ slot: 0, standing: "skipped", why: "Claude Code doesn't offer Mythos on this account." }] });
+    expect(row(h.engine, "1").model?.problem).toBeUndefined();
     const answer = await h.engine.start({ refinementConfirmed: true });
     expect(answer).toEqual({ ok: false, status: 409, reason: "Phase 1 runs on Claude Code · Mythos · high from Model defaults (Demanding row): Claude Code doesn't offer Mythos on this account. Change the Demanding row in Model defaults." });
     expect(h.claudeCalls()).toEqual([]);

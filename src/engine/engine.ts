@@ -1903,7 +1903,8 @@ export class Engine {
         else if (result.fallback?.used) {
           const limit = result.fallback.limit;
           standing = "skipped";
-          why = limit === undefined ? undefined : limit.percent === undefined ? `${AGENT_NAMES[limit.agentId]}: ${limit.label}.` : `${limitWords(limit)}, at or above the ${plan.threshold}% threshold.`;
+          // A reason the choice can't be used at all outlasts its usage limit, so it is the one given (AC-BILL-06).
+          why = blocked[0] ?? (limit === undefined ? undefined : limit.percent === undefined ? `${AGENT_NAMES[limit.agentId]}: ${limit.label}.` : `${limitWords(limit)}, at or above the ${plan.threshold}% threshold.`);
         } else if (blocked[0]) { standing = "skipped"; why = blocked[0]; }
       } else if (!(result.fallback?.used && result.choice.slot === c.slot)) {
         const reason = blocked[i] ?? (plan.policy === "threshold" ? fallbackReason({ threshold: plan.threshold, fallbackUsage: c.usage }) : undefined);
@@ -1924,10 +1925,35 @@ export class Engine {
     return this.plannedRoutes().map(route => "started" in route ? { activity: route.row, started: route.started, choices: [] } : { activity: route.row, choices: this.standings(route) });
   }
 
-  /** A row's choices in order (AC-BILL-05), for an activity that hasn't started. */
-  private choicesOf(key: string): ChoiceStandingView[] {
-    const row = this.unfinishedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
-    return this.standings(this.plannedRoute(key, row, this.rowAuditKind(key, row))).map(one => ({ slot: one.slot, choice: one.choice, standing: one.standing, ...(one.why ? { why: one.why } : {}) }));
+  /**
+   * A row's choices in order (AC-BILL-05), for an activity that hasn't started. A planned audit
+   * row is read for its own audit's skill; the Audits row, which serves both audits, says where
+   * each choice stands for every audit still planned, so a choice one audit would skip never
+   * reads as used.
+   */
+  private choicesOf(key: string, auditKind?: AuditKind): ChoiceStandingView[] {
+    const strip = (list: ReturnType<Engine["standings"]>): ChoiceStandingView[] => list.map(one => ({ slot: one.slot, choice: one.choice, standing: one.standing, ...(one.why ? { why: one.why } : {}) }));
+    if (key !== PLANNED_AUDITS_KEY) {
+      const row = this.unfinishedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
+      return strip(this.standings(this.plannedRoute(key, row, undefined)));
+    }
+    const planned = this.unfinishedActivityKeys().filter(one => one.key === key).map(one => this.rowAuditKind(key, one.row)!);
+    const kinds = auditKind ? [auditKind] : [...new Set(planned.length ? planned : this.expectedAuditKinds())];
+    if (kinds.length === 0) return strip(this.standings(this.plannedRoute(key, this.activityName(key), undefined)));
+    const per = kinds.map(kind => ({ audit: `the ${auditLabel(kind).toLowerCase()}`, choices: strip(this.standings(this.plannedRoute(key, `the ${auditLabel(kind).toLowerCase()}`, kind))) }));
+    if (per.length === 1) return per[0]!.choices;
+    return per[0]!.choices.map((first, i) => {
+      const each = per.map(one => ({ audit: one.audit, standing: one.choices[i]!.standing, why: one.choices[i]!.why }));
+      if (each.every(one => one.standing === first.standing && one.why === first.why)) return first;
+      const skipped = each.filter(one => one.standing === "skipped");
+      if (skipped.length) {
+        const others = each.filter(one => one.standing !== "skipped").map(one => `${one.audit.charAt(0).toUpperCase()}${one.audit.slice(1)} ${one.standing === "used" ? "would use it" : "keeps it as an alternative"}${one.why ? `, ${one.why}` : ""}.`);
+        const why = skipped.length === each.length && skipped.every(one => one.why === skipped[0]!.why) ? skipped[0]!.why : [...skipped.map(one => `For ${one.audit}: ${one.why ?? "skipped."}`), ...others].join(" ");
+        return { slot: first.slot, choice: first.choice, standing: "skipped", ...(why ? { why } : {}) };
+      }
+      const why = each.map(one => one.standing === "used" ? `for ${one.audit}${one.why ? `, ${one.why}` : ""}` : `for ${one.audit} an alternative${one.why ? `, ${one.why}` : ""}`).join("; ");
+      return { slot: first.slot, choice: first.choice, standing: each.some(one => one.standing === "used") ? "used" : "alternative", why };
+    });
   }
 
   /**
@@ -2080,7 +2106,7 @@ export class Engine {
   launchSourceOf(key: string, launch: NonNullable<SessionRecord["launch"]>): string { return launchSource(key, launch, this.rowOf(key)); }
 
   /** A row's model (AC-PICK-02): what it will run on, runs on or ran on. */
-  activityModel(key: string, state: { finished: boolean; liveSession?: SessionRecord | undefined; current?: boolean }): ModelView {
+  activityModel(key: string, state: { finished: boolean; liveSession?: SessionRecord | undefined; current?: boolean; auditKind?: AuditKind }): ModelView {
     // From the moment a launch saves its decision, the row shows the decided choice (Kiln Phase Model Tiers, "When an Activity Starts", the row table).
     const decided = this.decisions.get(key);
     if (decided && !state.finished && !state.liveSession && !this.startedSessionOf(key)) {
@@ -2090,7 +2116,11 @@ export class Engine {
     const retained = !state.finished && !state.liveSession && state.current && !this.startedSessionOf(key) ? this.recoveringAttempt(key) : undefined;
     const view = modelView(this.modelContext, key, retained ? { ...state, liveSession: retained } : state);
     // A row that hasn't started says where each of its choices stands (Kiln Home Status and Navigation AC-BILL-05).
-    if (view.state === "will_run_on" && !state.finished && !state.liveSession && !retained && !this.startedSessionOf(key)) view.choices = this.choicesOf(key);
+    if (view.state === "will_run_on" && !state.finished && !state.liveSession && !retained && !this.startedSessionOf(key)) view.choices = this.choicesOf(key, state.auditKind);
+    // A row that lists a skipped choice gives that choice's reason there only, whatever the fallback policy (AC-BILL-06):
+    // the row's problem is its first choice's, so a skipped first choice with its reason, or a choice skipped for the same words, says it.
+    const first = view.choices?.[0];
+    if (view.problem && (first?.standing === "skipped" && first.why && !view.fallback?.forEverything || view.choices?.some(choice => choice.standing === "skipped" && choice.why?.includes(view.problem!)))) delete view.problem;
     if (view.state === "will_run_on" && view.fallback?.forEverything && !state.liveSession && !retained) {
       const forecast = this.previewRoute(key);
       if (forecast.fallback?.used) { delete view.problem; return { ...view, forecastAt: this.billing.forTarget(this.billingTarget(forecast.choice.agentId, forecast.choice.launchSpec ?? forecast.choice.model)).next?.observedAt, choice: choiceView(forecast.choice), fallback: fallbackView(forecast.fallback, view.from) }; }

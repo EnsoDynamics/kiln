@@ -485,6 +485,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const sameModel = (view => (view.activities ?? view.phases).filter(one => one.model?.choices?.[0]?.choice.launchSpec === unqualified))(buildSnapshot(engine));
   expect(sameModel.length).toBeGreaterThan(1);
   for (const row of sameModel) expect(row.model!.choices![0]).toMatchObject({ standing: "skipped", why: modelReason });
+  // Stated once, on the choice: not again as the row's problem (AC-BILL-06).
+  for (const row of sameModel) expect(row.model!.problem).toBeUndefined();
   // Start's hold gives billing's own reason, about the model, with the choice it is about.
   const modelHold = `Billing holds Phase 1. First choice on Cursor CLI: Cursor has not established every payer for ${unqualified} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`;
   expect(buildSnapshot(engine).settings.models.spendingHold).toBe(modelHold);

@@ -1,5 +1,7 @@
 # Phase 8: Complete the audit rows' choices and say each row's reason once
 
+**Closed:** 2026-12-04
+
 **Added by delivery audit:** 2026-12-04, after every planned phase and completion phases 5 and 6 closed. It builds what phases 4 and 6 left out of the criteria below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Billing Cards"; "Interfaces" (`model.choices[]`)

@@ -57,7 +57,7 @@
   }
 </script>
 
-{#if line || model.problem || offered || headsUp}
+{#if line || model.problem || offered || headsUp || choicesShown(model)}
   <span class="model-line">
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
     {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}

@@ -5,7 +5,7 @@
 // session each resolution names runs for real on the stand-ins. Usage is supplied at the Claude
 // account reader's boundary, to show that no launch reads it where the settings say not to.
 
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -637,7 +637,9 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     expect(h.engine.notStartedChoice("2b")).toMatchObject({ from: "model_defaults", ownSettings: true, problem: reason });
     // The unread file may say the fallback is used for everything, which wins over a changed choice: it can't launch either.
     expect(h.engine.notStartedChoice("1")).toMatchObject({ model: "sonnet", from: "changed", ownSettings: true, problem: `${reason} Until it reads, Kiln can't tell whether the fallback is used for everything, so nothing launches.` });
-    expect(row(h.engine, "1").model).toMatchObject({ from: "changed", choice: { modelName: "Sonnet 5.5", effort: "low" }, problem: expect.stringContaining(own) });
+    // The row lists its first choice as skipped with the file's reason, and states it there only (Kiln Home Status and Navigation AC-BILL-06).
+    expect(row(h.engine, "1").model).toMatchObject({ from: "changed", choice: { modelName: "Sonnet 5.5", effort: "low" }, choices: [{ slot: 0, standing: "skipped", why: expect.stringContaining(own) }] });
+    expect(row(h.engine, "1").model?.problem).toBeUndefined();
     expect(h.engine.modelsProblem).toBe(`Phase 1 runs on Claude Code · Sonnet 5.5 · low from a change for this PRD: ${reason} Until it reads, Kiln can't tell whether the fallback is used for everything, so nothing launches.`);
     expect(buildSnapshot(h.engine).settings.models).toMatchObject({ source: "prd", problem: expect.stringContaining(own) });
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
@@ -650,6 +652,41 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     expect(h.engine.notStartedChoice("1").ownSettings).toBeUndefined();
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
     expect(h.claudeCalls()).toEqual([]);
+  });
+});
+
+describe("the Audits row says where its choices stand for each audit (Kiln Home Status and Navigation AC-BILL-05, AC-BILL-06)", () => {
+  const AUDITS_ON_CODEX: SavedSettings = { fallback: { use: "threshold", threshold: 95 }, rows: { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } } } };
+  const SKILL = "Enable exactly one test-audit skill for Claude Code.";
+  /** A second test-audit skill on Claude Code: the test audit can't resolve its skill there, the delivery audit still can. */
+  async function twoTestAuditSkills(h: Harness): Promise<void> {
+    const directory = join(h.sandbox.root, "claude-config", "skills", "enso-method:test-audit");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "SKILL.md"), "---\nname: enso-method:test-audit\n---\n");
+    await h.engine.refreshAgents();
+    await waitFor(() => !h.engine.readers.claude_code.state.pending);
+  }
+
+  it("skips a first choice only the test audit can't use, naming each audit, and keeps the fallback both audits agree on", async () => {
+    const h = await fixture([], { withCodex: true });
+    saved(h, AUDITS_ON_CODEX);
+    await twoTestAuditSkills(h);
+    const choices = buildSnapshot(h.engine).settings.models.audits.choices!;
+    // A first choice that can't be used stops the launch under the threshold setting rather than falling back, so both audits keep Codex as the alternative.
+    expect(choices.map(choice => [choice.slot, choice.standing])).toEqual([[0, "skipped"], [1, "alternative"]]);
+    expect(choices[0]!.why).toBe(`For the test audit: ${SKILL} The delivery audit would use it.`);
+    expect(choices[1]!.why).toBe("used if Claude Code reaches 95% of its limit");
+  });
+
+  it("gives a first choice's reason it can't be used, not its usage limit, when both apply", async () => {
+    const h = await fixture([], { withCodex: true, claude: new SetClaude(weekly(99)) });
+    saved(h, AUDITS_ON_CODEX);
+    await h.engine.refreshAgents(); await waitFor(() => !h.engine.readers.claude_code.state.pending);
+    await twoTestAuditSkills(h);
+    const first = buildSnapshot(h.engine).settings.models.audits.choices![0]!;
+    expect(first.standing).toBe("skipped");
+    // The delivery audit skips it for the limit alone; the test audit for the skill, which outlasts the limit.
+    expect(first.why).toMatch(new RegExp(`^For the delivery audit: .*at or above the 95% threshold\\. For the test audit: ${SKILL.replace(/\./g, "\\.")}$`));
   });
 });
 
