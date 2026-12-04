@@ -87,10 +87,13 @@ export function nextWords(snapshot: Snapshot): string | undefined {
     const rows = requirements.rows;
     const at = rows.findIndex(row => row.key !== "build" && row.state !== "done");
     const here = rows[at]!;
+    const lower = (row: RequirementsRow) => row.key === "build" || row.key === "kiln:next" ? undefined : row.title.charAt(0).toLowerCase() + row.title.slice(1);
+    // No stage running (paused between stages, held, or not yet started): the first row not done is the stage that runs next.
+    if (here.state === "next" || here.state === "planned") return lower(here);
     const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
     if (here.stop && (here.stop === "final" || waits)) return here.stop === "final" ? "final stakeholder review" : "early stakeholder review";
     const next: RequirementsRow | undefined = rows.slice(at + 1).find(row => row.state !== "done");
-    return !next || next.key === "build" || next.key === "kiln:next" ? undefined : next.title.charAt(0).toLowerCase() + next.title.slice(1);
+    return next ? lower(next) : undefined;
   }
   const rows: PhaseView[] = snapshot.activities ?? snapshot.phases;
   const current = snapshot.liveControl?.pauseNow?.activityKey ?? feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;

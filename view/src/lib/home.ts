@@ -47,7 +47,7 @@ export function trackLabel(item: Pick<HomeItem, "steps" | "built">): string {
 /**
  * A working line's words (AC-GROUP-03): what the run is doing, or the usage limit it waits for and when that resets.
  *
- *   doingWords(limited, now)  // "Waiting for Claude's 5-hour limit, resets 5:00 PM"
+ *   doingWords(limited, now)  // "Waiting for the 5-hour usage limit, resets 5:00 PM"
  */
 export function doingWords(item: Pick<HomeItem, "state">, now: Date): string {
   const state = item.state;
@@ -66,6 +66,9 @@ export function atItFor(item: Pick<HomeItem, "state">, now: Date): string | unde
 export function quietFor(item: Pick<HomeItem, "lastChanged">, now: Date): string | undefined {
   return item.lastChanged ? `Documents changed ${ago(item.lastChanged, now)}` : undefined;
 }
+
+/** Whether a line names its repository: on a home screen over a folder, and on every Finished line (AC-DONE-01). */
+export const namesRepository = (item: Pick<HomeItem, "finished">, folder: boolean): boolean => folder || !!item.finished;
 
 /** A Finished line's date. */
 export function mergedOn(iso: string | undefined): string | undefined {

@@ -15,7 +15,7 @@ import { completeSnapshot, needsYouMessageSnapshot, pausedSnapshot, RUNNING_NOW,
 import ExitWaitingBanner from "../components/ExitWaitingBanner.svelte";
 import StateHeader from "../components/StateHeader.svelte";
 import TopBar from "../components/TopBar.svelte";
-import { exitHome, keepHomeOpen, runExitHref } from "../lib/exit.js";
+import { exitedLabel, exitHome, keepHomeOpen, runExitHref } from "../lib/exit.js";
 import { routeOf } from "../lib/router.svelte.js";
 import Complete from "./Complete.svelte";
 import Exited from "./Exited.svelte";
@@ -292,5 +292,17 @@ describe("after an exit (AC-EXIT-07)", () => {
     expect(exitLink(page)).toBeUndefined();
     expect(text(page)).toContain("The home screen has exited.");
     expect(text(page)).not.toContain("What are we building?");
+  });
+
+  // Catches a run's header that says only "Run exited" (AC-EXIT-07: a run started with `kiln run` by its name).
+  it("names the run in the header after a run started with kiln run exits", () => {
+    const named = bar({ exited: exitedLabel({ what: "run", name: "Customer returns" }), counts: { needsYou: 1, working: 2 }, countsHref: HOME, exitHref: "/customer-returns/exit" });
+    expect(text(named)).toContain("Customer returns exited");
+    expect(text(named)).not.toContain("Run exited");
+    expect(exitLink(named)).toBeUndefined();
+    expect(named).not.toContain('data-testid="counts"');
+    // A notice from an older Kiln names nothing: the page's own name for the run is used.
+    expect(exitedLabel({ what: "run" }, "Customer returns")).toBe("Customer returns exited");
+    expect(exitedLabel({}, "Customer returns")).toBe("Customer returns exited");
   });
 });

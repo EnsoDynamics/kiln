@@ -21,7 +21,7 @@
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, namesRepository, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
   // the address to render at before the router reads the browser's, and `exited` a notice already heard.
@@ -154,7 +154,7 @@
   <li class="item" data-item={item.id} data-group={group}>
     <div class="names">
       <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
-      <span class="where mono">{#if folder}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{item.finished.phases} {item.finished.phases === 1 ? "phase" : "phases"} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
+      <span class="where mono">{#if namesRepository(item, folder)}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{item.finished.phases} {item.finished.phases === 1 ? "phase" : "phases"} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
       {#if item.sentence && !item.finished}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
       {#if item.waitedFor && item.state?.kind !== "working" && item.state?.kind !== "usage_limit"}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}

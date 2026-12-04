@@ -103,7 +103,7 @@ async function mainCheckoutOf(context: { git: string; env: NodeJS.ProcessEnv }, 
  * One list across the scope's repositories (AC-HOME-09): each line names its repository, and those with nothing found are named.
  * `onProbe` sees each recorded run's probe, so the home can send each live run its message.
  */
-export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void; startedHere?: (line: HomeItem) => boolean; exitState?: HomeExit["state"] } = {}): Promise<HomeList> {
+export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void; startedHere?: (line: HomeItem) => boolean; starting?: (work: SavedWork) => boolean; exitState?: HomeExit["state"] } = {}): Promise<HomeList> {
   const works = enumerateWork(env).work;
   const root = stateRoot(env);
   const aside = readSetAside(root);
@@ -111,7 +111,7 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
   const probed = new Set<SavedWork>();
   for (const repository of scope.repositories) {
     const own = works.filter(work => resolve(work.record.repository.mainCheckoutPath) === repository.path);
-    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}) }));
+    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(extra.starting ? { starting: extra.starting } : {}) }));
     // A live run the scan placed without asking it, such as one opened from source material and not yet started, is told about the home too.
     if (extra.onProbe) for (const work of own) if (!probed.has(work) && existsSync(join(work.directory, "instance.lock"))) extra.onProbe(work, await probeRun(work));
   }
@@ -119,7 +119,7 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
   const lines = scans.flatMap(scan => scan.items);
   // A set-aside line that starts working, needs the person or is finished is no longer set aside (AC-ASIDE-04).
   if (aside.ok) {
-    const remove = lines.filter(line => (line.group === "needsYou" || line.group === "workingNow" || line.group === "finished") && isSetAside(aside.file, line.checkout, line.path)).map(line => ({ checkout: line.checkout, path: line.path }));
+    const remove = [...lines.filter(line => (line.group === "needsYou" || line.group === "workingNow" || line.group === "finished") && isSetAside(aside.file, line.checkout, line.path)).map(line => ({ checkout: line.checkout, path: line.path })), ...scans.flatMap(scan => scan.workedSinceAside)];
     if (remove.length) await changeSetAside(root, { remove });
   }
   const exitState = extra.exitState ?? "open";
@@ -146,8 +146,10 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
  */
 export function homeExit(lines: HomeItem[], state: HomeExit["state"]): HomeExit {
   const doing = (line: HomeItem) => line.state && (line.state.kind === "working" || line.state.kind === "usage_limit") ? { doing: { text: line.state.words, ...(line.state.since ? { since: line.state.since } : {}) } } : {};
-  const stops = lines.filter(line => line.startedHere && (line.group === "workingNow" || line.state?.kind === "unreadable"))
-    .map(line => ({ id: line.id, title: line.title, ...(line.state?.kind === "unreadable" ? { unreadable: true as const } : doing(line)) }));
+  // A run still starting can't answer yet: it counts as a run whose state can't be read.
+  const unread = (line: HomeItem) => line.state?.kind === "unreadable" || !!line.starting;
+  const stops = lines.filter(line => line.startedHere && (line.group === "workingNow" || unread(line)))
+    .map(line => ({ id: line.id, title: line.title, ...(unread(line) ? { unreadable: true as const } : doing(line)) }));
   const keepsRunning = lines.filter(line => !line.startedHere && line.group === "workingNow").map(line => ({ id: line.id, title: line.title, ...doing(line) }));
   const token = createHash("sha256").update(JSON.stringify(stops.map(one => one.id).sort())).digest("base64url").slice(0, 22);
   return { state, token, stops, keepsRunning };
@@ -181,7 +183,8 @@ async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string
   return hash.digest("hex");
 }
 
-interface Child { process: ChildProcess; item: HomeItem }
+/** `ready`: its view answered, so its controller is serving (until then the run is starting). */
+interface Child { process: ChildProcess; item: HomeItem; ready?: true }
 
 /**
  * `kiln new`, or `kiln` with no arguments (AC-HOME-01). Returns the exit code.
@@ -243,9 +246,14 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     });
     return (line: HomeItem) => runs.some(run => run.checkout === line.checkout && run.paths.has(line.path));
   };
+  /** The runs this home is starting whose controller doesn't answer yet (AC-GROUP-05). */
+  const starting = () => {
+    const directories = new Set([...children].filter(child => !child.ready && child.process.exitCode === null && child.process.signalCode === null).map(child => findWork(context.env, child.item)?.directory).filter((one): one is string => !!one));
+    return (work: SavedWork) => directories.has(work.directory);
+  };
   const build = async () => {
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
-    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), exitState });
+    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), starting: starting(), exitState });
     probed = seen;
     // The fetch's state as it is now, not as it was when this build began: builds overlap, and a slow one must not bring back "fetching".
     return { ...built, fetch: fetcher.state };
@@ -449,11 +457,13 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       if (held && held.pid === child.pid) {
         // The lock names the port before the view is served; wait for it to answer.
         const at = viewAddress(held.port, folder);
-        try { await fetch(at, { signal: AbortSignal.timeout(1000) }); void rescan(); return at; } catch { /* Not serving yet. */ }
+        try { await fetch(at, { signal: AbortSignal.timeout(1000) }); entry.ready = true; void rescan(); return at; } catch { /* Not serving yet. */ }
       }
       if (exited !== undefined) throw new Error(lastLines(tail) || `kiln run ${item.path} ended before it opened.`);
       await new Promise(done => setTimeout(done, 100));
     }
+    // One that never answers is no longer starting: its line then says Kiln can't read its state.
+    entry.ready = true;
     throw new Error(`kiln run ${item.path} didn't open within a minute.`);
   }
 

@@ -1,5 +1,7 @@
 # Phase 5: Complete the home screen's lines and Exit Kiln
 
+**Closed:** 2026-12-03
+
 **Added by delivery audit:** 2026-12-03, after every planned phase closed. It builds what phases 1 and 3 left out of the criteria below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Home List" (what a line says, placing, Set aside); "What comes next on a live run"; "Exit Kiln" ("Exit after the current step", What is not held; the page after an exit)

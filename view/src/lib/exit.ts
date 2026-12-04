@@ -74,9 +74,16 @@ export const HOME_EXITING_TEXT = "The home screen exits after this step.";
 export const HOME_EXITING_IDLE_TEXT = "The home screen is exiting. This run starts nothing more; Keep Kiln open there carries on.";
 export const HELD_TEXT = "Step finished. This run starts nothing more and ends when the home screen exits; Keep Kiln open there carries on.";
 
-/** The header's words once a page's Kiln has exited (AC-EXIT-07): never "Kiln has exited". */
-export function exitedLabel(notice: Pick<ExitNotice, "what">): string {
-  return notice.what === "home" ? "Home screen exited" : "Run exited";
+/**
+ * The header's words once a page's Kiln has exited (AC-EXIT-07): the home screen, or the run by its
+ * name; never "Kiln has exited". A notice from an older Kiln names nothing, so the run's name comes from the page.
+ *
+ *   exitedLabel({ what: "run", name: "Customer returns" })  // "Customer returns exited"
+ */
+export function exitedLabel(notice: Pick<ExitNotice, "what" | "name">, runName?: string): string {
+  if (notice.what === "home") return "Home screen exited";
+  const name = notice.name ?? runName;
+  return name ? `${name} exited` : "Run exited";
 }
 
 /**

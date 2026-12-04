@@ -120,7 +120,7 @@
 <svelte:window onbeforeunload={beforeUnload} />
 
 <div class="page">
-  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={connection.exited ? exitedLabel(connection.exited) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
+  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
   <!-- While a home screen lists this run, every page leads back to it, in whichever tab the page is (Kiln Home Status and Navigation AC-NAV-02). -->
   {#if snapshot?.home}<nav class="all-work-row" aria-label="All work"><a class="all-work" href={snapshot.home.address} data-all-work><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</a></nav>{/if}
   {#if connection.exited}

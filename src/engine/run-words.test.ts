@@ -34,6 +34,19 @@ it("during the requirements stages, names the review the running stage makes due
   expect(nextWords(requirementsAt([write, build]))).toBeUndefined();
 });
 
+// Catches a run with no stage running that names the stage after the one it runs next, or nothing when no plan follows.
+it("with no stage running (paused, held or not yet started), names the stage that runs next", () => {
+  const written: RequirementsRow = { key: "s1", title: "Write the PRD", state: "done" };
+  const refine: RequirementsRow = { key: "s2", title: "Refine the PRD", state: "next" };
+  const design: RequirementsRow = { key: "s3", title: "Design", state: "planned" };
+  const build: RequirementsRow = { key: "build", title: "Build", state: "planned" };
+  expect(nextWords(requirementsAt([written, refine, design, build]))).toBe("refine the PRD");
+  expect(nextWords(requirementsAt([written, refine, build]))).toBe("refine the PRD");
+  expect(nextWords(requirementsAt([written, { ...refine, state: "planned" }, build]))).toBe("refine the PRD");
+  // With no plan read, the stage that runs next isn't known.
+  expect(nextWords(requirementsAt([written, { key: "kiln:next", title: "Next stage", state: "next" }, build]))).toBeUndefined();
+});
+
 it("counts carrying out a step, pausing, waiting for usage and setting up as working, and nothing else", () => {
   expect((["implementing", "pausing", "waiting", "setting_up"] as const).every(wordsAreWorking)).toBe(true);
   expect((["paused", "needs_you", "complete", "review", "interrupted", "not_started"] as const).some(wordsAreWorking)).toBe(false);

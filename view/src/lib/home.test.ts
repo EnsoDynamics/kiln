@@ -2,7 +2,7 @@
 process.env.TZ = "America/New_York";
 
 import { expect, it } from "vitest";
-import { atItFor, doingWords } from "./home.js";
+import { atItFor, doingWords, namesRepository } from "./home.js";
 
 const now = new Date("2026-12-03T15:42:00Z");
 
@@ -14,11 +14,19 @@ it("says what a working run is doing and, under it, how long it has been at this
 });
 
 it("says the usage limit a run waits for and when it resets, and how long it has waited (AC-GROUP-03)", () => {
-  const limited = { state: { kind: "usage_limit" as const, words: "Waiting for Claude's 5-hour limit", since: "2026-12-03T14:30:00Z", resetsAt: "2026-12-03T22:00:00Z" } };
-  expect(doingWords(limited, now)).toBe("Waiting for Claude's 5-hour limit, resets 5:00 PM");
+  const limited = { state: { kind: "usage_limit" as const, words: "Waiting for the 5-hour usage limit", since: "2026-12-03T14:30:00Z", resetsAt: "2026-12-03T22:00:00Z" } };
+  expect(doingWords(limited, now)).toBe("Waiting for the 5-hour usage limit, resets 5:00 PM");
   expect(atItFor(limited, now)).toBe("1h 12m on this step");
 });
 
 it("gives an Idle or Needs you line no time at it", () => {
   expect(atItFor({ state: { kind: "paused", words: "Paused", since: "2026-12-03T15:00:00Z" } }, now)).toBeUndefined();
+});
+
+// Catches a Finished line on a one-repository home screen that names no repository (AC-DONE-01).
+it("names the repository on every Finished line, and on every line of a home screen over a folder", () => {
+  const finished = { finished: { phases: 4, mergedInto: "develop" } };
+  expect(namesRepository(finished, false)).toBe(true);
+  expect(namesRepository({}, false)).toBe(false);
+  expect(namesRepository({}, true)).toBe(true);
 });

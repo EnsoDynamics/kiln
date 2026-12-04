@@ -505,7 +505,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   });
   const probes = new Map<SavedWork, Awaited<ReturnType<typeof probeRun>>>([
     [live, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
-    [limit, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since }, next: "phase 3", limit: { label: "Claude's 5-hour limit", resets_at: "2026-12-03T17:00:00Z" } } }],
+    [limit, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since }, next: "phase 3", limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" } } }],
     // Pause now reads Pausing and is working, even with the feature state underneath at needs_you.
     [pausing, { state: "waiting_for_you", feature: "needs_you", line: { working: true, held: false, paused: false, doing: { text: "Pausing phase 2", since }, next: "phase 3" } }],
     [paused, { state: "paused", feature: "paused", line: { working: false, held: false, paused: true, next: "phase 2" } }],
@@ -518,12 +518,12 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(of(scan, "workingNow", "needsYou").map(item => item.canSetAside)).toEqual([false, false, false, false]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
   expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true, sentence: "1 of 3 phases built. Next: phase 3.", built: { done: 1, of: 3 }, steps: { build: "current" } });
-  expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for Claude's 5-hour limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
+  expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
   expect(line("limit")).not.toHaveProperty("moving");
   expect(line("pausing")).toMatchObject({ state: { kind: "working", words: "Pausing phase 2" } });
   // Paused runs are Idle, and a paused live run still says what comes next.
   expect(of(scan, "idle").map(item => item.title).sort()).toEqual(["paused", "released"]);
   expect(line("paused")).toMatchObject({ state: { kind: "paused", words: "Paused" }, sentence: "1 of 3 phases built. Next: phase 2." });
   expect(line("released")).toMatchObject({ state: { kind: "paused", words: "Paused in phase 2" } });
-  expect(of(scan, "needsYou").map(item => [item.title, item.state, item.sentence])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "The folder Kiln set this run up in is gone. Open it to set the run up again."]]);
+  expect(of(scan, "needsYou").map(item => [item.title, item.state, item.sentence])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again."]]);
 });

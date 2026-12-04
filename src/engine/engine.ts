@@ -489,7 +489,8 @@ const FOLDER_MISSING_REASON = "This run's folder is missing. Nothing can run unt
 type Verdict = { kind: "done"; judgedId: string } | { kind: "complete" } | { kind: "stopped" } | { kind: "waiting" } | { kind: "stopping" };
 
 /** A resume Kiln does on someone's word: the person's Resume or Resume now, or the end of a wait. */
-type ResumeRequest = { phaseKey: string; cause: "person_resume" | "limit_resume"; note?: string };
+/** `atPreflight`: an exit hold kept this resume before a due preflight, which runs first once the hold lifts. */
+type ResumeRequest = { phaseKey: string; cause: "person_resume" | "limit_resume"; note?: string; atPreflight?: true };
 
 /** Writes refused because an earlier durable control write failed; the controller does no more work until restart. */
 class ControllerFrozen extends Error {}
@@ -6762,9 +6763,10 @@ export class Engine {
       if (this.reviewingRestart || this.recoveredLive || this.record.liveControl && !this.requestedResume && !this.requestedLaunch) return;
       if (this.commands.blocked || this.stopping || this.exiting || !this.isUnderway || this.currentlyComplete || this.record.billing?.hold && !this.requestedResume && !this.requestedLaunch) return;
       if (this.folderMissing) return;
-      if (!this.requirementsOpen && this.requestedResume !== undefined && this.requestedResume.cause === "limit_resume" && this.record.preflight?.due) {
+      // A wait ended by the person's Resume now reaches the preflight only under an exit hold: there it holds as Kiln's own resume does.
+      if (!this.requirementsOpen && this.requestedResume !== undefined && (this.requestedResume.cause === "limit_resume" || this.exitHold || this.requestedResume.atPreflight) && this.record.preflight?.due) {
         // An exit hold keeps the pending resume and holds before the preflight, which stays due (technical design, "Exit after the current step").
-        if (this.holdsHere()) return;
+        if (this.holdsHere()) { this.requestedResume.atPreflight = true; return; }
         // A wait that held when the mark was set: the preflight comes before the waiting session is resumed.
         if (await this.drivePreflight() !== "go_on") { this.requestedResume = undefined; this.checking = false; this.changed(); return; }
       }

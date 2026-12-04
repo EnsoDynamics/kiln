@@ -211,7 +211,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect(list.notReady.find(item => item.title === "Promo codes")?.sentence).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
     expect(list.notReady).toHaveLength(3);
     // Every phase built on a branch not merged, with no run: only the merge is left (AC-GROUP-01, AC-GROUP-02).
-    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Data viewer", "ready_to_merge", "Every phase is built. prd/data-viewer isn't merged into develop yet."]]);
+    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Data viewer", "ready_to_merge", "All 4 phases are built. prd/data-viewer isn't merged into develop yet."]]);
     expect(list.workingNow).toEqual([]);
     expect(titles(list.idle).sort()).toEqual(["Order export", "Return labels", "Saved addresses"]);
     expect(list.idle.find(item => item.title === "Return labels")).toMatchObject({ branch: { name: "prd/return-labels", marks: ["not_merged"] }, startBranch: "prd/return-labels", state: { kind: "not_running" }, button: "open", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined." });
@@ -512,7 +512,10 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   const root = stateRoot(sandbox.env);
   // An entry left for a line that now needs the person is dropped when the list is built.
   mkdirSync(root, { recursive: true });
-  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/older-merge": { at: "2026-12-01T00:00:00Z" } } } }));
+  // A PRD whose run worked after it was set aside, with no home screen open, and is quiet again (AC-ASIDE-04).
+  commitFiles(sandbox, repo, "docs/prds/worked-since", { "worked-since-prd.md": "# PRD: Worked since\n", "phase-1-one.md": "# Phase 1: One\n" });
+  saveRun(repo, "worked-since", "Worked since", record => { record.settings.featureBranch = "develop"; record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, doneAt: "2026-12-02T00:00:00Z" } as unknown as PrdRecord["phases"][string]; });
+  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/older-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
   await home(repo, async page => {
     const first = await page.list();
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
@@ -523,7 +526,8 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     ]);
     expect(brief.canSetAside).toBe(true);
     expect(viewer.canSetAside).toBe(false);
-    // Entries for a line that needs the person or is finished are dropped (AC-ASIDE-04).
+    expect(first.idle.map(item => item.title)).toContain("Worked since");
+    // Entries for a line that needs the person, is finished or worked since it was set aside are dropped (AC-ASIDE-04).
     const read = readSetAside(root);
     expect(read.ok && read.file.repositories).toEqual({});
     expect(await page.post("set-aside", viewer.id)).toEqual({ status: 409, body: { ok: false, reason: "A line that needs you can't be set aside." } });
@@ -544,13 +548,13 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect(git(sandbox!, repo, "status", "--porcelain")).toBe("");
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
-    // Finished folds shut; opened, each line says its phases, where it merged and when, with no buttons (AC-DONE-01).
+    // Finished folds shut; opened, each line says its repository, its phases, where it merged and when, with no buttons (AC-DONE-01).
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li').length`)).toBe(0);
     await browser.click('section[data-group="finished"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="finished"] li').length === 2`);
     const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
-    expect(finished[0]).toMatch(/^newer-merge 2 phases · merged into develop · Nov 20, 2026/);
-    expect(finished[1]).toMatch(/^older-merge 2 phases · merged into develop · Nov 10, 2026/);
+    expect(finished[0]).toMatch(/^newer-merge acme-shop · 2 phases · merged into develop · Nov 20, 2026/);
+    expect(finished[1]).toMatch(/^older-merge acme-shop · 2 phases · merged into develop · Nov 10, 2026/);
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li button').length`)).toBe(0);
     expect((await page.list()).setAside).toEqual([]);
     await browser.close();

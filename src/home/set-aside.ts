@@ -36,6 +36,8 @@ export function readSetAside(root: string): SetAsideRead {
 
 /** Whether a line is set aside. */
 export const isSetAside = (file: SetAsideFile, checkout: string, path: string) => !!file.repositories[checkout]?.[path];
+/** When a line was set aside, if it is. */
+export const setAsideAt = (file: SetAsideFile, checkout: string, path: string): string | undefined => file.repositories[checkout]?.[path]?.at;
 
 /** The file's modification time, for the home's fingerprint: a change made by another home screen or a command shows. */
 export function setAsideStamp(root: string): string {

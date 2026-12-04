@@ -14,7 +14,7 @@
   import { buildDetails, type BuildInfo } from "../../../src/build-label.js";
   import { build as embedded } from "../lib/build.js";
 
-  // `exited`: what exited, in the header's words ("Home screen exited", "Run exited"), once the page's Kiln was exited from the page or the command line, so the page no longer updates; the header then shows no counts and no Exit Kiln (Kiln Home Status and Navigation AC-EXIT-07).
+  // `exited`: what exited, in the header's words ("Home screen exited", or the run by its name, "Customer returns exited"), once the page's Kiln was exited from the page or the command line, so the page no longer updates; the header then shows no counts and no Exit Kiln (Kiln Home Status and Navigation AC-EXIT-07).
   // `exitHref`: where Exit Kiln leads, the exit page for what exiting from this page stops; every page's header carries it and no page has another (AC-EXIT-01). A path beneath the page's own base is routed by `router`.
   // `counts`: how many lines the home screen has under Needs you and Working now, shown on the home screen and on a run's pages while a home screen lists it, leading to `countsHref` (Kiln Home Status and Navigation AC-NAV-03).
   let { connected, lastEventAt, now, home, router, latest, open = false, build = embedded, exited, counts, countsHref, exitHref }: { connected: boolean; lastEventAt: number | undefined; now: number; home?: string; router?: Router; latest?: string; open?: boolean; build?: BuildInfo | undefined; exited?: string | undefined; counts?: { needsYou: number; working: number } | undefined; countsHref?: string | undefined; exitHref?: string | undefined } = $props();
