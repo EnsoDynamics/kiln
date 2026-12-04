@@ -113,45 +113,29 @@ What is not confirmed is the name itself for every page, and the command option.
 
 ---
 
-## Models Card Assumptions
-
-### MODELS-001. Does a running or paused page keep its switch between the two ways of picking models? — ⏳ PENDING (Added 2026-12-04 — new question; 80% confidence)
-
-**Assumption**: Yes: while Kiln works or is paused, **Settings for this PRD keeps both options**, Model for each kind of work and One model for this PRD, as it does today. The first takes the new name, and the line under it names each account's threshold. The **card with two labelled settings and no controls** is for the pages that only show the choice today: Needs you, a wait, a phase handed back and the setup panel for a missing folder.
-
-**If they choose otherwise**: A running or paused page would show the card with two labelled settings in place of the two options. Switching a PRD to one model part-way through a run would then be done from Model defaults, saved for this PRD only, or from a terminal.
-
-**Evidence**: The prototype's running page shows the card without controls, so taken literally it removes the switch. Nothing you said asked for that. You asked to "improve the UI/UX around this part", and said of the whole change "Most of this is just UI/UX treatment. It's not really much new functionality". Kiln Model Modes put the switch on the running page so that one model for a PRD is one step and not a visit to another page (its AC-PRD-01).
-
-You left this open on 2026-12-04, with this answer proposed. The mockups draw the running page with both options.
-
-**Confirm or Correct**:
-- [ ] Correct — a running or paused page keeps both options
-- [ ] Wrong — it shows the two labelled settings with no controls, as the prototype drew it
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 80% | **Impact**: 🟡 MEDIUM
-
----
-
 ## Decided by the Project Team
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### MODELS-002. Does the Models card keep its Audits line under the two labelled settings? — ⏳ PENDING (Added 2026-12-04 — new question; 70% confidence)
+### MODELS-002. Is the Models card only its two settings and one link, with no Audits line and no Use my defaults here? — ⏳ PENDING (Added 2026-12-04 — new question; 75% confidence)
 
-**Assumption**: Yes: the card shows **Using**, **Fallbacks**, and then the **Audits line as it is today**, with its Change where the page offers one.
+**Assumption**: Yes: on a run's pages the Models card shows **Using**, **Fallbacks**, a line saying the PRD has its own settings when it has, and the link **Change in Model defaults**. The **Audits line and its Change go**, and so does the **Use my defaults here** button.
 
-**If they choose otherwise**: The card would show only Using and Fallbacks. The audits' model for a PRD would be changed from the Delivery audit or Test audit row in the plan, which already offers the same Change.
+Both still have a home. The audits' model for one PRD is changed with **Change** on the Delivery audit or Test audit row in the plan. Use my defaults here stays on Model defaults.
 
-**Evidence**: The prototype's card shows only the two settings. The notes with it say its settings card was shortened and that the cards it shortens or leaves out don't change, and nothing you said asked for the Audits line to go. Keeping it removes nothing a person can do today. Dropping it later is a small change.
+**If they choose otherwise**: The card would keep the Audits line with its Change, and the Use my defaults here button beside the own-settings line, as the Models block has them today.
+
+**Evidence**: You said the page should give "some sort of intuitive, concise summary" of the models it will use, and "a link to go in and change that. That way, you only are changing it from one spot" (2026-12-04). The prototype you approved draws the card with only the two settings and the link.
+
+A summary that kept two controls of its own would bring back the second place to change things. Neither removal takes away something a person can do, and putting either back later is a small change.
 
 **Confirm or Correct**:
-- [ ] Correct — keep the Audits line
-- [ ] Wrong — only Using and Fallbacks, as the prototype drew it
+- [ ] Correct — two settings and one link, nothing else
+- [ ] Wrong — keep the Audits line and its Change
+- [ ] Wrong — keep Use my defaults here on the card
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 70% | **Impact**: 🟢 LOW
+**Confidence**: 75% | **Impact**: 🟢 LOW
 
 ---
 
@@ -160,3 +144,4 @@ You left this open on 2026-12-04, with this answer proposed. The mockups draw th
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
 | THRESH-002 | Every agent's fallback threshold starts at 95% until the person changes it. Kiln never starts an agent lower because its plan is small. | 2026-12-04 | Per the owner (2026-12-04): "They should all default to 95% unless the user changes it". The 95, 95 and 80 in the mockups are an example. In the PRD as AC-THRESH-01. |
+| MODELS-001 | A run's pages show how models are picked as a summary with no switch, a running or paused page included. The choice is changed only on Model defaults. | 2026-12-04 | Corrected by the owner (2026-12-04); the proposal kept both options on a running page. "It'll tell you, in some sort of intuitive, concise summary, what models it's going to use ... Then it gives you a link to go in and change that. That way, you only are changing it from one spot." In the PRD as AC-MODELS-01 and AC-MODELS-02. |

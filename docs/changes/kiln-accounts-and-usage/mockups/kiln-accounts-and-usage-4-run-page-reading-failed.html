@@ -155,7 +155,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </style>
 </head>
 <body>
-<p class="mock-note"><strong>4. A run's page, a reading failed.</strong> Kiln couldn't read Cursor CLI's usage. Its line says Usage unknown, never 0%. Panel A of mockup 10 shows such an entry opened. AC-READ-02. The header, the current phase's card, the phase plan and the Pause card are Kiln's own and are not a change; the settings card shows only its Models part, and the page's other cards are not drawn.</p>
+<p class="mock-note"><strong>4. A run's page, a reading failed.</strong> Kiln couldn't read Cursor CLI's usage. Its line says Usage unknown, never 0%. Panel A of mockup 10 shows such an entry opened. AC-READ-02. The header, the current phase's card, the phase plan and the Pause card are Kiln's own and are not a change; on a running page the Models card is the Models part of Settings for this PRD, and that card's other parts and the page's other cards are not drawn.</p>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -468,20 +468,14 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 </section>
 
+<section class="card" aria-labelledby="models-h" style="gap: 12px">
+<h2 id="models-h" class="eyebrow">Models</h2>
+<div class="kv"><span class="k">Using</span><span class="v"><span>Model for each kind of work</span></span></div>
+<div class="kv"><span class="k">Fallbacks</span><span class="v"><span>At each account's threshold</span><span class="sub">Claude Code 95% · Codex 95%</span></span></div>
 
-<section class="card" aria-labelledby="set-h" style="gap: 12px">
-<h2 id="set-h" class="eyebrow">Settings for this PRD</h2>
-<span class="group-name" id="prd-mode-l">Models</span>
-<div role="radiogroup" aria-labelledby="prd-mode-l" style="display: flex; flex-direction: column; gap: 2px">
-<label class="radio"><input type="radio" name="prd-mode" checked=""><span>Model for each kind of work</span></label>
-<span class="help" style="padding-left: 27px">Each phase moves to its fallback when its account reaches its threshold.</span>
-<span class="help" style="padding-left: 27px; color: #bdb6a8">Claude Code 95% · Codex 95%</span>
-<button type="button" class="linkbtn" style="align-self: flex-start; margin-left: 27px">Change in Model defaults</button>
-<label class="radio"><input type="radio" name="prd-mode"><span>One model for this PRD</span></label>
-<span class="help" style="padding-left: 27px">Every phase, both audits, the preflight, and the pull request, merge and push sessions.</span>
-</div>
-<div class="kv" style="padding-top: 10px; border-top: 1px solid rgba(237,232,221,.12)"><span class="k">Audits</span><span class="v"><span>Claude Code · Opus 5.5 · high <button type="button" class="linkbtn inl" style="margin-left: 8px">Change</button></span><span class="sub">The delivery audit and the test audit. Not a tier: they check the whole PRD.</span></span></div>
+<button type="button" class="linkbtn" style="align-self: flex-start">Change in Model defaults</button>
 </section>
+
 
 <section class="card" aria-labelledby="pause-h" style="gap: 12px">
 <h2 id="pause-h" class="eyebrow">Pause</h2>
