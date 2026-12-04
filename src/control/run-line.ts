@@ -33,7 +33,12 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
   if (next) line.next = next;
   if (!working) return line;
-  const since = view.waiting?.since ?? (engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt : engine.current?.session?.runs.at(-1)?.startedAt);
+  // Preparing a continuation's work: the page's words, since preparation began.
+  const preparing = view.continuation?.acceptance?.state === "preparing";
+  const since = view.waiting?.since ?? (preparing ? engine.preparingSince ?? view.continuation!.acceptance!.acceptedAt
+    : engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt
+    // Pausing after the session's process ended: the start of the paused activity's latest session run.
+    : engine.current?.session?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
   line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : words.label, ...(since ? { since } : {}) };
   if (view.waiting) line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
   return line;

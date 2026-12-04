@@ -510,6 +510,8 @@ export class Engine {
   current: CurrentPhase | undefined;
   /** True while Start's worktree setup runs. */
   settingUp = false;
+  /** When this Kiln began preparing the current continuation's work: the time its line gives (Kiln Home Status and Navigation AC-GROUP-03). */
+  preparingSince: string | undefined;
   /** True while Check again's check runs. */
   checking = false;
   private completedPlanReading: Promise<CompletedPlanCheck> | undefined;
@@ -5238,7 +5240,7 @@ export class Engine {
   }
 
   private async prepareContinuation(acceptance: ContinuationAcceptance): Promise<void> {
-    this.settingUp = true; this.changed();
+    this.settingUp = true; this.preparingSince = this.now().toISOString(); this.changed();
     acceptance.state = "preparing"; delete acceptance.activatedAt;
     try {
       const revalidate = async () => {
@@ -5291,7 +5293,7 @@ export class Engine {
         throw error;
       }
       acceptance.state = "blocked"; acceptance.reason = (error as Error).message; this.saveContinuation(acceptance);
-    } finally { this.settingUp = false; this.changed(); }
+    } finally { this.settingUp = false; this.preparingSince = undefined; this.changed(); }
   }
 
   /**

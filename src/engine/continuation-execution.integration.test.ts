@@ -71,6 +71,27 @@ it("while Continue sets up its build, offers only the two exits of a working run
   expect(h.engine.record.phases["9"]?.sessionIds).toHaveLength(1);
 });
 
+// Catches a preparing continuation's home line saying "Setting up the worktree…" with the finished run's original start as its time.
+it("while Continue prepares its work, the status line gives the page's words since preparation began (Kiln Home Status and Navigation AC-GROUP-03)", async () => {
+  await fixture();
+  const { statusProjection } = await import("../control/projection.js");
+  const { readWork } = await import("../control/private-state.js");
+  const { stateRoot } = await import("../state/state-files.js");
+  const originalStart = h.engine.record.startedAt;
+  let seen: { line: unknown; since?: string } | undefined;
+  const off = h.engine.onChange(() => {
+    if (!h.engine.settingUp || seen) return;
+    seen = { line: (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as { line?: unknown }).line, ...(h.engine.preparingSince ? { since: h.engine.preparingSince } : {}) };
+  });
+  const check = await h.engine.checkCompletedPlan();
+  const before = new Date().toISOString();
+  expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-line"))).ok).toBe(true);
+  await h.engine.settled(); off();
+  expect(seen?.since && seen.since >= before).toBe(true);
+  expect(seen!.line).toEqual({ working: true, held: false, paused: false, doing: { text: "Preparing additional work", since: seen!.since } });
+  expect(seen!.since).not.toBe(originalStart);
+});
+
 it("carries no merge permission into the execution Continue starts: the earlier merge stays with its own delivery (Kiln After Delivery AC-MERGE-02)", async () => {
   await fixture();
   // The finished execution's merge, pressed and done, as its record keeps it.

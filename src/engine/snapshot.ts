@@ -67,7 +67,8 @@ import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-k
 import { fallbackView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
-export const PR_TITLE = "Final pull request";
+import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE } from "./run-words.js";
+export { PR_TITLE };
 
 export type FeatureState = "early_review" | "final_review" | "not_started" | "implementing" | "paused" | "needs_you" | "waiting" | "complete" | "folder_missing";
 
@@ -1734,7 +1735,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     const firstSession = engine.sessionRecord(PR_PHASE_KEY, facts?.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;
     // Its kind is set here, not only from the activity history, so a pull request session that is next but hasn't launched keeps its Change on the Preflight and pull request choice (AC-ROW-01).
-    const row: PhaseView = { id: PR_PHASE_KEY, kind: "final_delivery", title: deliveryEnabled(record) ? "Finalize delivery" : PR_TITLE, file: "pull request session", state: "planned", finishedByPerson: facts?.finishedByPerson ?? false };
+    const row: PhaseView = { id: PR_PHASE_KEY, kind: "final_delivery", title: deliveryEnabled(record) ? DELIVERY_TITLE : PR_TITLE, file: "pull request session", state: "planned", finishedByPerson: facts?.finishedByPerson ?? false };
     if (engine.finished) Object.assign(row, { state: "done", ...optional("doneAt", facts?.doneAt) });
     else if (facts?.stop) row.state = "needs_you";
     else if (facts?.wait) row.state = "waiting";
@@ -1803,7 +1804,7 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
   const base = record.repositories.find(entry => entry.kind === "prd")?.baseBranch ?? record.settings.baseBranch;
   const checkout = displayPath(engine.record.repository.mainCheckoutPath);
   const line = `${state === "done" || state === "accepting" ? "pushed" : "pushing"} this PRD’s documents to ${base} from ${checkout}`;
-  const row: PhaseView = { id: key, kind: "plan_push", title: "Push the plan", file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line,
+  const row: PhaseView = { id: key, kind: "plan_push", title: PLAN_PUSH_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line,
     state: state === "done" || state === "accepting" ? "done" : state === "stopped" ? "needs_you" : state === "waiting" ? "waiting" : state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", push.doneAt), ...(state === "interrupted" ? { interrupted: true as const } : {}) };
   const first = ids[0] ? read(ids[0]) : undefined;
   const from = first?.runs[0]?.startedAt;
@@ -1843,7 +1844,7 @@ function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined
   const what = pulls.map(pull => `${pulls.length > 1 ? `${pull.repository} ` : ""}#${pull.number}`).join(" and ");
   const bases = [...new Set(pulls.map(pull => pull.base))];
   const line = `${view.state === "done" ? "merged" : "merging"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
-  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: "Merge", file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", facts?.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
+  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", facts?.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
   const first = facts?.sessionIds[0] ? engine.sessionRecord(MERGE_KEY, facts.sessionIds[0]) : undefined;
   const from = first?.runs[0]?.startedAt;
   if (session) {

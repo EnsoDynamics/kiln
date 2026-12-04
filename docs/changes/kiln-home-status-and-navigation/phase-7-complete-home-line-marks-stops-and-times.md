@@ -1,5 +1,7 @@
 # Phase 7: Complete the home lines' branch marks, stops and times
 
+**Closed:** 2026-12-04
+
 **Added by delivery audit:** 2026-12-04, after every planned phase and completion phases 5 and 6 closed. It builds what phases 1, 2 and 5 left out of the criteria below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Placing" (a stop in the record, a run this home is starting, Pause now); "What a line says" (the branch and its marks, the sentence); "Interfaces" (the status `line`, "What working means")

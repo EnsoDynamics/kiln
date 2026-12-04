@@ -560,6 +560,7 @@ export function setAsideRefusal(item: HomeItem): string {
   if (item.group === "needsYou") return "A line that needs you can't be set aside.";
   if (item.group === "workingNow") return "A line that is working can't be set aside.";
   if (item.group === "finished") return "A finished line can't be set aside.";
+  if (item.starting) return "Kiln is still starting this run and can't read its state yet; it can't be set aside.";
   if (item.state?.kind === "unreadable") return "Kiln can't read this run's state, so it may be working; it can't be set aside.";
   return "This line can't be set aside.";
 }

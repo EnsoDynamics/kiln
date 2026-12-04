@@ -9,6 +9,12 @@ import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 
 export const PR_ID = "pr";
+/** The pull request row's title, when development delivery is off. */
+export const PR_TITLE = "Final pull request";
+/** The pull request row's title when development delivery is on, and the rows after delivery. */
+export const DELIVERY_TITLE = "Finalize delivery";
+export const MERGE_TITLE = "Merge";
+export const PLAN_PUSH_TITLE = "Push the plan";
 
 /** An audit's, the preflight's or the merge's key: a row named by its title, never "phase <id>" (one shared key classifier). */
 export function namedActivity(id: string): boolean {
@@ -32,6 +38,8 @@ export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" |
  */
 export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
   const { feature } = snapshot;
+  // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract").
+  if (snapshot.continuation?.acceptance?.state === "preparing") return { kind: "setting_up", label: "Preparing additional work" };
   if (feature.state === "not_started" && snapshot.documents?.starting) return { kind: "setting_up", label: feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…" };
   // Open with Start not yet pressed carries out nothing.
   if (feature.state === "not_started") return { kind: "not_started", label: "Not started" };
