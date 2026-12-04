@@ -181,6 +181,27 @@ Today's rule writes to both because the page showed one set of settings and coul
 
 ---
 
+### VIEW-003. Do unsaved changes carry over when the view is switched and both views show the same settings? — ⏳ PENDING (Added 2026-12-04 — new question; 80% confidence)
+
+**Assumption**: Yes: when the PRD **follows the defaults**, both views show the same settings, so switching **keeps the unsaved changes** on the page and Save puts them where the switch now says. When the PRD **has its own settings** the views differ, and switching is **refused until the changes are saved or discarded**.
+
+**If they choose otherwise**: Switching with unsaved changes would always be refused. A person who made changes and then decided they were for this PRD only would discard them, switch, and make them again.
+
+**Example**: Customer returns follows the defaults. With Every PRD on this computer in view you change the Standard row's fallback, then read "Changes are saved for every PRD on this computer" in the save bar. You press Change, then This PRD only. The change is still on the page, and Save gives Customer returns its own settings.
+
+**Evidence**: You asked for a link beside the save bar's line "to change this", which "jumps you back up to the top" (2026-12-04). That link is used after changes are made, which is when switching would be refused. Carrying the changes over is what makes it work.
+
+Before this change the save bar let a person pick where to save after making changes. This keeps that for a PRD that follows the defaults.
+
+**Confirm or Correct**:
+- [ ] Correct — changes carry over when both views show the same settings
+- [ ] Wrong — always save or discard before switching
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |

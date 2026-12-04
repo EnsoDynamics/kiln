@@ -131,10 +131,10 @@ A run's pages say how models are picked in two labelled settings. The choice its
 
 Model defaults holds two sets of settings: the defaults every PRD follows, and one PRD's own. A person can look at either and change either, and always knows which one is in front of them.
 
-- [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, a switch offers **Every PRD on this computer** and **This PRD only**, and a line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. Everything below shows the settings in view: how models are picked, the one model, the rows, the fallback setting and the thresholds. The Accounts card's threshold marks follow them. The page opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise (VIEW-001).
+- [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, in a panel of its own that stands out from the cards below, a switch headed **Show and save settings for** offers **Every PRD on this computer** and **This PRD only**. A line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. The panel is marked while This PRD only is in view. Wherever the page refers to that PRD it says "this PRD", with the PRD's name in parentheses. Everything below shows the settings in view: how models are picked, the one model, the rows, the fallback setting and the thresholds. The Accounts card's threshold marks follow them. The page opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise (VIEW-001).
   - Replaces in part: AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a PRD's own settings show while This PRD only is in view, and the page keeps its title; the rest remains).
 
-- [ ] **AC-VIEW-02 — Save changes what is in view.** The save bar no longer asks where to save. It says where the changes go, with Discard and Save, and the table says what each view shows and saves. **Restore Kiln's defaults** shows only while Every PRD on this computer is in view, and restores the defaults alone.
+- [ ] **AC-VIEW-02 — Save changes what is in view.** The save bar no longer asks where to save. It says where the changes go, as in "Changes are saved for this PRD only (Customer returns)" or "Changes are saved for every PRD on this computer", with **Change**, which takes the person to the switch, and with Discard and Save. The bar is marked as the panel is while This PRD only is in view. The table says what each view shows and saves. **Restore Kiln's defaults** shows only while Every PRD on this computer is in view, and restores the defaults alone.
 
   | In view | The page shows | Save |
   |---|---|---|
@@ -145,7 +145,12 @@ Model defaults holds two sets of settings: the defaults every PRD follows, and o
   - Replaces in part: AC-SAVE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the choice of where to save is the switch at the top of the page; the rest remains).
   - Replaces in part: AC-SAVE-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a save for every PRD no longer writes into the own settings of the PRD the page was opened from, and Restore Kiln's defaults no longer returns that PRD to the defaults; the rest remains).
 
-- [ ] **AC-VIEW-03 — Switching the view never loses a change.** With unsaved changes on the page, pressing the other choice leaves the page as it is and tells the person to save or discard the changes first, as leaving the page does today.
+- [ ] **AC-VIEW-03 — Switching the view never loses a change.** With unsaved changes on the page, pressing the other choice does what the table says (VIEW-003).
+
+  | The PRD the page was opened from | Pressing the other choice |
+  |---|---|
+  | Follows the defaults, so both views show the same settings | Switches, and the unsaved changes stay on the page, to be saved where the switch now says |
+  | Has its own settings, so the views differ | Leaves the page as it is and tells the person to save or discard the changes first, as leaving the page does today |
 
 ### Choose fallbacks on Model defaults with the accounts in view
 

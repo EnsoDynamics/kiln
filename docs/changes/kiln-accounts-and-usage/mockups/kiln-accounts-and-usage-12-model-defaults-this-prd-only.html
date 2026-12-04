@@ -144,7 +144,7 @@ a{color:#bdb6a8}a:hover{color:#ede8dd}
 .radio{display:flex;align-items:center;gap:9px;min-height:36px;font-size:14px;cursor:pointer}
 input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
 .segs{display:inline-flex;padding:3px;gap:3px;border:1px solid rgba(237,232,221,.3);border-radius:12px;background:#12110e}
-.seg{min-height:36px;padding:0 16px;border:0;border-radius:9px;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;cursor:pointer}
+.seg{min-height:40px;padding:0 18px;border:0;border-radius:9px;background:transparent;color:#bdb6a8;font:inherit;font-size:15px;cursor:pointer}
 .seg.on{background:#ede8dd;color:#12110e;font-weight:600}
 .sel{height:36px;min-width:200px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
 .mock-note{margin:0;padding:14px 32px;background:#0d0c0a;border-bottom:1px solid rgba(237,232,221,.18);font-size:14px;color:#bdb6a8;line-height:1.5}
@@ -158,7 +158,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </style>
 </head>
 <body>
-<p class="mock-note"><strong>12. Model defaults, this PRD only.</strong> This PRD only is in view. Customer returns has its own settings, here one model for everything, and the page says so and offers Use my defaults here. Save changes this PRD alone, and Restore Kiln's defaults doesn't show. AC-VIEW-01, AC-VIEW-02, AC-MODELS-02, AC-DEFAULTS-05. The page's title, the two ways to pick models, Discard, Save and Restore Kiln's defaults are Kiln's own, with the first way renamed (AC-NAME-01).</p>
+<p class="mock-note"><strong>12. Model defaults, this PRD only.</strong> This PRD only is in view. Customer returns has its own settings, here one model for everything, and the page says so and offers Use my defaults here. The save bar says the changes go to this PRD only, with Change leading back to the switch, and Restore Kiln's defaults doesn't show. AC-VIEW-01, AC-VIEW-02, AC-MODELS-02, AC-DEFAULTS-05. The page's title, the two ways to pick models, Discard, Save and Restore Kiln's defaults are Kiln's own, with the first way renamed (AC-NAME-01).</p>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -173,15 +173,15 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 <button type="button" class="back" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>Customer returns</button>
 <div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Kiln settings</span><h1 class="serif" style="margin: 0; font-size: 40px; line-height: 1.05">Model defaults</h1></div>
-<section aria-label="Settings shown" style="display: flex; flex-direction: column; gap: 10px">
+<section id="scope-top" aria-label="Settings shown" style="display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; background: #1b1a16; border: 1px solid #e2694f; border-radius: 14px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
-<span class="group-name" id="show-l">Show and save settings for</span>
+<span id="show-l" style="font-size: 15px; font-weight: 600">Show and save settings for</span>
 <div class="segs" role="radiogroup" aria-labelledby="show-l">
 <button type="button" class="seg " role="radio" aria-checked="false">Every PRD on this computer</button>
 <button type="button" class="seg on" role="radio" aria-checked="true">This PRD only</button>
 </div>
 </div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><span class="help" style="color: #bdb6a8">Customer returns has its own settings. Every other PRD keeps your defaults.</span><button type="button" class="linkbtn">Use my defaults here</button></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><span style="font-size: 14px; color: #bdb6a8">This PRD (Customer returns) has its own settings. Every other PRD keeps your defaults.</span><button type="button" class="linkbtn">Use my defaults here</button></div>
 
 </section>
 
@@ -314,8 +314,8 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 </section>
 
-<section aria-label="Save changes" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.3); border-radius: 14px">
-<span style="font-size: 14px; color: #bdb6a8">Changes are saved for Customer returns only.</span>
+<section aria-label="Save changes" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 18px; background: #1b1a16; border: 1px solid #e2694f; border-radius: 14px">
+<span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: #ede8dd">Changes are saved for this PRD only (Customer returns).<a class="linkbtn" href="#scope-top">Change</a></span>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
 
 <button type="button" class="btn" style="min-height: 40px">Discard</button>
