@@ -158,7 +158,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </style>
 </head>
 <body>
-<p class="mock-note"><strong>6. Model defaults, an account past its threshold.</strong> Claude Code's weekly limit is at 96%, above its 95% threshold. Its line under the threshold option says its next launch goes to a fallback. AC-THRESH-01. Every PRD on this computer is in view, so the page shows the defaults and Save changes them (AC-VIEW-01, AC-VIEW-02). The page's title, the two ways to pick models, Discard, Save and Restore Kiln's defaults are Kiln's own, with the first way renamed (AC-NAME-01).</p>
+<p class="mock-note"><strong>6. Model defaults, an account past its threshold.</strong> Claude Code's weekly limit is at 96%, above its 95% threshold. Its line under the threshold option says its next launch goes to a fallback. AC-THRESH-01. Every PRD on this computer is in view, so the page shows the defaults and each change is saved to them as it is made (AC-VIEW-01, AC-VIEW-02). The page's title and the two ways to pick models are Kiln's own, with the first way renamed (AC-NAME-01).</p>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -173,16 +173,16 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 <button type="button" class="back" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>Customer returns</button>
 <div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Kiln settings</span><h1 class="serif" style="margin: 0; font-size: 40px; line-height: 1.05">Model defaults</h1></div>
-<section id="scope-top" aria-label="Settings shown" style="display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; background: #1b1a16; border: 1px solid rgba(237,232,221,.3); border-radius: 14px">
+<section id="scope-top" aria-label="Settings shown" style="position: sticky; top: 12px; z-index: 5; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; background: #1b1a16; border: 1px solid rgba(237,232,221,.3); border-radius: 14px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
 <span id="show-l" style="font-size: 15px; font-weight: 600">Show and save settings for</span>
 <div class="segs" role="radiogroup" aria-labelledby="show-l">
 <button type="button" class="seg on" role="radio" aria-checked="true">Every PRD on this computer</button>
 <button type="button" class="seg " role="radio" aria-checked="false">This PRD only</button>
 </div>
+<span role="status" style="margin-left: auto; font-size: 13px; color: #8c8577">Changes are saved as you make them</span>
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><span style="font-size: 14px; color: #bdb6a8">These are your defaults. This PRD (Customer returns) follows them.</span></div>
-
 </section>
 
 <section class="card" aria-labelledby="dacct-h" style="gap: 18px">
@@ -532,15 +532,11 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 </section>
 
-<section aria-label="Save changes" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.3); border-radius: 14px">
-<span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: #ede8dd">Changes are saved for every PRD on this computer.<a class="linkbtn" href="#scope-top">Change</a></span>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
 
-<button type="button" class="btn" style="min-height: 40px">Discard</button>
-<button type="button" class="btn primary" style="min-height: 40px">Save</button>
-</div>
+<section aria-label="Restore defaults" style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
+<button type="button" class="linkbtn" aria-expanded="false">Restore Kiln's defaults</button>
+
 </section>
-<button type="button" class="linkbtn" style="align-self: flex-start">Restore Kiln's defaults</button>
 
 </main>
 
