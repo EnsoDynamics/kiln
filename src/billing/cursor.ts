@@ -39,7 +39,7 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
 export async function inspectCursor(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, model: string): Promise<Inspection> {
   const options = { cwd, env, signal, timeoutMs: 5_000 };
   const summary: BillingSummary = { agentId: "cursor", route: "settings", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
-  const unavailable = (reason: string): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason });
+  const unavailable = (reason: string, about?: "model"): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason, ...(about ? { reasonAbout: about } : {}) });
   /** The account read, tried once more after a failure: the native account commands now and then exit 1 and then succeed. */
   async function account(profile = env) {
     try { return await readAccount(profile); }
@@ -92,6 +92,6 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
         instructions: "The account owner can disable on-demand usage in Cursor Dashboard → Spending. Concurrent or in-flight turns can incur charges if that setting changes.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
       }] } };
     }
-    return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`);
+    return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`, "model");
   } catch { return unavailable("Cannot identify the signed-in Cursor user, active team and plan. Check agent status and refresh."); }
 }

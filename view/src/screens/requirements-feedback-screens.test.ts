@@ -41,8 +41,11 @@ it("enables requirements Start only after the needed agent's billing check allow
   expect(page()).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/);
   expect(text(page())).toContain("Checking Claude settings");
   billing.pending = false;
+  // Once read, the engine's own reading holds Start, naming the account's card (Kiln Home Status and Navigation AC-BILL-01).
+  snapshot.settings.models.spendingHold = "Billing holds PRD refinement. Allow separate charges in the Anthropic API card.";
   expect(page()).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/);
-  billing.canLaunch = true;
+  expect(text(page())).toContain("Billing holds PRD refinement. Allow separate charges in the Anthropic API card.");
+  delete snapshot.settings.models.spendingHold;
   expect(page()).toMatch(/<button(?![^>]*disabled)[^>]*>Start<\/button>/);
 });
 

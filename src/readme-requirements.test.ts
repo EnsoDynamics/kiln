@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { displayMinimum, TOOLING_MINIMUMS, toolName, type Tool } from "./agents/tooling-minimums.js";
+import { GROUPS } from "./home/place.js";
+import { GROUP_HEADINGS } from "../view/src/lib/home.js";
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string; engines: { node: string } };
@@ -195,5 +197,33 @@ describe("the README's guide to the requirements stages (Kiln Requirements Stage
     const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
     expect(agents).not.toContain("drives the implementation half");
     expect(agents).toContain("the requirements stages, then the implementation");
+  });
+});
+
+describe("the README's guide to the home screen (Kiln Home Status and Navigation AC-GUIDE-01)", () => {
+  const start = section("Quick start");
+
+  it("describes the groups in the order the home screen shows them", () => {
+    // The headings and their order are the home screen's own.
+    const groups = GROUPS.map(group => start.indexOf(`| **${GROUP_HEADINGS[group]}** |`));
+    expect(groups).toHaveLength(7);
+    expect(groups.every(at => at >= 0)).toBe(true);
+    expect(groups).toEqual([...groups].sort((a, b) => a - b));
+  });
+
+  it("says a run opens in the same tab with All work to return, and describes Set aside and Exit Kiln from the header", () => {
+    expect(start).toContain("**Open**, or **Review and start** on source material, shows the run in the same tab.");
+    expect(start).toContain("**All work** at the top of every page of the run returns to the home screen");
+    expect(start).toContain("**Set aside** moves a line under Idle, Ready to start or Not ready yet to the Set aside group");
+    expect(start).toContain("**Put back** returns it");
+    expect(start).toContain("**Exit Kiln** is in the header of every page.");
+    for (const choice of ["**Exit after the current step**", "**Exit now**", "**Keep Kiln open**"]) expect(start).toContain(choice);
+  });
+
+  it("no longer mentions Review and continue or the spending card", () => {
+    expect(readme).not.toContain("Review and continue");
+    expect(readme).not.toMatch(/spending card|Spending for this execution|Recheck spending|spending review/i);
+    // Nor a run opening in a Kiln or tab of its own.
+    expect(readme).not.toContain("in a Kiln of its own");
   });
 });

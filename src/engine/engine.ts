@@ -55,6 +55,7 @@ import { resolve } from "node:path";
 import { CommandJournal, ACTIONS, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView } from "../control/commands.js";
 import { CompletionCheckUnavailable, RecoveryStateWriteFailed, sameRecoveryTarget, validRecoveryTarget, type PhaseRecoveryTarget, type PhaseRecoveryView, type PhaseRecoveryOutcome, type PhaseRecoveryCode } from "./phase-recovery.js";
 import { BillingAuthority, BillingError, newBillingState } from "../billing/authority.js";
+import { billedSeparately, billingHeading, cardName, slotName, type ReasonAbout } from "../billing/cards.js";
 import { classify, readInventory, type BillingSummary } from "../billing/inspection.js";
 import { activityHistory, observeActivity, latestTestContinues, auditKey, auditLabel, auditNext, resolveAuditSkill, resolveSkill, type SkillResolution, effectiveAudit, hasEffectiveResult, classifyAuditReport, waiveAudit, waiveUnstartedAudit, continuablePredecessor } from "../audit/workflow.js";
 import { auditSentenceStart, recordedAuditName, type AuditName } from "../audit/audit-names.js";
@@ -94,7 +95,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -1308,8 +1309,8 @@ export class Engine {
     const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
     const launchTerms = run.billing?.spending?.charges;
     const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
-    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", "The running conversation’s spending terms changed. Review spending before resuming.");
-    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? "Review spending before sending another instruction.");
+    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", `The running conversation’s billing changed. ${this.billingRemedy(observed.summary, "before resuming")}`);
+    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? this.billingRemedy(observed.summary, "before sending another instruction"));
     let admitted = false;
     let writing: Promise<"written" | "uncertain" | "not_sent"> | undefined;
     try { await withGate(run.live.gateDirectory, gate => {
@@ -1809,20 +1810,37 @@ export class Engine {
     return this.record.billing?.hold?.action === "resume" || this.waitingPhaseKey() !== undefined || key !== undefined && this.resumeOffered(key);
   }
   private billingBusy(): boolean { return !!(this.settingUp || this.checking || this.driving || this.current?.processRunning || this.deliveryBusy || this.stopping); }
-  spendingTargets() {
+  /** One activity's choices in their saved order, each as the launch decision would read it on the latest readings. */
+  private plannedRoute(key: string, row: string, kind: AuditKind | undefined, context = this.modelContext, settings = settingsNow(context)) {
+    const plan = this.routesFor(key, context, settings);
+    const primary = this.routeCandidate(key, plan.first, this.latestUsage(plan.first), false, kind);
+    const alternatives = plan.alternatives.map(position => this.routeCandidate(key, position, this.latestUsage(position), false, kind));
+    return { key, row, kind, plan, primary, alternatives };
+  }
+  /** Every unfinished activity: the session it started on, or its choices in order. The one place that reads which choice is required and which is skipped. */
+  /** Which audit an Audits row is, so its route is read for that audit's skill. */
+  private rowAuditKind(key: string, row: string): AuditKind | undefined {
+    if (key !== PLANNED_AUDITS_KEY) return undefined;
+    return row === "the delivery audit" ? "delivery_audit" : row === "the test audit" ? "test_audit" : this.expectedAuditKinds()[0];
+  }
+  private plannedRoutes() {
     const context = this.modelContext;
     const settings = settingsNow(context);
-    const targets: { agentId: AgentId; model: string; activity: string; required: boolean; slot?: number; skipped?: string }[] = [];
-    for (const { key, row } of this.unfinishedActivityKeys()) {
+    return this.unfinishedActivityKeys().map(({ key, row }) => {
       const started = startedSession(context, key);
-      if (started) {
-        targets.push({ agentId: started.agentId ?? "claude_code", model: started.cursor?.launchSpec ?? started.model, activity: row, required: true });
+      if (started) return { key, row, started: { agentId: started.agentId ?? "claude_code" as AgentId, model: started.cursor?.launchSpec ?? started.model } };
+      return this.plannedRoute(key, row, this.rowAuditKind(key, row), context, settings);
+    });
+  }
+  spendingTargets() {
+    const targets: { agentId: AgentId; model: string; activity: string; required: boolean; slot?: number; skipped?: string }[] = [];
+    for (const route of this.plannedRoutes()) {
+      const row = route.row;
+      if ("started" in route) {
+        targets.push({ ...route.started, activity: row, required: true });
         continue;
       }
-      const plan = this.routesFor(key, context, settings);
-      const kind = key === PLANNED_AUDITS_KEY ? (row === "the delivery audit" ? "delivery_audit" : "test_audit") : undefined;
-      const primary = this.routeCandidate(key, plan.first, this.latestUsage(plan.first), false, kind);
-      const alternatives = plan.alternatives.map(position => this.routeCandidate(key, position, this.latestUsage(position), false, kind));
+      const { plan, primary, alternatives } = route;
       const choice = chooseRoute(plan.policy, plan.threshold, primary, alternatives);
       const always = plan.policy === "everything" && alternatives.length > 0;
       for (const candidate of always ? alternatives : [primary, ...alternatives]) {
@@ -1834,6 +1852,115 @@ export class Engine {
       }
     }
     return targets;
+  }
+
+  /**
+   * What a choice's billing reading lets it do (Kiln Home Status and Navigation, "Billing Cards"):
+   * launch, launch once its separate charges are accepted in its account's card, or not, with
+   * Kiln's reason and whether that reason is about the model or the account.
+   */
+  private choiceBilling(agentId: AgentId, model: string): { state: "ok" | "checking" } | { state: "accept"; card: string } | { state: "unusable"; about: ReasonAbout; reason: string; card: string } {
+    const target = this.billingTarget(agentId, model);
+    const view = this.billing.forTarget(target);
+    if (!view.next) return { state: "checking" };
+    if (view.canLaunch) return { state: "ok" };
+    const card = cardName(billingHeading(view.next).title);
+    const reason = view.next.readinessError;
+    return reason ? { state: "unusable", about: this.billing.reasonAbout(target) ?? "account", reason, card } : { state: "accept", card };
+  }
+
+  /**
+   * Where each of an activity's choices stands, in order (AC-BILL-05): used, an alternative or
+   * skipped, and why. A route that only waits for its separate charges to be accepted is not
+   * skipped: it stands where it would once they are allowed, and says so. A reason about one
+   * model is given here; a reason about the account is on that account's card (AC-BILL-06).
+   */
+  private standings(route: ReturnType<Engine["plannedRoute"]>): (ChoiceStandingView & { target: { agentId: AgentId; model: string } })[] {
+    const { key, kind, plan, primary, alternatives } = route;
+    const positions = [plan.first, ...plan.alternatives];
+    const candidates = [primary, ...alternatives];
+    const billing = candidates.map(c => this.choiceBilling(c.agentId, c.launchSpec ?? c.model));
+    // What stops a choice whatever the person accepts: its agent, model or skill, or a billing reading Kiln can't use.
+    const blocked = candidates.map((c, i) => {
+      const other = this.fallbackReadyProblem(key, positions[i]!, undefined, false, kind, false);
+      if (other) return other;
+      const read = billing[i]!;
+      if (read.state === "checking") return `${AGENT_NAMES[c.agentId]}'s billing setup hasn't been read yet.`;
+      if (read.state === "unusable") return read.about === "model" ? read.reason : `Kiln can't use this account. ${read.card.charAt(0).toUpperCase()}${read.card.slice(1)} says why.`;
+      return undefined;
+    });
+    const [first, ...rest] = candidates.map((c, i): RouteCandidate => ({ ...c, problem: blocked[i] }));
+    const result = chooseRoute(plan.policy, plan.threshold, first!, rest);
+    const everything = plan.policy === "everything" && rest.length > 0;
+    return candidates.map((c, i) => {
+      let standing: ChoiceStandingView["standing"] = "used";
+      let why: string | undefined;
+      if (i === 0) {
+        if (everything) { standing = "skipped"; why = "The fallback is used for everything."; }
+        else if (result.fallback?.used) {
+          const limit = result.fallback.limit;
+          standing = "skipped";
+          why = limit === undefined ? undefined : limit.percent === undefined ? `${AGENT_NAMES[limit.agentId]}: ${limit.label}.` : `${limitWords(limit)}, at or above the ${plan.threshold}% threshold.`;
+        } else if (blocked[0]) { standing = "skipped"; why = blocked[0]; }
+      } else if (!(result.fallback?.used && result.choice.slot === c.slot)) {
+        const reason = blocked[i] ?? (plan.policy === "threshold" ? fallbackReason({ threshold: plan.threshold, fallbackUsage: c.usage }) : undefined);
+        if (reason) { standing = "skipped"; why = reason; }
+        else {
+          standing = "alternative";
+          why = plan.policy === "threshold" && !result.fallback?.used ? `used if ${AGENT_NAMES[first!.agentId]} reaches ${plan.threshold}% of its limit` : "used if the choices before it can't be used";
+        }
+      }
+      const read = billing[i]!;
+      if (read.state === "accept" && standing !== "skipped") why = [why, `once separate charges are allowed in ${read.card}`].filter(Boolean).join(", ");
+      return { slot: c.slot, choice: choiceView(c), standing, ...(why ? { why } : {}), target: { agentId: c.agentId, model: c.launchSpec ?? c.model } };
+    });
+  }
+
+  /** Each unfinished activity with where its choices stand, or the session it started on; the billing cards name who would use a route from it. */
+  plannedChoices(): { activity: string; started?: { agentId: AgentId; model: string }; choices: ReturnType<Engine["standings"]> }[] {
+    return this.plannedRoutes().map(route => "started" in route ? { activity: route.row, started: route.started, choices: [] } : { activity: route.row, choices: this.standings(route) });
+  }
+
+  /** A row's choices in order (AC-BILL-05), for an activity that hasn't started. */
+  private choicesOf(key: string): ChoiceStandingView[] {
+    const row = this.unfinishedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
+    return this.standings(this.plannedRoute(key, row, this.rowAuditKind(key, row))).map(one => ({ slot: one.slot, choice: one.choice, standing: one.standing, ...(one.why ? { why: one.why } : {}) }));
+  }
+
+  /**
+   * Why the choices' billing holds Start (Kiln Home Status and Navigation AC-BILL-01), the one
+   * reading Start and the snapshot both use. For each activity, its required choices must all
+   * launch, or with none required at least one must; a choice launches when it isn't skipped and
+   * its billing can launch. The reason names each account's card once and what to do there, or
+   * gives Kiln's reason itself when it is about one choice's model.
+   */
+  spendingHold(targets = this.spendingTargets()): string | undefined {
+    const canLaunch = (t: typeof targets[number]) => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
+    const allowed = (t: typeof targets[number]) => !t.skipped && canLaunch(t);
+    for (const activity of new Set(targets.map(t => t.activity))) {
+      const choices = targets.filter(t => t.activity === activity);
+      const required = choices.filter(t => t.required);
+      if (required.length ? required.every(allowed) : choices.some(allowed)) continue;
+      const blocked = choices.filter(t => t.skipped && canLaunch(t));
+      if (blocked.length) return `${activity}: ${blocked.map(t => t.skipped).join(" ")}`;
+      const remedies = choices.filter(t => !allowed(t)).map(t => {
+        const read = this.choiceBilling(t.agentId, t.model);
+        if (read.state === "accept") return `Allow separate charges in ${read.card}.`;
+        if (read.state === "unusable") return read.about === "model"
+          ? `${t.slot === undefined ? "" : `${slotName(t.slot)} on `}${AGENT_NAMES[t.agentId]}: ${read.reason}` : `Read why Kiln can't use the account in ${read.card}.`;
+        return `Kiln is still checking how ${AGENT_NAMES[t.agentId]} is billed.`;
+      });
+      return `Billing holds ${activity}. ${[...new Set(remedies)].join(" ")}`;
+    }
+    return undefined;
+  }
+
+  /** What to do in an account's card about a launch its billing holds, when the reading gives no reason of its own. */
+  billingRemedy(summary: BillingSummary | undefined, tail: string): string {
+    if (!summary) return `Recheck billing in the account's card ${tail}.`;
+    const card = cardName(billingHeading(summary).title);
+    return summary.spending?.charges.some(charge => billedSeparately(charge) && !(charge.required === "paid" ? charge.paidId : charge.warningId))
+      ? `Allow separate charges in ${card} ${tail}.` : `Check ${card} ${tail}.`;
   }
   billingTarget(agentId: AgentId, model: string) {
     // Older extended-context Claude configurations have a separate first-use charge.
@@ -1858,7 +1985,7 @@ export class Engine {
     const args = session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [];
     const read = await this.billing.refresh(session ? this.workingDirectoryOf(session) : this.billingCwd, env, args, true, target);
     if (read.summary.route !== "settings" || hold.observed.route !== "metered") hold.observed = structuredClone(read.summary);
-    hold.reason = read.readinessError ?? read.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing.";
+    hold.reason = read.readinessError ?? read.summary.spending?.unavailable ?? this.billingRemedy(read.summary, "before continuing");
     return !!read.summary.spending?.permitted;
   }
   async billingCommand(action: "approval" | "clear", body: Record<string, unknown>) {
@@ -1959,6 +2086,8 @@ export class Engine {
     }
     const retained = !state.finished && !state.liveSession && state.current && !this.startedSessionOf(key) ? this.recoveringAttempt(key) : undefined;
     const view = modelView(this.modelContext, key, retained ? { ...state, liveSession: retained } : state);
+    // A row that hasn't started says where each of its choices stands (Kiln Home Status and Navigation AC-BILL-05).
+    if (view.state === "will_run_on" && !state.finished && !state.liveSession && !retained && !this.startedSessionOf(key)) view.choices = this.choicesOf(key);
     if (view.state === "will_run_on" && view.fallback?.forEverything && !state.liveSession && !retained) {
       const forecast = this.previewRoute(key);
       if (forecast.fallback?.used) { delete view.problem; return { ...view, forecastAt: this.billing.forTarget(this.billingTarget(forecast.choice.agentId, forecast.choice.launchSpec ?? forecast.choice.model)).next?.observedAt, choice: choiceView(forecast.choice), fallback: fallbackView(forecast.fallback, view.from) }; }
@@ -2292,7 +2421,7 @@ export class Engine {
   }
 
   /** Passive readiness for a candidate, including its activity's skill, spending decision and wait identity. */
-  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind): string | undefined {
+  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind, billing = true): string | undefined {
     const agent = this.agentProblem(fallback.agentId);
     if (agent) return agent;
     if (fallback.problem) return fallback.problem;
@@ -2300,9 +2429,9 @@ export class Engine {
     if (listError) return listError;
     if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
-    const spending = this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model));
-    if (!spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
-    if (!spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
+    const spending = billing ? this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
+    if (billing && !spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
+    if (spending?.next && !spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
     // No attempt could be saved for a Codex fallback whose reading names no stable account (Kiln Phase Model Tiers, "A Wait Before the Start").
     if (endsWait && fallback.agentId === "codex" && !account?.accountId?.trim()) return "Codex's reading names no stable account, so no automatic attempt could be saved for it.";
     const kind = auditKind ?? this.auditActivity(key)?.kind;
@@ -2551,8 +2680,9 @@ export class Engine {
       for (const route of this.spendingTargets().filter(t => t.agentId === agentId)) {
         const view = this.billing.forTarget(this.billingTarget(agentId, route.model));
         if (!view.next || view.canLaunch || view.pending) continue;
-        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: "Refresh spending after correcting the account or route." };
-        return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Review and approve the ${agent} spending terms below.` };
+        const card = cardName(billingHeading(view.next).title);
+        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: `Correct the account or route, then press ${agentId === "claude_code" ? "Recheck billing" : `Refresh ${agentId === "codex" ? "Codex" : "Cursor"} information`} in ${card}.` };
+        return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Allow separate charges in ${card}.` };
       }
     }
     return undefined;
@@ -3169,17 +3299,8 @@ export class Engine {
       await this.refreshBilling(true);
       const freshModelProblem = this.modelsProblem;
       if (freshModelProblem) return refuse(freshModelProblem);
-      const reachable = this.spendingTargets();
-      for (const activity of new Set(reachable.map(t => t.activity))) {
-        const choices = reachable.filter(t => t.activity === activity);
-        const required = choices.filter(t => t.required);
-        const allowed = (t: typeof choices[number]) => !t.skipped && this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
-        if (required.length ? !required.every(allowed) : !choices.some(allowed)) {
-          const blocked = choices.filter(t => t.skipped && this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch);
-          if (blocked.length) return refuse(`${activity}: ${blocked.map(t => t.skipped).join(" ")}`);
-          return refuse(`Review spending for ${activity}. ${choices.map(t => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).next?.readinessError ?? `Choose the spending terms for ${AGENT_NAMES[t.agentId]}.`).join(" ")}`);
-        }
-      }
+      const spendingHold = this.spendingHold();
+      if (spendingHold) return refuse(spendingHold);
       const fields = await this.runFieldChecks();
       const preview = this.startPreview;
       const existing = preview?.from === "existing";
@@ -4007,7 +4128,7 @@ export class Engine {
       this.decisions.get(activity)?.choice ?? this.previewRoute(activity).choice;
     const view = this.billing.forTarget(this.billingTarget(choice.agentId, ("launchSpec" in choice && choice.launchSpec) || choice.model));
     if (view.canLaunch) return undefined;
-    return view.next?.readinessError ?? "Billing restrictions would stop a launch. Review and approve this billing setup, or change its source and recheck.";
+    return view.next?.readinessError ?? `Billing restrictions would stop a launch. ${this.billingRemedy(view.next, "first")}`;
   }
 
   /** The limits both session-starting buttons share (AC-CARRY-03): a session running, or Kiln checking or dispatching. */
@@ -9061,7 +9182,7 @@ export class Engine {
         const inspection = await this.billing.refresh(cwd, launchEnv, args, true, this.sessionBillingTarget(session, cause));
         launchEnv = inspection.launchEnv;
         if (this.stopping) return;
-        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing." : undefined);
+        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? this.billingRemedy(inspection.summary, "before continuing") : undefined);
         if (reason) { this.holdBilling(phaseKey, session, cause, inspection.summary, reason); return; }
         this.billingLaunch = structuredClone(inspection.summary);
         delete this.record.billing!.hold;
@@ -9080,7 +9201,7 @@ export class Engine {
     const additions = this.hasPromptAdditions() ? await this.promptAdditions(session.sessionId) : (this.pendingTell = undefined, "");
     if (additions) prompt = `${prompt}\n\n${additions}`;
     if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
-      this.holdBilling(phaseKey, session, cause, this.billingLaunch, "The billing route changed. Review its spending terms before resuming.");
+      this.holdBilling(phaseKey, session, cause, this.billingLaunch, `The billing route changed. ${this.billingRemedy(this.billingLaunch, "before resuming")}`);
       return;
     }
     if (this.commands.blocked || this.stopping || session.agentId !== "codex" && started?.() === false) return;
@@ -9208,7 +9329,7 @@ export class Engine {
       prompt = cursorPromptText(prompt);
       await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
-        checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error("The Cursor billing route changed. Review its spending terms before resuming."); },
+        checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Cursor billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },
         onSpawned: control => { this.control = control; },
         output: (source, text) => {
@@ -9231,7 +9352,7 @@ export class Engine {
         this.save();
       }, checkSpending: () => {
         if (this.billing.stillPermitted(this.billingLaunch!, this.sessionBillingTarget(session, cause))) return;
-        const reason = "The billing route changed. Review its spending terms before resuming.";
+        const reason = `The billing route changed. ${this.billingRemedy(this.billingLaunch!, "before resuming")}`;
         this.holdBilling(phaseKey, session, cause, this.billingLaunch!, reason);
         throw new BillingError("spending_withdrawn", reason);
       } } : {}),
@@ -9411,14 +9532,14 @@ export class Engine {
         admitBilling: (summary, env, accountReadFailed) => {
           const checked = this.billing.admitObserved({ summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: true, ...(accountReadFailed ? { readinessError: "Could not read Codex account. Check codex login in a terminal." } : {}) }, cwd, cause !== "launch");
           if (!checked.spending?.permitted) {
-            this.holdBilling(current.phaseKey, session, cause, checked, checked.spending?.unavailable ?? "Review the spending terms for this ChatGPT account.");
+            this.holdBilling(current.phaseKey, session, cause, checked, checked.spending?.unavailable ?? this.billingRemedy(checked, "before continuing"));
             throw new CodexLaunchCancelled("Codex spending permission is required.");
           }
           return checked;
         },
         checkBilling: summary => {
           if (!this.billing.stillPermitted(summary, this.sessionBillingTarget(session, cause))) {
-            this.holdBilling(current.phaseKey, session, cause, summary, "The billing route changed. Review its spending terms before resuming.");
+            this.holdBilling(current.phaseKey, session, cause, summary, `The billing route changed. ${this.billingRemedy(summary, "before resuming")}`);
             throw new CodexLaunchCancelled("The Codex billing route changed.");
           }
         },

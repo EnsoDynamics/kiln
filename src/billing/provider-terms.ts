@@ -31,7 +31,7 @@ export function providerTerms(read: Inspection, continuingSubscription = false):
       instructions: "The account owner can review credits and auto-reload in ChatGPT Settings → Usage. Turning off auto-reload leaves existing credits available. An in-flight turn can still draw credits.",
       settingsUrl: "https://chatgpt.com/codex/settings/usage", status: paid ? "payable" : "overflow-unknown" };
   } else {
-    return { ...evidence, unavailable: "Check the model’s payer, including external keys and delegated requests, or choose a qualified account." };
+    return { ...evidence, unavailable: "Check the model’s payer, including external keys and delegated requests, or choose a qualified account.", unavailableAbout: "model" };
   }
   const charges = [charge];
   for (const model of s.firstUseModels ?? []) {

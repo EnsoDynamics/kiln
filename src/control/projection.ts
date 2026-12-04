@@ -392,6 +392,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
     plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null })) : null,
+    // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
+    billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
@@ -509,7 +511,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: {
       // With no session, the facts follow the activity's current choice (Kiln Phase Model Tiers AC-AGENTS-04).
       session_id: null, provider_session_id: null, agent: (stop && engine ? engine.agentOf(stop.phaseId) : offline) ?? view?.agents?.find(entry => entry.inUse)?.agentId ?? null,
-      phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and review spending before starting a terminal session." : "No saved session.", active_under_kiln: false,
+      phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and check the account's billing card before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
       fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
@@ -570,10 +572,10 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
   const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine);
   const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.launchSpec ?? freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, env, engine);
-  if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and review spending for ${AGENT_NAMES[movedTo]} before starting a fresh session.`;
+  if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and check ${AGENT_NAMES[movedTo]}'s billing card before starting a fresh session.`;
   if (available && !permitted) {
     available = false;
-    reason = "Open Kiln and review spending for this conversation before resuming in a terminal.";
+    reason = "Open Kiln and check the billing card of this conversation's account before resuming in a terminal.";
   }
   const argv = session.cursor ? ["agent", "--model", session.cursor.launchSpec, "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,

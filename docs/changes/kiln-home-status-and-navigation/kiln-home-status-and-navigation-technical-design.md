@@ -274,6 +274,17 @@ The exact words, and how a card is named in running text, are build choices held
 
 **Wording (AC-BILL-01).** Every reason that today sends the person to review spending, on the page, in a refusal, in `kiln status` or in `kiln handoff`, names the account's card and what to do there, or, for a reason about one model, gives that reason with the activity and the choice. The refusal codes and the rules behind them are unchanged.
 
+**As built.**
+
+- A card is named in running text by its title: "the Anthropic API card", "the Cursor account card".
+- `spendingHold` reads "Billing holds {activity}." followed by each remedy once: "Allow separate charges in {card}.", "Read why Kiln can't use the account in {card}.", "{First choice | Fallback N} on {agent}: {Kiln's reason}" for a reason about a model, or "Kiln is still checking how {agent} is billed." The form for a skipped choice whose billing could launch is "{activity}: {skip reasons}". The snapshot also carries it while a run's folder is missing, because the folder setup panel offers Start there and held it on the same rule before.
+- A choice whose route only waits for its separate charges to be accepted is not skipped. Its row says where it would stand, used or alternative, "once separate charges are allowed in {card}", because accepting is the person's to do and the row would otherwise call a usable choice unusable. A choice on an account Kiln can't use is skipped with "Kiln can't use this account. {Card} says why."
+- `model.choices[]` is on every row whose activity hasn't started, before Start and during the run, since both read the same row facts. The page lists them when the row has a fallback or its one choice isn't plainly used; a row whose only choice is used already says so in its model line.
+- A card's `separate.usedBy` names an activity for each choice of the route that isn't skipped, or "the choice it started on" for an activity already started on it.
+- A card carries more than §Interfaces first listed, all for what today's card shows or for its controls: `id` (the key), `agent`, `organization`, `reading` (the next reading without its spending review: sources, credits, paid usage), `pending` (a read in flight), `held` (a billing hold names the agent, or a separate route an activity would use isn't accepted), and in `separate` the `instructions` and the `executionId` the tick posts.
+- A card's Cursor usage is one line for each pool Kiln read, from the reading itself, with no age limit; the freshness limit stays where a threshold decision reads usage. A pool Kiln couldn't read beside one it did is "Unknown" under its own name. With no pool read, the card has one line, "Usage · Unknown", with the reason: an account whose usage report names no pool for the model has no pools to list.
+- **Proved against the real Cursor CLI on 2026-12-03** (`scripts/proof-run/cursor-account-card-proof.mjs`, CLI 2026.12.02-8b70b6c, a Pro account, Composer 2.5 at standard speed and Claude Opus 4.8 chosen for two phases, nothing started). The card's account and plan match what the CLI's own `about` and `status` report, it is billed as a subscription, `kiln status` carries the same card, and Start is not held. That account's usage panel reports the older Included, Auto and API pools, which name no pool for a model ("Phase 3 usage qualification" in the Cursor design), so its card reads "Usage · Unknown" with the reason. A percentage with the time it was read is proved in real tmux against the stand-in panel (`src/engine/cursor-build.integration.test.ts`), not against a real account.
+
 ## Interfaces
 
 ### The home server (same origin, its token, as today)
@@ -344,14 +355,16 @@ home?:               { address, name, needsYou, working, startedHere: boolean, e
 needsYou.ownStep?:   { step: "push", detail }
 exit:                gains `modes[]`, the modes that fit now, and `waiting?: true` after Exit after the current step;
                      unavailable with its reason on a run a live home started
-billingCards[]:      { agentId, title, identity?, plan?, billed: "subscription" | "separate" | "unknown", line,
+billingCards[]:      { id, agentId, agent, title, identity?, organization?, plan?, billed: "subscription" | "separate" | "unknown", line,
                        usage?: [ { label, percent: number | null, readAt?, unread?: reason } ],
                        lastLaunch?,
-                       separate?: { terms, usedBy: [ { activity, as } ], readingId, canAccept, accepted?: { at } },
+                       separate?: { terms, instructions, usedBy: [ { activity, as } ], executionId, readingId, canAccept, accepted?: { at } },
                        unusable?: { reason },                 a reason about the account; one about a model is on the rows
-                       checking?: true, settingsUrl? }
-model.choices[]:     { slot, choice, standing: "used" | "alternative" | "skipped", why? }     slot 0 is the first choice
-settings.models.spendingHold?: string                 why the choices' billing holds Start, naming the account's card
+                       checking?: true, settingsUrl?, reading?, pending: boolean, held?: true }
+model.choices[]:     { slot, choice, standing: "used" | "alternative" | "skipped", why? }     slot 0 is the first choice;
+                                                      on each row whose activity hasn't started
+settings.models.spendingHold?: string                 why the choices' billing holds Start, naming the account's card;
+                                                      before Start and while the run's folder is missing
 agents[].spendingRoutes      unchanged; read only by the commands, not by the page
 ```
 

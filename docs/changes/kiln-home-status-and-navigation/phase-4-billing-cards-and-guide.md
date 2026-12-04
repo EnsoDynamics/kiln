@@ -1,5 +1,7 @@
 # Phase 4: Billing in each account's card, and the public guide
 
+**Closed:** 2026-12-03
+
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Billing Cards"; "Design Decisions" (where the billing cards are put together, what an account's card says about a route Kiln can't use); "Interfaces" (`billingCards[]`, `model.choices[]` and `settings.models.spendingHold` in the snapshot; `billing_cards` and `choices` in status); "Integration Points" (the README); "Delivery" (Before the build); "Changes to Earlier Designs"
 **Phase plan:** [Execution order](kiln-home-status-and-navigation-phase-plan.md)

@@ -37,10 +37,15 @@ export interface TierView { value: Tier | "not_rated"; reason?: string }
 /** A model choice as a row shows it (technical design, "Snapshot"). */
 export interface ChoiceView { parameters?: CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; model: string; modelName: string; effort?: string }
 
+/** One of an activity's choices in order, and where it stands before the activity starts (Kiln Home Status and Navigation AC-BILL-05). Slot 0 is the first choice. */
+export interface ChoiceStandingView { slot: number; choice: ChoiceView; standing: "used" | "alternative" | "skipped"; why?: string }
+
 /** A row's `model` (AC-PICK-02). */
 export interface ModelView {
   state: "will_run_on" | "running_on" | "ran_on" | "none_recorded";
   choice?: ChoiceView;
+  /** An activity that hasn't started: its first choice and its fallbacks in order, each used, an alternative or skipped, and why (AC-BILL-05). */
+  choices?: ChoiceStandingView[];
   fallbacks?: { slot: number; choice: ChoiceView }[];
   from?: ChoiceSource;
   claudeCodeMissing?: true;

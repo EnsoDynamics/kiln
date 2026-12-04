@@ -500,9 +500,9 @@ describe("Claude Code's billing approval follows why it is needed (AC-AGENTS-02)
     await h.engine.refreshAgents(); await h.engine.refreshBilling();
     await waitFor(() => !h.engine.billing.pending && !h.engine.readers.claude_code.state.pending);
     expect(h.engine.billing.view).toMatchObject({ canLaunch: false, next: { route: "metered" } });
-    // Spending review identifies the first activity and its agent.
+    // The refusal names the first activity held, the account's card and what to do there (Kiln Home Status and Navigation AC-BILL-01).
     const refused = await h.engine.start({ refinementConfirmed: true });
-    expect(refused).toMatchObject({ ok: false, reason: "Review spending for Phase 1. Choose the spending terms for Claude Code." });
+    expect(refused).toMatchObject({ ok: false, reason: "Billing holds Phase 1. Allow separate charges in the Anthropic API card." });
     expect(h.engine.record.startedAt).toBeUndefined();
     // Every activity on Codex, Claude Code only a fallback: the unapproved metered route leaves Start available, with the warning.
     writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(row => [row, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: true, threshold: 95 });
@@ -512,7 +512,7 @@ describe("Claude Code's billing approval follows why it is needed (AC-AGENTS-02)
     // Documents found shows Claude Code's billing summary, metered and not approved, though only a fallback names it.
     expect(agentEntry(h.engine, "claude_code")!.billing).toMatchObject({ canLaunch: false, next: { agentId: "claude_code", route: "metered", approved: false } });
     expect(h.engine.modelsProblem).toBeUndefined();
-    expect(buildSnapshot(h.engine).settings.models.fallback.warning).toMatchObject({ agentId: "claude_code", remedy: expect.stringContaining("approve") });
+    expect(buildSnapshot(h.engine).settings.models.fallback.warning).toMatchObject({ agentId: "claude_code", remedy: "Allow separate charges in the Anthropic API card." });
     expect(h.claudeCalls()).toEqual([]);
     // The launch check uses the agent of the activity about to launch: Phase 1 launches on Codex.
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true }); await h.engine.settled();
@@ -567,5 +567,95 @@ describe("a phase its session split (AC-AGENTS-03)", () => {
     expect(snapshot.agents.filter(entry => entry.inUse).map(entry => entry.agentId)).toEqual(["claude_code"]);
     // Its session has started it, so its model can't be changed (AC-PICK-05).
     expect(h.engine.modelChangeRefusal("1a", "Phase 1a")).toBe("Phase 1a has started, so it keeps the agent, model and effort it started on.");
+  });
+});
+
+// Kiln Home Status and Navigation, Phase 4: the spending card's content moves to each account's card and each activity's row.
+describe("billing shows in each account's card, and each activity's choices on its row (AC-BILL-01 to AC-BILL-03, AC-BILL-05, AC-BILL-06)", () => {
+  const settled = (h: Harness) => waitFor(() => !h.engine.billing.pending && !h.engine.readers.claude_code.state.pending && !h.engine.readers.codex.state.pending);
+  const choices = (engine: Engine, id: string) => row(engine, id).model!.choices!.map(choice => ({ slot: choice.slot, agent: choice.choice.agent, standing: choice.standing, ...(choice.why ? { why: choice.why } : {}) }));
+  const meteredClaude = async (h: Harness) => {
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-org";
+    h.env.ANTHROPIC_API_KEY = "fallback-billing-canary";
+    await h.engine.refreshAgents(); await h.engine.refreshBilling();
+    await settled(h);
+  };
+  const codexFirst = (h: Harness) => {
+    writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(tier => [tier, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: true, threshold: 95 });
+    h.engine.modelChoicesChanged();
+  };
+
+  it("gives a run on subscriptions one card for each account, with no warning, tick or hold (AC-BILL-03)", async () => {
+    const h = await fixture([], { withCodex: true });
+    writeModelDefaults(h.env, CODEX_MECHANICAL, { enabled: true, threshold: 95 });
+    h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling(true); await settled(h);
+    const view = buildSnapshot(h.engine);
+    expect(view.billingCards.map(card => { const shown: Partial<typeof card> = { ...card }; delete shown.reading; return shown; })).toEqual([
+      { id: "claude_code:alex@acme-shop.dev:Claude subscription", agentId: "claude_code", agent: "Claude Code", title: "Claude subscription", identity: "alex@acme-shop.dev", organization: "org-alex", line: "Billing follows your Claude account settings.", billed: "subscription", pending: false },
+      { id: "codex:proof@example.invalid:ChatGPT personal credits", agentId: "codex", agent: "Codex", title: "ChatGPT account", identity: "proof@example.invalid", plan: "pro", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage", billed: "subscription", pending: false },
+    ]);
+    expect(view.settings.models.spendingHold).toBeUndefined();
+    // Each activity's row says where its choices stand, once, in order: used, an alternative, or skipped with why (AC-BILL-05).
+    expect(choices(h.engine, "1")).toEqual([{ slot: 0, agent: "Claude Code", standing: "used" }, { slot: 1, agent: "Codex", standing: "skipped", why: "Codex's usage couldn't be read." }]);
+    expect(choices(h.engine, "2b")).toEqual([{ slot: 0, agent: "Codex", standing: "used" }, { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit" }]);
+    // `kiln status` carries the same cards and choices as the page.
+    const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true);
+    try {
+      const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+      expect(plain(status.billing_cards)).toEqual(plain(buildSnapshot(h.engine).billingCards));
+      const models = status.plan_models as { id: string; model: { choices?: unknown } }[];
+      expect(plain(models.find(one => one.id === "2b")!.model.choices)).toEqual(plain(row(h.engine, "2b").model!.choices));
+      expect(models.find(one => one.id === "2b")!.model.choices).toHaveLength(2);
+    } finally { releaseResult(status); }
+  });
+
+  it("warns of separate charges in the paying account's card, names who would use the route, and holds Start until they are allowed there (AC-BILL-01, AC-BILL-02)", async () => {
+    const h = await fixture([landingSession("src/one.txt")], { withCodex: true });
+    await meteredClaude(h);
+    const paying = () => buildSnapshot(h.engine).billingCards.find(card => card.agentId === "claude_code")!;
+    expect(buildSnapshot(h.engine).billingCards.map(card => [card.title, card.billed])).toEqual([["Anthropic API", "separate"], ["ChatGPT account", "subscription"]]);
+    expect(paying()).toMatchObject({ id: "claude_code:fixture-api-org:Anthropic API", identity: "fixture-api-org", held: true,
+      separate: { terms: "API inference, including delegated work, from the first request. Organization limit unreadable, potentially uncapped.", canAccept: true,
+        usedBy: ["Phase 1", "Phase 2b", "Phase 3", "the delivery audit", "the test audit", "the pull request session"].map(activity => ({ activity, as: "First choice" })) } });
+    expect(paying().separate!.accepted).toBeUndefined();
+    // The warning is on the paying account's card only.
+    expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")).not.toHaveProperty("separate");
+    // The page's reason and Start's refusal are one reading, and it names the card, never a spending review.
+    const hold = "Billing holds Phase 1. Allow separate charges in the Anthropic API card.";
+    expect(buildSnapshot(h.engine).settings.models.spendingHold).toBe(hold);
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: hold });
+    expect(h.engine.record.startedAt).toBeUndefined();
+    expect(choices(h.engine, "1")).toEqual([{ slot: 0, agent: "Claude Code", standing: "used", why: "once separate charges are allowed in the Anthropic API card" }]);
+    // The card's tick accepts the reading the card names; the rules for what may start are unchanged.
+    await h.engine.billingCommand("approval", { executionId: paying().separate!.executionId, readingId: paying().separate!.readingId, approved: true, kind: "paid" });
+    expect(paying().separate).toMatchObject({ accepted: { at: expect.any(String) }, canAccept: false });
+    expect(paying()).not.toHaveProperty("held");
+    expect(buildSnapshot(h.engine).settings.models.spendingHold).toBeUndefined();
+    expect(choices(h.engine, "1")).toEqual([{ slot: 0, agent: "Claude Code", standing: "used" }]);
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true }); await h.engine.settled();
+    expect(h.claudeCalls().length).toBeGreaterThan(0);
+  });
+
+  it("names the activities that would use a separately billed fallback, as the fallback, without holding Start (AC-BILL-02, AC-BILL-05)", async () => {
+    const h = await fixture([], { withCodex: true });
+    await meteredClaude(h);
+    codexFirst(h);
+    await settled(h);
+    const view = buildSnapshot(h.engine);
+    expect(view.billingCards.find(card => card.agentId === "claude_code")!.separate!.usedBy).toEqual(["Phase 1", "Phase 2b", "Phase 3", "the delivery audit", "the test audit", "the pull request session"].map(activity => ({ activity, as: "Fallback 1" })));
+    expect(view.settings.models.spendingHold).toBeUndefined();
+    expect(choices(h.engine, "3")).toEqual([{ slot: 0, agent: "Codex", standing: "used" },
+      { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit, once separate charges are allowed in the Anthropic API card" }]);
+    // A fallback switched off is no longer one of the row's choices, and its account's card names no activity for a route that won't be used (AC-BILL-06).
+    writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(tier => [tier, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: false, threshold: 95 });
+    h.engine.modelChoicesChanged(); await settled(h);
+    expect(choices(h.engine, "3")).toEqual([{ slot: 0, agent: "Codex", standing: "used" }]);
+    const off = buildSnapshot(h.engine).billingCards.find(card => card.agentId === "claude_code")!;
+    expect(off.billed).toBe("separate");
+    expect(off.separate!.usedBy).toEqual([]);
+    // A route nothing would use holds nothing: neither its card nor Start.
+    expect(off).not.toHaveProperty("held");
+    expect(buildSnapshot(h.engine).settings.models.spendingHold).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-import { inUse, useAgent } from "../test-support/sample-snapshots.js";
+import { inUse, useAgent, withBillingCards } from "../test-support/sample-snapshots.js";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { needsYouMessageSnapshot, PHASE_DETAIL_LINES } from "../test-support/sample-snapshots.js";
@@ -22,7 +22,7 @@ function fixture(agent: "Claude Code" | "Codex") {
   stop.resumeCommand = agent === "Codex" ? "cd '/saved worktree' && codex resume 'saved-thread'" : "cd '/saved worktree' && claude --resume 'saved-session'";
   useAgent(snapshot, stop.agentId ?? "claude_code");
   inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch: { agentId: stop.agentId, route: "subscription", email: "fixture@example.test", observedAt: stop.stoppedAt, approved: true, sources: [], diagnostics: [] } };
-  return snapshot;
+  return withBillingCards(snapshot);
 }
 
 it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates payloads, focuses completion choice and retries Verify", async agent => {

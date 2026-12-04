@@ -6,6 +6,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { SetupPanel } from "../../../src/engine/folder-setup.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
+import { billingHeading } from "../../../src/billing/cards.js";
 import type { BillingSummary } from "../../../src/billing/inspection.js";
 import { folderMissingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import FolderSetupPanel from "./FolderSetupPanel.svelte";
@@ -248,6 +249,7 @@ describe("the panel's early-merges and billing panels (AC-SETUP-01)", () => {
     snapshot.feature.state = "folder_missing" as Snapshot["feature"]["state"];
     const launch: BillingSummary = { agentId: "claude_code", route: "subscription", sources: [], email: "alex@acme-shop.dev", observedAt: "2026-10-24T13:12:00Z", diagnostics: [], approved: false };
     claude(snapshot).billing = { executionId: "e", pending: false, lastLaunch: launch, next: { ...launch, readingId: "r", canApprove: false, canClear: false }, canLaunch: true };
+    snapshot.billingCards = [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", ...billingHeading(launch), billed: "subscription", lastLaunch: launch, reading: launch, pending: false }];
     const words = text(html(snapshot));
     expect(words).toContain("Billing used to launch this session");
     expect(words).toContain("Billing follows your Claude account settings.");

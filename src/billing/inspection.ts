@@ -39,6 +39,8 @@ export interface Inspection {
   identity: unknown;
   launchEnv: NodeJS.ProcessEnv;
   readinessError?: string;
+  /** Set where the reason is written, when it is about the selected model and not the account (Kiln Home Status and Navigation BILL-002). Never saved. */
+  reasonAbout?: "model";
   /** This saved subscription conversation can proceed with an incomplete account observation. */
   canContinueSubscription?: boolean;
 }

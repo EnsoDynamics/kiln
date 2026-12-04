@@ -1,4 +1,4 @@
-import { inUse } from "../test-support/sample-snapshots.js";
+import { inUse, withBillingCards } from "../test-support/sample-snapshots.js";
 // Real built Svelte view, SSE snapshots and browser clock. Provider refusal timing itself is
 // covered by usage-limit-wait.integration.test.ts; this proves the visible automatic wait.
 import { writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ describe("automatic usage resume in the browser", () => {
   it("counts down live, explains checks after the deadline, and places billing last at desktop and phone widths", async () => {
     const snapshot = waitingSnapshot();
     inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch: { agentId: "claude_code", route: "subscription", email: "fixture@example.test", observedAt: snapshot.waiting!.since, approved: true, sources: [], diagnostics: [] } };
-    const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
+    const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: withBillingCards(snapshot) });
     const chrome = await launchChrome();
     try {
       for (const width of [1280, 360]) {

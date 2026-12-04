@@ -1,4 +1,4 @@
-import { inUse, useAgent } from "../test-support/sample-snapshots.js";
+import { inUse, useAgent, withBillingCards } from "../test-support/sample-snapshots.js";
 // Real server, engine, Git, metadata process pipes and Chrome; no paid inference.
 import { writeFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
@@ -15,9 +15,11 @@ import { codexBillingSummary } from "../billing/codex.js";
 import { runPrdOn, writeSettings } from "../test-support/model-choices.js";
 let h: Harness; let chrome: HeadlessChrome | undefined; let server: LocalServer | undefined;
 afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); });
-const review = `document.querySelector('[aria-label="Spending review"]')`;
 const panel = `document.querySelector('[aria-label="Codex billing"]')`;
-it("groups signed-in subscriptions by payer without requiring spending approval", async () => {
+const claudePanel = `document.querySelector('[aria-label="Claude billing"]')`;
+const separate = `document.querySelector('[data-separate-charges]')`;
+// Kiln Home Status and Navigation AC-BILL-01 and AC-BILL-03: a run on subscriptions shows one card for each account and no spending list.
+it("gives each signed-in subscription its own account card, with no spending card, warning or tick", async () => {
   h = await createHarness({ sessions: [], reviewSpending: false });
   const fixture = installCodexMetadataFixture(h.sandbox);
   const { paths, record } = h.engine;
@@ -32,14 +34,15 @@ it("groups signed-in subscriptions by payer without requiring spending approval"
   server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 360 });
-  const groups = `Array.from(${review}.querySelectorAll('h3')).map(h => h.textContent.trim())`;
   try {
-    await page.waitFor(`${review} && ${groups}.includes('fixture@example.test') && ${groups}.includes('alex@acme-shop.dev')`);
-    expect(await page.evaluate(groups)).toHaveLength(2);
-    expect(await page.evaluate(`${review}.querySelectorAll('input').length`)).toBe(0);
-    const text = await page.evaluate<string>(`${review}.innerText`);
-    expect(text).toContain("Phase 1"); expect(text).toContain("the delivery audit");
-    expect(await page.evaluate(`${review}.querySelector('details a[href="https://claude.ai/settings/usage"]') !== null`)).toBe(true);
+    await page.waitFor(`${panel}?.innerText.includes('fixture@example.test') && ${claudePanel}?.innerText.includes('alex@acme-shop.dev')`);
+    expect(await page.evaluate(`document.querySelectorAll('[data-billing-card]').length`)).toBe(2);
+    expect(await page.evaluate(`${panel}.innerText`)).toContain("Billing follows your ChatGPT account settings.");
+    expect(await page.evaluate(`${claudePanel}.innerText`)).toContain("Billing follows your Claude account settings.");
+    expect(await page.evaluate(`document.querySelector('[aria-label="Spending review"]')`)).toBeNull();
+    expect(await page.evaluate(separate)).toBeNull();
+    expect(await page.evaluate(`document.querySelectorAll('[data-billing-card] input').length`)).toBe(0);
+    expect(await page.evaluate<string>(`document.body.innerText`)).not.toMatch(/Spending for this execution|Recheck spending|Charged separately|Allow separate charges|Credit draw after the included allowance/);
     expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(h.claudeCalls()).toEqual([]);
     expect(fixture.calls().some(c => c.method === "turn/start")).toBe(false);
@@ -69,15 +72,16 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
       const windows = h.engine.readers.codex.state.account!.limits.map(row => row.label);
       for (const label of windows) expect(await page.evaluate(`document.body.innerText`)).toContain(label);
-      expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
+      expect(await page.evaluate(separate)).toBeNull();
       const usage = { accountId: "fixture-account", ordinaryUsageAllowed: false, rateLimitsByLimitId: { a: { credits: { balance: "50", hasCredits: true, unlimited: true, privateField: "credit-secret-canary" }, primary: { usedPercent: 12, windowDurationMins: 1440 } }, b: { credits: { hasCredits: false, unlimited: false }, secondary: { usedPercent: 45 } } } };
       f.set({ usage }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}.innerText.includes('credits [a]: 50')`);
       expect(await page.evaluate(`${panel}.textContent`)).toContain("credits [b]: None reported");
       expect(await page.evaluate(`${panel}.textContent`)).not.toMatch(/unlimited|auto-reload|enabled/);
       expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter],input').length`)).toBe(0);
-      await page.waitFor(`${review}.innerText.includes("Credit draw after the included allowance")`);
-      expect(await page.evaluate(`${review}.querySelector('input')`)).toBeNull();
+      // A subscription's credit terms are no spending list on the page (AC-BILL-03).
+      expect(await page.evaluate(separate)).toBeNull();
+      expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Credit draw after the included allowance");
       expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(true);
       // Wait for the page to receive the completed refresh. The subscription controls credit use.
       await page.waitFor(`!document.querySelector('button.start').disabled`);
@@ -104,8 +108,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(denied.status).toBe(400); expect(await denied.text()).toContain("Specify the execution");
       await runPrdOn(h.engine, { agentId: "claude_code", model: "opus", effort: "medium" }); await h.engine.refreshBilling();
       await page.waitFor(`document.querySelector('[aria-label="Claude billing"]')`);
-      await page.waitFor(`${review}.innerText.includes("Claude Code")`);
-      expect(await page.evaluate(`${review}.innerText`)).not.toContain("ChatGPT personal credits");
+      expect(await page.evaluate(`document.body.innerText`)).not.toContain("ChatGPT personal credits");
       f.set({}); await runPrdOn(h.engine);
       await page.waitFor(`${panel}?.innerText.includes('fixture@example.test')`);
       expect(page.problems).toEqual([]);
@@ -128,6 +131,8 @@ it("keeps launched identity/credits separate from the next account and freezes t
   const lastLaunch = codexBillingSummary({ startedAt: at, updatedAt: at, limits: [], email: "launch@example.test", plan: "business", accountId: "launch-workspace", credits: [{ scope: "workspace", bucketId: "codex", accountId: "launch-workspace", observedAt: at, balance: "50" }] });
   const next = { ...lastLaunch }; delete next.credits;
   inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch, next: { ...next, email: "next@example.test", accountId: "next-workspace", readingId: "", canApprove: false, canClear: false } };
+  const carded = withBillingCards;
+  carded(snapshot);
   chrome = await launchChrome();
   for (const width of [360, 1280]) {
     const fixture = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
@@ -144,7 +149,7 @@ it("keeps launched identity/credits separate from the next account and freezes t
       const creditOnly = structuredClone(snapshot);
       inUse(creditOnly).billing!.next = { ...lastLaunch, credits: [{ ...lastLaunch.credits![0]!, balance: "75" }], readingId: "", canApprove: false, canClear: false };
       inUse(creditOnly).account!.email = "launch@example.test"; inUse(creditOnly).account!.accountId = "launch-workspace";
-      fixture.send("snapshot", creditOnly);
+      fixture.send("snapshot", carded(creditOnly));
       await page.waitFor(`${panel}.textContent.includes('credits [codex]: 75')`);
       expect(await page.evaluate(`${panel}.textContent`)).toContain("credits [codex]: 50");
       expect(await page.evaluate(`${panel}.textContent`)).toContain("Billing for the next run");

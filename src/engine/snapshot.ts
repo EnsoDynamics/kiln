@@ -9,6 +9,8 @@ import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } fro
 import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
+import type { BillingCard } from "../billing/cards.js";
+import { billingCards } from "./billing-cards.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
@@ -449,6 +451,13 @@ export interface Snapshot {
    * needed one; the current activity's agent marked as in use.
    */
   agents: AgentView[];
+  /**
+   * One card for each account the run can be billed on (Kiln Home Status and Navigation AC-BILL-02,
+   * AC-BILL-04, AC-BILL-06): how it is billed, Cursor CLI's usage, the billing at the agent's last
+   * launch, the warning and acceptance for a route billed separately, and why Kiln can't use an
+   * account. The page reads these and no longer reads `agents[].spendingRoutes`.
+   */
+  billingCards: BillingCard[];
   activities?: PhaseView[];
   /** A preflight the next Start, Continue or Resume would run, or one due and not yet allocated (build preflight "Interfaces"). */
   preflight?: { planned?: { before: string; model?: ModelView } };
@@ -503,6 +512,8 @@ export interface Snapshot {
     models: { tiers: { demanding: number; standard: number; mechanical: number; notRated: number };
       /** Why Start is unavailable for the models: an agent an activity needs isn't ready, or a choice can't be used (AC-AGENTS-01, AC-PICK-06). */
       problem?: string;
+      /** Why the choices' billing holds Start, naming the account's card and what to do there (Kiln Home Status and Navigation AC-BILL-01); the engine's own reading, which Start refuses with. */
+      spendingHold?: string;
       /** Whose settings are in force for this PRD: its own, or Model defaults (Kiln Model Modes, "Settings in Force"). */
       source: "defaults" | "prd";
       /** Which way of picking models is in force (AC-MODE-01). */
@@ -924,7 +935,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
-      models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
+      models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
       resumeAfterUsageLimit: settings.resumeAfterUsageLimit,
@@ -947,6 +958,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("restartReview", engine.restartReview),
     pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
+    billingCards: billingCards(engine),
     ...optional("pullRequests", record.pullRequests?.map((pull) => ({ ...pull, label: engine.labelOf(pull.repository) }))),
     ...optional("mergedBranches", record.mergedBranches),
     ...optional("deliveryHistory", record.deliveryHistory),
@@ -1304,7 +1316,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const nextModel = started?.cursor?.launchSpec ?? started?.model ?? choice.launchSpec ?? choice.model ?? "";
   const freshBilling = engine.billing.forTarget(engine.billingTarget(nextAgent, nextModel));
   const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
-  const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? "Review spending for this activity before opening a terminal session.";
+  const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
   const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
   if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };

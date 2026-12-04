@@ -24,8 +24,8 @@ import { rowModelTarget } from "../../view/src/lib/models.js";
 /** The planned Preflight row shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"). */
 /** The planned Preflight row on a finished run's Continue offer: the Preflight and pull request row's choice, with no Change once the run is complete (Kiln Model Modes AC-ROW-01). */
 const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "medium" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
-/** The planned Preflight row before and during a run: the same choice, with Change on the row. */
-const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true } };
+/** The planned Preflight row before and during a run: the same choice, with Change on the row and where its choices stand (Kiln Home Status and Navigation AC-BILL-05). */
+const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true }, choices: [{ slot: 0, choice: CONTINUE_PLANNED.choice, standing: "used" }] };
 const plain = { green: (s: string) => s, amber: (s: string) => s, red: (s: string) => s, grey: (s: string) => s, bold: (s: string) => s } as unknown as Parameters<typeof formatTerminalEvent>[2];
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); harness = undefined; });

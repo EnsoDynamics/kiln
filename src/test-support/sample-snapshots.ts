@@ -2,6 +2,7 @@
 // then the progress screens, then the multi-repo delivery mockups' PRD across repositories.
 
 import type { AgentView, PhaseView, RepositoryDetails, RepositoryRow, Snapshot, WaiverView } from "../engine/snapshot.js";
+import { billingHeading, cardReading, type BillingCard } from "../billing/cards.js";
 import type { CheckItem, MarkCompleteOffer, WaiverRef } from "../engine/waivers.js";
 import type { CheckResult } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
@@ -9,10 +10,27 @@ import { outsideWorkspacePrompt } from "../session/prompts.js";
 import type { LiveTarget, TakeoverHold } from "../live/target.js";
 import type { PauseNowView } from "../live/pause-now.js";
 
+/**
+ * Each agent's billing as one account card, headed from its next reading (or its last launch) as the snapshot heads it:
+ * for a view fixture that sets `agents[].billing` by hand, after it has.
+ */
+export function withBillingCards<T extends Pick<Snapshot, "agents" | "billingCards">>(snapshot: T): T {
+  snapshot.billingCards = snapshot.agents.flatMap((agent): BillingCard[] => {
+    const next = agent.billing?.next;
+    const launched = agent.billing?.lastLaunch;
+    const summary = next ?? launched;
+    if (!summary) return [];
+    return [{ id: `${agent.agentId}:`, agentId: agent.agentId, agent: agent.agent, ...billingHeading(summary), billed: summary.route === "subscription" ? "subscription" : "unknown",
+      ...(launched ? { lastLaunch: launched } : {}), ...(next ? { reading: cardReading(next) } : {}), pending: !!agent.billing?.pending }];
+  });
+  return snapshot;
+}
+
 export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot["settings"]>; documents?: Partial<NonNullable<Snapshot["documents"]>> } & Partial<Omit<Snapshot, "settings" | "documents">> = {}): Snapshot {
   const { settings, documents, ...rest } = overrides;
   return {
     mergeAgent: "Claude Code",
+    billingCards: [],
     feature: { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", state: "not_started", phasesDone: 0, phasesTotal: 5 },
     documents: {
       prd: { file: "customer-returns-prd.md", criteriaCount: 14, firstLabel: "AC-RET-01", lastLabel: "AC-RET-14" },
@@ -184,7 +202,7 @@ const ACCOUNT: AccountView = {
 };
 
 function underway(rest: Partial<Snapshot> & Pick<Snapshot, "feature" | "phases">): Snapshot {
-  return { mergeAgent: "Claude Code", settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], ...rest };
+  return { mergeAgent: "Claude Code", settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [], ...rest };
 }
 
 const FEATURE = { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", phasesTotal: 5, startedAt: "2026-10-17T13:17:00Z" };

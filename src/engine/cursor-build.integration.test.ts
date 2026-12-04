@@ -6,6 +6,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { configureCursorOnly, installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
+import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { writePrdSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
@@ -409,4 +410,75 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.settled();
   expect(engine.latestSession("1")).toBeUndefined();
   expect(cursorTurns(root)).toEqual([]);
+});
+
+// Kiln Home Status and Navigation AC-BILL-04 and AC-BILL-06: Cursor CLI's account card, put together from the readings Kiln
+// takes of the stand-in CLI's account, plan and usage panel, and where a reason shows when Kiln can't use the account or one model.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("gives Cursor CLI an account card with its usage and last launch, an account reason on the card and a model reason on the rows", async () => {
+  h = await createHarness({ sessions: [] });
+  const root = h.sandbox.root;
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  usagePanel(root, "Disabled");
+  const engine = await configureCursorOnly(h);
+  const read = readPlanAt(h.repository, "docs/prds/customer-returns");
+  if (!read.ok) throw new Error(read.problem);
+  engine.record.plan = recordedPlan(read.plan);
+  engine.modelChoicesChanged(); await engine.refreshBilling();
+  const cards = () => buildSnapshot(engine).billingCards;
+  const card = () => cards().find(one => one.agentId === "cursor")!;
+  const firstChoice = () => { const view = buildSnapshot(engine); return (view.activities ?? view.phases).find(one => one.id === "1")!.model!.choices![0]!; };
+  const spec = "claude-opus-4-8[context=300k,fast=false,thinking=true,effort=high]";
+  await waitFor(() => !!card()?.usage, 20000);
+  // The signed-in account and plan, how it is billed, and the usage reading with the time it was read.
+  expect(cards()).toHaveLength(1);
+  expect(card()).toMatchObject({ id: "cursor:cursor@example.test:Cursor personal included pools", agent: "Cursor CLI", title: "Cursor account", identity: "cursor@example.test", plan: "Pro", billed: "subscription",
+    line: "Billing follows your Cursor account settings.", usage: [{ label: "Other Models", percent: 10, readAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) }] });
+  for (const absent of ["separate", "unusable", "lastLaunch", "held"]) expect(card()).not.toHaveProperty(absent);
+  expect(firstChoice()).toMatchObject({ slot: 0, standing: "used", choice: { agentId: "cursor" } });
+  expect(buildSnapshot(engine).settings.models.spendingHold).toBeUndefined();
+
+  // A usage reading Kiln couldn't get is unknown with the reason, never 0%.
+  rmSync(join(root, "cursor-usage-panel.txt"));
+  await engine.refreshBilling(true);
+  expect(card().usage).toEqual([{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
+  usagePanel(root, "Disabled");
+
+  // An account Kiln can't use says why in its card, which names no model and no activity; the row points at the card.
+  h.env.KILN_CURSOR_FIXTURE = "managed";
+  await engine.refreshBilling(true);
+  expect(cards()).toHaveLength(1);
+  expect(card()).toMatchObject({ title: "Cursor account", identity: "cursor@example.test", billed: "unknown", unusable: { reason: "Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Cursor route has not been qualified." } });
+  const shown: Partial<ReturnType<typeof card>> = { ...card() };
+  delete shown.reading;
+  expect(JSON.stringify(shown)).not.toMatch(/claude-opus|Phase \d|audit|pull request/);
+  expect(firstChoice()).toMatchObject({ standing: "skipped", why: "Kiln can't use this account. The Cursor account card says why." });
+  const accountHold = "Billing holds Phase 1. Read why Kiln can't use the account in the Cursor account card.";
+  expect(buildSnapshot(engine).settings.models.spendingHold).toBe(accountHold);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: accountHold });
+
+  // A reason about one model shows on the row of each activity that chose it, and on no card.
+  h.env.KILN_CURSOR_FIXTURE = "personal";
+  h.env.CURSOR_API_KEY = "fixture-external-key";
+  await engine.refreshBilling(true);
+  const modelReason = `Cursor has not established every payer for ${spec} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`;
+  expect(cards()).toHaveLength(1);
+  expect(card()).toMatchObject({ title: "Cursor account", identity: "cursor@example.test", plan: "Pro", billed: "unknown" });
+  expect(card()).not.toHaveProperty("unusable");
+  expect(JSON.stringify(cards())).not.toContain("has not established");
+  expect(firstChoice()).toMatchObject({ standing: "skipped", why: modelReason });
+  const sameModel = (view => (view.activities ?? view.phases).filter(one => one.model?.choices?.[0]?.choice.launchSpec === firstChoice().choice.launchSpec))(buildSnapshot(engine));
+  expect(sameModel.length).toBeGreaterThan(1);
+  for (const row of sameModel) expect(row.model!.choices![0]).toMatchObject({ standing: "skipped", why: modelReason });
+  const modelHold = `Billing holds Phase 1. First choice on Cursor CLI: ${modelReason}`;
+  expect(buildSnapshot(engine).settings.models.spendingHold).toBe(modelHold);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: modelHold });
+  expect(cursorTurns(root)).toEqual([]);
+
+  // Once Cursor CLI has run, its card also shows the billing used at its last launch.
+  delete h.env.CURSOR_API_KEY;
+  await engine.refreshBilling(true);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => engine.latestSession("1")?.runs[0]?.endedAt !== undefined, 60000);
+  await engine.settled();
+  expect(card().lastLaunch).toMatchObject({ agentId: "cursor", route: "subscription", email: "cursor@example.test", plan: "Pro" });
 });

@@ -1,8 +1,9 @@
 // What the plan rows and the card say about each activity's tier and model (Kiln Phase Model
 // Tiers AC-TIER-02, AC-PICK-02, AC-KEEP-01; mockups 1, 2 and 5).
 
-import type { ChoiceView, FallbackView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
+import type { ChoiceStandingView, ChoiceView, FallbackView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
+import { slotName, type BillingCard } from "../../../src/billing/cards.js";
 
 /** A tag's words. */
 export const TIER_LABELS: Record<TierView["value"], string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", not_rated: "Not rated" };
@@ -14,6 +15,45 @@ export const TIER_LABELS: Record<TierView["value"], string> = { demanding: "Dema
  */
 export function choiceLine(choice: Pick<ChoiceView, "agent" | "modelName" | "effort">): string {
   return [choice.agent, choice.modelName, choice.effort].filter(Boolean).join(" · ");
+}
+
+/**
+ * Whether a row lists its choices (Kiln Home Status and Navigation AC-BILL-05): when it has a
+ * fallback, or its one choice is not simply used. A row whose only choice is used already says so
+ * in its model line.
+ */
+export function choicesShown(model: Pick<ModelView, "choices">): boolean {
+  const choices = model.choices ?? [];
+  return choices.length > 1 || choices.some(choice => choice.standing !== "used" || choice.why !== undefined);
+}
+
+/**
+ * Where one of a row's choices stands, and why (AC-BILL-05).
+ *
+ *   choiceStanding({ standing: "used" })                                                          // "Used."
+ *   choiceStanding({ standing: "alternative", why: "used if Codex reaches 95% of its limit" })    // "Alternative, used if Codex reaches 95% of its limit."
+ *   choiceStanding({ standing: "skipped", why: "Cursor has not established every payer for …" })  // "Skipped. Cursor has not established every payer for …"
+ */
+export function choiceStanding(choice: Pick<ChoiceStandingView, "standing" | "why">): string {
+  const word = choice.standing === "used" ? "Used" : choice.standing === "alternative" ? "Alternative" : "Skipped";
+  if (!choice.why) return `${word}.`;
+  return choice.standing === "skipped" ? `${word}. ${choice.why}` : `${word}, ${choice.why}.`;
+}
+
+/** A choice's position: "First choice", "Fallback 2". */
+export const choicePosition = slotName;
+
+/**
+ * Who would use a separately billed route, on its account's card (AC-BILL-02): the activities, grouped by the choice they use it as.
+ *
+ *   usedByWords([{ activity: "Phase 1", as: "First choice" }, { activity: "Phase 2", as: "First choice" }, { activity: "the delivery audit", as: "Fallback 1" }])
+ *   // "Phase 1 and Phase 2, as First choice; the delivery audit, as Fallback 1"
+ */
+export function usedByWords(usedBy: NonNullable<BillingCard["separate"]>["usedBy"]): string {
+  const groups = new Map<string, string[]>();
+  for (const use of usedBy) groups.set(use.as, [...(groups.get(use.as) ?? []), use.activity]);
+  const list = (items: string[]) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+  return [...groups].map(([as, activities]) => `${list(activities)}, as ${as}`).join("; ");
 }
 
 /**
