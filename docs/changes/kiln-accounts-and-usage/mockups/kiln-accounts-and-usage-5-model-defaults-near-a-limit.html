@@ -143,6 +143,9 @@ a{color:#bdb6a8}a:hover{color:#ede8dd}
 .chip.on{border-color:#ede8dd;color:#ede8dd;font-weight:600}
 .radio{display:flex;align-items:center;gap:9px;min-height:36px;font-size:14px;cursor:pointer}
 input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
+.segs{display:inline-flex;padding:3px;gap:3px;border:1px solid rgba(237,232,221,.3);border-radius:12px;background:#12110e}
+.seg{min-height:36px;padding:0 16px;border:0;border-radius:9px;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;cursor:pointer}
+.seg.on{background:#ede8dd;color:#12110e;font-weight:600}
 .sel{height:36px;min-width:200px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
 .mock-note{margin:0;padding:14px 32px;background:#0d0c0a;border-bottom:1px solid rgba(237,232,221,.18);font-size:14px;color:#bdb6a8;line-height:1.5}
 .mock-note strong{color:#ede8dd;font-weight:600}
@@ -155,7 +158,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </style>
 </head>
 <body>
-<p class="mock-note"><strong>5. Model defaults, near a limit.</strong> The Accounts card sits above the table and shows every account in full. The table has two groups, and each cell is one button. The threshold option holds one percentage for each agent, beside its plan and its reading. The 95, 95 and 80 drawn are an example of what a person might set; each agent's starts at 95. AC-DEFAULTS-01 to AC-DEFAULTS-03, AC-THRESH-01. The page's title, the two ways to pick models, the save bar and Restore Kiln's defaults are Kiln's own, with the first way renamed (AC-NAME-01).</p>
+<p class="mock-note"><strong>5. Model defaults, near a limit.</strong> The Accounts card sits above the table and shows every account in full. The table has two groups, and each cell is one button. The threshold option holds one percentage for each agent, beside its plan and its reading. The 95, 95 and 80 drawn are an example of what a person might set; each agent's starts at 95. AC-DEFAULTS-01 to AC-DEFAULTS-03, AC-THRESH-01. Every PRD on this computer is in view, so the page shows the defaults and Save changes them (AC-VIEW-01, AC-VIEW-02). The page's title, the two ways to pick models, Discard, Save and Restore Kiln's defaults are Kiln's own, with the first way renamed (AC-NAME-01).</p>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -169,7 +172,18 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 <main style="max-width: 1080px; margin: 0 auto; padding: 28px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
 
 <button type="button" class="back" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>Customer returns</button>
-<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Kiln settings · every PRD on this computer</span><h1 class="serif" style="margin: 0; font-size: 40px; line-height: 1.05">Model defaults</h1></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Kiln settings</span><h1 class="serif" style="margin: 0; font-size: 40px; line-height: 1.05">Model defaults</h1></div>
+<section aria-label="Settings shown" style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
+<span class="group-name" id="show-l">Show and save settings for</span>
+<div class="segs" role="radiogroup" aria-labelledby="show-l">
+<button type="button" class="seg on" role="radio" aria-checked="true">Every PRD on this computer</button>
+<button type="button" class="seg " role="radio" aria-checked="false">This PRD only</button>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><span class="help" style="color: #bdb6a8">These are your defaults. Customer returns follows them.</span></div>
+
+</section>
 
 <section class="card" aria-labelledby="dacct-h" style="gap: 18px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px">
@@ -519,11 +533,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </section>
 
 <section aria-label="Save changes" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.3); border-radius: 14px">
-<div role="radiogroup" aria-labelledby="scope-l" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px">
-<span class="group-name" id="scope-l">Save changes for</span>
-<label class="radio"><input type="radio" name="scope" checked=""><span>Every PRD on this computer</span></label>
-<label class="radio"><input type="radio" name="scope"><span>This PRD only</span></label>
-</div>
+<span style="font-size: 14px; color: #bdb6a8">Changes are saved for every PRD on this computer.</span>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
 
 <button type="button" class="btn" style="min-height: 40px">Discard</button>

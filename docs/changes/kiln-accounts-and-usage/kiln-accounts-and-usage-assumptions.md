@@ -139,6 +139,48 @@ A summary that kept two controls of its own would bring back the second place to
 
 ---
 
+### VIEW-001. Does Model defaults open on Every PRD on this computer unless the PRD has its own settings? — ⏳ PENDING (Added 2026-12-04 — new question; 70% confidence)
+
+**Assumption**: Yes: opened from a PRD that follows the defaults, the page shows **Every PRD on this computer**. Opened from a PRD with **its own settings**, it shows **This PRD only**.
+
+**If they choose otherwise**: The page would always open on This PRD only, since it is always opened from a PRD. A person changing their defaults would press Every PRD on this computer first.
+
+**Example**: Customer returns follows the defaults, and you want it to run on one model. You press Change in Model defaults, and the page opens on Every PRD on this computer. You press This PRD only, choose One model for everything, and Save.
+
+**Evidence**: This is where the page starts today. You ruled on 2026-11-26 that a save goes to every PRD unless the person chooses one PRD. The switch is at the top and names what is in view before anything is changed, so a wrong start costs one press.
+
+The other answer has a case: this page is now the only place to change how one PRD picks its models, and it is reached from that PRD.
+
+**Confirm or Correct**:
+- [ ] Correct — Every PRD on this computer, unless the PRD has its own settings
+- [ ] Wrong — always This PRD only
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 70% | **Impact**: 🟢 LOW
+
+---
+
+### VIEW-002. Does saving for every PRD leave a PRD's own settings alone? — ⏳ PENDING (Added 2026-12-04 — new question; 80% confidence)
+
+**Assumption**: Yes: with Every PRD on this computer in view, **Save changes the defaults only**. A PRD with its own settings keeps them, and the page says so. **Restore Kiln's defaults** also restores the defaults only. A PRD goes back to the defaults through **Use my defaults here** and no other way.
+
+**If they choose otherwise**: As today, a save for every PRD made from a PRD with its own settings would also write the changed settings into that PRD's own, and Restore Kiln's defaults would return that PRD to the defaults.
+
+**Example**: Customer returns has its own settings and runs on one model. With Every PRD on this computer in view you change the Standard row's fallback and save. Every other PRD gets the new fallback. Customer returns still runs on one model, and its own copy of the Standard row is unchanged.
+
+**Evidence**: You asked to "go back and forth" between "this is what I want to have for just this PRD" and "this is what I want to have set for every PRD on this computer" (2026-12-04). Two views kept apart only work if a save in one leaves the other alone.
+
+Today's rule writes to both because the page showed one set of settings and could save it to either place. With a view for each, that reason is gone.
+
+**Confirm or Correct**:
+- [ ] Correct — a save for every PRD changes the defaults only
+- [ ] Wrong — it also updates the PRD the page was opened from
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
