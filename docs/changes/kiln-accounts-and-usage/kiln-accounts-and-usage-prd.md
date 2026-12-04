@@ -134,7 +134,7 @@ Model defaults holds two sets of settings: the defaults every PRD follows, and o
 - [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, in a panel of its own that stands out from the cards below, a switch headed **Show and save settings for** offers **Every PRD on this computer** and **This PRD only**. A line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. The panel is marked while This PRD only is in view, and stays in view as the page scrolls. Wherever the page refers to that PRD it says "this PRD", with the PRD's name in parentheses. Everything below shows the settings in view: how models are picked, the one model, the rows, the fallback setting and the thresholds. The Accounts card's threshold marks follow them. The page opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise (VIEW-001).
   - Replaces in part: AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a PRD's own settings show while This PRD only is in view, and the page keeps its title; the rest remains).
 
-- [ ] **AC-VIEW-02 — A change is saved as it is made, to what is in view.** The page has no Save bar, Save or Discard (VIEW-004). Each change takes effect when it is made, as the first table says, and the panel then says it was saved and where, as in "Saved for this PRD only (Customer returns)". Until a change is made, the panel says changes are saved as they are made. The second table says what each view shows and what a change there does.
+- [ ] **AC-VIEW-02 — A change is saved as it is made, to what is in view.** The page has no Save bar, Save or Discard (VIEW-004). Each change takes effect when it is made, as the first table says, and the panel then says it was saved and where, with a check mark, as in "Saved for this PRD only (Customer returns)". The line stays until the next change or until the view is switched. Until a change is made, the panel says changes are saved as they are made. The second table says what each view shows and what a change there does.
 
   | Change | Saved when |
   |---|---|
@@ -151,7 +151,7 @@ Model defaults holds two sets of settings: the defaults every PRD follows, and o
   - Replaces: AC-SAVE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (changes are saved as they are made, and the switch at the top of the page says where).
   - Replaces in part: AC-SAVE-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a change for every PRD no longer writes into the own settings of the PRD the page was opened from; the rest remains).
 
-- [ ] **AC-VIEW-03 — Nothing is left unsaved, so leaving and switching need no question.** The switch changes the view at once. The button back to the PRD, the Kiln mark and Use my defaults here work at once, and the browser no longer asks before the page is closed or reloaded. A cell's editor left open, or a threshold still being typed, is dropped as Cancel drops it.
+- [ ] **AC-VIEW-03 — Nothing is left unsaved, so leaving and switching need no question.** The switch changes the view at once. The button back to the PRD, the Kiln mark and Use my defaults here work at once, and the browser no longer asks before the page is closed or reloaded. A cell's editor left open, or a threshold still being typed, is dropped as Cancel drops it. The page has two ways back to the PRD, each named for it: the button at the top, as today, and a button at the foot of the page, where a person finishes.
   - Replaces in part: AC-SAVE-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (there are no unsaved changes to save or discard first; the way back to the PRD stays).
 
 - [ ] **AC-VIEW-04 — Restore Kiln's defaults asks first.** Restore Kiln's defaults shows only while Every PRD on this computer is in view. Pressing it opens a confirmation in place that says what goes back to Kiln's choices and that a PRD with its own settings keeps them. Cancel changes nothing. Confirming restores the defaults alone, at once.
@@ -217,13 +217,14 @@ The mockups are cut from a prototype the owner approved on 2026-12-04. It was dr
 - The same agent options under One model for everything: Model defaults (mockup 11).
 - The panel with the switch for which settings are shown and saved, and its line saying a change was saved: Model defaults (mockups 5 to 9, 11 and 12, and 10 I).
 - Restore Kiln's defaults asking first: Model defaults (mockup 10 J).
+- The button back to the PRD at the foot of the page: Model defaults (mockups 5 to 9, 11 and 12).
 - The agent options with their usage: also the picker that Change opens in the plan (mockup 10 G).
 
 **Context.** These stay as Kiln has them:
 
 - On a run's page: the header, the current phase's card, the phase plan, the Pause card and every card the mockups don't draw.
 - The rest of Settings for this PRD on a running or paused page, and Change on each activity in the plan.
-- On Model defaults: the page's title and the line above it, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
+- On Model defaults: the page's title and the line above it, the button back to the PRD at the top, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
 - Kiln's colors, type and the style of its controls.
 
 Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set; each agent's starts at 95.

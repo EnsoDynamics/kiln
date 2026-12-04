@@ -143,6 +143,7 @@ a{color:#bdb6a8}a:hover{color:#ede8dd}
 .chip.on{border-color:#ede8dd;color:#ede8dd;font-weight:600}
 .radio{display:flex;align-items:center;gap:9px;min-height:36px;font-size:14px;cursor:pointer}
 input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
+.back{min-height:36px;padding:0 14px 0 10px;border:1px solid rgba(237,232,221,.3);border-radius:999px;color:#ede8dd}
 .segs{display:inline-flex;padding:3px;gap:3px;border:1px solid rgba(237,232,221,.3);border-radius:12px;background:#12110e}
 .seg{min-height:40px;padding:0 18px;border:0;border-radius:9px;background:transparent;color:#bdb6a8;font:inherit;font-size:15px;cursor:pointer}
 .seg.on{background:#ede8dd;color:#12110e;font-weight:600}
@@ -158,7 +159,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </style>
 </head>
 <body>
-<p class="mock-note"><strong>8. Model defaults, a reading failed.</strong> Kiln couldn't read Cursor CLI's usage. Its limits say Unknown with no meter, its entry says when the reading failed and when the last one was, and its threshold line says usage unknown. AC-READ-02, AC-DEFAULTS-01. Every PRD on this computer is in view, so the page shows the defaults and each change is saved to them as it is made (AC-VIEW-01, AC-VIEW-02). The page's title and the two ways to pick models are Kiln's own, with the first way renamed (AC-NAME-01).</p>
+<p class="mock-note"><strong>8. Model defaults, a reading failed.</strong> Kiln couldn't read Cursor CLI's usage. Its limits say Unknown with no meter, its entry says when the reading failed and when the last one was, and its threshold line says usage unknown. AC-READ-02, AC-DEFAULTS-01. Every PRD on this computer is in view, so the page shows the defaults and each change is saved to them as it is made (AC-VIEW-01, AC-VIEW-02). The page's title, the button back to the PRD at its top and the two ways to pick models are Kiln's own, with the first way renamed (AC-NAME-01). The button back to the PRD at the foot is new (AC-VIEW-03).</p>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -180,7 +181,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 <button type="button" class="seg on" role="radio" aria-checked="true">Every PRD on this computer</button>
 <button type="button" class="seg " role="radio" aria-checked="false">This PRD only</button>
 </div>
-<span role="status" style="margin-left: auto; font-size: 13px; color: #8c8577">Changes are saved as you make them</span>
+<span role="status" style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #8c8577">Changes are saved as you make them</span>
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><span style="font-size: 14px; color: #bdb6a8">These are your defaults. This PRD (Customer returns) follows them.</span></div>
 </section>
@@ -533,6 +534,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </section>
 
 
+<button type="button" class="btn primary" style="align-self: flex-start; min-height: 44px; padding: 0 20px">Back to Customer returns</button>
 <section aria-label="Restore defaults" style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
 <button type="button" class="linkbtn" aria-expanded="false">Restore Kiln's defaults</button>
 
