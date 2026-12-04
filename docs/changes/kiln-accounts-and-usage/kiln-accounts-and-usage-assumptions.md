@@ -113,31 +113,6 @@ What is not confirmed is the name itself for every page, and the command option.
 
 ---
 
-## Model Defaults Assumptions
-
-### VIEW-004. Are changes on Model defaults saved as they are made, with no Save button? — ⏳ PENDING (Added 2026-12-04 — new question; 85% confidence)
-
-**Assumption**: Yes: Model defaults has **no Save and no Discard**. A choice is saved when it is made, a cell when **Done** is pressed, and a threshold when you leave its field. The panel at the top says what was saved and where. **Restore Kiln's defaults asks once** before it applies, since it can no longer wait for Save.
-
-**If they choose otherwise**: The page would keep Save and Discard as it has today. Changes would wait for Save, and going back to the PRD with unsaved changes would be refused until you save or discard them.
-
-**Example**: With This PRD only in view you choose One model for everything. Customer returns runs its remaining work on one model from that moment, the panel says "Saved for this PRD only (Customer returns)", and the button back to Customer returns works at once.
-
-**Evidence**: You asked on 2026-12-04: "Do we even need a Save button at this point? Should it just be the thing at the top, and as soon as you make a change, they're basically immediately saved?" and to be "as consistent as possible" with the rest of the app.
-
-Model defaults is the only page in Kiln with a Save button. Keep awake, Resume after a usage limit, the audit loop numbers and a phase's Change all save as they are made. The page saved that way too until 2026-11-26, when Save was added to carry the choice between every PRD and one PRD. The switch at the top now carries that choice.
-
-What is given up: a set of changes can no longer be looked over before any of it reaches a run underway, and Discard no longer undoes a batch. A change is undone by changing it back, by Use my defaults here, or by Restore Kiln's defaults.
-
-**Confirm or Correct**:
-- [ ] Correct — saved as they are made, no Save or Discard
-- [ ] Wrong — keep Save and Discard
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
-
----
-
 ## Decided by the Project Team
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
@@ -172,7 +147,7 @@ A summary that kept two controls of its own would bring back the second place to
 
 **Example**: Customer returns follows the defaults, and you want it to run on one model. You press Change in Model defaults, and the page opens on Every PRD on this computer. You press This PRD only, choose One model for everything, and Save.
 
-**Evidence**: This is where the page starts today. You ruled on 2026-11-26 that a save goes to every PRD unless the person chooses one PRD. The switch is at the top and names what is in view before anything is changed, so a wrong start costs one press. A change is saved as it is made (VIEW-004), so a stray press changes whatever is in view: your defaults on one answer, this PRD's settings on the other.
+**Evidence**: This is where the page starts today. You ruled on 2026-11-26 that a save goes to every PRD unless the person chooses one PRD. The switch is at the top and names what is in view before anything is changed, so a wrong start costs one press. A change is saved as it is made, so a stray press changes whatever is in view: your defaults on one answer, this PRD's settings on the other.
 
 The other answer has a case: this page is now the only place to change how one PRD picks its models, and it is reached from that PRD.
 
@@ -212,4 +187,5 @@ Today's rule writes to both because the page showed one set of settings and coul
 |----|------------|-----------|-------|
 | THRESH-002 | Every agent's fallback threshold starts at 95% until the person changes it. Kiln never starts an agent lower because its plan is small. | 2026-12-04 | Per the owner (2026-12-04): "They should all default to 95% unless the user changes it". The 95, 95 and 80 in the mockups are an example. In the PRD as AC-THRESH-01. |
 | MODELS-001 | A run's pages show how models are picked as a summary with no switch, a running or paused page included. The choice is changed only on Model defaults. | 2026-12-04 | Corrected by the owner (2026-12-04); the proposal kept both options on a running page. "It'll tell you, in some sort of intuitive, concise summary, what models it's going to use ... Then it gives you a link to go in and change that. That way, you only are changing it from one spot." In the PRD as AC-MODELS-01 and AC-MODELS-02. |
-| VIEW-003 | Unsaved changes carry over when the view is switched | Written up 2026-12-04 | No longer a question: changes are saved as they are made (VIEW-004), so there are none to carry over. In the PRD as AC-VIEW-03. |
+| VIEW-003 | Unsaved changes carry over when the view is switched | Written up 2026-12-04 | No longer a question: changes are saved as they are made, so there are none to carry over. In the PRD as AC-VIEW-03. |
+| VIEW-004 | Changes on Model defaults are saved as they are made. The page has no Save or Discard, and Restore Kiln's defaults asks once before it applies. | 2026-12-04 | The owner proposed it ("Do we even need a Save button at this point? ... as soon as you make a change, they're basically immediately saved?"), reviewed the mockups drawn that way and approved them: "I think it looks good now, so we can lock in the changes to the mockups" (2026-12-04). In the PRD as AC-VIEW-02 to AC-VIEW-04. |

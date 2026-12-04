@@ -6,7 +6,7 @@
 
 **Assumptions:** [Kiln Accounts and Usage assumptions](kiln-accounts-and-usage-assumptions.md)
 
-**Review alongside:** the mockups of a run's page [near a limit](mockups/kiln-accounts-and-usage-1-run-page-near-a-limit.html), [with a fallback in use](mockups/kiln-accounts-and-usage-2-run-page-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-3-run-page-separate-charges.html) and [with a reading that failed](mockups/kiln-accounts-and-usage-4-run-page-reading-failed.html); of Model defaults [near a limit](mockups/kiln-accounts-and-usage-5-model-defaults-near-a-limit.html), [with an account past its threshold](mockups/kiln-accounts-and-usage-6-model-defaults-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-7-model-defaults-separate-charges.html), [with a reading that failed](mockups/kiln-accounts-and-usage-8-model-defaults-reading-failed.html) [while changing a cell](mockups/kiln-accounts-and-usage-9-model-defaults-changing-a-cell.html), [with one model for everything](mockups/kiln-accounts-and-usage-11-model-defaults-one-model.html) and [showing this PRD only](mockups/kiln-accounts-and-usage-12-model-defaults-this-prd-only.html); and [other states](mockups/kiln-accounts-and-usage-10-other-states.html).
+**Review alongside:** the mockups of a run's page [near a limit](mockups/kiln-accounts-and-usage-1-run-page-near-a-limit.html), [with a fallback in use](mockups/kiln-accounts-and-usage-2-run-page-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-3-run-page-separate-charges.html) and [with a reading that failed](mockups/kiln-accounts-and-usage-4-run-page-reading-failed.html); of Model defaults [near a limit](mockups/kiln-accounts-and-usage-5-model-defaults-near-a-limit.html), [with an account past its threshold](mockups/kiln-accounts-and-usage-6-model-defaults-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-7-model-defaults-separate-charges.html), [with a reading that failed](mockups/kiln-accounts-and-usage-8-model-defaults-reading-failed.html), [while changing a cell](mockups/kiln-accounts-and-usage-9-model-defaults-changing-a-cell.html), [with one model for everything](mockups/kiln-accounts-and-usage-11-model-defaults-one-model.html) and [showing this PRD only](mockups/kiln-accounts-and-usage-12-model-defaults-this-prd-only.html); and [other states](mockups/kiln-accounts-and-usage-10-other-states.html).
 
 ## Summary
 
@@ -29,7 +29,7 @@ With ordered fallbacks, the next phase can start on a different agent from the o
 - **A PRD's own settings and the defaults can't be seen side by side.** Model defaults shows one or the other, decided by whether the PRD has its own settings, and where a change goes is a choice in the Save bar at the foot of the page. It is also the only page in Kiln where a change waits for a Save button.
 - **One threshold doesn't fit different plans.** Two accounts on large plans can run to 95% of a limit. An account on a small plan needs to hand over sooner, at 80% say, and there is one percentage for all of them.
 
-The owner's test for the result is that it matches the approved prototype, which the mockups are cut from. Most of this change is how the screens are laid out. Six things are new behavior: a threshold for each agent, reading usage for accounts the run doesn't use, usage on Model defaults, one Refresh, one place to choose how models are picked, and one switch for which settings Model defaults shows and saves, with each change saved as it is made.
+The owner's test for the result is that it matches the mockups, which the owner approved on 2026-12-04. Most of this change is how the screens are laid out. Six things are new behavior: a threshold for each agent, reading usage for accounts the run doesn't use, usage on Model defaults, one Refresh, one place to choose how models are picked, and one switch for which settings Model defaults shows and saves, with each change saved as it is made.
 
 Terms used below:
 
@@ -131,10 +131,10 @@ A run's pages say how models are picked in two labelled settings. The choice its
 
 Model defaults holds two sets of settings: the defaults every PRD follows, and one PRD's own. A person can look at either and change either, and always knows which one is in front of them. A change is saved as it is made, like every other setting in Kiln.
 
-- [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, in a panel of its own that stands out from the cards below, a switch headed **Show and save settings for** offers **Every PRD on this computer** and **This PRD only**. A line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. The panel is marked while This PRD only is in view, and stays in view as the page scrolls. Wherever the page refers to that PRD it says "this PRD", with the PRD's name in parentheses. Everything below shows the settings in view: how models are picked, the one model, the rows, the fallback setting and the thresholds. The Accounts card's threshold marks follow them. The page opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise (VIEW-001).
+- [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, in a panel of its own that stands out from the cards below, a switch headed **Show and save settings for** offers **Every PRD on this computer** and **This PRD only**. A line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. The panel is marked while This PRD only is in view, and stays in view as the page scrolls. Wherever the page refers to that PRD it says "this PRD", with the PRD's name in parentheses. The line above the title no longer says every PRD on this computer, since the switch says what is in view. Everything below shows the settings in view: how models are picked, the one model, the rows, the fallback setting and the thresholds. The Accounts card's threshold marks follow them. The page opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise (VIEW-001).
   - Replaces in part: AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a PRD's own settings show while This PRD only is in view, and the page keeps its title; the rest remains).
 
-- [ ] **AC-VIEW-02 — A change is saved as it is made, to what is in view.** The page has no Save bar, Save or Discard (VIEW-004). Each change takes effect when it is made, as the first table says, and the panel then says it was saved and where, with a check mark, as in "Saved for this PRD only (Customer returns)". The line stays until the next change or until the view is switched. Until a change is made, the panel says changes are saved as they are made. The second table says what each view shows and what a change there does.
+- [ ] **AC-VIEW-02 — A change is saved as it is made, to what is in view.** The page has no Save bar, Save or Discard. Each change takes effect when it is made, as the first table says, and the panel then says it was saved and where, with a check mark, as in "Saved for this PRD only (Customer returns)". The line stays until the next change or until the view is switched. Until a change is made, the panel says changes are saved as they are made. The second table says what each view shows and what a change there does.
 
   | Change | Saved when |
   |---|---|
@@ -161,7 +161,7 @@ Model defaults holds two sets of settings: the defaults every PRD follows, and o
 
 A person choosing which agent takes over should see how much each account has left, on the page where they choose and in the picker itself.
 
-- [ ] **AC-DEFAULTS-01 — Model defaults shows every account above the table.** The page has the Accounts card at the top, with every signed-in account in full: its identity and plan, every limit, its threshold mark and line (AC-NEXT-01), and what AC-READ-02 and AC-PAY-01 say of an account with no usage to show. It has the card's one Refresh (AC-ACCT-06), which also rereads the models each account offers, so the page's Refresh models link goes. The entries there carry no tag, billing line or Details.
+- [ ] **AC-DEFAULTS-01 — Model defaults shows every account above the table.** The page has the Accounts card below the panel of AC-VIEW-01 and above the table, with every signed-in account in full: its identity and plan, every limit, its threshold mark and line (AC-NEXT-01), and what AC-READ-02 and AC-PAY-01 say of an account with no usage to show. It has the card's one Refresh (AC-ACCT-06), which also rereads the models each account offers, so the page's Refresh models link goes. The entries there carry no tag, billing line or Details.
 
 - [ ] **AC-DEFAULTS-02 — The table has two groups.** Under **Phases**, with the line "Each phase document recommends one of these tiers", are Demanding, Standard and Mechanical. Under **Other work** are the rows that have no tier: Audits, Preflight, Pull request, Requirements stages and Refining the design. The rows, their order and what each runs are unchanged.
 
@@ -206,7 +206,7 @@ A script or a chat bot can see and set what a person can.
 
 ## Design to Build
 
-The mockups are cut from a prototype the owner approved on 2026-12-04. It was drawn evenly only where this change is; the pages around it were copied from Kiln so it would read true.
+The mockups start from a prototype the owner approved on 2026-12-04 and carry the changes the owner asked for when reviewing them the same day. The owner approved them as drawn. They are drawn evenly only where this change is; the pages around it are copied from Kiln so they read true.
 
 **Design.** These are built in the mockups' arrangement, on the screens named:
 
@@ -224,7 +224,7 @@ The mockups are cut from a prototype the owner approved on 2026-12-04. It was dr
 
 - On a run's page: the header, the current phase's card, the phase plan, the Pause card and every card the mockups don't draw.
 - The rest of Settings for this PRD on a running or paused page, and Change on each activity in the plan.
-- On Model defaults: the page's title and the line above it, the button back to the PRD at the top, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
+- On Model defaults: the page's title, the button back to the PRD at the top, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
 - Kiln's colors, type and the style of its controls.
 
 Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set; each agent's starts at 95.
