@@ -647,14 +647,18 @@ describe("billing shows in each account's card, and each activity's choices on i
     expect(view.settings.models.spendingHold).toBeUndefined();
     expect(choices(h.engine, "3")).toEqual([{ slot: 0, agent: "Codex", standing: "used" },
       { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit, once separate charges are allowed in the Anthropic API card" }]);
+    // Before Start, the Audits row lists the audits' choices in order, as an activity's row does (AC-BILL-05).
+    expect(view.settings.models.audits.choices!.map(choice => ({ slot: choice.slot, agent: choice.choice.agent, standing: choice.standing, ...(choice.why ? { why: choice.why } : {}) }))).toEqual([{ slot: 0, agent: "Codex", standing: "used" },
+      { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit, once separate charges are allowed in the Anthropic API card" }]);
     // A fallback switched off is no longer one of the row's choices, and its account's card names no activity for a route that won't be used (AC-BILL-06).
     writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(tier => [tier, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: false, threshold: 95 });
     h.engine.modelChoicesChanged(); await settled(h);
     expect(choices(h.engine, "3")).toEqual([{ slot: 0, agent: "Codex", standing: "used" }]);
     const off = buildSnapshot(h.engine).billingCards.find(card => card.agentId === "claude_code")!;
-    expect(off.billed).toBe("separate");
-    expect(off.separate!.usedBy).toEqual([]);
-    // A route nothing would use holds nothing: neither its card nor Start.
+    expect(off).toMatchObject({ title: "Anthropic API", billed: "separate" });
+    // Every activity now runs on a subscription: no card warns of separate charges or offers the tick (AC-BILL-03),
+    // and a route nothing would use holds nothing, neither its card nor Start.
+    expect(off).not.toHaveProperty("separate");
     expect(off).not.toHaveProperty("held");
     expect(buildSnapshot(h.engine).settings.models.spendingHold).toBeUndefined();
   });

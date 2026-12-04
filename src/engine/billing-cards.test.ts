@@ -82,6 +82,11 @@ describe("one card for each account", () => {
     const launched = cards({ targets: [], views: {}, billing: { lastLaunch: { codex: summary("codex", { email: "alex@acme-shop.dev", plan: "Plus" }) } } });
     expect(launched).toHaveLength(1);
     expect(launched[0]).toMatchObject({ title: "ChatGPT account", billed: "unknown", lastLaunch: { email: "alex@acme-shop.dev" } });
+    // A Cursor card known only from its last launch has no reading to say its usage from, so it has no usage line (AC-BILL-04).
+    const cursor = cards({ targets: [], views: {}, billing: { lastLaunch: { cursor: summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" }) } } });
+    expect(cursor).toHaveLength(1);
+    expect(cursor[0]).toMatchObject({ title: "Cursor account", lastLaunch: { email: "sam@acme-shop.dev" } });
+    expect(cursor[0]).not.toHaveProperty("usage");
   });
 });
 
@@ -102,7 +107,8 @@ describe("readings with no charge (AC-BILL-06)", () => {
       views: { "cursor:composer-2.5": { ...unread(account, cannot), about: "account" }, "cursor:other": { ...unread(account, cannot), about: "account" } } });
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ id: "cursor:", title: "Cursor account", billed: "unknown", unusable: { reason: cannot } });
-    expect(made[0]).not.toHaveProperty("usage");
+    // Cursor CLI's card still says its usage, as Unknown with the reason, never 0% (AC-BILL-04).
+    expect(made[0]!.usage).toEqual([{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
   });
 
   it("gives each such reading a card of its own when the agent has more than one card with a charge", () => {
@@ -125,6 +131,7 @@ describe("readings with no charge (AC-BILL-06)", () => {
     expect(alone[0]).toMatchObject({ id: "cursor:", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "unknown" });
     expect(alone[0]).not.toHaveProperty("unusable");
     expect(alone[0]).not.toHaveProperty("checking");
+    expect(alone[0]!.usage).toEqual([{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
     expect(JSON.stringify(alone)).not.toContain(model);
   });
 
@@ -154,12 +161,28 @@ describe("a route billed separately (AC-BILL-02)", () => {
     for (const key of ["spending", "readingId", "canApprove", "canClear"]) expect(card!.reading).not.toHaveProperty(key);
   });
 
-  it("names no activity whose choice of the route is skipped, or that chose another agent, and holds nothing when no activity would use it", () => {
-    const [card] = cards({ targets: [phase("claude_code", "claude-fable-5-2", "Phase 1", 1)], views: { "claude_code:": read(api, [paid()], { canApprove: true }) },
-      planned: [{ activity: "Phase 1", choices: [{ slot: 0, standing: "used", target: { agentId: "codex", model: "gpt-5.5" } }, choice("skipped", 1)] }] });
-    expect(card!.separate!.usedBy).toEqual([]);
-    expect(card).toMatchObject({ billed: "separate" });
-    expect(card).not.toHaveProperty("held");
+  it("names no activity whose choice of the route is skipped, or that chose another agent", () => {
+    const [card] = cards({ targets: [phase("claude_code", "claude-fable-5-2", "Phase 1", 1), phase("claude_code", "claude-fable-5-2", "Phase 2")], views: { "claude_code:": read(api, [paid()], { canApprove: true }) },
+      planned: [{ activity: "Phase 1", choices: [{ slot: 0, standing: "used", target: { agentId: "codex", model: "gpt-5.5" } }, choice("skipped", 1)] }, { activity: "Phase 2", choices: [choice("used")] }] });
+    expect(card!.separate!.usedBy).toEqual([{ activity: "Phase 2", as: "First choice" }]);
+  });
+
+  it("shows no warning, tick or hold when no activity would use the route and no billing hold names it, saying only how the account is billed (AC-BILL-03)", () => {
+    // A skipped choice's reading, and an agent no unfinished activity names, both still read a separately billed route.
+    for (const fake of [
+      { targets: [phase("claude_code", "claude-fable-5-2", "Phase 1", 1)], planned: [{ activity: "Phase 1", choices: [{ slot: 0, standing: "used" as const, target: { agentId: "codex" as const, model: "gpt-5.5" } }, choice("skipped", 1)] }] },
+      { targets: [], planned: [] },
+    ]) {
+      const [card] = cards({ ...fake, views: { "claude_code:": read(api, [paid()], { canApprove: true }) } });
+      expect(card).toMatchObject({ title: "Anthropic API", billed: "separate" });
+      for (const absent of ["separate", "settingsUrl"]) expect(card).not.toHaveProperty(absent);
+      expect(card).not.toHaveProperty("held");
+    }
+  });
+
+  it("keeps the warning and the tick on a route no activity would use while a billing hold names its agent", () => {
+    const [card] = cards({ targets: [], views: { "claude_code:": read(api, [paid()], { canApprove: true }) }, billing: { hold: { observed: { agentId: "claude_code" } } } });
+    expect(card).toMatchObject({ held: true, separate: { usedBy: [], canAccept: true } });
   });
 
   it("says when the route was accepted, and no longer holds", () => {
@@ -170,7 +193,8 @@ describe("a route billed separately (AC-BILL-02)", () => {
   });
 
   it("offers the tick only for the reading Kiln holds", () => {
-    const stale = cards({ targets: [phase("claude_code", "claude-fable-5-2")], views: { "claude_code:": read(api, [paid()], { canApprove: true, readingId: "another-reading" }) } });
+    const stale = cards({ targets: [phase("claude_code", "claude-fable-5-2")], views: { "claude_code:": read(api, [paid()], { canApprove: true, readingId: "another-reading" }) },
+      planned: [{ activity: "Phase 1", choices: [choice("used")] }] });
     expect(stale[0]!.separate!.canAccept).toBe(false);
   });
 

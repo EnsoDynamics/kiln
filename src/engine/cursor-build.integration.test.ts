@@ -7,7 +7,7 @@ import { configureCursorOnly, installCursorPicker } from "../test-support/cursor
 import { findExecutable } from "../platform/helper-process.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
-import { writePrdSettings } from "../test-support/model-choices.js";
+import { runPrdOn, writePrdSettings } from "../test-support/model-choices.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); });
@@ -419,6 +419,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const root = h.sandbox.root;
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
   usagePanel(root, "Disabled");
+  // The catalog also lists a named model outside the qualified list, for the model reason below.
+  h.env.KILN_CURSOR_FIXTURE_UNQUALIFIED = "1";
   const engine = await configureCursorOnly(h);
   const read = readPlanAt(h.repository, "docs/prds/customer-returns");
   if (!read.ok) throw new Error(read.problem);
@@ -456,26 +458,42 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(buildSnapshot(engine).settings.models.spendingHold).toBe(accountHold);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: accountHold });
 
-  // A reason about one model shows on the row of each activity that chose it, and on no card.
+  // An API key that routes Cursor elsewhere stops every model on the account: its reason is the account's, on the card (AC-BILL-06).
   h.env.KILN_CURSOR_FIXTURE = "personal";
   h.env.CURSOR_API_KEY = "fixture-external-key";
   await engine.refreshBilling(true);
-  const modelReason = `Cursor has not established every payer for ${spec} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`;
   expect(cards()).toHaveLength(1);
-  expect(card()).toMatchObject({ title: "Cursor account", identity: "cursor@example.test", plan: "Pro", billed: "unknown" });
+  expect(card()).toMatchObject({ title: "Cursor account", billed: "unknown", unusable: { reason: expect.stringMatching(/^CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor/) },
+    usage: [{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }] });
+  expect(firstChoice()).toMatchObject({ standing: "skipped", why: "Kiln can't use this account. The Cursor account card says why." });
+  expect(buildSnapshot(engine).settings.models.spendingHold).toBe(accountHold);
+  delete h.env.CURSOR_API_KEY;
+
+  // A reason about one model, a model outside the qualified list, shows on the row of each activity that chose it, and on no card.
+  // Billing's own reason for it is about the model too (`cursor-reason-about.integration.test.ts`), so the card states neither.
+  await runPrdOn(engine, { agentId: "cursor", model: "gpt-6.2-sol", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } });
+  await engine.refreshBilling(true);
+  const unqualified = firstChoice().choice.launchSpec;
+  expect(unqualified).toMatch(/^gpt-6\.2-sol\[/);
+  const modelReason = "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
+  expect(cards()).toHaveLength(1);
+  expect(card()).toMatchObject({ title: "Cursor account", identity: "cursor@example.test", plan: "Pro", billed: "unknown",
+    usage: [{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }] });
   expect(card()).not.toHaveProperty("unusable");
-  expect(JSON.stringify(cards())).not.toContain("has not established");
+  expect(JSON.stringify(cards())).not.toMatch(/has not established|qualified Cursor preset|gpt-6\.2/);
   expect(firstChoice()).toMatchObject({ standing: "skipped", why: modelReason });
-  const sameModel = (view => (view.activities ?? view.phases).filter(one => one.model?.choices?.[0]?.choice.launchSpec === firstChoice().choice.launchSpec))(buildSnapshot(engine));
+  const sameModel = (view => (view.activities ?? view.phases).filter(one => one.model?.choices?.[0]?.choice.launchSpec === unqualified))(buildSnapshot(engine));
   expect(sameModel.length).toBeGreaterThan(1);
   for (const row of sameModel) expect(row.model!.choices![0]).toMatchObject({ standing: "skipped", why: modelReason });
-  const modelHold = `Billing holds Phase 1. First choice on Cursor CLI: ${modelReason}`;
+  // Start's hold gives billing's own reason, about the model, with the choice it is about.
+  const modelHold = `Billing holds Phase 1. First choice on Cursor CLI: Cursor has not established every payer for ${unqualified} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`;
   expect(buildSnapshot(engine).settings.models.spendingHold).toBe(modelHold);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: modelHold });
   expect(cursorTurns(root)).toEqual([]);
+  await runPrdOn(engine, { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } });
+  expect(firstChoice().choice.launchSpec).toBe(spec);
 
   // Once Cursor CLI has run, its card also shows the billing used at its last launch.
-  delete h.env.CURSOR_API_KEY;
   await engine.refreshBilling(true);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await waitFor(() => engine.latestSession("1")?.runs[0]?.endedAt !== undefined, 60000);

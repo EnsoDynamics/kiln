@@ -2092,7 +2092,8 @@ export class Engine {
     if (view.state === "will_run_on" && view.fallback?.forEverything && !state.liveSession && !retained) {
       const forecast = this.previewRoute(key);
       if (forecast.fallback?.used) { delete view.problem; return { ...view, forecastAt: this.billing.forTarget(this.billingTarget(forecast.choice.agentId, forecast.choice.launchSpec ?? forecast.choice.model)).next?.observedAt, choice: choiceView(forecast.choice), fallback: fallbackView(forecast.fallback, view.from) }; }
-      if (forecast.problem) return { ...view, problem: forecast.problem };
+      // A row that lists a skipped choice says why there, so the forecast's joined reasons aren't said again (AC-BILL-06).
+      if (forecast.problem && !view.choices?.some(choice => choice.standing === "skipped")) return { ...view, problem: forecast.problem };
     }
     return view;
   }

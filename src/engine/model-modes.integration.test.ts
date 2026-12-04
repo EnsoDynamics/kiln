@@ -363,6 +363,13 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
     expect(shown(row(h.engine, "1"))).toEqual(["Codex", "GPT Sol", "high", "model_defaults"]);
     expect(h.engine.modelsProblem).toBe(`Codex isn't ready: Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login. Needed by Phase 1, Phase 2b, Phase 3, the delivery audit, the test audit and the pull request session.`);
     expect(buildSnapshot(h.engine).settings.models.problem).toContain("Codex isn't ready: Codex is not on PATH.");
+    // Each row and the Audits row say why the fallback is skipped once, in their list of choices, and not again as the row's problem
+    // (Kiln Home Status and Navigation AC-BILL-05, AC-BILL-06).
+    for (const model of [row(h.engine, "1").model!, buildSnapshot(h.engine).settings.models.audits]) {
+      expect(model.choices!.map(choice => [choice.slot, choice.standing])).toEqual([[0, "skipped"], [1, "skipped"]]);
+      expect(model.choices![1]!.why).toContain("Codex is not on PATH.");
+      expect(model.problem ?? "").not.toContain("Codex is not on PATH.");
+    }
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
     expect(h.claudeCalls()).toEqual([]);
     expect(h.engine.record.startedAt).toBeUndefined();

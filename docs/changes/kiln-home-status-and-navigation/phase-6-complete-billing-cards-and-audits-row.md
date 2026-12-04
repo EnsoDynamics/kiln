@@ -1,5 +1,7 @@
 # Phase 6: Complete the billing cards and the Audits row's choices
 
+**Closed:** 2026-12-04
+
 **Added by delivery audit:** 2026-12-03, after every planned phase closed. It builds what phase 4 left out of the criteria below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Billing Cards"; "Design Decisions" (what an account's card says about a route Kiln can't use); "Interfaces" (`billingCards[]`, `model.choices[]`)

@@ -78,7 +78,8 @@
     {#if noFallback}<span class="full note" data-no-fallback>{noFallback}</span>{/if}
     {#if notUsed}<span class="full note" data-fallback-not-used>{notUsed}</span>{/if}
     {#if model.forecastAt && model.fallback?.first}
-      <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {model.fallback.skipped?.join(" ") ?? ""}</span>
+      <!-- A row that lists its choices says why each is skipped there, so this note doesn't say it again (AC-BILL-06). -->
+      <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {choicesShown(model) ? "" : model.fallback.skipped?.join(" ") ?? ""}</span>
     {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
     {#if open}<span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} disabled={!connected || busy} onchange={(choice) => (draft = choice)} /></span>{/if}

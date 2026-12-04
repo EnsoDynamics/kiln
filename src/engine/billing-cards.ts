@@ -60,17 +60,21 @@ export function billingCards(engine: Engine): BillingCard[] {
       const uses = (target: { agentId: AgentId; model: string }) => target.agentId === agentId && keys.has(readingKey(engine.billingTarget(agentId, target.model)));
       const accepted = paid?.charge.paidId ? billing?.spending?.decisions.find(decision => decision.id === paid.charge.paidId) : undefined;
       const unusable = group.joined.find(one => one.view.next?.readinessError)?.view.next?.readinessError;
-      const usage = agentId === "cursor" ? cursorUsage(group.charged) : [];
+      // Cursor CLI's card always says its usage once Kiln holds a reading of the account, as Unknown when it has no reading (AC-BILL-04).
+      const usage = agentId === "cursor" && head?.view.next ? cursorUsage(group.charged) : [];
+      // Only an activity that would use the route is named: one that started on it, or one whose choice of it isn't skipped (AC-BILL-06).
+      const usedBy = paid ? planned.flatMap(activity => activity.started
+        ? uses(activity.started) ? [{ activity: activity.activity, as: "the choice it started on" }] : []
+        : activity.choices.filter(choice => choice.standing !== "skipped" && uses(choice.target)).map(choice => ({ activity: activity.activity, as: slotName(choice.slot) }))) : [];
+      const holdNames = billing?.hold?.observed.agentId === agentId;
+      // A separate route nothing would use, and no billing hold names, shows no warning and no tick (AC-BILL-03).
+      const warn = paid && (usedBy.length > 0 || holdNames);
       const card: BillingCard = {
         id: group.id, agentId, agent: AGENT_NAMES[agentId], ...heading,
         billed: !group.charged.length ? "unknown" : paid ? "separate" : "subscription",
         ...(usage.length ? { usage } : {}),
-        ...(paid ? { separate: {
-          terms: chargeTerms(paid.charge), instructions: paid.charge.instructions,
-          // Only an activity that would use the route is named: one that started on it, or one whose choice of it isn't skipped (AC-BILL-06).
-          usedBy: planned.flatMap(activity => activity.started
-            ? uses(activity.started) ? [{ activity: activity.activity, as: "the choice it started on" }] : []
-            : activity.choices.filter(choice => choice.standing !== "skipped" && uses(choice.target)).map(choice => ({ activity: activity.activity, as: slotName(choice.slot) }))),
+        ...(paid && warn ? { separate: {
+          terms: chargeTerms(paid.charge), instructions: paid.charge.instructions, usedBy,
           executionId: paid.of.view.executionId, readingId: paid.charge.readingId, canAccept: !!paid.of.view.next?.canApprove && paid.of.view.next.readingId === paid.charge.readingId,
           ...(accepted ? { accepted: { at: accepted.acceptedAt } } : {}),
         }, settingsUrl: paid.charge.settingsUrl } : {}),
@@ -79,8 +83,7 @@ export function billingCards(engine: Engine): BillingCard[] {
         ...(head?.view.next ? { reading: cardReading(head.view.next) } : {}),
         pending: engine.billing.pending,
       };
-      // A separate route nothing would use holds nothing: its card keeps the warning and the tick, without the hold.
-      if (billing?.hold?.observed.agentId === agentId || card.separate && !card.separate.accepted && card.separate.usedBy.length) card.held = true;
+      if (holdNames || card.separate && !card.separate.accepted && card.separate.usedBy.length) card.held = true;
       return card;
     });
     // The billing used at the last launch shows on the card its base charge matches, or else on the agent's first card.
@@ -98,7 +101,8 @@ const USAGE_UNREAD = "Kiln couldn't read the usage that applies to the selected 
 /**
  * Cursor's usage on a card: each pool's last reading with the time it was read, however old. A reading Kiln couldn't get is
  * unknown, never 0%: beside a pool that was read it is named by its own pool, and with no pool read the card has one unknown
- * line, since an account whose usage report names no pool for a model has no pools to list.
+ * line, since an account whose usage report names no pool for a model has no pools to list. A card with no reading that has
+ * a charge, an account Kiln can't use or no choice whose payer it can confirm, has that one unknown line too (AC-BILL-04).
  */
 function cursorUsage(readings: Reading[]): NonNullable<BillingCard["usage"]> {
   const pools = new Map<string, NonNullable<BillingCard["usage"]>[number]>();
@@ -110,5 +114,5 @@ function cursorUsage(readings: Reading[]): NonNullable<BillingCard["usage"]> {
     else if (!held) pools.set(label, { label, percent: null, unread: USAGE_UNREAD });
   }
   const lines = [...pools.values()];
-  return lines.length && lines.every(line => line.percent === null) ? [{ label: "Usage", percent: null, unread: USAGE_UNREAD }] : lines;
+  return lines.every(line => line.percent === null) ? [{ label: "Usage", percent: null, unread: USAGE_UNREAD }] : lines;
 }

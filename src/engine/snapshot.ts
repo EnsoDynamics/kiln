@@ -2457,9 +2457,10 @@ export interface AgentView {
  * `settings.models.audits` (AC-OTHER-01): the Audits choice, whether it is this PRD's own, and
  * Change, never limited by an activity's state. While the fallback is used for everything it
  * reads as a row that hasn't started does: its fallback as the choice, with `fallback`, or
- * `noFallback` (AC-WHEN-03).
+ * `noFallback` (AC-WHEN-03). Before Start it lists the audits' choices in order, as a row that hasn't
+ * started does (Kiln Home Status and Navigation AC-BILL-05).
  */
-export interface AuditsChoiceView extends Pick<ModelView, "choice" | "fallbacks" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "problem" | "useDefault" | "fallback" | "noFallback"> {
+export interface AuditsChoiceView extends Pick<ModelView, "choice" | "choices" | "fallbacks" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "problem" | "useDefault" | "fallback" | "noFallback"> {
   changedByYou: boolean;
   change: { available: boolean; reason?: string };
 }
@@ -2477,6 +2478,7 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
     change: complete ? { available: false, reason: "The run is complete; no activity is left to change." } : { available: true },
     ...(!complete && model.from === "changed" ? { useDefault: true as const } : {}),
     ...optional("fallback", model.fallback), ...optional("fallbacks", model.fallbacks), ...(model.noFallback ? { noFallback: true as const } : {}),
+    ...(complete ? {} : optional("choices", model.choices)),
   };
 }
 

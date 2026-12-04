@@ -101,6 +101,16 @@ describe("the run's settings (AC-OTHER-01; Kiln Model Modes AC-PRD-01, mockup 7 
     // The table itself appears only on its own page.
     expect(words).not.toContain("First choice");
   });
+
+  it("list the audits' choices on the Audits row before Start, each used, an alternative or skipped, and why (Kiln Home Status and Navigation AC-BILL-05)", () => {
+    const codex = { agentId: "codex" as const, agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" };
+    const page = running(withModels({}, { audits: { choice: choice("Sonnet 5.5", "low"), changedByYou: false, change: { available: true }, choices: [
+      { slot: 0, choice: choice("Sonnet 5.5", "low"), standing: "used" },
+      { slot: 1, choice: codex, standing: "skipped", why: "Codex isn't signed in." },
+    ] } }));
+    const audits = text(page.slice(page.indexOf("Audits")));
+    expect(audits).toMatch(/^Audits Claude Code · Sonnet 5\.5 · low Change First choice Claude Code · Sonnet 5\.5 · low · Used\. Fallback 1 Codex · GPT-6\.1-Sol · high · Skipped\. Codex isn't signed in\./);
+  });
 });
 
 describe("the editor and the page's route", () => {
