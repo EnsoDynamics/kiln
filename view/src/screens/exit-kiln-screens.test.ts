@@ -291,6 +291,8 @@ describe("after an exit (AC-EXIT-07)", () => {
     const page = home(homeList(), undefined, { at, via: "browser", what: "home", name: "acme-shop", command: "kiln" });
     expect(exitLink(page)).toBeUndefined();
     expect(text(page)).toContain("The home screen has exited.");
+    // The home's header words for it (AC-EXIT-07); a real browser shows them in src/home/home-exit.integration.test.ts.
+    expect(exitedLabel({ what: "home", name: "acme-shop" })).toBe("Home screen exited");
     expect(text(page)).not.toContain("What are we building?");
   });
 

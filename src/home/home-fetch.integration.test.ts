@@ -5,7 +5,7 @@
 // brings in is then placed by the scan. The page's top line and the running home are proved in
 // src/home/home.integration.test.ts.
 
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { commitFiles, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
@@ -47,10 +47,22 @@ it("reads every branch on origin, prunes what origin dropped, keeps the person's
   git(sandbox!, teammate, "push", "-q", "origin", "prd/return-labels");
   git(sandbox!, teammate, "tag", "v1");
   git(sandbox!, teammate, "push", "-q", "origin", "v1", ":old-work");
+  // The teammate moves origin's shared branch on: a pull would bring it into local develop.
+  git(sandbox!, teammate, "switch", "-q", "develop");
+  commitFiles(sandbox!, teammate, "docs/changes/gift-wrap", { "gift-wrap-prd.md": "# PRD: Gift wrap\n" });
+  git(sandbox!, teammate, "push", "-q", "origin", "develop");
+  const moved = git(sandbox!, teammate, "rev-parse", "develop");
   // Local state the fetch must leave alone: a branch of its own, the checkout and an uncommitted file.
   git(sandbox!, repo, "switch", "-q", "-c", "feature/mine");
   commitFiles(sandbox!, repo, "notes", { "mine.md": "mine\n" });
-  const before = { head: git(sandbox!, repo, "rev-parse", "HEAD"), branch: git(sandbox!, repo, "branch", "--show-current"), heads: refs(repo, "refs/heads"), develop: git(sandbox!, repo, "rev-parse", "develop"), status: git(sandbox!, repo, "status", "--porcelain") };
+  // A linked worktree with the shared branch checked out, tracking origin's, and an uncommitted file in it.
+  const linked = join(sandbox!.root, "shop-develop");
+  git(sandbox!, repo, "worktree", "add", "-q", linked, "develop");
+  writeFileSync(join(linked, "draft.md"), "draft\n");
+  expect(git(sandbox!, linked, "rev-parse", "--abbrev-ref", "develop@{upstream}").trim()).toBe("origin/develop");
+  const worktree = () => ({ head: git(sandbox!, linked, "rev-parse", "HEAD"), branch: git(sandbox!, linked, "branch", "--show-current"), status: git(sandbox!, linked, "status", "--porcelain") });
+  const linkedBefore = worktree();
+  const before = { head: git(sandbox!, repo, "rev-parse", "HEAD"), branch: git(sandbox!, repo, "branch", "--show-current"), heads: refs(repo, "refs/heads"), develop: git(sandbox!, repo, "rev-parse", "develop"), status: git(sandbox!, repo, "status", "--porcelain"), worktrees: git(sandbox!, repo, "worktree", "list", "--porcelain") };
   git(sandbox!, repo, "remote", "set-head", "origin", "-d");
   rmSync(join(repo, ".git", "FETCH_HEAD"), { force: true });
 
@@ -59,7 +71,12 @@ it("reads every branch on origin, prunes what origin dropped, keeps the person's
   expect(refs(repo, "refs/remotes/origin")).toEqual(["refs/remotes/origin/develop", "refs/remotes/origin/pr/7", "refs/remotes/origin/prd/return-labels"]);
   expect(refs(repo, "refs/tags")).toEqual([]);
   expect(existsSync(join(repo, ".git", "FETCH_HEAD"))).toBe(false);
-  expect({ head: git(sandbox!, repo, "rev-parse", "HEAD"), branch: git(sandbox!, repo, "branch", "--show-current"), heads: refs(repo, "refs/heads"), develop: git(sandbox!, repo, "rev-parse", "develop"), status: git(sandbox!, repo, "status", "--porcelain") }).toEqual(before);
+  expect({ head: git(sandbox!, repo, "rev-parse", "HEAD"), branch: git(sandbox!, repo, "branch", "--show-current"), heads: refs(repo, "refs/heads"), develop: git(sandbox!, repo, "rev-parse", "develop"), status: git(sandbox!, repo, "status", "--porcelain"), worktrees: git(sandbox!, repo, "worktree", "list", "--porcelain") }).toEqual(before);
+  // Origin's shared branch moved and the fetch read it, but local develop, the linked worktree and its uncommitted file stay as they were.
+  expect(git(sandbox!, repo, "rev-parse", "origin/develop")).toBe(moved);
+  expect(before.develop).not.toBe(moved);
+  expect(worktree()).toEqual(linkedBefore);
+  expect(linkedBefore.status).toContain("draft.md");
   // The person's own fetch configuration is unchanged.
   expect(git(sandbox!, repo, "config", "--get-all", "remote.origin.fetch").trim().split("\n")).toEqual(["+refs/heads/develop:refs/remotes/origin/develop", "+refs/pull/*/head:refs/remotes/origin/pr/*"]);
 });

@@ -18,6 +18,7 @@ import { allLines } from "./place.js";
 import type { HomeList } from "./home.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import { EXIT_HOLD_HOME_REASON, type ExitNotice } from "../engine/engine.js";
+import { launchChrome } from "../test-support/headless-chrome.js";
 
 let sandbox: Sandbox | undefined;
 const pids: number[] = [];
@@ -68,7 +69,9 @@ async function setUp(sessions: (release: string) => unknown[]) {
   const scenario = join(sandbox.root, "sessions.json");
   writeFileSync(scenario, JSON.stringify({ sessions: sessions(release) }));
   const first = Number((await reservePortRange()).split("-")[0]);
-  const env = { ...sandbox.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_NO_BROWSER: "1", PATH: [bin, sandbox.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` };
+  // The gh stand-in logs every call it is given here, so a test can see an exit asked GitHub to change nothing.
+  const ghState = join(sandbox.root, "gh-state.json");
+  const env = { ...sandbox.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_STANDIN_GH_STATE: ghState, KILN_NO_BROWSER: "1", PATH: [bin, sandbox.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` };
   const home = kilnProcess(repo, [], env);
   await waitFor(() => /is at (http:\S+\/home)/.test(home.out()), 30_000);
   const address = /is at (http:\S+\/home)/.exec(home.out())![1]!;
@@ -95,7 +98,7 @@ async function setUp(sessions: (release: string) => unknown[]) {
     const snapshot = async () => await (await fetch(`${runOrigin}/api/snapshot`, { headers: runHeaders })).json() as Snapshot;
     await waitFor(async () => (await snapshot()).home?.startedHere === true, 20_000);
     return {
-      pid, snapshot, id: item.id,
+      pid, snapshot, id: item.id, address: runAddress,
       start: async () => {
         // Start as the harness presses it, no start preview; refused until Kiln has read the agents' models, as the page's button waits for.
         let answer = "";
@@ -138,10 +141,15 @@ async function setUp(sessions: (release: string) => unknown[]) {
       answer = await response.text();
       return response.status === 200;
     }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
-    return own;
+    const headers = { "X-Kiln-Token": runToken, Origin: runOrigin };
+    return { ...own, address: runAddress, snapshot: async () => await (await fetch(`${runOrigin}/api/snapshot`, { headers })).json() as Snapshot };
   };
   const stateDirectory = prdStateDirectory(stateRoot(env), repo, "acme-shop", FOLDER);
-  return { repo, home, list, post, open, events, calls, cli, ownRun, stateDirectory, env, release: () => writeFileSync(release, "go") };
+  /** Every gh call that would change a pull request. */
+  const prChanges = () => readJsonLines<string[]>(`${ghState}.calls.jsonl`).filter(args => args[0] === "pr" && !["view", "list", "status", "checks", "diff"].includes(args[1]!));
+  /** The calls gh was given at all, so a test can see the log is being written. */
+  const ghCalls = () => readJsonLines<string[]>(`${ghState}.calls.jsonl`).length;
+  return { repo, home, list, post, open, events, calls, cli, ownRun, stateDirectory, env, prChanges, ghCalls, homeOrigin, release: () => writeFileSync(release, "go") };
 }
 
 /** What a `kiln` command answers with `--json`. */
@@ -163,18 +171,22 @@ function jsonUnder(directory: string): string {
   return text;
 }
 
-it("with nothing working, stops every run it started and exits with code 0 and its last line (AC-EXIT-02, AC-EXIT-07)", async () => {
-  const s = await setUp(() => []);
+it("with nothing working, lists no run, even one it started that waits for the person, stops every run it started and exits with code 0 and its last line (AC-EXIT-02, AC-EXIT-03, AC-EXIT-07)", async () => {
+  const s = await setUp(() => [{ actions: [{ result: "Which fields does the returns form need?" }, { exit: 0 }] }]);
   const gift = await s.open("Gift wrap");
+  // A run this home started, stopped for the person: under Needs you, not working, so the exit page lists nothing (AC-EXIT-03).
+  const returns = await s.open("Customer returns");
+  await returns.start();
+  await waitFor(async () => (await s.list()).needsYou.some(item => item.title === "Customer returns" && item.startedHere), 30_000);
   const exit = (await s.list()).exit;
-  expect(exit).toMatchObject({ state: "open", stops: [] });
+  expect(exit).toMatchObject({ state: "open", stops: [], keepsRunning: [] });
   // A mode that doesn't fit is refused, and nothing stops.
   expect(await s.post("/api/home/exit", { mode: "now", stops: exit.token })).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
   const told = s.events();
   await new Promise(resolve => setTimeout(resolve, 300));
   expect(await s.post("/api/home/exit", { mode: "nothing_working", stops: exit.token })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
   expect(await s.home.exited).toBe(0);
-  await waitFor(() => !alive(gift.pid), 15_000);
+  await waitFor(() => !alive(gift.pid) && !alive(returns.pid), 15_000);
   expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the page. Run cd ${s.repo} && kiln to open it again.`);
   // Every page is told, with the home named and nothing interrupted.
   const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
@@ -218,15 +230,38 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
   const s = await setUp(release => [gated(release)]);
   const returns = await s.open("Customer returns");
   await returns.start();
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && !!stop.doing), 30_000);
+  // The step's start time reaches the home once the session's run is recorded.
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && !!stop.doing?.since), 30_000);
   // Where it was interrupted is the run's own status line, as the home list shows it.
-  const doing = (await s.list()).exit.stops.find(stop => stop.title === "Customer returns")!.doing!.text;
+  const stop = (await s.list()).exit.stops.find(stop => stop.title === "Customer returns")!;
+  const doing = stop.doing!.text;
   expect(doing).toBe("Implementing phase 1");
-  const told = s.events();
-  await new Promise(resolve => setTimeout(resolve, 300));
-  expect(await s.post("/api/home/exit", { mode: "now", stops: (await s.list()).exit.token, via: "command_line" })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
-  // While it stops its runs, Keep Kiln open is refused as the exit it is too late for, not left unanswered.
-  expect(await s.post("/api/home/keep-open")).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
+  // How long it has been at it: since the step started, no later than now (AC-EXIT-02).
+  expect(Date.parse(stop.doing!.since!)).toBeLessThanOrEqual(Date.now());
+  expect(Date.now() - Date.parse(stop.doing!.since!)).toBeLessThan(120_000);
+  // The run's page's Exit Kiln leads to the home's exit page, which lists the run with its step and time (AC-EXIT-01, AC-EXIT-02).
+  let heard: (() => string) | undefined;
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.open(returns.address, { width: 1280, height: 900 });
+    await page.waitFor(`document.querySelector("[data-exit-kiln]")`, 20_000);
+    await page.evaluate(`document.querySelector("[data-exit-kiln]").click()`);
+    await page.waitFor(`location.href === ${JSON.stringify(`${s.homeOrigin}/home/exit`)} && document.querySelectorAll("[data-stop]").length === 1`, 20_000);
+    expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Customer returns\s+Implementing phase 1 · .+ on this step$/);
+    const told = s.events();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(await s.post("/api/home/exit", { mode: "now", stops: (await s.list()).exit.token, via: "command_line" })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
+    // While it stops its runs, Keep Kiln open is refused as the exit it is too late for, not left unanswered.
+    expect(await s.post("/api/home/keep-open")).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
+    // The open exit page says the home screen exited, in its header too, with no counts and no Exit Kiln (AC-EXIT-07).
+    await page.waitFor(`document.body.innerText.includes("The home screen has exited.")`, 20_000);
+    expect(await page.evaluate<string>(`document.querySelector("header").innerText`)).toContain("Home screen exited");
+    expect(await page.evaluate<boolean>(`Boolean(document.querySelector("[data-exit-kiln]") || document.querySelector("[data-testid=counts]"))`)).toBe(false);
+    expect(await page.evaluate<string>("document.body.innerText")).toContain("Interrupted while implementing phase 1. It picks up there next time.");
+    await page.close();
+    heard = told;
+  } finally { await chrome.close(); }
+  const told = heard!;
   expect(await s.home.exited).toBe(0);
   await waitFor(() => !alive(returns.pid), 30_000);
   const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
@@ -234,7 +269,7 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
   expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the command line. Run cd ${s.repo} && kiln to open it again.`);
   // Recorded as Ctrl+C records it, so the run picks up there next time.
   expect(jsonUnder(s.stateDirectory)).toMatch(/"interruptedBy":\s*"sigint"/);
-}, 120_000);
+}, 180_000);
 
 it("a home killed while it waits lifts the hold, and the run carries on (AC-EXIT-05, AC-NAV-04)", async () => {
   const s = await setUp(release => [gated(release), landingSession("src/credit.txt"), { actions: [{ waitForFile: join(sandbox!.root, "never") }] }]);
@@ -292,6 +327,15 @@ it("from the command line: lists the exits a working home offers, waits after th
   expect(alone.json().errors[0]).toMatchObject({ code: "control_unavailable" });
   expect(alone.json().errors[0]!.next_command).toContain("kiln home exit");
 
+  // kiln home exit with no flag is the one Exit Kiln: refused while runs it started work, with its reason and the list command; nothing stops (AC-CLI-01, AC-EXIT-06).
+  const one = await s.cli(["home", "exit", "--only-if-status-matches", token]);
+  expect(one.code, one.out).toBe(3);
+  expect(one.json().errors[0]).toMatchObject({ code: "exit_unavailable", message: "A run this home screen started is working. Choose Exit after the current step or Exit now." });
+  expect(one.json().errors[0]!.next_command).toContain("kiln home list --json");
+  expect(s.home.child.exitCode).toBeNull();
+  expect((await s.list()).exit).toMatchObject({ state: "open", token });
+  expect(alive(returns.pid) && alive(orders.pid)).toBe(true);
+
   // Exit after the current step from the command line: the home waits (AC-CLI-01, AC-EXIT-04).
   const waiting = await s.cli(["home", "exit", "--after-current-step", "--only-if-status-matches", token]);
   expect(waiting.code, waiting.out).toBe(0);
@@ -305,6 +349,10 @@ it("from the command line: lists the exits a working home offers, waits after th
   await waitFor(async () => (await s.list()).idle.some(item => item.title === "Customer returns" && item.state?.kind === "held"), 30_000);
   const held = (await s.list()).idle.find(item => item.title === "Customer returns")!;
   expect(held.state).toEqual({ kind: "held", words: "Step finished · ends when the home screen exits" });
+  // kiln home list gives each line's state as the page shows it (AC-CLI-02).
+  const heldListed = (await s.cli(["home", "list"])).json<CliAnswer<{ idle: { title: string; state: unknown; group: string }[]; working_now: { title: string; state: { kind: string; words: string } }[] }>>().data;
+  expect(heldListed.idle.find(line => line.title === "Customer returns")).toMatchObject({ group: "idle", state: { kind: "held", words: "Step finished · ends when the home screen exits" } });
+  expect(heldListed.working_now.find(line => line.title === "Order export")!.state).toMatchObject({ kind: "working", words: "Implementing phase 1" });
   expect((await s.list()).workingNow.map(item => item.title).sort()).toEqual(["Order export", "Stock alerts"]);
   expect(s.calls()).toBe(3);
   expect(s.home.child.exitCode).toBeNull();
@@ -318,6 +366,8 @@ it("from the command line: lists the exits a working home offers, waits after th
 
   // Exit now from the command line: both runs it started are interrupted, the own-terminal run keeps working, and no ref, worktree or file changes (AC-EXIT-03, AC-EXIT-04).
   const before = gitState(s.repo);
+  // No pull request changes: gh is asked to change none (AC-EXIT-04).
+  const pullRequestChanges = s.prChanges();
   const told = s.events();
   await new Promise(resolve => setTimeout(resolve, 300));
   const now = await s.cli(["home", "exit", "--now", "--only-if-status-matches", (await s.list()).exit.token]);
@@ -330,6 +380,7 @@ it("from the command line: lists the exits a working home offers, waits after th
   expect(notice.keepsRunning).toEqual([{ title: "Stock alerts", doing: "Implementing phase 1" }]);
   expect(own.child.exitCode).toBeNull();
   expect(gitState(s.repo)).toBe(before);
+  expect(s.prChanges()).toEqual(pullRequestChanges);
 
   // The run in its own terminal, still working, exits alone from the command line (AC-EXIT-08): after the current step waits, kiln cancel-exit keeps it open, and Exit now ends kiln run with code 0 and no agent process left.
   const STOCK = "docs/prds/stock-alerts";
@@ -349,4 +400,83 @@ it("from the command line: lists the exits a working home offers, waits after th
   // Every process left started from the sandbox (each stand-in agent runs from its bin) is gone.
   await waitFor(() => !execFileSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" }).includes(sandbox!.root), 10_000);
   expect(gitState(s.repo)).toBe(before);
+}, 240_000);
+
+it("a run started with kiln run, listed by a working home: its own exit page's choices reach it, Exit now names where it was interrupted and keeps All work, and Exit after the current step from the command line ends the real process once its step lands (AC-EXIT-07, AC-EXIT-08, AC-CLI-01)", async () => {
+  const s = await setUp(release => [gated(release, "src/stock.txt"), gated(`${release}-b`, "src/order.txt"), { actions: [{ waitForFile: `${release}-never` }] }]);
+  const STOCK = "docs/prds/stock-alerts";
+  const ORDERS = "docs/prds/order-export";
+  const stock = await s.ownRun(STOCK);
+  await waitFor(() => s.calls() >= 1, 30_000);
+  // While it works, its snapshot says what it is doing and since when, as its exit page lists it (AC-EXIT-08).
+  await waitFor(async () => (await stock.snapshot()).exit?.doing !== undefined, 20_000);
+  const doing = (await stock.snapshot()).exit!.doing!;
+  expect(doing.text).toBe("Implementing phase 1");
+  expect(Date.parse(doing.since!)).toBeLessThanOrEqual(Date.now());
+  await waitFor(async () => (await s.list()).workingNow.some(item => item.title === "Stock alerts"), 30_000);
+  const stockState = prdStateDirectory(stateRoot(s.env), s.repo, "acme-shop", STOCK);
+  const text = "document.body.innerText";
+
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.open(stock.address, { width: 1280, height: 900 });
+    const openExitPage = async () => {
+      await page.waitFor(`document.querySelector("[data-exit-kiln]")`, 20_000);
+      await page.evaluate(`document.querySelector("[data-exit-kiln]").click()`);
+      await page.waitFor(`location.pathname.endsWith("/exit") && document.querySelectorAll("[data-stop]").length === 1`, 20_000);
+    };
+    // Its header's Exit Kiln opens its own exit page: the run with its step and time, both choices, and the home's quiet line.
+    await page.waitFor(`document.querySelector("[data-all-work]")`, 20_000);
+    await openExitPage();
+    expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Stock alerts\s+Implementing phase 1 · .+ on this step$/);
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-mode]")].map(button => button.dataset.mode)`)).toEqual(["after_current_step", "now"]);
+    expect(await page.evaluate<string>(`document.querySelector("[data-keeps]").innerText`)).toBe("Not affected. The acme-shop home screen keeps running, with the runs it started.");
+    // Exit after the current step reaches the run: it waits, and its page says so.
+    await page.evaluate(`document.querySelector('[data-mode="after_current_step"]').click()`);
+    await waitFor(async () => (await stock.snapshot()).exit?.waiting === true, 15_000);
+    await page.waitFor(`${text}.includes("Stock alerts exits after its current step: Implementing phase 1.")`, 15_000);
+    // Keep Kiln open on its exit page cancels the wait, and the run keeps working.
+    await openExitPage();
+    await page.evaluate(`document.querySelector("[data-keep-open]").click()`);
+    await waitFor(async () => (await stock.snapshot()).exit?.waiting === undefined, 15_000);
+    expect(stock.child.exitCode).toBeNull();
+    // Exit now reaches the run: interrupted as Ctrl+C interrupts it, and the page names where, keeping All work.
+    const homeAddress = `${s.homeOrigin}/home`;
+    const before = gitState(s.repo);
+    const pullRequestChanges = s.prChanges();
+    await openExitPage();
+    await page.evaluate(`document.querySelector('[data-mode="now"]').click()`);
+    await page.waitFor(`${text}.includes("Stock alerts has exited.")`, 20_000);
+    const shown = await page.evaluate<string>(text);
+    expect(shown).toContain("Interrupted while implementing phase 1. It picks up there next time.");
+    expect(shown).toContain("kiln run docs/prds/stock-alerts");
+    expect(shown).not.toMatch(/Kiln has exited|Nothing is running/);
+    expect(await page.evaluate<string>(`document.querySelector("header").innerText`)).toContain("Stock alerts exited");
+    expect(await page.evaluate<boolean>(`Boolean(document.querySelector("[data-exit-kiln]") || document.querySelector("[data-testid=counts]"))`)).toBe(false);
+    expect(await page.evaluate<string>(`document.querySelector("[data-all-work]").href`)).toBe(homeAddress);
+    expect(await stock.exited).toBe(0);
+    expect(lastLine(stock.out())).toMatch(/^Kiln exited from the page\..* Run kiln run docs\/prds\/stock-alerts to open it again\.$/);
+    expect(jsonUnder(stockState)).toMatch(/"interruptedBy":\s*"sigint"/);
+    expect(gitState(s.repo)).toBe(before);
+    expect(s.prChanges()).toEqual(pullRequestChanges);
+    await page.close();
+  } finally { await chrome.close(); }
+
+  // A second run, exited after its current step from the command line: once its step lands, the real kiln run ends with code 0, starting no next phase (AC-EXIT-08, AC-CLI-01).
+  const orders = await s.ownRun(ORDERS);
+  await waitFor(() => s.calls() >= 2, 30_000);
+  const status = (await s.cli(["status", ORDERS])).json<StatusAnswer>();
+  const waited = await s.cli(["exit", ORDERS, "--after-current-step", "--only-if-status-matches", status.status_token, "--command-id", "orders-wait"]);
+  expect(waited.code, waited.out).toBe(0);
+  await waitFor(async () => ((await s.cli(["command-status", ORDERS, "--command-id", "orders-wait"])).json<{ operation: { outcome: string | null } }>()).operation.outcome === "exit_waiting", 15_000);
+  expect(orders.child.exitCode).toBeNull();
+  writeFileSync(join(sandbox!.root, "release-b"), "go");
+  await waitFor(() => orders.child.exitCode !== null, 60_000);
+  expect(orders.child.exitCode).toBe(0);
+  expect(s.calls()).toBe(2);
+  expect(lastLine(orders.out())).toBe("Kiln exited from the command line. Run kiln run docs/prds/order-export to open it again.");
+  // Phase 1 landed before it ended, and no agent process is left for either run.
+  expect(git(sandbox!, s.repo, "log", "--all", "--format=%s")).toContain("feat: the phase");
+  await waitFor(() => !execFileSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" }).includes(join(sandbox!.root, "bin")), 10_000);
+  expect(s.home.child.exitCode).toBeNull();
 }, 240_000);

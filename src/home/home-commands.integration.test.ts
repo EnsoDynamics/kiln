@@ -68,6 +68,8 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   expect(list.data).toMatchObject({ fetch: null, exit: null, scope: { kind: "repository", name: "acme-shop" } });
   const quiet = line(list, "Saved addresses");
   expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, steps: expect.any(Object), sentence: expect.any(String) });
+  // Its state, as the page words it (AC-CLI-02).
+  expect((quiet as unknown as { state: unknown }).state).toEqual({ kind: "not_running", words: "Not running" });
   expect(quiet.controls).toEqual([
     { name: "set-aside", available: true, reason: null, invocation: ["kiln", "home", "set-aside", join(repo, "docs/changes/saved-addresses")] },
     { name: "put-back", available: false, reason: "This line isn't set aside.", invocation: ["kiln", "home", "put-back", join(repo, "docs/changes/saved-addresses")] },

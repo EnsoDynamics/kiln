@@ -20,6 +20,7 @@ import { homeExit } from "./home.js";
 import type { RunProbe } from "../control/client.js";
 import { createServer } from "node:net";
 import { buildHomeList } from "./home.js";
+import { projectList } from "./home-commands.js";
 import { prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { processStartTime } from "../platform/process-start-time.js";
 
@@ -214,4 +215,9 @@ it("keeps a starting run's Needs you placing through the list build, with the re
   // Once it no longer counts as starting, the same lock reads as a Kiln whose state can't be read.
   const unread = await buildHomeList(scope, sandbox.env, "git", { status: "none" });
   expect(unread.idle.map(item => [item.title, item.state?.kind])).toEqual([["stopped", "unreadable"]]);
+  // One this home started, no longer starting, whose state can't be read: Exit Kiln lists it as such and counts it as working, so the one Exit Kiln isn't offered and both exit choices are (AC-EXIT-02).
+  const startedUnread = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { startedHere: () => true });
+  expect(startedUnread.exit.stops).toEqual([{ id: startedUnread.idle[0]!.id, title: "stopped", unreadable: true }]);
+  const controls = projectList(startedUnread, { running: true, address: "http://127.0.0.1:4790" }).controls as { name: string; mode?: string; available: boolean }[];
+  expect(controls.filter(one => one.name === "exit").map(one => [one.mode, one.available])).toEqual([["after_current_step", true], ["now", true], ["nothing_working", false]]);
 }, 30_000);

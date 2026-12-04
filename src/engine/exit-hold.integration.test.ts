@@ -5,7 +5,7 @@
 // and scripted provider sessions gated on a file, so a step is provably in flight. No paid calls.
 // The home's side, with real processes, is in src/home/home-exit.integration.test.ts.
 import { afterEach, describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { PRD } from "../test-support/fixture-documents.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { observePlan, retainBaseline } from "./plan-reconciliation.js";
@@ -102,6 +102,71 @@ describe("the home's hold (AC-EXIT-04, AC-EXIT-05)", () => {
     h!.engine.liftExitHold("home");
     expect(controlOf("reply")).not.toMatchObject({ reason: EXIT_HOLD_HOME_REASON });
     expect(phaseSessions()).toBe(1);
+  }, 120_000);
+
+  // A phase stopped on Pushed: closed and committed, never pushed. Its check fails until the branch is pushed.
+  const unpushed: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { write: { path: "src/intake.txt", content: "intake\n" } }, { close: true }, { commit: "feat: intake" }, { result: "Done; the push is blocked here." }, { exit: 0 }] };
+  const pushByHand = () => git(h!.sandbox, h!.engine.worktreePath, "push", "-q", "-u", "origin", "feature/customer-returns");
+
+  // Check again on the stop page (intent verify) and Verify (intent advance), as the page sends them.
+  for (const intent of ["verify", "advance"] as const) {
+    it(`a passing check (intent ${intent}) completes the stopped phase and starts nothing while the home waits to exit; lifting starts the next phase`, async () => {
+      await running(() => [unpushed, landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)]);
+      await waitFor(() => h!.engine.record.phases["1"]?.stop?.kind === "done_check", 30_000);
+      h!.engine.holdForHomeExit();
+      pushByHand();
+      expect(await h!.engine.checkAgain(recoveryRequest(h!.engine, intent))).toMatchObject({ ok: true, outcome: "advanced" });
+      await waitFor(() => h!.engine.heldForExit || phaseSessions() > 1, 10_000);
+      await new Promise(resolve => setTimeout(resolve, 500));
+      // The phase is done, and its passing check started no next phase.
+      expect(h!.engine.record.phases["1"]).toMatchObject({ doneAt: expect.any(String) });
+      expect(phaseSessions()).toBe(1);
+      expect(h!.engine.current?.processRunning ?? false).toBe(false);
+      h!.engine.liftExitHold("home");
+      await waitFor(() => phaseSessions() >= 2, 30_000);
+    }, 120_000);
+  }
+
+  it("a saved waiver completes the stopped phase and starts nothing while the home waits to exit; lifting starts the next phase", async () => {
+    await running(() => [unpushed, landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)]);
+    await waitFor(() => h!.engine.record.phases["1"]?.stop?.kind === "done_check", 30_000);
+    h!.engine.holdForHomeExit();
+    // Mark complete is offered once a recheck fails.
+    expect(await h!.engine.checkAgain(recoveryRequest(h!.engine, "verify"))).toMatchObject({ ok: true, outcome: "still_stopped" });
+    const offer = h!.engine.markCompleteOffer();
+    if (!offer.offered) throw new Error(`Mark complete not offered: ${JSON.stringify(offer)}`);
+    expect(await control("waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ state: "completed", outcome: "marked_complete" });
+    await waitFor(() => h!.engine.heldForExit || phaseSessions() > 1, 10_000);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(h!.engine.record.phases["1"]).toMatchObject({ doneAt: expect.any(String), waiverId: expect.any(String) });
+    expect(phaseSessions()).toBe(1);
+    h!.engine.liftExitHold("home");
+    await waitFor(() => phaseSessions() >= 2, 30_000);
+  }, 120_000);
+
+  it("a broken plan fixed while the home waits to exit starts nothing at Check again; lifting starts the next phase", async () => {
+    const run = await running(release => [gated(release, "src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)]);
+    h!.engine.holdForHomeExit();
+    // The phase session commits the plan with 2b's file gone: phase 1 stops on Phase plan reads.
+    const phase2b = join(h!.engine.worktreePath, "docs/prds/customer-returns/phase-2b-store-credit.md");
+    const kept = readFileSync(phase2b, "utf8");
+    rmSync(phase2b);
+    run.release();
+    const planBroken = () => h!.engine.record.phases["1"]?.stop?.checks.some(check => check.name === "Phase plan reads" && !check.passed) ?? false;
+    await waitFor(planBroken, 30_000);
+    expect(phaseSessions()).toBe(1);
+    // Fixed by hand, committed and pushed: Check again passes and advances, and starts nothing.
+    writeFileSync(phase2b, kept);
+    git(h!.sandbox, h!.engine.worktreePath, "add", "-A");
+    git(h!.sandbox, h!.engine.worktreePath, "commit", "-qm", "docs: restore phase 2b");
+    pushByHand();
+    expect(await h!.engine.checkAgain(recoveryRequest(h!.engine, "verify"))).toMatchObject({ ok: true, outcome: "advanced" });
+    await waitFor(() => h!.engine.heldForExit || phaseSessions() > 1, 10_000);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(planBroken()).toBe(false);
+    expect(phaseSessions()).toBe(1);
+    h!.engine.liftExitHold("home");
+    await waitFor(() => phaseSessions() >= 2, 30_000);
   }, 120_000);
 
   it("withholds Merge with the agent on a finished run", async () => {
