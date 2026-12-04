@@ -356,17 +356,20 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const inWorktree = worktreePathsOf(listedWorktrees, cwd).some(worktree => existsSync(join(worktree, record)));
       const holdingRef = await onBranch();
       const branchHolding = holdingRef?.name;
+      const receivedIn = (files: string[]) => files.some(file => file === "received" || file.startsWith("received/"));
+      // received/ that only origin's copy of the shared branch holds: the local shared branch lacks the material, so the line says to pull it (AC-FETCH-03).
+      const receivedOnOriginOnly = !onDisk.has(folder) && receivedIn(found.remote) && !receivedIn(found.local);
       const sentence = found.remote.includes(intake) ? `Its intake record is committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.`
         : inWorktree || branchHolding ? `Its intake record isn't committed on ${shared}${branchHolding ? `, only on ${branchHolding}` : ""}. Commit ${record} there and it moves up.`
+        : receivedOnOriginOnly ? `Material brought in under received/ is committed on origin's ${shared} only, and its intake record isn't written yet. Bring your local ${shared} up to date, write the record, and this moves up.`
         : `Material brought in under received/${found.local.length || found.remote.length || onDisk.has(folder) || !elsewhere.has(folder) ? "" : `, only on ${elsewhere.get(folder)}`}, and its intake record isn't written yet. When it is, this moves up.`;
       // Not committed only where something isn't committed on the shared branch; On origin only where what the line shows is only on origin (AC-BRANCH-02).
-      const receivedIn = (files: string[]) => files.some(file => file === "received" || file.startsWith("received/"));
       const onSharedCopy = receivedIn(found.local) || receivedIn(found.remote);
       const base = sharedLocal ?? sharedRemote;
       const changed = onDisk.has(folder) && (!base || !!await uncommitted(path, base));
       const notCommitted = inWorktree || !!holdingRef || changed || !onSharedCopy;
       const originOnly = found.remote.includes(intake) || !!holdingRef?.ref.startsWith("refs/remotes/") && !inWorktree
-        || !onDisk.has(folder) && (receivedIn(found.remote) && !receivedIn(found.local) || !onSharedCopy && elsewhereOnOrigin.has(folder));
+        || receivedOnOriginOnly || !onDisk.has(folder) && !onSharedCopy && elsewhereOnOrigin.has(folder);
       addSource("notReady", item(path, { title: words, where: `${path}/`, marks: [...(notCommitted ? ["not_committed" as const] : []), ...(originOnly ? ["origin_only" as const] : [])], sentence }));
       continue;
     }

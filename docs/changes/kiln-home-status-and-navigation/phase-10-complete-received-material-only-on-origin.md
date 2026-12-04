@@ -1,5 +1,7 @@
 # Phase 10: Say to pull for received material only on origin
 
+**Closed:** 2026-12-04
+
 **Added by delivery audit:** 2026-12-04, after every planned phase and completion phases 7 to 9 closed. It builds what phases 2 and 7 left out of the criterion below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Fetching Origin"; "The Home List" ("What a line says")

@@ -188,6 +188,9 @@ it("marks received/ with no intake record by where it actually is (AC-BRANCH-02,
   const scan = await scanOf(repo, []);
   expect(line(scan, "Pallets")).toMatchObject({ group: "notReady", branch: { name: "develop", marks: [] } });
   expect(line(scan, "Bins")).toMatchObject({ group: "notReady", branch: { name: "develop", marks: ["origin_only"] } });
+  // Material only origin's shared copy holds says to bring the local shared branch up to date; the local one doesn't (AC-FETCH-03).
+  expect(line(scan, "Bins").sentence).toBe("Material brought in under received/ is committed on origin's develop only, and its intake record isn't written yet. Bring your local develop up to date, write the record, and this moves up.");
+  expect(line(scan, "Pallets").sentence).not.toMatch(/up to date/);
   // A change in the checkout under the committed folder is Not committed.
   writeFileSync(join(repo, "source-material/pallets/received/more.txt"), "more\n");
   expect(line(await scanOf(repo, []), "Pallets").branch).toEqual({ name: "develop", marks: ["not_committed"] });

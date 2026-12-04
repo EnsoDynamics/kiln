@@ -154,9 +154,9 @@ it("places what only origin or another branch holds, uncommitted material, rows 
   // Its own initiative's folder, of its directory's name, doesn't hide a row.
   expect(of(scan, "ready").map(item => item.title).sort()).toEqual(["Loyalty: Core", "Loyalty: Gifts"]);
   const behind = "Committed on origin's develop only. Bring your local develop up to date and it moves up.";
-  const received = "Material brought in under received/, and its intake record isn't written yet. When it is, this moves up.";
   expect(of(scan, "notReady").map(item => [item.title, item.sentence]).sort()).toEqual([
-    ["Calls", received],
+    // Material only origin's develop holds says to bring the local develop up to date (AC-FETCH-03).
+    ["Calls", "Material brought in under received/ is committed on origin's develop only, and its intake record isn't written yet. Bring your local develop up to date, write the record, and this moves up."],
     ["Dirty", "Changes under source-material/dirty/ aren't committed on develop. Commit them there and it moves up."],
     ["Rewards: Tiers", behind],
     ["Shifts: Rotas", "Changes under docs/initiatives/shifts/ aren't committed on develop. Commit them there and it moves up."],
