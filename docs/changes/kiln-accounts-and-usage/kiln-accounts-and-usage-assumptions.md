@@ -138,25 +138,6 @@ You left this open on 2026-12-04, with this answer proposed. The mockups draw th
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### THRESH-002. Does every agent's threshold start at 95%? — ⏳ PENDING (Added 2026-12-04 — new question; 75% confidence)
-
-**Assumption**: Yes: **each agent's threshold is 95%** until you change it. A threshold you saved before this change becomes every agent's threshold. Kiln never picks a lower number for an account because its plan is small.
-
-**Depends on**: THRESH-001
-
-**If they choose otherwise**: Kiln would start an agent lower when its account is on a small plan, such as 80% for a plan Kiln recognizes as the provider's smallest.
-
-**Evidence**: 95% is the one threshold Kiln ships today. Your 95, 95 and 80 were an example of what you would set: "On smaller plans, I probably need to have it cut off at more like 80% or something rather than 95%." Kiln reads a plan's name, not its size, and which plan counts as small changes as providers change their plans. A number Kiln guessed would also be a setting you never chose.
-
-**Confirm or Correct**:
-- [ ] Correct — every agent starts at 95%
-- [ ] Wrong — start lower on small plans: _______________
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 75% | **Impact**: 🟢 LOW
-
----
-
 ### MODELS-002. Does the Models card keep its Audits line under the two labelled settings? — ⏳ PENDING (Added 2026-12-04 — new question; 70% confidence)
 
 **Assumption**: Yes: the card shows **Using**, **Fallbacks**, and then the **Audits line as it is today**, with its Change where the page offers one.
@@ -178,3 +159,4 @@ You left this open on 2026-12-04, with this answer proposed. The mockups draw th
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
+| THRESH-002 | Every agent's fallback threshold starts at 95% until the person changes it. Kiln never starts an agent lower because its plan is small. | 2026-12-04 | Per the owner (2026-12-04): "They should all default to 95% unless the user changes it". The 95, 95 and 80 in the mockups are an example. In the PRD as AC-THRESH-01. |

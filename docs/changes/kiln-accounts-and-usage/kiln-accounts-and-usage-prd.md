@@ -6,7 +6,7 @@
 
 **Assumptions:** [Kiln Accounts and Usage assumptions](kiln-accounts-and-usage-assumptions.md)
 
-**Review alongside:** the mockups of a run's page [near a limit](mockups/kiln-accounts-and-usage-1-run-page-near-a-limit.html), [with a fallback in use](mockups/kiln-accounts-and-usage-2-run-page-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-3-run-page-separate-charges.html) and [with a reading that failed](mockups/kiln-accounts-and-usage-4-run-page-reading-failed.html); of Model defaults [near a limit](mockups/kiln-accounts-and-usage-5-model-defaults-near-a-limit.html), [with an account past its threshold](mockups/kiln-accounts-and-usage-6-model-defaults-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-7-model-defaults-separate-charges.html), [with a reading that failed](mockups/kiln-accounts-and-usage-8-model-defaults-reading-failed.html) and [while changing a cell](mockups/kiln-accounts-and-usage-9-model-defaults-changing-a-cell.html); and [other states](mockups/kiln-accounts-and-usage-10-other-states.html).
+**Review alongside:** the mockups of a run's page [near a limit](mockups/kiln-accounts-and-usage-1-run-page-near-a-limit.html), [with a fallback in use](mockups/kiln-accounts-and-usage-2-run-page-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-3-run-page-separate-charges.html) and [with a reading that failed](mockups/kiln-accounts-and-usage-4-run-page-reading-failed.html); of Model defaults [near a limit](mockups/kiln-accounts-and-usage-5-model-defaults-near-a-limit.html), [with an account past its threshold](mockups/kiln-accounts-and-usage-6-model-defaults-fallback-in-use.html), [with separate charges](mockups/kiln-accounts-and-usage-7-model-defaults-separate-charges.html), [with a reading that failed](mockups/kiln-accounts-and-usage-8-model-defaults-reading-failed.html) [while changing a cell](mockups/kiln-accounts-and-usage-9-model-defaults-changing-a-cell.html) and [with one model for everything](mockups/kiln-accounts-and-usage-11-model-defaults-one-model.html); and [other states](mockups/kiln-accounts-and-usage-10-other-states.html).
 
 ## Summary
 
@@ -21,7 +21,7 @@ The choice Kiln calls "Recommended model for each phase" is renamed **Model for 
 With ordered fallbacks, the next phase can start on a different agent from the one running now. The person needs to see how much is left on every account before that happens, and before they change the order. Today they can't:
 
 - **Accounts the run doesn't name are missing.** A run's pages show usage only for the agents its plan can use. An account that is signed in but not in the plan, such as Cursor CLI before it is made a fallback, shows nothing.
-- **Model defaults shows no usage.** The page where a person decides which agent is the first fallback says nothing about how much each account has left.
+- **Model defaults shows almost no usage.** The table where a person decides which agent is the first fallback says nothing about how much each account has left. Only the one-model choice shows a reading, and only for the one agent chosen.
 - **Usage is buried.** Each agent has an account card and a billing card, each with its own differently named button to reread it. Most of what the billing cards say is detail a person rarely needs.
 - **One threshold doesn't fit different plans.** Two accounts on large plans can run to 95% of a limit. An account on a small plan needs to hand over sooner, at 80% say, and there is one percentage for all of them.
 
@@ -45,6 +45,7 @@ A person sees all their accounts in one place on a run's pages, the one in use f
 
 - [ ] **AC-ACCT-01 — One Accounts card replaces the account cards and billing cards.** Every page of a run that today shows an account card, the account lines of Documents found, or a billing card shows one card headed **Accounts** in their place. It has one entry for each account that is signed in, whether or not the run's plan uses it. An agent the run needs that isn't signed in, or can't be used, still has an entry, which says why as its card does today.
   - Replaces in part: AC-AGENTS-02 and AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (each agent's account and billing summary are shown as one entry in one card; what is checked and approved is unchanged).
+  - Replaces in part: AC-MODE-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (while one model is in force the card still lists every signed-in account; what Kiln checks and bills is unchanged).
   - Replaces: AC-BILL-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (Cursor CLI has an entry like the others whenever it is signed in, with its usage as AC-READ-01 says).
   - Replaces in part: AC-BILL-03 and AC-BILL-06 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (what an account's card says is said in its entry; the rest remains).
 
@@ -135,11 +136,13 @@ A person choosing which agent takes over should see how much each account has le
 
 - [ ] **AC-DEFAULTS-04 — The picker shows each agent's usage.** In the editor, each agent is an option showing its headline reading, as in "Weekly 84% used", on a meter with its threshold mark, and the chosen agent is marked the way a selected radio button is. The headline is the highest reading among the account's limits. For the chosen agent it is the highest among the limits its chosen model draws on, so it changes with the model. An account with no reading says its usage is unknown, and one billed outside a subscription says it is charged separately. An agent that already holds another position in the row says which. The same picker opens from **Change** on an activity in the plan.
 
+- [ ] **AC-DEFAULTS-05 — Choosing one model shows each agent's usage too.** While **One model for everything** is selected on Model defaults, the Accounts card stays above it, and the one agent is chosen from the same options as AC-DEFAULTS-04, each with its headline reading. No meter or option carries a threshold mark, since one model has no fallback (AC-NEXT-01). The line under the choice keeps its sentence on what happens at a usage limit and no longer repeats the chosen agent's account and reading. The agent, model and effort still show in place of the table and the fallback setting, as today. Wherever a run's pages let the agent of One model for this PRD be changed, it is chosen from the same options.
+
 ### Give each agent its own fallback threshold
 
 Whether fallbacks are used at all stays one setting. The percentage at which an account hands over is set for each agent, because their plans differ.
 
-- [ ] **AC-THRESH-01 — The threshold option holds one percentage for each agent.** On Model defaults, **Use the fallback** offers **Never**, **When an account reaches its threshold** and **Always use configured fallbacks**. Choosing the second shows one percentage for each agent Kiln can run, a whole number from 1 to 100, beside that agent's plan and its highest reading now. Each is 95 until the person changes it (THRESH-002), and belongs to the agent, whichever account is signed in to it (THRESH-001). A percentage at or below the agent's reading says its next launch goes to a fallback. One that isn't a whole number from 1 to 100 says so and can't be saved. The percentages are saved with the rest of the page, for every PRD or for one.
+- [ ] **AC-THRESH-01 — The threshold option holds one percentage for each agent.** On Model defaults, **Use the fallback** offers **Never**, **When an account reaches its threshold** and **Always use configured fallbacks**. Choosing the second shows one percentage for each agent Kiln can run, a whole number from 1 to 100, beside that agent's plan and its highest reading now. Each is 95 until the person changes it, whatever plan its account is on, and belongs to the agent, whichever account is signed in to it (THRESH-001). A percentage at or below the agent's reading says its next launch goes to a fallback. One that isn't a whole number from 1 to 100 says so and can't be saved. The percentages are saved with the rest of the page, for every PRD or for one.
   - Replaces in part: AC-ROUTE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (one percentage for each agent in place of one threshold, and the second setting's name; the rest remains).
 
 - [ ] **AC-THRESH-02 — Each choice is measured against its own agent's threshold.** When Kiln decides where an activity launches, AC-ROUTE-01's threshold rules apply to each choice in order with the threshold of that choice's agent. With Claude Code at 95 and Cursor CLI at 80, a first choice on Claude Code reading 90% keeps the activity, and a fallback on Cursor CLI reading 82% is skipped.
@@ -177,6 +180,7 @@ The mockups are cut from a prototype the owner approved on 2026-12-04. It was dr
 - The Accounts card with every account in full: Model defaults (mockups 5 to 8).
 - The Models card with its two labelled settings: the pages AC-MODELS-01 names (mockup 10 F and G).
 - The Model defaults table's two groups and one-button cells, the agent options in the editor with their usage, Remove inside the editor, and the threshold option with one percentage for each agent: Model defaults (mockups 5 to 9, and 10 I).
+- The same agent options under One model for everything: Model defaults (mockup 11).
 - The agent options with their usage: also the picker that Change opens in the plan (mockup 10 H).
 
 **Context.** These stay as Kiln has them:
@@ -187,7 +191,7 @@ The mockups are cut from a prototype the owner approved on 2026-12-04. It was dr
 - The Audits line on the Models card and block.
 - Kiln's colors, type and the style of its controls.
 
-Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set.
+Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set; each agent's starts at 95.
 
 ## Out of Scope
 
