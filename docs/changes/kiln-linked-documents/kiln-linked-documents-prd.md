@@ -1,6 +1,6 @@
 # PRD: Kiln Linked Documents
 
-**Source:** Doug's review on 2026-11-10 of a run that would not start because a background link in its technical design pointed at a file in another repository.
+**Source:** Doug's review on 2026-11-10 of a run that would not start because a background link in its technical design pointed at a file in another repository, and his report on 2026-12-04 of a run that would not start because its PRD's links led through more documents than Kiln allows.
 
 **Follow-on to:** [Kiln Continue Added Phases](../kiln-continue-added-phases/kiln-continue-added-phases-prd.md)
 
@@ -10,7 +10,7 @@
 
 ## Summary
 
-Kiln reads a PRD's own documents (the PRD, the technical design, the assumptions and the phase documents) and follows the Markdown links in them to other documents in the repository. Today, a link that points at a file Kiln cannot find stops the run before a phase starts. After this change, a broken link never stops Kiln. Kiln starts the work, tells the agent which links it could not follow, and lists them quietly on the Documents found screen. The documents Kiln itself runs on still stop it when they are missing or broken.
+Kiln reads a PRD's own documents (the PRD, the technical design, the assumptions and the phase documents) and follows the Markdown links in them to other documents in the repository. Today, a link that points at a file Kiln cannot find stops the run before a phase starts. After this change, a broken link never stops Kiln. Kiln starts the work, tells the agent which links it could not follow, and lists them quietly on the Documents found screen. The documents Kiln itself runs on still stop it when they are missing or broken. Kiln also reads only the documents the PRD's own documents link to, and no longer follows the links inside a linked document, so a PRD whose links lead on across a large repository still starts.
 
 ## Business Context
 
@@ -18,13 +18,15 @@ A linked document is almost always there, just not where the link says. Links ge
 
 Run by hand, one session at a time, nobody would stop for that link. The session would start, the agent would look for the document if the phase needed it, and say so if it could not find it. Kiln should behave the same way. The stop protected nothing a person could act on better than the agent: Kiln records a fingerprint of the documents it reads, and a document that appears later still changes that fingerprint. The completion audits already stopped following links.
 
+How far the links reach stopped a run too. Kiln used to follow the links inside each document it reached, and the links inside those, adding up every file it read against a limit of 8 MB. On 2026-12-04 `kiln run` refused to start a PRD with `plan_too_large: maximum 8388608 document bytes`. That PRD's folder held about 2 MB. Its links led on to other PRDs' technical designs, a 1 MB build specification and a copy of that specification kept as source material: 259 files and 8.4 MB in all, measured that day. The PRD's own 8 documents and the 24 they link to came to 1.8 MB. A higher limit would only have put the stop off until the repository grew again. Run by hand, a session reads the PRD's documents and opens a linked one when it needs it; nobody reads every document a repository can reach.
+
 ## Acceptance Criteria
 
 ### Keep going when a link is broken
 
 A broken link in the requirements is the agent's to deal with, during the phase, like any other detail in the documents.
 
-- [ ] **AC-LINK-01 — A broken link never stops Kiln.** When a local Markdown link in a document Kiln reads cannot be followed, Kiln carries on as if the link were not there: at setup, when it starts the first phase, after a handback, on restart and on Check again. A link cannot be followed when its target is not in the repository, is outside the repository, is reached through a symbolic link, or is not a file, or when the link itself can't be read as a path. A run already stopped on such a link continues on its next Check again. Kiln no longer stops for linked documents; required documents stay as AC-LINK-02 says.
+- [ ] **AC-LINK-01 — A broken link never stops Kiln.** When a local Markdown link in one of the PRD's own documents cannot be followed, Kiln carries on as if the link were not there: at setup, when it starts the first phase, after a handback, on restart and on Check again. A link cannot be followed when its target is not in the repository, is outside the repository, is reached through a symbolic link, or is not a file, or when the link itself can't be read as a path. A run already stopped on such a link continues on its next Check again. Kiln no longer stops for linked documents; required documents stay as AC-LINK-02 says.
 - [ ] **AC-LINK-02 — The documents Kiln runs on still stop it.** Kiln stops, as it does today, for each case in the table. Nothing else about following links stops it.
 
   | Case | Why it still stops |
@@ -36,13 +38,19 @@ A broken link in the requirements is the agent's to deal with, during the phase,
   | A document exists but can't be read, such as for its permissions | The computer has a problem the agent would also hit |
   | A document changes while Kiln reads it | Kiln reads again, as today |
 
-  The PRD's own documents are the PRD, technical design, assumptions and phase documents in its directory. A pointer inside a document Kiln reached only by a link is a link like any other.
+  The PRD's own documents are the PRD, technical design, assumptions and phase documents in its directory. A link or pointer inside a document Kiln reached by a link is not followed (AC-LINK-06), so it can't stop Kiln.
+
+### Read only what the PRD links to
+
+A PRD in a repository with many others links to their documents, and those link on to more. What Kiln reads has to grow with the PRD, not with the repository around it.
+
+- [ ] **AC-LINK-06 — Kiln follows links one step from the PRD's own documents.** Kiln reads the PRD's own documents and each document they link to or name in a `Superseded by:` or `Replaces:` pointer. It does not follow a link or pointer inside a document it reached that way, and does not list or report one. A PRD whose links lead on through more documents than Kiln's size limit allows starts like any other, as long as its own documents and the ones they link to fit. A run already in progress when Kiln starts reading fewer documents keeps every finished phase finished.
 
 ### Tell the agent and show it once
 
 The agent needs to know about a broken link, because it may need that document. The person needs to see it once, before starting, and never as a warning to clear.
 
-- [ ] **AC-LINK-03 — Each phase session is told which links Kiln could not follow.** While a link cannot be followed, the prompt for each phase session names it: the document that has it, the link as written, and why Kiln could not follow it. The prompt says Kiln did not read that document, and asks the agent to find it if the phase needs it and to say in its final message when the phase needs a document it can't find. A phase session whose documents have no such link gets no such text.
+- [ ] **AC-LINK-03 — Each phase session is told which links Kiln could not follow.** While a link in one of the PRD's own documents cannot be followed, the prompt for each phase session names it: the document that has it, the link as written, and why Kiln could not follow it. The prompt says Kiln did not read that document, and asks the agent to find it if the phase needs it and to say in its final message when the phase needs a document it can't find. A phase session whose documents have no such link gets no such text.
 - [ ] **AC-LINK-04 — Documents found lists the links Kiln did not follow.** When the plan has a link Kiln cannot follow, the Documents found screen lists it under **What Kiln found** as **Linked documents**, with a neutral mark rather than a passed or failed one, after the phase plan: the line "N not followed. Kiln starts anyway and tells the agent.", then each link's target as Kiln resolved it and the document that links to it. It is not one of the passed checks, and Start stays available. With no such link, the item does not appear.
 - [ ] **AC-LINK-05 — Nothing else changes on screen.** No stop, waiver, warning marker, phase-row label or count of waived checks appears for a link Kiln could not follow, during the run or after it.
 

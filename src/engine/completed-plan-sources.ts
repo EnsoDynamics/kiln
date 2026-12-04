@@ -2,7 +2,7 @@
 import { posix } from "node:path";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { gitError, runGit, type GitContext } from "./git-reads.js";
-import { PHASE_LIMIT, PLAN_LIMIT, PlanCapacityError, documentLinks, planSourceFromDocuments, requiredLinkError, type PlanSource, type UnfollowedLink, type UnfollowedReason } from "./plan-reconciliation.js";
+import { PHASE_LIMIT, PLAN_LIMIT, PlanCapacityError, planSourceFromDocuments, seedLinks, type PlanSource, type UnfollowedLink, type UnfollowedReason } from "./plan-reconciliation.js";
 export async function gitRead(git: GitContext, path: string, args: string[]): Promise<string> {
   const result = await runGit(git, path, args);
   if (result.exitCode !== 0) throw new Error(`${path}: ${gitError(result)}`);
@@ -42,43 +42,27 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
   if (![...seeds].some(file => file.includes("technical-design"))) throw new Error(`Missing technical design at ${revision}:${directory}.`);
   let size = 0;
   const documents: Record<string, string> = {};
-  const required = new Set(seeds);
-  const pending = new Map<string, { from: string; href: string }[]>([...seeds].map(file => [file, []]));
-  const unfollowed: UnfollowedLink[] = [];
-  // A target already judged unfollowable: a later link to it is recorded straight away.
-  const skipped = new Map<string, UnfollowedReason>();
-  const skip = (from: string, href: string, target: string, reason: UnfollowedReason) => {
-    if (!unfollowed.some(link => link.from === from && link.href === href)) unfollowed.push({ from, href, target, reason });
-  };
-  // Seeds come first, so every required pointer is known before an optional target is judged.
-  for (const [file, citations] of pending) {
+  const unreadable = (file: string): UnfollowedReason | undefined => {
     const info = files.get(file);
-    const reason: UnfollowedReason | undefined = info ? (info.mode === "120000" ? "a symbolic link" : !["100644", "100755"].includes(info.mode) ? "not a file" : undefined) : absentReason(file);
-    if (reason) {
-      if (required.has(file)) throw new Error(`Missing or unsafe document at ${revision}:${file}. Restore the required document and check again.`);
-      skipped.set(file, reason);
-      for (const citation of citations) skip(citation.from, citation.href, file, reason);
-      continue;
-    }
-    size += info!.size;
+    if (!info) return absentReason(file);
+    return info.mode === "120000" ? "a symbolic link" : !["100644", "100755"].includes(info.mode) ? "not a file" : undefined;
+  };
+  const read = async (file: string) => {
+    size += files.get(file)!.size;
     if (size > PLAN_LIMIT) throw new PlanCapacityError(PLAN_LIMIT, "document bytes");
-    const content = documents[file] = await gitRead(git, path, ["show", `${revision}:${file}`]);
-    for (const link of documentLinks(file, content, seeds.has(file))) {
-      if (link.target === undefined) {
-        if (link.required) throw requiredLinkError(link, file);
-        skip(file, link.href, link.href, link.reason);
-        continue;
-      }
-      if (link.required) required.add(link.target);
-      if (Object.hasOwn(documents, link.target)) continue;
-      const skippedReason = skipped.get(link.target);
-      if (skippedReason) { skip(file, link.href, link.target, skippedReason); continue; }
-      const known = pending.get(link.target);
-      if (known) known.push({ from: file, href: link.href });
-      else pending.set(link.target, [{ from: file, href: link.href }]);
-    }
+    documents[file] = await gitRead(git, path, ["show", `${revision}:${file}`]);
+  };
+  const required = (file: string) => new Error(`Missing or unsafe document at ${revision}:${file}. Restore the required document and check again.`);
+  for (const file of seeds) { if (unreadable(file)) throw required(file); await read(file); }
+  // The seeds' own links and no further (AC-LINK-06), in the order the worktree reader reads them.
+  const links = seedLinks(documents);
+  for (const file of links.targets) {
+    const reason = unreadable(file);
+    if (!reason) await read(file);
+    else if (links.required.has(file)) throw required(file);
+    else links.unfollow(file, reason);
   }
-  return { source: planSourceFromDocuments(path, directory, documents), unfollowed };
+  return { source: planSourceFromDocuments(path, directory, documents), unfollowed: links.unfollowed };
 }
 
 /** The plan alone at one immutable revision. */

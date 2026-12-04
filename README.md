@@ -256,7 +256,7 @@ The browser view is the main interface, but every control for existing work is a
 
 ## Writing requirements for Kiln
 
-Kiln reads the PRD, technical design, assumptions and phase documents, then every local Markdown file they link to, recursively. A link Kiln can't follow, because its file isn't in the repository, is outside it, or is a symbolic link, never stops a run. Kiln lists it on Documents found and names it in each phase session's prompt, so the agent can find the document if the phase needs it.
+Kiln reads the PRD, technical design, assumptions and phase documents, then each local Markdown file they link to. It does not follow the links inside a linked file, so what it reads grows with the PRD, not with the repository. A link in the PRD's own documents that Kiln can't follow, because its file isn't in the repository, is outside it, or is a symbolic link, never stops a run. Kiln lists it on Documents found and names it in each phase session's prompt, so the agent can find the document if the phase needs it.
 
 The PRD's own documents, the phase plan, and `Superseded by:` / `Replaces:` pointers written in the PRD's own documents are still required: Kiln stops when one is missing. To keep Kiln from reading a background link at all, give it the exact title `kiln:reference`:
 

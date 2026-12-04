@@ -63,6 +63,11 @@ section to the new version.
 
 ### Fixed
 
+- A PRD whose documents link widely across its repository no longer fails to start with
+  `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and
+  no longer follows the links inside a linked document. A run already in progress keeps its
+  finished phases.
+
 - Kiln no longer says "Claude Code doesn't offer Fable on this account" when a Claude Code
   version lists a model only by its full ID, with no short alias. Kiln now finds the family
   from the full ID listed among the current models.

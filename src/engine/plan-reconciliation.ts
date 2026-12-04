@@ -117,14 +117,14 @@ function linkTarget(decoded: string, base: string): { target: string } | { reaso
 }
 
 /**
- * Every local Markdown link and replacement pointer in one document, in order. A link titled
- * `kiln:reference` is not listed unless it is a pointer. Only a pointer in one of the PRD's own
- * documents (`seed`) is required; every other target is optional (AC-LINK-02).
+ * Every local Markdown link and replacement pointer in one of the PRD's own documents, in order.
+ * A link titled `kiln:reference` is not listed unless it is a pointer. A pointer's target is
+ * required; every other target is optional (AC-LINK-02).
  *
- *   documentLinks("docs/prds/x/technical-design.md", "[a](../../a.md)", true)
+ *   documentLinks("docs/prds/x/technical-design.md", "[a](../../a.md)")
  *   // [{ href: "../../a.md", required: false, target: "docs/a.md" }]
  */
-export function documentLinks(file: string, content: string, seed: boolean): DocumentLink[] {
+export function documentLinks(file: string, content: string): DocumentLink[] {
   const links: DocumentLink[] = [];
   for (const block of markdown.parse(content, {})) for (const token of block.children ?? []) {
     if (token.type !== "link_open") continue;
@@ -134,14 +134,59 @@ export function documentLinks(file: string, content: string, seed: boolean): Doc
     const path = href.split(/[?#]/)[0]!;
     if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path)) continue;
     let decoded: string;
-    try { decoded = decodeURIComponent(path); } catch { links.push({ href, required: seed && pointer, reason: "not a usable path" }); continue; }
+    try { decoded = decodeURIComponent(path); } catch { links.push({ href, required: pointer, reason: "not a usable path" }); continue; }
     if (!decoded.endsWith(".md")) continue;
-    links.push({ href, required: seed && pointer, ...linkTarget(decoded, posix.dirname(file)) });
+    links.push({ href, required: pointer, ...linkTarget(decoded, posix.dirname(file)) });
   }
   for (const match of content.matchAll(/(?:Superseded(?: in part)? by|Replaces(?: in part)?):[^\n]*?`([^`]+\.md)`/g)) {
-    links.push({ href: match[1]!, required: seed, ...linkTarget(match[1]!, "") });
+    links.push({ href: match[1]!, required: true, ...linkTarget(match[1]!, "") });
   }
   return links;
+}
+
+/** What the PRD's own documents link to: the documents to read next, and the links already known not to lead anywhere. */
+export interface SeedLinks {
+  /** Each document the seeds name that is not a seed, in the order they first name it. */
+  targets: string[];
+  /** The targets a replacement pointer names (AC-LINK-02). */
+  required: Set<string>;
+  unfollowed: UnfollowedLink[];
+  /** Records every seed link naming `target` as not followed. */
+  unfollow(target: string, reason: UnfollowedReason): void;
+}
+
+/**
+ * The documents the PRD's own documents (`seeds`, path to content) link to or name in a pointer.
+ * Kiln reads those and goes no further: a document reached by a link is never parsed, so what
+ * Kiln reads grows with the PRD, not with the repository its links reach (AC-LINK-06). A pointer
+ * that can't be read as a repository path stops Kiln (AC-LINK-02).
+ *
+ *   seedLinks({ "docs/prds/x/technical-design.md": "[a](../../a.md)" }).targets
+ *   // ["docs/a.md"], whatever docs/a.md links to
+ */
+export function seedLinks(seeds: Record<string, string>): SeedLinks {
+  const citations = new Map<string, { from: string; href: string }[]>();
+  const required = new Set<string>();
+  const unfollowed: UnfollowedLink[] = [];
+  const record = (link: UnfollowedLink) => {
+    if (!unfollowed.some(one => one.from === link.from && one.href === link.href)) unfollowed.push(link);
+  };
+  for (const [from, content] of Object.entries(seeds)) for (const link of documentLinks(from, content)) {
+    if (link.target === undefined) {
+      if (link.required) throw requiredLinkError(link, from);
+      record({ from, href: link.href, target: link.href, reason: link.reason });
+      continue;
+    }
+    if (link.required) required.add(link.target);
+    if (Object.hasOwn(seeds, link.target)) continue;
+    const known = citations.get(link.target);
+    if (known) known.push({ from, href: link.href });
+    else citations.set(link.target, [{ from, href: link.href }]);
+  }
+  return {
+    targets: [...citations.keys()], required, unfollowed,
+    unfollow: (target, reason) => { for (const { from, href } of citations.get(target) ?? []) record({ from, href, target, reason }); },
+  };
 }
 
 /** A required target Kiln cannot follow stops it with the problem; an optional one is recorded (AC-LINK-02). */
@@ -177,9 +222,9 @@ function safeFile(root: string, path: string): string {
 export interface LinkedDocuments { documents: Record<string, string>; unfollowed: UnfollowedLink[] }
 
 /**
- * Reads the PRD's own documents in a checkout, then every local Markdown file they link to,
- * recursively. A link Kiln cannot follow is recorded, never thrown (AC-LINK-01); the PRD's own
- * documents and the replacement pointers in them stay required (AC-LINK-02).
+ * Reads the PRD's own documents in a checkout, then each local Markdown file they link to, and
+ * no further (AC-LINK-06). A link Kiln cannot follow is recorded, never thrown (AC-LINK-01); the
+ * PRD's own documents and the replacement pointers in them stay required (AC-LINK-02).
  *
  *   readLinkedDocuments("/home/person/shop", "docs/prds/customer-returns").unfollowed
  *   // [{ from: "docs/prds/customer-returns/technical-design.md", href: "../../../x/a.md", target: "x/a.md", reason: "not in this repository" }]
@@ -204,41 +249,16 @@ export function readLinkedDocuments(path: string, prdDirectory: string): LinkedD
   for (const fileName of phases) read(`${prdDirectory}/${fileName}`, safeFile(root, `${prdDirectory}/${fileName}`));
   const structure = readPhasePlan(phases.map(fileName => ({ fileName, markdown: documents[`${prdDirectory}/${fileName}`]! })));
   if (structure.problems.length) throw new Error(structure.problems.join(" "));
-  const required = new Set(seeds);
-  const pending = new Map<string, { from: string; href: string }[]>([...seeds].map(name => [name, []]));
-  const unfollowed: UnfollowedLink[] = [];
-  // A target already judged unfollowable: a later link to it is recorded straight away.
-  const skipped = new Map<string, UnfollowedReason>();
-  const skip = (from: string, href: string, target: string, reason: UnfollowedReason) => {
-    if (!unfollowed.some(link => link.from === from && link.href === href)) unfollowed.push({ from, href, target, reason });
-  };
-  // Seeds come first, so every required pointer is known before an optional target is judged.
-  for (const [name, citations] of pending) {
-    let content = documents[name];
-    if (content === undefined) {
-      if (required.has(name)) content = read(name, safeFile(root, name));
-      else {
-        const found = targetFile(root, name);
-        if (!("file" in found)) { skipped.set(name, found.reason); for (const citation of citations) skip(citation.from, citation.href, name, found.reason); continue; }
-        content = read(name, found.file);
-      }
-    }
-    for (const link of documentLinks(name, content, seeds.has(name))) {
-      if (link.target === undefined) {
-        if (link.required) throw requiredLinkError(link, name);
-        skip(name, link.href, link.href, link.reason);
-        continue;
-      }
-      if (link.required) required.add(link.target);
-      if (Object.hasOwn(documents, link.target)) continue;
-      const reason = skipped.get(link.target);
-      if (reason) { skip(name, link.href, link.target, reason); continue; }
-      const citations = pending.get(link.target);
-      if (citations) citations.push({ from: name, href: link.href });
-      else pending.set(link.target, [{ from: name, href: link.href }]);
-    }
+  for (const name of seeds) if (documents[name] === undefined) read(name, safeFile(root, name));
+  // Every seed is parsed before a target is judged, so each required pointer is known by then.
+  const links = seedLinks(documents);
+  for (const name of links.targets) {
+    if (links.required.has(name)) { read(name, safeFile(root, name)); continue; }
+    const found = targetFile(root, name);
+    if ("file" in found) read(name, found.file);
+    else links.unfollow(name, found.reason);
   }
-  return { documents, unfollowed };
+  return { documents, unfollowed: links.unfollowed };
 }
 
 /** Read membership and bytes twice. No plan ever combines files from separate observations. */
