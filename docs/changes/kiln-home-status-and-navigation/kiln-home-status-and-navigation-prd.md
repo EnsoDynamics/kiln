@@ -171,13 +171,15 @@ Exit Kiln is in every page's header. It stops what Ctrl+C would stop in the term
 
   | Choice | What happens |
   |---|---|
-  | Exit after the current step | Each listed run finishes its current step, waiting out any usage limit, and nothing more starts from this home screen, in a listed run or any other. The home screen exits once none of the runs it started is working |
+  | Exit after the current step | Each listed run finishes its current step, waiting out any usage limit, and nothing more starts from this home screen, in a listed run or any other. A run whose usage-limit wait ends when Kiln's build preflight is due stops before the preflight instead, and runs it and then finishes its step the next time it runs. The home screen exits once none of the runs it started is working |
   | Exit now | Each listed run is interrupted as Ctrl+C in its terminal would interrupt it, with the interruption recorded so the run picks up there next time. The home screen exits at once |
 
   However the home screen exits, here or by AC-EXIT-06, no agent process is left behind for the runs it stops, and no pull request, branch or worktree changes. The terminal's last line says where it was exited from, as today.
 
   - Replaces in part: AC-KEEP-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Kiln also ends, with the runs the home screen started, when the person exits from the home screen's Exit Kiln; the rest remains).
   - Replaces in part: AC-VERIFY-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md`, AC-STAGE-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`, AC-WAIVE-04 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` and AC-STOP-07 in `docs/prds/kiln-v1/kiln-v1-prd.md` (while the home screen waits to exit, or a run started with `kiln run` waits on its own exit (AC-EXIT-08), a passing check or a saved waiver starts nothing; of AC-STOP-07, only the broken-plan part).
+  - Replaces in part: AC-AUTO-02, AC-RESUME-02 and AC-LIMIT-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (while the home screen, or a run started with `kiln run`, waits to exit after the current step, a wait that ends with the build preflight due resumes nothing: the run holds before the preflight).
+  - Amended by the delivery audit, 2026-12-03, to match the technical design ("Exit after the current step", What is not held): a preflight due at the end of a usage-limit wait is not started.
 
 - [ ] **AC-EXIT-05 — While the home screen waits to exit, it says so.** After **Exit after the current step**, the home screen says it is exiting and what it is waiting for, and each run it waits for says on its line that the home screen exits after this. **Keep Kiln open** there cancels the exit, and the runs carry on past their current step.
 - [ ] **AC-EXIT-06 — With nothing working, the exit page offers one way out.** The page says nothing is interrupted and offers one **Exit Kiln**.
