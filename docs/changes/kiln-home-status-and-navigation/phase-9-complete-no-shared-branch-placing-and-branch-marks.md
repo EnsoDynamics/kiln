@@ -1,5 +1,7 @@
 # Phase 9: Place a started run where the shared branch is unknown, and finish the branch marks
 
+**Closed:** 2026-12-04
+
 **Added by delivery audit:** 2026-12-04, after every planned phase and completion phases 7 and 8 closed. It builds what phases 1 and 7 left out of the criteria below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Placing" ("A PRD the local shared branch doesn't hold yet"); "Branches"
