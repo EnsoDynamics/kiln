@@ -22,6 +22,14 @@
   let filter = $state<string | undefined>();
   let reason = $state("");
   let opening = $state<string | undefined>();
+  // Why the last line pressed didn't open, shown under that line rather than in `reason` at the top
+  // of the page. Every refusal from /api/home/open lands here: a dirty checkout, a plan too large to
+  // read, the home screen not answering. The top of the page is out of view from a button lower
+  // down, and the tab opened for the Kiln can be left in front of the list, so a reason shown there
+  // reached only the terminal. `reason` stays for failures that belong to no line (Read again).
+  // When merging a change to how a line opens (in a new tab or in this one), keep this: whatever
+  // `open` does, its failure branches set `failed`, not `reason`.
+  let failed = $state<{ id: string; reason: string } | undefined>();
   let source: EventSource | undefined;
   let lastEventAt = $state<number | undefined>();
   let now = $state(Date.now());
@@ -53,13 +61,13 @@
     // The tab opens at once, so the browser allows it, and goes to the Kiln's address once it answers.
     const tab = window.open("about:blank", "_blank");
     opening = item.id;
-    reason = "";
+    failed = undefined;
     try {
       const response = await fetch("/api/home/open", { method: "POST", headers: { "X-Kiln-Token": config.token, "Content-Type": "application/json" }, body: JSON.stringify({ item: item.id }) });
       const answer = await response.json() as { ok: boolean; address?: string; reason?: string };
       if (answer.ok && answer.address) { if (tab) tab.location.href = answer.address; else window.open(answer.address, "_blank"); }
-      else { tab?.close(); reason = `${item.title}: ${answer.reason ?? "Kiln couldn't open it."}`; }
-    } catch { tab?.close(); reason = "Kiln's home screen isn't answering. Is its terminal still open?"; }
+      else { tab?.close(); failed = { id: item.id, reason: answer.reason ?? "Kiln couldn't open it." }; }
+    } catch { tab?.close(); failed = { id: item.id, reason: "Kiln's home screen isn't answering. Is its terminal still open?" }; }
     finally { opening = undefined; }
   }
 </script>
@@ -72,6 +80,8 @@
       <span class="where mono">{#if folder}<b>{item.repository}</b>{" · "}{/if}{item.where}</span>
       {#if item.line}<span class="detail">{item.line}</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
+      <!-- Why this line's button didn't open it, beside the button that was pressed. -->
+      {#if failed?.id === item.id}<p class="problem" role="alert">{failed.reason}</p>{/if}
     </div>
     <div class="actions">
       {#if section === "underWay" && item.state}<span class="state" data-state={item.state}><Pill tone={STATE_TONES[item.state]}>{STATE_WORDS[item.state]}</Pill></span>{/if}
