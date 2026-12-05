@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "7aa654bf-8667-496c-b3b8-f6b9151303df",
+  "kind": "test_audit",
+  "outcome": "completion_phases",
+  "summary": "Test-fix batch 2 of 4 of the whole PRD raised 9 criteria to Adequate: AC-CLI-01, AC-EXIT-01, AC-FETCH-01, AC-FETCH-02 and AC-NAV-01, -02, -03, -04 and -06. Each new or strengthened test was seen red with its part broken, and fresh reviewers re-graded the rows. AC-EXIT-04 is Adequate on everything that is built. Proving its last part showed a delivery gap: a run held before a preflight that came due at the end of a usage-limit wait never stops when the home screen exits after the current step, and after a restart it stops for the person instead of running the preflight. Completion phase 11 builds that. The full suite passed except 2 integration tests that failed under load; both passed when re-run alone. 17 rows are left to fix, in batches 3 and 4, after phase 11.",
+  "completionPhases": ["11"],
+  "needsYou": [],
+  "settled": [
+    {"id": "item-2", "how": "AC-CLI-01 is Adequate (23 of 23). kiln exit --now and --after-current-step on a kiln run run that isn't working are shown refused with exit_unavailable and its message, with nothing exited. So is kiln home exit --after-current-step with nothing working. Both refusals were seen red with the check broken."},
+    {"id": "item-3", "how": "AC-EXIT-04 is Adequate on what is built (20 of 20). Exit after the current step is now shown to leave no agent process and to change no branch, worktree or pull request, and both were seen red. The preflight-then-step part proved across a real restart exposed a delivery gap, a resume command left in progress at the hold. Completion phase 11 builds it, and the next test audit grades it."}
+  ],
+  "changedImplementation": false
+}
