@@ -261,7 +261,7 @@ The mockups start from a prototype the owner approved on 2026-12-04 and carry th
 - On Model defaults: the page's title, Model defaults, now in either view (AC-VIEW-01), the button back to the PRD at the top, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
 - Kiln's colors, type and the style of its controls.
 
-Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set; each agent's starts at 95.
+Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set; each agent's starts as AC-THRESH-01 says.
 
 ## Out of Scope
 
