@@ -23,7 +23,7 @@
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Optional Implementation Steps. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
-**Technical details** will be documented in the technical design, which is not written yet.
+**Technical details** are documented in the [Technical Design](kiln-optional-implementation-steps-technical-design.md).
 
 ---
 
@@ -77,21 +77,21 @@ You said "It's just always on a per-PRD basis" and "if you were going to do this
 
 > Facts the build relies on that research could not reach. Answered by the build team, not business stakeholders; the stakeholder review package leaves this section out.
 
-### STEPS-004. Can Kiln tell a step running in full from its skill being opened for other work? — ⏳ PENDING (Added 2026-12-05 — new question; 85% confidence)
+### STEPS-004. Can Kiln tell a step running in full from its skill being opened for other work? — ⏳ PENDING (Added 2026-12-05 — new question; 90% confidence)
 
-**Assumption**: Yes: a full deliverable review and a full test hardening each start a fresh reviewer subagent (deliverable-review Step 3, test-hardening Step 2), which Kiln can see on Claude Code and on Codex, and opening either skill for other work starts none. So on those agents Kiln can show either step that ran though the phase was asked to skip it (PRD AC-SHOW-02) without showing that other work as the step (AC-SHOW-05). The refactor pass needs no such sign, and Cursor is left out because Kiln records no steps there (STEPS-005). If this proves false for a step on an agent, AC-SHOW-05 governs: that step stays shown as skipped there even when it runs in full, so the page cannot show that failure for it, and the technical design names which steps and agents that leaves.
+**Assumption**: Yes: a full deliverable review and a full test hardening each send a fresh reviewer subagent to **that skill's own file** (deliverable-review Step 3, test-hardening Step 2), and opening either skill for other work sends none there. Kiln sees it on Claude Code, where the subagent call's prompt names the file, and on Codex, where the child thread reads it. So on those agents Kiln can show either step that ran though the phase was asked to skip it (PRD AC-SHOW-02) without showing that other work as the step (AC-SHOW-05). The refactor pass needs no such sign, and Cursor is left out because Kiln records no steps there (STEPS-005). If this proves false for a step on an agent, AC-SHOW-05 governs: that step stays shown as skipped there even when it runs in full. The sign is designed in the Technical Design, §Seeing a Step Run Anyway.
 
-**Evidence**: Kiln sees a step today only when its skill starts: the Skill tool call on Claude Code, the read of the skill's SKILL.md on Codex. When test hardening is skipped, the implement skill still loads `test-hardening` to run its Step 4, the full suite before the commit, and writes "Test hardening skipped at your request." (implement-from-requirements, "Steps the User Can Skip"). A session building a designed part is sent to deliverable-review's "Look at Visual Deliverables" section, which it may open through the Skill tool. So a skill starting alone cannot tell them apart. The refactor pass is the main agent's own judgment, with no subagent, and no other work opens its skill (refactor-pass). Kiln already sees subagents: on Claude Code it marks each Agent call made during deliverable review as the reviewer's (`reviewerCalls`, src/session/session-output.ts), and on Codex it reads subagent calls and activity (`collabAgentToolCall`, `subAgentActivity`, src/session/codex-output.ts).
+**Evidence**: Kiln sees a step today only when its skill starts. When test hardening is skipped, the implement skill still loads `test-hardening` to run its Step 4, the full suite before the commit (implement-from-requirements, "Steps the User Can Skip"), and a session building a designed part may open `deliverable-review` for its "Look at Visual Deliverables" section. So a skill starting alone cannot tell them apart. **A subagent alone cannot either**: in the recorded sessions, one subagent started after `test-hardening` opened and was sent to no skill file. Every full run in those sessions carried the sign: all 18 skill runs in the latest Claude Code sessions of one PRD, and all 20 Codex phase sessions that reached the steps. The refactor pass is the main agent's own judgment, with no subagent, and no other work opens its skill (refactor-pass).
 
 **Blocked by**: no session has yet run the method asked to skip a step, since the skip change was made on 2026-12-05, so what such a session shows Kiln on either agent cannot be read from a real session's output.
 
-**Would settle it**: run one phase on Claude Code and one on Codex with the current method, asked to skip test hardening and deliverable review, with a designed part to build, and read its session output for what tells a full step from the suite run and from the mockup guidance.
+**Would settle it**: run one phase on Claude Code and one on Codex with the current method, asked to skip test hardening and deliverable review, with a designed part to build, and read its session output for the sign: none while the skill is open for the suite run or the mockup guidance. The Technical Design's Delivery section plans both runs.
 
 **Confirm or Correct**:
 - [ ] Correct as stated
 - [ ] Wrong — the fact is: _______________
 
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+**Confidence**: 90% | **Impact**: 🟡 MEDIUM
 
 ---
 
