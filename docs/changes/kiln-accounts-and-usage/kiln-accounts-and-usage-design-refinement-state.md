@@ -10,6 +10,7 @@ Pass 2 conformance: done (4 fixes; 1 candidate → Q32). Growth check: not trigg
 Pass 3 conformance: done (13 fixes; no candidates). Growth check: not triggered (→ ~6900).
 Pass 4 conformance: done (11 fixes; 3 candidates → Q44, Q45, Q46). Growth check: not triggered (→ ~7000).
 Pass 5 conformance: done (5 fixes; 2 candidates → Q51, Q52). Growth check: not triggered (→ 7055).
+Pass 6 conformance: run as Phase 7's final conformance (three small folds, design and assumptions only). Growth check: not triggered.
 
 ## Documents
 | Document | Path |
@@ -27,6 +28,7 @@ Pass 5 conformance: done (5 fixes; 2 candidates → Q51, Q52). Growth check: not
 | 3 | 5 | 12 | 13 (incl. Q30, Q31, Q38 alongside) | 1 | 2 (Q36, Q37) | 0 | 0 |
 | 4 | 5 | 7 | 7 | 0 | 0 | 0 | 0 |
 | 5 | 4 | 7 | 8 (incl. Q50 alongside) | 1 | 0 | 0 | 0 |
+| 6 | 1 | 3 | 3 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -74,8 +76,9 @@ Pass 5 conformance: done (5 fixes; 2 candidates → Q51, Q52). Growth check: not
 | Q48 | 5 | Under One model for everything a record audits choice can't be cleared before Start — should a This PRD only save that switches to or changes the one model also set the audits entry to "default"? (with Q49) | Business | MEDIUM | 60 → 75 | Assumption | MODELS-005; PRD AC-MODELS-03; TD Open Questions |
 | Q49 | 5 | What counts as "changes the Audits row's first choice" for the record reset: re-picking the same value; `kiln model-defaults restore --prd`? | Technical | LOW | 75 → 90 | Resolved | TD Saving; Design Decisions; HTTP; Command line |
 | Q50 | 5 | TD claim false: a save for every PRD over unreadable own settings is refused today by saveSettingsLocked's in-force check (model-defaults-edit.ts ~263), not the lock — reword: the build changes the guard to check only Model defaults | Technical | LOW | 90 → 90 | Resolved | TD A file that can't be read; Existing Code; Changes to Earlier Designs |
-| Q51 | 5 | When POST /api/model-defaults refuses because the record write can't be made now, which status does it return, so the control route can answer control_unavailable distinct from a 409 unreadable file and a 422? | Technical | LOW | 75 → 75 | Pending | — |
-| Q52 | 5 | MODELS-005's evidence says before Start only a record an earlier Kiln wrote holds an audits choice — but a held continuation carries choices copied from the earlier run; is "rare" still true, and does a continuation count as before Start? | Business | LOW | 70 → 70 | Pending | — |
+| Q51 | 5 | When POST /api/model-defaults refuses because the record write can't be made now, which status does it return, so the control route can answer control_unavailable distinct from a 409 unreadable file and a 422? | Technical | LOW | 75 → 90 | Resolved | TD HTTP; Command line |
+| Q52 | 5 | MODELS-005's evidence says before Start only a record an earlier Kiln wrote holds an audits choice — but a held continuation carries choices copied from the earlier run; is "rare" still true, and does a continuation count as before Start? | Business | LOW | 70 → 92 | Resolved | MODELS-005 evidence |
+| Q53 | 6 | In a run underway, the page's Audits save's journal instruction can end state_write_failed (500), check_unavailable or indeterminate (503) after the file was written — what does the page / command get? | Technical | LOW | 85 → 90 | Resolved | TD Saving; Command line; Integration Points |
 | Q24 | 2 | Before Start / paused between activities, at a threshold, first choice past it: lead is Fallback 1 (ROLE-002), so nothing says "past its threshold, the next phase starts on Codex" — first choice carries an AC-NEXT-03-style line? | Business | MEDIUM | 60 → 80 | Assumption | NEXT-002; PRD AC-NEXT-03; TD A fallback in use |
 | Q25 | 2 | close/past decided by "highest counted limit" — counted for which model? PRD says any limit of the account | Technical | MEDIUM | 60 → 90 | Resolved | TD What happens next; PRD AC-NEXT-02 |
 | Q26 | 2 | AC-VIEW-07 comparison counts settings not in force (hidden thresholds under Never, rows under One model) — compare only what is in force? | Business | MEDIUM | 70 → 85 | Assumption | VIEW-005 (widened, 70%); TD Saving; PRD AC-VIEW-07 |
@@ -212,6 +215,12 @@ Q49 (investigator 85; orchestrator 90: a value-change trigger leaves no way befo
 Q47 (90%): add to TD Saving after "…as `POST /api/model` does.": Before writing anything, a save that would set the record's entry checks that the write can be made now. Before Start, and in a complete run, the engine writes the record directly (a continuation copies the record's choices, so a complete run is not skipped); either is refused while an instruction is in flight; in a complete run also refused while a continuation is being prepared or held (acceptance preparing or blocked) — the reason says Kiln is preparing the continuation and the Audits row can be changed once it has started. In a run underway the check is the `model` control's availability (also unavailable while billing is busy). Refused → whole save refused, nothing written, status line shows the reason; during setup the reason says Kiln is setting up the run (not the model control's "No run is underway…"). Allowed → settings file first (it has its own refusals: 422 row checks, 409 unreadable), then the record, nothing awaited between the check and the two writes; if the record can't be written after the file was → 500 refusal saying the row was saved but the audits keep their earlier choice. Evidence: local-server.ts:534, 443, 461; settings-transaction.ts:63; model-defaults-edit.ts:218; engine.ts:805, 1014, 2633, 4889, 4926, 4961, 12309; continuation-setup.ts:23; keep.ts:123.
 Q45 (90%): the CLI decides from the saved record whether the save needs the controller; when it does, it sends the save to a new feature-gated control route POST /api/control/v1/model-defaults, which runs the page's save; takes neither --command-id nor --only-if-status-matches (as the page's save takes neither); no controller → controller_unreachable (exit 4, next step `kiln run <PRD-path>`); controller without the feature → instance_incompatible (exit 4); save Kiln can't make now → control_unavailable (exit 3) with the reason. Precedent: `kiln check-for-new-phases` (continuation/check, client.ts:182-186, feature loop_limits_move_on). Contract `model-defaults set`: add those errors/exits, narrow "needs no running Kiln", widen state_unavailable for the row saved but record not. Folded (restore --prd contract note added in conformance).
 
+### Pass 6 (all answered at discovery)
+Q51 (investigator 88; orchestrator 90: follows the existing pre-Start busy refusal shape): the page route refuses a save whose record write can't be made now with 409 carrying `code: "control_unavailable"` (pre-Start busy keeps `code: "busy"`) and no `source`; the unreadable-file 409 is the one carrying `source`, and a 422 is a row check; the control route maps the former to control_unavailable (exit 3). Evidence: local-server.ts:515, 562, 590, 614.
+Q52 (92%; a fact check, settled by code, so not an assumption): "rare" holds, and a continuation is not before Start — it is activated as a run underway (startedAt set, setup complete; engine.ts:5334, 6459), so Change on an audit row works there; reset writes fresh choices (reset.ts freshResetRecord); `kiln model` needs a run underway (engine.ts:840). Before Start only an earlier Kiln's Audits line (POST /api/model before Start, local-server.ts:620) or a pre-schema-27 kept choice holds an audits choice. Fold: MODELS-005 evidence says so.
+Q53 (investigator 85; orchestrator 90: a silent "Saved" would hide that the audits may keep their old choice — the no-silent-fallback rule decides it): any outcome other than success once the file is written is the 500 refusal; for indeterminate/check_unavailable the reason says the row was saved and the audits may still keep their earlier choice, so check the plan; the command gives state_unavailable (exit 4) in both. Evidence: local-server.ts:513-524; engine.ts:2842-2852, 2899-2912.
+Folded.
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
@@ -228,6 +237,8 @@ Pass 1: 2026-12-04 · 5 open entries · 0 moved to design · 0 written up · 2 s
 Also raised: the design's Open Question 2 (audits' choices before Start show on no page, reversing Home Status AC-BILL-05) as a question for the pass.
 
 ## Noticed, out of scope
+- A setup that fails after Start leaves nothing able to change the audits' choice (isUnderway false, engine.ts:3151); /api/model is as blocked today, and "Kiln is setting up the run" reads oddly when setup is stuck (existing behavior).
+- Terminal/command messages in cursor-catalog.ts, resolver.ts, cursor-admission.ts name "Refresh models"/"Refresh Cursor information"; pointing at the Accounts card's Refresh from a terminal is the build's wording choice.
 - prompts/kiln-command-contracts.json `model-defaults set` says own limits are kept "even when they end up the same as Model defaults", against AC-VIEW-07 — the build's contract update rewords it.
 - projection.ts:213 emits fallback.threshold from the snapshot's settings.models.fallback.threshold, which the TD's snapshot drops (build note; the decision row on threshold in command output covers it).
 - The record-over-file precedence also applies to the Preflight and pull request row (existing behavior; AC-MODELS-03 speaks only of the audits).
@@ -245,4 +256,4 @@ Also raised: the design's Open Question 2 (audits' choices before Start show on 
 | No Cursor account with the current two-pool panel (READ-001) | READ-001 | A Cursor account on the current plan layout |
 
 ## Next action
-Pass 6: discovery, then Q51, Q52 first.
+Phase 7: converged (pass 6 discovery yield 1 < 3, no Deferred). Final conformance, conflict re-check of criteria changed after pass 1, final verification, delete state file, completion commit.
