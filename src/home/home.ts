@@ -226,10 +226,14 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     return undefined;
   });
   // Each repository's origin, fetched in the background whenever the page is shown (AC-FETCH-01): the list never waits for it.
+  // The fetch state the page has been told. A list build reports this one, never the fetcher's own: a build that began before
+  // the fetch finished would otherwise say origin was fetched over a scan missing what the fetch found.
+  let shownFetch: FetchState = { state: "idle", unreachable: [] };
   const fetcher = new OriginFetcher({ git, env: context.env, signal: abort.signal }, scope.repositories, state => {
-    const show = () => { list = { ...list, fetch: state }; publish(); };
-    // The refs a fetch changed change the fingerprint: the list is rebuilt before the page says origin was fetched, so it never says so over a list missing what the fetch found.
-    if (state.state === "idle") void checkFingerprint().catch(() => undefined).then(show);
+    const show = () => { shownFetch = state; list = { ...list, fetch: state }; publish(); };
+    // Once the fetch finishes, the list is rebuilt from a scan begun after it before the page says origin was fetched. Always,
+    // not only when the fingerprint changed: a check already under way may have taken the new fingerprint without its list landing yet.
+    if (state.state === "idle") void (async () => { print = await fingerprint(scope, context.env, git).catch(() => print); await rescan(); })().catch(() => undefined).then(show);
     else show();
   });
   // Each recorded run probed while the list was built, for the message the home sends each live one.
@@ -255,10 +259,14 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
     const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), starting: starting(), exitState });
     probed = seen;
-    // The fetch's state as it is now, not as it was when this build began: builds overlap, and a slow one must not bring back "fetching".
-    return { ...built, fetch: fetcher.state };
+    // The fetch state the page was last told, as it is when this build lands: builds overlap, and a slow one must not bring back "fetching".
+    return { ...built, fetch: shownFetch };
   };
   let list = await build();
+  // Builds overlap: a build's list is kept only when no build started after it has landed, so a slow one never brings back an older scan.
+  let builds = 0;
+  let landed = 0;
+  const rebuild = async () => { const started = ++builds; const next = await build(); if (started > landed) { landed = started; list = next; } };
   let print = await fingerprint(scope, context.env, git);
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of listeners) listener(); };
@@ -276,7 +284,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   };
   const rescan = async () => {
     if (exitNotice) return;
-    list = await build(); publish(); void tellRuns();
+    await rebuild(); publish(); void tellRuns();
     // Waiting to exit: once no run this home started is working, the home exits (AC-EXIT-04).
     if (exitState === "waiting" && !list.exit.stops.length) void exitHome(exitVia, false);
   };
@@ -368,7 +376,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     if (!["after_current_step", "now", "nothing_working"].includes(mode) || typeof body?.stops !== "string") return c.json({ ok: false, code: "invalid_input", reason: "Send { mode: after_current_step | now | nothing_working, stops: <token> }." }, 400);
     if (exitNotice) return c.json({ ok: false, code: "exit_unavailable", reason: "The home screen is exiting." }, 409);
     // Read afresh: a run can start or stop working between the page being shown and the press.
-    list = await build(); publish();
+    await rebuild(); publish();
     if (body.stops !== list.exit.token) return c.json({ ok: false, code: "stale_status_token", reason: "The runs exiting would stop have changed. Review them and choose again.", list }, 409);
     const working = list.exit.stops.length > 0;
     if (mode === "nothing_working" && working) return c.json({ ok: false, code: "exit_unavailable", reason: "A run this home screen started is working. Choose Exit after the current step or Exit now." }, 409);
