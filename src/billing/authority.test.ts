@@ -155,3 +155,19 @@ it("keeps a metered approval across a Claude Code update, and voids one granted 
   state.spending!.decisions[0]!.termsId = "0".repeat(64); await a.refresh("/repo", {});
   expect(a.view.next?.approved).toBe(false); expect(a.view.canLaunch).toBe(false);
 });
+describe("whether a reason Kiln can't use a reading is about one model or the account (AC-BILL-06)", () => {
+  const cursor = { agentId: "cursor" as const, model: "claude-opus-4-8" };
+  it("says model only when the reading marks its reason as about the model, account for any other reason, and nothing with no reason or no reading", async () => {
+    const h = harness();
+    expect(h.authority.reasonAbout(cursor)).toBeUndefined();
+    h.next({ ...inspection(), readinessError: "Cursor has not established every payer for claude-opus-4-8.", reasonAbout: "model" });
+    await h.authority.refresh("/repo", {}, [], true, cursor);
+    expect(h.authority.reasonAbout(cursor)).toBe("model");
+    h.next({ ...inspection(), readinessError: "This managed Cursor route has not been qualified." });
+    await h.authority.refresh("/repo", {}, [], true, cursor);
+    expect(h.authority.reasonAbout(cursor)).toBe("account");
+    h.next(inspection());
+    await h.authority.refresh("/repo", {}, [], true, cursor);
+    expect(h.authority.reasonAbout(cursor)).toBeUndefined();
+  });
+});

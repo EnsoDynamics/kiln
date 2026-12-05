@@ -1,5 +1,6 @@
-// The home screen as the page shows it (Kiln Requirements Stages AC-HOME-01 to 06, 09, 11, 12;
-// mockups 1, 2 and 3), and the screen before Start for a PRD started by hand (AC-BEGIN-04,
+// The home screen as the page shows it (Kiln Home Status and Navigation AC-TRACK-01 to 03,
+// AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01 and 04; Kiln Requirements Stages
+// AC-HOME-06, 09, 11), and the screen before Start for a PRD started by hand (AC-BEGIN-04,
 // AC-BEGIN-08; mockup 15). The lists themselves are proved in src/home/home.integration.test.ts.
 process.env.TZ = "America/New_York";
 
@@ -13,67 +14,91 @@ import Home from "./Home.svelte";
 import Requirements from "./Requirements.svelte";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
-const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, line: "", alsoChanges: [], ...change });
+const quietSteps = { source: "done", prd: "done", design: "current", plan: "empty", build: "empty" } as const;
+const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", steps: quietSteps, sentence: "", canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
+const building = { source: "done", prd: "done", design: "done", plan: "done", build: "current" } as const;
+const empty = { needsYou: [], workingNow: [], idle: [], ready: [], notReady: [], finished: [], setAside: [] };
 const list = (change: Partial<HomeList> = {}): HomeList => ({
   scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
   plan: { status: "read" },
-  underWay: [
-    item("Purchase approvals", { state: "waiting_for_you", waitsForYou: true, line: "Requirements. The early stakeholder review has been ready since 12:47 PM." }),
-    item("Customer returns", { state: "working", line: "Build. 2 of 5 phases done.", alsoChanges: ["acme-admin"] }),
-    item("Wholesale invoices", { state: "unreadable", line: "Build. 2 of 3 phases done. Kiln couldn't read its state. Its Kiln is at http://127.0.0.1:4321/wholesale-invoices." }),
-    item("Paused importer", { state: "paused", line: "Requirements. Write the PRD." }),
-    item("Stopped importer", { state: "not_running", line: "Requirements. Write the PRD." }),
-    item("Return labels", { state: "not_running", startedByHand: true, branch: "prd/return-labels", line: "Started by hand, on the branch prd/return-labels, not merged yet. PRD written, no technical design yet." }),
+  counts: { needsYou: 1, working: 1 },
+  exit: { state: "open", token: "t1", stops: [], keepsRunning: [] },
+  fetch: { state: "idle", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: [] },
+  needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, sentence: "The early stakeholder review has been ready since 12:47 PM.", branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
+  workingNow: [item("Customer returns", { group: "workingNow", button: "open", steps: building, built: { done: 2, of: 5 }, moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, sentence: "2 of 5 phases built. Next: phase 4.", alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],
+  idle: [
+    item("Wholesale invoices", { button: "open", steps: building, built: { done: 2, of: 3 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4321/wholesale-invoices" }, sentence: "2 of 3 phases built. Next: phase 3." }),
+    item("Paused importer", { button: "open", canSetAside: true, state: { kind: "paused", words: "Paused in Write the PRD" }, sentence: "No PRD written yet. Next: write the PRD.", lastChanged: "2026-12-01T12:00:00Z" }),
+    item("Return labels", { button: "open", canSetAside: true, state: { kind: "not_running", words: "Not running" }, branch: { name: "prd/return-labels", marks: ["not_merged", "origin_only"] }, startBranch: "prd/return-labels", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", lastChanged: "2026-11-18T12:00:00Z" }),
   ],
   ready: [
-    item("Gift card balance lookup", { kind: "brief", where: "source-material/gift-card-balance/gift-card-balance-brief.md" }),
-    item("Loyalty program: Redemption", { kind: "planned_prd", line: "Its build waits for Points earning.", buildWaitsFor: ["Points earning"] }),
+    item("Gift card balance lookup", { group: "ready", kind: "brief", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, where: "source-material/gift-card-balance/gift-card-balance-brief.md" }),
+    item("Loyalty program: Redemption", { group: "ready", kind: "planned_prd", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, sentence: "Its build waits for Points earning.", buildWaitsFor: ["Points earning"] }),
   ],
-  notReady: [item("Email digest", { line: "A brief not yet committed on develop. Commit it there and it moves up." })],
-  folded: [item("Saved addresses", { startedByHand: true, line: "PRD written, no technical design yet. Last changed 18 Nov." })],
+  notReady: [item("Email digest", { group: "notReady", canSetAside: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" }, sentence: "A brief not yet committed on develop. Commit it there and it moves up.", branch: { name: "develop", marks: ["not_committed"] } })],
+  finished: [item("Saved addresses", { group: "finished", steps: { source: "done", prd: "done", design: "done", plan: "done", build: "done" }, finished: { phases: 4, mergedInto: "develop", mergedAt: "2026-11-20T15:00:00Z" } })],
+  setAside: [item("Old idea", { group: "setAside", canPutBack: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } })],
   ...change,
 });
-const page = (shown: HomeList) => text(render(Home, { props: { config: { token: "t", base: "/home" }, initial: shown } }).body);
+const markup = (shown: HomeList) => render(Home, { props: { config: { token: "t", base: "/home" }, initial: shown } }).body;
+const page = (shown: HomeList) => text(markup(shown));
 
-it("lists what is under way first with each Kiln's state, then what is ready and not ready, the quieter PRDs folded, and how to bring material in", () => {
+it("groups lines by what the person does next, each with its five steps, its sentence, its state, its branch and its marks, with Finished and Set aside folded at the end (AC-TRACK-01 to 03, AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01)", () => {
   const shown = page(list());
-  expect(shown).toContain("Repository acme-shop Shared branch develop What are we building?");
-  expect(shown.indexOf("Under way")).toBeLessThan(shown.indexOf("Ready to start"));
-  expect(shown).toContain("Purchase approvals docs/prds/Purchase approvals/ Requirements. The early stakeholder review has been ready since 12:47 PM. Waiting for you Open");
-  expect(shown).toContain("Customer returns docs/prds/Customer returns/ Build. 2 of 5 phases done. Also changes acme-admin. Working Open");
-  expect(shown).toContain("Kiln couldn't read its state. Its Kiln is at http://127.0.0.1:4321/wholesale-invoices. State not read Open");
-  expect(shown).toContain("Paused importer docs/prds/Paused importer/ Requirements. Write the PRD. Paused Open");
-  expect(shown).toContain("Stopped importer docs/prds/Stopped importer/ Requirements. Write the PRD. Not running Open");
-  expect(shown).toContain("not merged yet. PRD written, no technical design yet. Not running Review and continue");
-  expect(shown).toContain("Gift card balance lookup Brief source-material/gift-card-balance/gift-card-balance-brief.md Review and start");
-  expect(shown).toContain("Loyalty program: Redemption Planned PRD docs/prds/Loyalty program: Redemption/ Its build waits for Points earning. Review and start");
-  expect(shown).toMatch(/Not ready yet One step from ready to start Email digest docs\/prds\/Email digest\/ A brief not yet committed on develop. Commit it there and it moves up. 1 PRD with/);
-  expect(shown).toContain("1 PRD with requirements but no phase plan Kiln can't tell from the files whether these were built by hand or left unfinished. Newest change first.");
-  expect(shown).toContain("Not listed? Bring your source material in");
-  expect(shown).toContain("a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative");
-  expect(shown).toContain("a conversation about what you have and what you meant, so it happens in your own agent session");
-  expect(shown).toContain("When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on.");
-  expect(shown).toContain("How much is enough Several paragraphs on what you want and why, and screens wherever there is something to look at.");
-  expect(shown).toContain("Other folders in source-material/, such as a stakeholder's feedback, are not listed.");
-  expect(shown).toContain("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on. Copy prompt");
-  expect(shown).toContain("Already know the folder? kiln run source-material/<name> opens it directly.");
+  expect(shown).toContain("1 needs you · 1 working");
+  expect(shown).toContain("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building? Bring in something new Everything Kiln found");
+  const order = ["Needs you 1", "Working now 1", "Idle 3", "Ready to start 2", "Not ready yet 1", "Finished 1", "Set aside 1"].map(heading => shown.indexOf(heading));
+  expect(order.every(at => at >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+  expect(shown).toContain("Purchase approvals docs/prds/Purchase approvals/ prd/purchase-approvals Not merged The early stakeholder review has been ready since 12:47 PM. Source PRD Design Plan Build Waiting for your review Open");
+  expect(shown).toContain("Customer returns docs/prds/Customer returns/ feature/customer-returns Not merged 2 of 5 phases built. Next: phase 4. Also changes acme-admin. Source PRD Design Plan Build Implementing phase 3");
+  expect(shown).toContain("2 of 3 phases built. Next: phase 3. Its Kiln is at http://127.0.0.1:4321/wholesale-invoices. Source PRD Design Plan Build Kiln can't read its state Open");
+  expect(shown).toContain("No PRD written yet. Next: write the PRD. Documents changed");
+  expect(shown).toContain("Paused in Write the PRD Set aside Open");
+  expect(shown).toContain("prd/return-labels Not merged On origin only PRD written, no technical design yet.");
+  expect(shown).toContain("Gift card balance lookup Brief source-material/gift-card-balance/gift-card-balance-brief.md Source PRD Design Plan Build Set aside Review and start");
+  expect(shown).toContain("Loyalty program: Redemption Planned PRD docs/prds/Loyalty program: Redemption/ Its build waits for Points earning.");
+  expect(shown).toContain("Email digest docs/prds/Email digest/ develop Not committed A brief not yet committed on develop. Commit it there and it moves up.");
+  // Folded shut: the heading and count, no lines.
+  expect(shown).not.toContain("Saved addresses");
+  expect(shown).not.toContain("Old idea");
+  // Each line's five steps: done, current (pulsing while working), empty; Build filled by its share of phases built (AC-TRACK-01, AC-TRACK-02).
+  const html = markup(list());
+  expect(html).toContain('aria-label="Source done, PRD done, Design done, Plan done, Build on now, 2 of 5 phases built"');
+  expect(html).toMatch(/class="track[^"]* live"[^>]*aria-label="Source done, PRD done, Design done, Plan done, Build on now, 2 of 5 phases built"/);
+  expect(html).toMatch(/data-step="build" data-state="current"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 40%;"/);
+  // A current step that isn't Build is drawn at the fixed share; an idle line's track doesn't pulse.
+  expect(html).toMatch(/data-step="design" data-state="current"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 35%;"/);
+  expect(html).not.toMatch(/class="track[^"]* live"[^>]*aria-label="Source done, PRD done, Design on now/);
+  expect(html).toContain('aria-label="Source done, PRD done, Design on now, Plan not reached, Build not reached"');
+  // Finished steps are filled, later steps empty (AC-TRACK-01).
+  expect(html).toMatch(/data-step="source" data-state="done"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 100%;"/);
+  expect(html).toMatch(/data-step="plan" data-state="empty"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 0%;"/);
+  // Bringing in something new is a button by the heading, its panel shut until pressed (AC-NAV-06).
+  expect(shown).not.toContain("Not listed? Bring your source material in");
+  expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Bring in something new<\/button>/);
+});
+
+it("shows a set-aside file Kiln can't use above the list (AC-ASIDE-03; technical design, Set Aside)", () => {
+  expect(page(list({ setAsideProblem: "Kiln can't read the set-aside file." }))).toContain("Kiln can't read the set-aside file. Needs you 1");
 });
 
 it("across a folder of repositories, names each line's repository, filters by repository, and names those with nothing found (AC-HOME-09)", () => {
   const shown = page(list({
     scope: { kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-infra", "acme-shop"], nothingFound: ["acme-docs", "acme-infra"] },
-    underWay: [item("Supplier contacts", { repository: "acme-admin", state: "working" })],
+    needsYou: [], idle: [], workingNow: [item("Supplier contacts", { repository: "acme-admin", group: "workingNow", state: { kind: "working", words: "Running Write the PRD" } })],
   }));
-  expect(shown).toContain("Folder acme/ 4 repositories directly inside it What are we building?");
+  expect(shown).toContain("Folder acme/ 4 repositories directly inside it Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building?");
   expect(shown).toContain("This folder is not a repository, so Kiln looked in each repository inside it.");
-  expect(shown).toContain("All repositories 5 acme-admin 1 acme-shop 4 Nothing found in acme-docs or acme-infra");
+  expect(shown).toContain("All repositories 6 acme-admin 1 acme-shop 5 Nothing found in acme-docs or acme-infra");
   expect(shown).toContain("Supplier contacts acme-admin · docs/prds/Supplier contacts/");
-  expect(shown).toContain("commit it on the shared branch, and stop there.");
-  expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
+  // A group with no lines is not shown (AC-GROUP-01).
+  expect(shown).not.toContain("Needs you");
+  expect(shown).not.toContain("Idle");
 });
 
 it("with nothing found, leads with bringing source material in and what each kind becomes (AC-HOME-11)", () => {
-  const shown = page(list({ underWay: [], ready: [], notReady: [], folded: [] }));
+  const shown = page(list(empty));
   expect(shown).toContain("Kiln found no source material and no PRDs in this repository yet. It starts from source material, so that comes first.");
   expect(shown).toContain("Start here Bring your source material in");
   expect(shown).toContain("A brief What you want and why, in your own words, with mockups or a prototype for anything that has a screen.");
@@ -81,12 +106,14 @@ it("with nothing found, leads with bringing source material in and what each kin
   expect(shown).toContain("Something bigger More than one PRD's worth. Cutting it into an initiative stays in your own session, and each planned PRD then appears here in its place.");
   expect(shown).toContain("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on. Copy prompt");
   expect(shown).toContain("Already have a PRD somewhere else? kiln run <PRD folder> opens it at the stage it reached.");
-  expect(shown).not.toContain("Under way");
+  expect(shown).not.toContain("Needs you");
 });
 
 it("in a folder where every repository is empty, names each of them (AC-HOME-09)", () => {
-  const shown = page(list({ scope: { kind: "folder", name: "acme", repositories: ["acme-docs", "acme-infra"], nothingFound: ["acme-docs", "acme-infra"] }, underWay: [], ready: [], notReady: [], folded: [] }));
+  const shown = page(list({ scope: { kind: "folder", name: "acme", repositories: ["acme-docs", "acme-infra"], nothingFound: ["acme-docs", "acme-infra"] }, ...empty }));
   expect(shown).toContain("Nothing found in acme-docs or acme-infra Start here Bring your source material in");
+  expect(shown).toContain("commit it on the shared branch, and stop there.");
+  expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
 });
 
 it("before Start, a PRD started by hand shows where it stands, the branch holding it selected under Start from, and the Next stage first (AC-BEGIN-04, AC-BEGIN-08)", () => {
@@ -108,4 +135,36 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
   expect(shown).toContain("The branch that holds this PRD's documents and hasn't merged. Every stage and phase lands on it");
   expect(shown).toContain("The first session finds where the PRD stands and runs its next stage.");
   expect(shown).toContain("Continues from where the PRD stands, on prd/return-labels. Stops at the early review, and at the final review before the build.");
+});
+
+it("says Fetching origin while a fetch runs, with no Fetch link until it ends, and offers Fetch before the first fetch has finished (AC-FETCH-02)", () => {
+  const fetching = markup(list({ fetch: { state: "fetching", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: ["acme-lost"] } }));
+  const top = (html: string) => text(/<p class="scope[^"]*" data-top-line[\s\S]*?<\/p>/.exec(html)![0]);
+  expect(top(fetching)).toBe("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Fetching origin");
+  expect(fetching).toMatch(/data-fetch="fetching" role="status"/);
+  expect(top(markup(list({ fetch: { state: "idle", unreachable: [] } })))).toBe("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Fetch");
+});
+
+// Catches an empty Finished or Set aside group still drawn as a heading with a count of 0 (AC-GROUP-01).
+it("shows no Finished or Set aside group when it holds no line", () => {
+  const shown = page(list({ finished: [], setAside: [] }));
+  expect(shown).toContain("Needs you 1");
+  expect(shown).not.toMatch(/Finished \d|Set aside \d/);
+});
+
+// Catches a working line without its time or moving mark, and a waiting line that moves (AC-GROUP-03).
+it("puts the time on this step under a working line's words, with the moving mark and a live step while a session works, and nothing moving while it waits", () => {
+  const since = new Date(Date.now() - 7 * 60_000).toISOString();
+  const working = item("Customer returns", { group: "workingNow", steps: building, moving: true, state: { kind: "working", words: "Implementing phase 3", since } });
+  const waiting = item("Order export", { group: "workingNow", steps: building, state: { kind: "usage_limit", words: "Waiting for the 5-hour limit", since, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() } });
+  const row = (html: string, title: string) => html.slice(html.indexOf(`data-item="acme-shop:${title}"`), html.indexOf("</li>", html.indexOf(`data-item="acme-shop:${title}"`)));
+  const html = markup(list({ workingNow: [working, waiting] }));
+  const live = row(html, "Customer returns");
+  expect(text(live)).toContain("Implementing phase 3 7 min on this step");
+  expect(live).toMatch(/<span class="spin[^"]*" aria-hidden="true"><\/span>/);
+  expect(live).toMatch(/class="track[^"]*\blive\b/);
+  const wait = row(html, "Order export");
+  expect(text(wait)).toMatch(/Waiting for the 5-hour limit, resets \d{1,2}:\d{2} [AP]M 7 min on this step/);
+  expect(wait).not.toContain('class="spin');
+  expect(wait).not.toMatch(/class="track[^"]*\blive\b/);
 });

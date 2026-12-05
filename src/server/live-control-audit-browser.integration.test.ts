@@ -1,4 +1,4 @@
-import { inUse } from "../test-support/sample-snapshots.js";
+import { inUse, withBillingCards } from "../test-support/sample-snapshots.js";
 // Whole-PRD test audit: complete visible contracts at the built-browser boundary.
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { runningSnapshot, pausedSnapshot, needsYouMessageSnapshot, PHASE_DETAIL_LINES } from "../test-support/sample-snapshots.js";
@@ -123,6 +123,7 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
   const snapshot = pausedHoldSnapshot();
   const launch = { agentId: "claude_code", route: "subscription", sources: [], email: "alex@acme-shop.dev", observedAt: "2026-10-17T15:40:00Z", diagnostics: [], approved: false } as const;
   inUse(snapshot).billing = { executionId: "e", selectionGeneration: 0, pending: false, lastLaunch: launch, next: { ...launch, readingId: "r", canApprove: false, canClear: false }, canLaunch: true } as unknown as NonNullable<import("../engine/snapshot.js").AgentView["billing"]>;
+  withBillingCards(snapshot);
   snapshot.reset = { available: true };
   const target = snapshot.needsYou!.phaseRecovery!.target;
   const resume = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Resume phase 2b')`;

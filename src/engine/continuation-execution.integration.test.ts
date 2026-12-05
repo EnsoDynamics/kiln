@@ -44,29 +44,52 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   expect(h.engine.record.continuation?.executions).toHaveLength(1); expect(h.claudeCalls()).toHaveLength(1);
 });
 
-it("withholds Exit Kiln while Continue sets up its build, saying why, and refuses a press made anyway (Kiln After Delivery AC-EXIT-01)", async () => {
+it("while Continue sets up its build, offers only the two exits of a working run and refuses the one Exit Kiln pressed anyway (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01)", async () => {
   await fixture();
-  const reason = "Kiln is setting up the build Continue started. Exit Kiln returns once it has started.";
+  const reason = "The run is working. Choose Exit after the current step or Exit now.";
   expect(h.engine.exitControl()).toEqual({ available: true });
-  let seen: { control: ReturnType<Engine["exitControl"]>; listed: unknown; press: { ok: boolean; errors?: { message: string }[] } } | undefined;
+  expect(h.engine.exitModes()).toEqual(["nothing_working"]);
+  let seen: { control: ReturnType<Engine["exitControl"]>; modes: ReturnType<Engine["exitModes"]>; listed: unknown; press: { ok: boolean; errors?: { code: string; message: string }[] } } | undefined;
   const off = h.engine.onChange(() => {
     if (!h.engine.settingUp || seen) return;
     const control = h.engine.exitControl(); const listed = h.engine.controlView().controls.find(one => one.name === "exit");
-    seen = { control, listed, press: { ok: true } };
-    seen.press = h.engine.commands.submit({ command_id: "exit-during-setup", execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "exit", inputs: { via: "command_line" } }) as { ok: boolean; errors?: { message: string }[] };
+    seen = { control, modes: h.engine.exitModes(), listed, press: { ok: true } };
+    seen.press = h.engine.commands.submit({ command_id: "exit-during-setup", execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "exit", inputs: { via: "command_line" } }) as { ok: boolean; errors?: { code: string; message: string }[] };
   });
   const check = await h.engine.checkCompletedPlan();
   const answer = await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-exit"));
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   await h.engine.settled(); off();
   expect(seen).toBeDefined();
-  expect(seen!.control).toEqual({ available: false, reason });
-  expect(seen!.listed).toMatchObject({ available: false, reason });
+  expect(seen!.control).toEqual({ available: true });
+  expect(seen!.modes).toEqual(["after_current_step", "now"]);
+  expect(seen!.listed).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
   expect(seen!.press.ok).toBe(false);
-  expect(seen!.press.errors?.[0]).toMatchObject({ message: reason });
+  expect(seen!.press.errors?.[0]).toMatchObject({ code: "exit_unavailable", message: reason });
   // Nothing ended: the build Continue started runs its first phase.
   expect(h.engine.exitControl().reason).not.toBe("Kiln is exiting.");
   expect(h.engine.record.phases["9"]?.sessionIds).toHaveLength(1);
+});
+
+// Catches a preparing continuation's home line saying "Setting up the worktree…" with the finished run's original start as its time.
+it("while Continue prepares its work, the status line gives the page's words since preparation began (Kiln Home Status and Navigation AC-GROUP-03)", async () => {
+  await fixture();
+  const { statusProjection } = await import("../control/projection.js");
+  const { readWork } = await import("../control/private-state.js");
+  const { stateRoot } = await import("../state/state-files.js");
+  const originalStart = h.engine.record.startedAt;
+  let seen: { line: unknown; since?: string } | undefined;
+  const off = h.engine.onChange(() => {
+    if (!h.engine.settingUp || seen) return;
+    seen = { line: (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as { line?: unknown }).line, ...(h.engine.preparingSince ? { since: h.engine.preparingSince } : {}) };
+  });
+  const check = await h.engine.checkCompletedPlan();
+  const before = new Date().toISOString();
+  expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-line"))).ok).toBe(true);
+  await h.engine.settled(); off();
+  expect(seen?.since && seen.since >= before).toBe(true);
+  expect(seen!.line).toEqual({ working: true, held: false, paused: false, doing: { text: "Preparing additional work", since: seen!.since } });
+  expect(seen!.since).not.toBe(originalStart);
 });
 
 it("carries no merge permission into the execution Continue starts: the earlier merge stays with its own delivery (Kiln After Delivery AC-MERGE-02)", async () => {

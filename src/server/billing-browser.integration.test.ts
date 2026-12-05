@@ -18,7 +18,8 @@ async function open(width = 1280) {
   await page.waitFor(`document.querySelector('[aria-label="Claude billing"]')`); return page;
 }
 const panel = `document.querySelector('[aria-label="Claude billing"]')`;
-const review = `document.querySelector('[aria-label="Spending review"]')`;
+// The warning, its terms and its acceptance are in the card of the account that pays (Kiln Home Status and Navigation AC-BILL-02).
+const review = panel;
 const activePaid = () => h?.engine.record.billing?.spending?.decisions.some(d => d.kind === "paid" && !d.withdrawnAt);
 const choiceBox = `${review}?.querySelector('input[type=checkbox]')`;
 // The choice renders only while billing is connected and approvable, and is disabled while a billing
@@ -149,6 +150,10 @@ describe("Claude billing browser controls", () => {
     await page.waitFor(`${review}.querySelector('input').checked`); expect(h.claudeCalls()).toHaveLength(0);
     expect(await page.evaluate(`${choiceBox}.disabled && ${choiceBox}.checked`)).toBe(true);
     expect(await page.evaluate(`${review}.innerText`)).not.toContain("Withdraw");
+    expect(await page.evaluate(`${review}.innerText`)).toContain("Accepted for this run.");
+    // AC-BILL-01: no page of the run shows the spending card or its button.
+    expect(await page.evaluate(`document.querySelector('[aria-label="Spending review"]')`)).toBeNull();
+    expect(await page.evaluate(`document.body.innerText`)).not.toMatch(/Spending for this execution|Recheck spending/);
     const origin = new URL(server!.address).origin;
     const rejected = await fetch(origin + "/api/billing/clear", { method: "POST", headers: { origin, "X-Kiln-Token": h.engine.record.token } });
     expect(rejected.status).toBe(404);
@@ -161,7 +166,9 @@ describe("Claude billing browser controls", () => {
     writeFileSync("/tmp/kiln-billing-api-1280.png", await page.screenshot());
     await server!.close(); server = undefined;
     await narrow.waitFor(`${panel}.innerText.includes('last known')`);
-    expect(await narrow.evaluate(`${panel}.querySelectorAll('input,button').length`)).toBe(0);
+    // Disconnected, the accepted tick stays as a read-only fact and nothing in the card can be pressed.
+    expect(await narrow.evaluate(`${panel}.querySelectorAll('input:not(:disabled),button').length`)).toBe(0);
+    expect(await narrow.evaluate(`${choiceBox}.checked`)).toBe(true);
     // Each page observes its own SSE disconnect; the narrow page cannot synchronize the wide page.
     await page.waitFor(`${panel}.innerText.includes('last known')`);
     expect(await page.evaluate(`document.querySelector('#refined').disabled`)).toBe(true);
@@ -274,7 +281,11 @@ describe("Claude billing browser controls", () => {
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true }); await h.engine.settled(); off();
     await page.waitFor(`document.body.textContent.includes('The next AI launch is held for review') && ${review}.querySelector('input')`);
     expect(h.claudeCalls()).toHaveLength(0);
-    expect(await page.evaluate(`document.body.textContent`)).not.toContain("Pick it up yourself");
+    // The hold names the account's card and what to do there, and nothing sends the person to review spending (AC-BILL-01).
+    const held = await page.evaluate<string>(`document.body.textContent`);
+    expect(held).toContain("Allow separate charges in the Anthropic API card before continuing.");
+    expect(held).not.toMatch(/review spending|Spending for this execution|Recheck spending/i);
+    expect(held).not.toContain("Pick it up yourself");
     expect(await page.evaluate(`document.querySelector('main h1').getBoundingClientRect().top < ${panel}.getBoundingClientRect().top`)).toBe(true);
     expect(await page.evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Check again' && !b.disabled)`)).toBe(true);
     writeFileSync("/tmp/kiln-billing-held-360.png", await page.screenshot());

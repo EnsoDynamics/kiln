@@ -199,7 +199,7 @@ describe("Needs you after a usage limit (AC-LIMIT-01 to 03, AC-AUTO-05)", () => 
 
   it("waits for the limit to reset with no reset time", () => {
     const words = text(needsYouPage(limitStop({}, { resetsAt: undefined })));
-    expect(words).toContain("Claude Code reported that this account’s 5-hour usage limit is used up. exit 1");
+    expect(words).toContain("Claude Code reported that this account’s 5-hour usage limit is used up. Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed exit 1");
     expect(words).toContain("1 Wait for the reset Wait for the 5-hour usage limit to reset, then press Resume. 2 Or switch to another Claude account now");
   });
 

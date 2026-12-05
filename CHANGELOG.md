@@ -12,6 +12,18 @@ section to the new version.
 
 ### Added
 
+- Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
+  Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
+  documents are on. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
+  start and Not ready yet. Finished work and work you set aside fold away; set aside is
+  remembered on this machine and can be put back.
+- Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
+  read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
+  list back.
+- **Exit Kiln** is on every page. It lists the runs it would interrupt and offers **Exit after
+  the current step** or **Exit now**. A run started with `kiln run` exits the same way.
+- Set aside, Put back, Fetch and the exit choices have terminal commands, and a command lists
+  Home's lines with what each allows now.
 - Kiln runs the requirements stages, not just the build. Running `kiln` opens Home, where you
   start from a committed brief, an intake record or a planned PRD, or pick up a PRD started by
   hand. Kiln reads the stages from the installed Enso Method and runs each in a fresh session:
@@ -33,6 +45,13 @@ section to the new version.
 
 ### Changed
 
+- Opening a run from Home shows it in Home's tab, and each run page has **All work** to go
+  back, with a header counting what needs you and what is working. `kiln run` keeps its own tab.
+- When Kiln's own step fails, such as a refused push, the Needs you page is headed by that step
+  and shows the reason before the session's last message.
+- The "Spending for this execution" card is gone. The warning about separate charges is in the
+  account card that would pay, Cursor CLI has an account card, and each activity's choices are
+  on its own row.
 - The preflight and the pull request session no longer share one model. Model defaults has a
   **Preflight** row, on Opus at medium effort, and a **Pull request** row, on Opus at high
   effort, which also runs the merge and push sessions after delivery, since those can mean

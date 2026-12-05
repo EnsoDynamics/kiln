@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Kiln home status and navigation</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#e2694f}a:hover{color:#f0866e}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.count{font-size:12px;color:#8c8577;font-weight:400;letter-spacing:0}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.18);font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:12px;color:#bdb6a8;white-space:nowrap}
+.tag.warn{border-color:rgba(224,180,92,.5);color:#e0b45c}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;border:1px solid transparent}
+.pill.now{background:#e2694f;color:#12110e;border-color:#e2694f}
+.pill.work{border-color:rgba(237,232,221,.5);color:#ede8dd}
+.pill.out{border-color:rgba(237,232,221,.3);color:#bdb6a8}
+.pill.dash{border-style:dashed;border-color:rgba(237,232,221,.24);color:#8c8577}
+.dot{width:8px;height:8px;border-radius:999px;background:#9cc49a;flex:0 0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.primary{border-color:#ede8dd;background:#ede8dd;color:#12110e}
+.btn.quiet{border-color:transparent;padding:0 10px;color:#bdb6a8;font-weight:500}
+.btn.quiet:hover{color:#ede8dd;text-decoration:underline}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#bdb6a8;font:inherit;font-size:13.5px;cursor:pointer;box-sizing:border-box}
+.chip.on{border-color:#ede8dd;color:#ede8dd;font-weight:600}
+.chip .n{font-size:12px;color:#8c8577;font-weight:400}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid rgba(237,232,221,.12)}
+.item{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:20px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.names{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.title{font-size:16px;font-weight:500}
+.where{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px;color:#8c8577}
+.where b{color:#ede8dd;font-weight:500}
+.br{display:inline-flex;align-items:center;gap:5px;color:#bdb6a8}
+.detail{font-size:13.5px;color:#bdb6a8}
+.age{color:#8c8577}
+.track{flex:0 1 300px;min-width:250px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.st{display:flex;flex-direction:column;gap:6px;min-width:0}
+.bar{display:block;height:4px;border-radius:999px;background:rgba(237,232,221,.16);overflow:hidden}
+.fill{display:block;height:100%;border-radius:999px;background:#ede8dd}
+.st.done .fill{background:#8c8577}
+.lbl{font-size:11.5px;color:#8c8577;white-space:nowrap}
+.st.done .lbl{color:#bdb6a8}
+.st.cur .lbl{color:#ede8dd;font-weight:600}
+.right{flex:0 0 330px;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 10px}
+.fold{display:flex;align-items:center;gap:10px;min-height:44px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+.fold:hover{color:#ede8dd}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:28px;box-sizing:border-box}
+.num{flex:0 0 auto;width:26px;height:26px;border-radius:999px;border:1px solid rgba(237,232,221,.4);display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.back:hover{color:#ede8dd}
+.linkbtn{min-height:44px;padding:0 8px;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.srow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:13px 0;border-bottom:1px solid rgba(237,232,221,.1)}
+.mark{flex:0 0 auto;width:20px;height:20px;border-radius:999px;border:1.5px solid rgba(237,232,221,.3);display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.mark.done{border-color:#8c8577;background:#8c8577;color:#12110e}
+.mark.cur{border-color:#ede8dd;border-width:5px}
+.sname{flex:1 1 220px;min-width:0;font-size:15px;color:#8c8577}
+.sname.done{color:#bdb6a8}
+.sname.cur{color:#ede8dd;font-weight:600}
+.sword{font-size:13px;color:#8c8577}
+.sword.cur{color:#ede8dd;font-weight:600}
+.fact{display:flex;flex-direction:column;gap:2px;font-size:13px;color:#8c8577}
+.fact .v{font-size:13.5px;color:#ede8dd}
+@keyframes livepulse{50%{opacity:.4}}
+.track.live .st.cur .fill{animation:livepulse 1.8s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.track.live .st.cur .fill{animation:none}}
+.xrow{display:flex;align-items:flex-start;gap:14px;padding:13px 0;border-bottom:1px solid rgba(237,232,221,.1)}
+.xt{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
+.stopmark{flex:0 0 auto;margin-top:5px;color:#e2694f;stroke-width:2.25}
+.doing{display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:0;text-align:right}
+.doing .act{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:#ede8dd}
+.doing .since{font-size:12.5px;color:#8c8577}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.xrow .t{font-size:16px;font-weight:600}
+.xrow .d{font-size:13.5px;color:#bdb6a8}
+.choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+.choice .btn{flex:0 0 236px}
+.choice .d{flex:1 1 220px;min-width:0;font-size:13.5px;color:#bdb6a8}
+.states{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 32px;background:#23211c;border-bottom:1px solid rgba(237,232,221,.18);font-size:12.5px;color:#bdb6a8}
+.states b{color:#ede8dd;font-weight:600;margin-right:4px}
+.states button{padding:3px 10px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#bdb6a8;font:inherit;cursor:pointer}
+.states button.on{border-color:#ede8dd;color:#ede8dd}
+.states .note{flex:1 1 100%;color:#8c8577}
+.standin{display:flex;flex-direction:column;gap:28px;padding:24px;border:1px dashed rgba(237,232,221,.3);border-radius:18px}
+.standin-cap{margin:0;font-size:12.5px;color:#8c8577}
+.version{font-size:12px;color:#8c8577}
+.enso{display:inline-flex;align-items:center;gap:8px;color:#bdb6a8;text-decoration:none;font-size:13px}
+.help{margin:0;font-size:13.5px;color:#bdb6a8;line-height:1.55;max-width:760px}
+.help code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.9em}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<template id="page">
+<div style="min-height: 100%; background: #12110e">
+
+<nav class="states" aria-label="Mockup states">
+<b>Mockup states</b>
+<sc-for list="{{ jumps }}" as="j" hint-placeholder-count="10"><button type="button" class="{{ j.cls }}" onClick="{{ j.go }}">{{ j.label }}</button></sc-for>
+<span class="note">{{ stateNote }}</span>
+</nav>
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; align-items: center; gap: 14px">
+<sc-if value="{{ canExit }}" hint-placeholder-val="{{ true }}"><button type="button" class="back serif" onClick="{{ goHome }}" aria-label="Kiln, all work" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</button></sc-if>
+<sc-if value="{{ isExited }}" hint-placeholder-val="{{ false }}"><span class="serif" style="font-size: 28px; line-height: 1; color: #ede8dd; min-height: 44px; display: inline-flex; align-items: center">kiln</span></sc-if>
+<span class="mono version">v1.5.1</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px">
+<sc-if value="{{ canExit }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn quiet" onClick="{{ goHome }}" style="padding: 0 4px; color: #ede8dd">{{ summary }}</button></sc-if>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span class="dot" style="background: {{ connColor }}"></span>{{ connText }}</span>
+<a class="enso" href="https://ensomethod.org"><svg class="ic" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M14.5 5.2A6.5 6.5 0 1 0 15.4 10"></path></svg>The Enso Method</a>
+<sc-if value="{{ showExit }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ askExit }}" style="min-height: 36px; padding: 0 14px; font-size: 13px">Exit Kiln</button></sc-if>
+</div>
+</header>
+
+<sc-if value="{{ isHome }}" hint-placeholder-val="{{ true }}">
+<main style="max-width: 1180px; margin: 0 auto; padding: 44px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 30px">
+
+<sc-if value="{{ exiting }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 14px 12px 20px; border-radius: 14px; border: 1px solid rgba(224,180,92,.5); color: #e0b45c; font-size: 14.5px; font-weight: 500">
+<span>{{ exitingText }}</span>
+<button type="button" class="btn" onClick="{{ keepOpen }}" style="min-height: 36px; padding: 0 14px; font-size: 13px">Keep Kiln open</button>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-height: 44px; font-size: 13px; color: #8c8577">
+<span>Folder <span class="mono" style="color: #ede8dd">acme/</span></span>
+<span>5 repositories</span>
+<span>Every branch, on this machine and on origin</span>
+<sc-if value="{{ fetching }}" hint-placeholder-val="{{ false }}"><span role="status" style="display: inline-flex; align-items: center; gap: 8px; color: #bdb6a8"><svg class="ic spin" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Fetching origin</span></sc-if>
+<sc-if value="{{ fetched }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; gap: 4px">Origin fetched just now<button type="button" class="linkbtn" onClick="{{ fetchNow }}">Fetch</button></span></sc-if>
+<sc-if value="{{ unreachable }}" hint-placeholder-val="{{ false }}"><span>Couldn't reach origin for <span class="mono" style="color: #bdb6a8">acme-mobile</span></span></sc-if>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px">
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">What are we building?</h1>
+<button type="button" class="btn" onClick="{{ toggleBring }}" aria-expanded="{{ bringOpen }}">Bring in something new</button>
+</div>
+</div>
+
+<sc-if value="{{ bringOpen }}" hint-placeholder-val="{{ false }}">
+<section class="card" aria-labelledby="bring-h" style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p class="eyebrow">Not listed?</p><h2 id="bring-h" class="serif" style="margin: 0; font-size: 30px; line-height: 1.15">Bring your source material in</h2></div>
+<button type="button" class="btn quiet" onClick="{{ toggleBring }}">Close</button>
+</div>
+<p class="help">Kiln starts from source material committed in the repository its PRD will live in, even when the build ends up changing several. Pick that repository first. That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Other folders in <code>source-material/</code>, such as a stakeholder's feedback, are not listed.</p>
+<p class="help">Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 28px">
+<div style="display: flex; gap: 14px; align-items: flex-start"><span class="num">1</span><span style="font-size: 14.5px">Open Claude Code or Codex in the repository this work belongs to.</span></div>
+<div style="display: flex; gap: 14px; align-items: flex-start"><span class="num">2</span><div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 14.5px">Paste this, and say what you have and where it is.</span>
+<div style="padding: 14px 16px; border-radius: 12px; background: #12110e; border: 1px solid rgba(237,232,221,.18); display: flex; flex-direction: column; gap: 12px">
+<span class="mono" style="font-size: 12.5px; line-height: 1.6">Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on the shared branch, and stop there. Kiln will take it from the PRD on.</span>
+<button type="button" class="btn" onClick="{{ copyPrompt }}" style="align-self: flex-start">{{ copyLabel }}</button>
+</div>
+</div></div>
+<div style="display: flex; gap: 14px; align-items: flex-start"><span class="num">3</span><span style="font-size: 14.5px">When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on.</span></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding-top: 20px; border-top: 1px solid rgba(237,232,221,.12)">
+<span class="eyebrow">How much is enough</span>
+<p class="help">Several paragraphs on what you want and why, and screens wherever there is something to look at. Everything Kiln writes afterwards is only as good as this.</p>
+<p class="help" style="font-size: 12.5px; color: #8c8577">Already know the folder? <code>kiln run source-material/&lt;name&gt;</code> opens it directly.</p>
+</div>
+</section>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<div role="group" aria-label="Repositories" style="display: flex; flex-wrap: wrap; gap: 10px">
+<sc-for list="{{ chips }}" as="chip" hint-placeholder-count="4">
+<button type="button" class="chip {{ chip.cls }}" aria-pressed="{{ chip.on }}" onClick="{{ chip.pick }}">{{ chip.label }} <span class="n">{{ chip.count }}</span></button>
+</sc-for>
+</div>
+<span style="font-size: 13px; color: #8c8577">Nothing found in <span class="mono">acme-docs</span> or <span class="mono">acme-infra</span></span>
+</div>
+
+<sc-if value="{{ nothingOpen }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 28px 0; color: #bdb6a8; border-top: 1px solid rgba(237,232,221,.12)">Nothing under way in {{ repoName }}.</p>
+</sc-if>
+
+<sc-if value="{{ hasNeeds }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="needs-h" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="needs-h" class="eyebrow" style="color: #e2694f">Needs you <span class="count">{{ needsCount }}</span></h2>
+<ul class="list">
+<sc-for list="{{ needs }}" as="item" hint-placeholder-count="3">
+<li class="item">
+<span class="names">
+<span class="title">{{ item.title }}</span>
+<span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if></span>
+<span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right"><span class="pill now">{{ item.pillText }}</span><button type="button" class="btn primary" onClick="{{ item.open }}">Open</button></span>
+</li>
+</sc-for>
+</ul>
+</section>
+</sc-if>
+
+<sc-if value="{{ hasWorking }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="working-h" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="working-h" class="eyebrow">Working now <span class="count">{{ workingCount }}</span></h2>
+<ul class="list">
+<sc-for list="{{ workingList }}" as="item" hint-placeholder-count="5">
+<li class="item">
+<span class="names">
+<span class="title">{{ item.title }}</span>
+<span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if></span>
+<span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
+</span>
+<span class="track live" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right">
+<span class="doing"><span class="act"><svg class="ic spin" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>{{ item.doing }}</span><span class="since">{{ item.sinceText }}</span></span>
+<button type="button" class="btn" onClick="{{ item.open }}">Open</button>
+</span>
+</li>
+</sc-for>
+</ul>
+</section>
+</sc-if>
+
+<sc-if value="{{ hasIdle }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="idle-h" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="idle-h" class="eyebrow">Idle <span class="count">{{ idleCount }}</span></h2>
+<ul class="list">
+<sc-for list="{{ idle }}" as="item" hint-placeholder-count="5">
+<li class="item">
+<span class="names">
+<span class="title">{{ item.title }}</span>
+<span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if></span>
+<span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right">
+<span class="pill {{ item.pillCls }}"><sc-if value="{{ item.isWorking }}" hint-placeholder-val="{{ false }}"><span class="dot"></span></sc-if>{{ item.pillText }}</span>
+<sc-if value="{{ item.canSetAside }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn quiet" onClick="{{ item.setAside }}">Set aside</button></sc-if>
+<button type="button" class="btn" onClick="{{ item.open }}">Open</button>
+</span>
+</li>
+</sc-for>
+</ul>
+</section>
+</sc-if>
+
+<sc-if value="{{ hasReady }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="ready-h" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="ready-h" class="eyebrow">Ready to start <span class="count">{{ readyCount }}</span></h2>
+<ul class="list">
+<sc-for list="{{ ready }}" as="item" hint-placeholder-count="4">
+<li class="item">
+<span class="names">
+<span class="line"><span class="title">{{ item.title }}</span><span class="tag">{{ item.kindLabel }}</span></span>
+<span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span></span>
+<span class="detail">{{ item.detail }}</span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right"><button type="button" class="btn quiet" onClick="{{ item.setAside }}">Set aside</button><button type="button" class="btn" onClick="{{ item.open }}">Review and start</button></span>
+</li>
+</sc-for>
+</ul>
+</section>
+</sc-if>
+
+<sc-if value="{{ hasNotReady }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="notyet-h" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="notyet-h" class="eyebrow">Not ready yet <span class="count">{{ notReadyCount }}</span></h2>
+<ul class="list">
+<sc-for list="{{ notReady }}" as="item" hint-placeholder-count="2">
+<li class="item">
+<span class="names">
+<span class="line"><span class="title">{{ item.title }}</span><span class="tag">{{ item.kindLabel }}</span></span>
+<span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if><sc-if value="{{ item.uncommitted }}" hint-placeholder-val="{{ false }}"><span class="tag warn">Not committed</span></sc-if></span>
+<span class="detail">{{ item.detail }}</span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right"><button type="button" class="btn quiet" onClick="{{ item.setAside }}">Set aside</button></span>
+</li>
+</sc-for>
+</ul>
+</section>
+</sc-if>
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+
+<sc-if value="{{ hasFinished }}" hint-placeholder-val="{{ true }}">
+<section style="display: flex; flex-direction: column">
+<button type="button" class="fold" onClick="{{ toggleFinished }}" aria-expanded="{{ finishedOpen }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" style="transform: rotate({{ finishedTurn }})"><path d="M4 2l4 4-4 4"></path></svg>Finished <span class="count">{{ finishedCount }}</span></button>
+<sc-if value="{{ finishedOpen }}" hint-placeholder-val="{{ false }}">
+<ul class="list">
+<sc-for list="{{ finished }}" as="item" hint-placeholder-count="3">
+<li class="item" style="padding: 14px 0">
+<span class="names">
+<span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
+<span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span>{{ item.detail }}</span></span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{ hasAside }}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column">
+<button type="button" class="fold" onClick="{{ toggleAside }}" aria-expanded="{{ asideOpen }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" style="transform: rotate({{ asideTurn }})"><path d="M4 2l4 4-4 4"></path></svg>Set aside <span class="count">{{ asideCount }}</span></button>
+<sc-if value="{{ asideOpen }}" hint-placeholder-val="{{ false }}">
+<ul class="list">
+<sc-for list="{{ aside }}" as="item" hint-placeholder-count="2">
+<li class="item" style="padding: 14px 0">
+<span class="names">
+<span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
+<span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if><sc-if value="{{ item.uncommitted }}" hint-placeholder-val="{{ false }}"><span class="tag warn">Not committed</span></sc-if></span>
+<span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
+</span>
+<span class="track" role="img" aria-label="{{ item.trackLabel }}">
+<sc-for list="{{ item.steps }}" as="s" hint-placeholder-count="5"><span class="st {{ s.cls }}"><span class="bar"><span class="fill" style="width: {{ s.fill }}"></span></span><span class="lbl">{{ s.label }}</span></span></sc-for>
+</span>
+<span class="right"><button type="button" class="btn" onClick="{{ item.putBack }}">Put back</button></span>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+</section>
+</sc-if>
+
+
+</div>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="position: sticky; bottom: 20px; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 8px 6px 20px; border-radius: 999px; background: #ede8dd; color: #12110e; font-size: 14px; font-weight: 500; box-shadow: 0 8px 28px rgba(0,0,0,.5)">
+<span>{{ toastText }}</span>
+<button type="button" class="btn" onClick="{{ undoAside }}" style="min-height: 36px; padding: 0 14px; border-color: rgba(18,17,14,.35); color: #12110e">Undo</button>
+</div>
+</sc-if>
+
+</main>
+</sc-if>
+
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 880px; margin: 0 auto; padding: 20px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<button type="button" class="back" onClick="{{ goHome }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</button>
+
+<sc-if value="{{ ownExiting }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 14px 12px 20px; border-radius: 14px; border: 1px solid rgba(224,180,92,.5); color: #e0b45c; font-size: 14.5px; font-weight: 500">
+<span>{{ ownExitingText }}</span>
+<button type="button" class="btn" onClick="{{ keepOwnOpen }}" style="min-height: 36px; padding: 0 14px; font-size: 13px">Keep Kiln open</button>
+</div>
+</sc-if>
+
+<div class="standin">
+<p class="standin-cap">A stand-in for the run's own page. Drawn here: the All work link and the header. The billing cards are in the billing mockup; the Needs you page is not drawn.</p>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">{{ run.title }}</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px">
+<span class="pill {{ run.pillCls }}"><sc-if value="{{ run.isWorking }}" hint-placeholder-val="{{ false }}"><svg class="ic spin" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ run.pillText }}</span>
+<span class="detail">{{ run.note }}</span>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 14px 40px; padding: 18px 0; border-top: 1px solid rgba(237,232,221,.12); border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="fact">Repository<span class="v mono">{{ run.repo }}</span></span>
+<span class="fact">Branch<span class="v mono">{{ run.branch }}</span></span>
+<span class="fact">Documents<span class="v mono">{{ run.path }}</span></span>
+</div>
+
+<sc-if value="{{ run.hasAct }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<button type="button" class="btn primary" onClick="{{ run.act }}" style="min-height: 48px; padding: 0 24px; font-size: 14.5px">{{ run.actLabel }}</button>
+</div>
+</sc-if>
+
+<section aria-labelledby="stages-h" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="stages-h" class="eyebrow">Stages</h2>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ run.stages }}" as="st" hint-placeholder-count="12">
+<div class="srow">
+<span class="mark {{ st.cls }}"><sc-if value="{{ st.isDone }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" style="stroke-width: 2"><path d="M2 5.2l2 2 4-4.4"></path></svg></sc-if></span>
+<span class="sname {{ st.cls }}">{{ st.title }}</span>
+<span class="sword {{ st.cls }}">{{ st.word }}</span>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+</main>
+</sc-if>
+
+<sc-if value="{{ isExit }}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 640px; margin: 0 auto; padding: 20px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px">
+<button type="button" class="back" onClick="{{ goHome }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</button>
+
+<section class="card" aria-labelledby="exit-h" style="display: flex; flex-direction: column; gap: 24px; padding: 32px">
+<h1 id="exit-h" class="serif" style="margin: 0; font-size: 42px; line-height: 1.08">{{ exitTitle }}</h1>
+
+<sc-if value="{{ hasStops }}" hint-placeholder-val="{{ true }}">
+<ul class="list" style="max-height: 372px; overflow-y: auto">
+<sc-for list="{{ stops }}" as="item" hint-placeholder-count="2"><li class="xrow"><svg class="ic stopmark" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8"></path></svg><span class="xt"><span class="t">{{ item.title }}</span><span class="d">{{ item.doingLine }}</span></span></li></sc-for>
+</ul>
+</sc-if>
+<sc-if value="{{ noStops }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 15px; color: #bdb6a8">{{ noStopsText }}</p>
+</sc-if>
+
+<div style="display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{ hasStops }}" hint-placeholder-val="{{ true }}">
+<div class="choice"><button type="button" class="btn primary" onClick="{{ exitAfter }}">Exit after the current step</button><span class="d">{{ afterNote }}</span></div>
+<div class="choice"><button type="button" class="btn" onClick="{{ exitNow }}">Exit now</button><span class="d">{{ nowNote }}</span></div>
+</sc-if>
+<sc-if value="{{ noStops }}" hint-placeholder-val="{{ false }}">
+<div class="choice"><button type="button" class="btn primary" onClick="{{ exitNow }}">Exit Kiln</button></div>
+</sc-if>
+<div class="choice"><button type="button" class="btn quiet" onClick="{{ exitBack }}">Keep Kiln open</button></div>
+</div>
+</section>
+
+<sc-if value="{{ hasKeeps }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 0 32px; font-size: 13.5px; color: #8c8577"><span style="color: #bdb6a8; font-weight: 600">Not affected.</span> {{ keepsText }}</p>
+</sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{ isExited }}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 820px; margin: 0 auto; padding: 72px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+<sc-if value="{{ exitedOwn }}" hint-placeholder-val="{{ false }}"><button type="button" class="back" onClick="{{ goHome }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</button></sc-if>
+<h1 class="serif" style="margin: 0; font-size: 52px; line-height: 1.05">{{ exitedTitle }}</h1>
+<sc-if value="{{ hasInterrupted }}" hint-placeholder-val="{{ false }}">
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ interrupted }}" as="item" hint-placeholder-count="1"><div class="xrow"><span class="xt"><span class="t">{{ item.title }}</span><span class="d">{{ item.note }}</span></span></div></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ hasKeeps }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 13.5px; color: #8c8577"><span style="color: #bdb6a8; font-weight: 600">Not affected.</span> {{ keepsText }}</p>
+</sc-if>
+<sc-if value="{{ exitedOwn }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 14px; color: #8c8577">This page no longer updates.</p></sc-if>
+<p style="margin: 0; font-size: 16px; color: #bdb6a8">To open it again, run <span class="mono" style="color: #ede8dd">{{ reopenCmd }}</span> in <span class="mono" style="color: #ede8dd">{{ reopenDir }}</span>.</p>
+</main>
+</sc-if>
+
+</div>
+</template>
+<script>
+
+// Minimal renderer for this one page: fills {{ holes }}, repeats <sc-for>, shows <sc-if>, binds on* handlers.
+class DCLogic {
+  setState(patch) { const moved = 'view' in patch && patch.view !== this.state.view; this.state = Object.assign({}, this.state, patch); render(); if (moved) window.scrollTo(0, 0); }
+}
+function look(scope, path) {
+  path = path.trim();
+  if (path === 'true') return true;
+  if (path === 'false') return false;
+  let value = scope;
+  for (const key of path.split('.')) { if (value == null) return undefined; value = value[key]; }
+  return value;
+}
+const WHOLE = /^\s*\{\{([^}]+)\}\}\s*$/;
+const fill = (text, scope) => text.replace(/\{\{([^}]+)\}\}/g, (_, path) => { const value = look(scope, path); return value == null ? '' : String(value); });
+function build(node, scope, into) {
+  if (node.nodeType === 3) { into.appendChild(document.createTextNode(fill(node.nodeValue, scope))); return; }
+  if (node.nodeType !== 1) return;
+  const tag = node.localName;
+  if (tag === 'sc-if') { if (look(scope, WHOLE.exec(node.getAttribute('value'))[1])) for (const child of node.childNodes) build(child, scope, into); return; }
+  if (tag === 'sc-for') {
+    const list = look(scope, WHOLE.exec(node.getAttribute('list'))[1]) || [];
+    list.forEach((item, index) => { const inner = Object.assign(Object.create(scope), { [node.getAttribute('as')]: item, $index: index }); for (const child of node.childNodes) build(child, inner, into); });
+    return;
+  }
+  const el = document.createElementNS(node.namespaceURI, tag);
+  for (const attr of node.attributes) {
+    if (attr.name.startsWith('hint-')) continue;
+    const whole = WHOLE.exec(attr.value);
+    if (whole && attr.name.startsWith('on')) { const handler = look(scope, whole[1]); if (typeof handler === 'function') el.addEventListener(attr.name.slice(2).toLowerCase(), handler); continue; }
+    el.setAttribute(attr.name, fill(attr.value, scope));
+  }
+  for (const child of node.childNodes) build(child, scope, el);
+  into.appendChild(el);
+}
+let component;
+function render() {
+  const vals = component.renderVals();
+  const fragment = document.createDocumentFragment();
+  for (const child of document.getElementById('page').content.childNodes) build(child, vals, fragment);
+  document.getElementById('app').replaceChildren(fragment);
+}
+
+class Component extends DCLogic {
+state = {
+exitFor: null, ownExiting: false, exitedOwn: null,
+view: 'home',
+openId: null,
+repo: '',
+bringOpen: false,
+copied: false,
+finishedOpen: false,
+asideOpen: false,
+fetching: true,
+unreachable: false,
+jump: 'home',
+toast: null,
+exiting: false,
+interrupted: [],
+items: [
+{ id: 'purchase-approvals', kind: 'run', title: 'Purchase approvals', repo: 'acme-admin', branch: 'prd/purchase-approvals', unmerged: true, path: 'docs/prds/purchase-approvals/', at: 3, state: 'waiting', detail: 'PRD refined. The early stakeholder review has been ready since 12:47 PM.', age: '' },
+{ id: 'data-audit-viewer', kind: 'run', title: 'Data audit viewer', repo: 'acme-shop', branch: 'prd/data-audit-viewer', unmerged: true, path: 'docs/prds/data-audit-viewer/', at: 8, state: 'waiting', detail: 'Phase plan of 4 written. The final stakeholder review has been ready since yesterday, 6:32 PM.', age: '' },
+{ id: 'saved-carts', kind: 'run', title: 'Saved carts', repo: 'acme-shop', branch: 'prd/saved-carts', unmerged: true, path: 'docs/changes/saved-carts/', at: 9, done: 2, total: 4, state: 'missing', detail: 'Build stopped with 2 of 4 phases built. The folder Kiln set this run up in is gone.', age: '' },
+{ id: 'tax-rule-editor', kind: 'run', title: 'Tax rule editor', repo: 'acme-admin', branch: 'prd/tax-rule-editor', unmerged: true, path: 'docs/changes/tax-rule-editor/', at: 9, done: 1, total: 3, state: 'stopped', detail: 'Build stopped in phase 2, with 1 of 3 phases built. Kiln could not confirm the phase was done.', age: '' },
+{ id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3', since: '42 min on this phase' },
+{ id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done. Next: early stakeholder review.', age: '', doing: 'Running PRD refinement', since: '18 min on this stage' },
+{ id: 'push-notification-settings', kind: 'run', title: 'Push notification settings', repo: 'acme-mobile', branch: 'prd/push-notification-settings', unmerged: true, path: 'docs/changes/push-notification-settings/', at: 4, state: 'idle', detail: 'PRD written and refined. Next: technical design.', age: 'Changed 2 days ago.' },
+{ id: 'return-labels', kind: 'run', title: 'Return labels', repo: 'acme-shop', branch: 'prd/return-labels', unmerged: true, path: 'docs/changes/return-labels/', at: 9, done: 3, total: 3, built: true, state: 'idle', detail: 'All 3 phases built and both audits done. Its branch is not merged yet.', age: '' },
+{ id: 'wishlist-sharing', kind: 'run', title: 'Wishlist sharing', repo: 'acme-shop', branch: 'develop', path: 'docs/prds/wishlist-sharing/', at: 6, state: 'idle', detail: 'Design refinement is part-way through. Next: phase plan.', age: 'Changed 4 days ago.' },
+{ id: 'refund-matcher-correction', kind: 'run', title: 'Refund matcher correction', repo: 'acme-shop', branch: 'feature/refund-matcher-correction', unmerged: true, originOnly: true, path: 'docs/changes/refund-matcher-correction/', at: 2, state: 'idle', detail: 'PRD written. Next: PRD refinement.', age: 'Changed 3 weeks ago.' },
+{ id: 'review-moderation', kind: 'run', title: 'Product review moderation for marketplace sellers and partner storefronts', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/review-moderation/', at: 9, done: 11, total: 12, state: 'idle', detail: '11 of 12 phases built. Next: phase 12.', age: 'Changed 5 weeks ago.' },
+{ id: 'order-export', kind: 'run', title: 'Order export', repo: 'acme-admin', branch: 'main', path: 'docs/prds/order-export/', at: 9, done: 5, total: 6, state: 'idle', detail: '5 of 6 phases built. Next: phase 6.', age: 'Changed 9 weeks ago.' },
+{ id: 'bulk-price-update', kind: 'run', title: 'Bulk price update', repo: 'acme-admin', branch: 'prd/bulk-price-update', unmerged: true, path: 'docs/changes/bulk-price-update/', at: 5, state: 'unread', detail: 'Technical design written. Kiln could not read this run\'s state. Its Kiln is at http://127.0.0.1:4714/bulk-price-update.', age: '' },
+{ id: 'gift-card-balance', kind: 'ready', kindLabel: 'Brief', title: 'Gift card balance lookup', repo: 'acme-shop', branch: 'develop', path: 'source-material/gift-card-balance/', at: 1, state: 'idle', detail: 'A brief of 1,240 words, with a prototype of 6 screens beside it.', age: '' },
+{ id: 'wholesale-price-lists', kind: 'ready', kindLabel: 'Intake record', title: 'Wholesale price lists', repo: 'acme-admin', branch: 'main', path: 'source-material/wholesale-price-lists/', at: 1, state: 'idle', detail: '38 decisions recorded from 4 meeting transcripts.', age: '' },
+{ id: 'loyalty-points-earning', kind: 'ready', kindLabel: 'Planned PRD', title: 'Loyalty program: Points earning', repo: 'acme-shop', branch: 'develop', path: 'docs/initiatives/loyalty-program/', at: 1, state: 'idle', detail: 'Second of 4 in the Loyalty program initiative.', age: '' },
+{ id: 'loyalty-redemption', kind: 'ready', kindLabel: 'Planned PRD', title: 'Loyalty program: Redemption', repo: 'acme-shop', branch: 'develop', path: 'docs/initiatives/loyalty-program/', at: 1, state: 'idle', detail: 'Third of 4. Its build waits for Points earning.', age: '' },
+{ id: 'store-locator', kind: 'notready', kindLabel: 'Brief', title: 'Store locator', repo: 'acme-shop', branch: 'develop', uncommitted: true, path: 'source-material/store-locator/', at: 0, state: 'idle', detail: 'Commit source-material/store-locator/ on develop and it moves up.', age: '' },
+{ id: 'tablet-checkout', kind: 'notready', kindLabel: 'Intake record', title: 'Tablet checkout', repo: 'acme-mobile', branch: 'main', originOnly: true, path: 'source-material/tablet-checkout/', at: 0, state: 'idle', detail: 'Pull main on this machine and it moves up.', age: '' },
+{ id: 'printable-packing-slips', kind: 'run', title: 'Printable packing slips', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/printable-packing-slips/', at: 4, state: 'idle', detail: 'PRD and technical design written. Kiln continues from there.', age: 'Changed 8 weeks ago.' },
+{ id: 'login-rate-limit', kind: 'run', title: 'Login rate limit', repo: 'acme-admin', branch: 'main', path: 'docs/changes/login-rate-limit/', at: 2, state: 'idle', detail: 'PRD written. Kiln continues from there.', age: 'Changed 11 weeks ago.' },
+{ id: 'order-history-filters', kind: 'finished', title: 'Order history filters', repo: 'acme-shop', detail: '5 phases, merged to develop on Nov 28' },
+{ id: 'tax-exemption-certificates', kind: 'finished', title: 'Tax exemption certificates', repo: 'acme-admin', detail: '9 phases, merged to main on Nov 24' },
+{ id: 'guest-checkout', kind: 'finished', title: 'Guest checkout', repo: 'acme-shop', detail: '7 phases, merged to develop on Nov 16' },
+{ id: 'staff-roles', kind: 'finished', title: 'Staff roles', repo: 'acme-admin', detail: '4 phases, merged to main on Nov 9' },
+{ id: 'barcode-search', kind: 'finished', title: 'Barcode search', repo: 'acme-mobile', detail: '2 phases, merged to main on Nov 2' },
+{ id: 'address-validation', kind: 'finished', title: 'Address validation', repo: 'acme-shop', detail: '6 phases, merged to develop on Oct 21' },
+{ id: 'low-stock-alerts', kind: 'finished', title: 'Low stock alerts', repo: 'acme-shop', detail: '3 phases, merged to develop on Oct 14' }
+]
+};
+
+componentDidMount() { this.initial = JSON.parse(JSON.stringify(this.state.items)); this.fetchOrigin(); }
+
+fetchOrigin() {
+clearTimeout(this.fetchTimer);
+this.setState({ fetching: true });
+this.fetchTimer = setTimeout(() => this.setState({ fetching: false }), 1600);
+}
+
+// The row of links at the top: each resets the page, then shows one state the criteria describe.
+jumpList() {
+return [
+['home', 'Home', 'The home screen: five steps on every line, grouped by what the person does next (AC-TRACK-01 to 04, AC-GROUP-01 to 05, AC-BRANCH-01 and 02).'],
+['fetching', 'Fetching origin', 'The top line while Kiln fetches origin by itself (AC-FETCH-01, AC-FETCH-02).'],
+['unreachable', 'Origin not reached', 'One repository\'s origin could not be reached; its local work is still listed (AC-FETCH-04).'],
+['bring', 'Bring in something new', 'The panel for bringing source material in, opened from its button (AC-NAV-06).'],
+['aside', 'Set aside', 'A line just set aside, with Undo, and the Set aside group with Put back, holding a PRD and source material, each with its steps and branch (AC-ASIDE-01, AC-ASIDE-02, AC-TRACK-01, AC-BRANCH-02).'],
+['folds', 'Finished open', 'Finished, newest merge first, every step filled and no buttons (AC-TRACK-01, AC-DONE-01).'],
+['run', 'A run opened', 'A run the home screen started, in its tab, with All work, the header counts and Exit Kiln (AC-NAV-01 to 03, AC-EXIT-01).'],
+['own-tab', 'A run started with kiln run', 'A run started with kiln run, while a home screen lists it, in either tab: All work, the counts and Exit Kiln, which stops this run alone (AC-NAV-02, AC-NAV-03, AC-NAV-05, AC-EXIT-01).'],
+['exit', 'Exit page', 'What Exit Kiln stops, including a run whose state Kiln can\'t read, and the two ways to exit (AC-EXIT-02 to 04).'],
+['exit-idle', 'Exit page, nothing working', 'Exiting when nothing the home screen started is working and Kiln can read every run\'s state (AC-EXIT-02, AC-EXIT-03, AC-EXIT-06).'],
+['exiting', 'Waiting to exit', 'After Exit after the current step: the home screen says it is exiting, and a run that finished its step holds under Idle until it exits (AC-EXIT-04, AC-EXIT-05, AC-GROUP-04).'],
+['exited', 'Exited', 'After the home screen\'s Exit now: what exited, what was interrupted, what keeps running and how to come back (AC-EXIT-07).'],
+['own-exit', 'Exit page, a run started with kiln run', 'Exit Kiln pressed on a run started with kiln run: it stops that run alone, with the same two ways to exit, and the home screen keeps running (AC-EXIT-08).'],
+['own-exited', 'A run started with kiln run, exited', 'After that run\'s Exit now: the page names the run, where it was interrupted and how to open it again, and keeps All work (AC-EXIT-07, AC-EXIT-08).']
+];
+}
+
+jumpTo(name) {
+clearTimeout(this.fetchTimer);
+let items = JSON.parse(JSON.stringify(this.initial));
+const patch = { jump: name, view: 'home', openId: null, repo: '', bringOpen: false, copied: false, finishedOpen: false, asideOpen: false, fetching: false, unreachable: false, toast: null, exiting: false, interrupted: [], exitFor: null, ownExiting: false, exitedOwn: null };
+if (name === 'fetching') patch.fetching = true;
+if (name === 'unreachable') patch.unreachable = true;
+if (name === 'bring') patch.bringOpen = true;
+if (name === 'aside') { items = items.map((it) => (it.id === 'order-export' || it.id === 'tablet-checkout' ? Object.assign({}, it, { aside: true }) : it)); patch.asideOpen = true; patch.toast = { id: 'order-export', text: 'Order export set aside.' }; }
+if (name === 'folds') patch.finishedOpen = true;
+if (name === 'run') { patch.view = 'run'; patch.openId = 'customer-returns'; }
+if (name === 'own-tab') { patch.view = 'run'; patch.openId = 'staff-schedule-import'; }
+if (name === 'own-exit' || name === 'own-exited') { patch.view = 'exit'; patch.openId = 'staff-schedule-import'; patch.exitFor = 'staff-schedule-import'; }
+if (name === 'exit') patch.view = 'exit';
+if (name === 'exit-idle') { items = items.map((it) => (it.state === 'working' && !it.ownTerminal ? Object.assign({}, it, { state: 'paused', detail: this.partWay(it, 'Paused'), doing: '', since: '' }) : it.state === 'unread' ? Object.assign({}, it, { state: 'idle', detail: 'Technical design done. Next: design review.', age: 'Changed 1 hour ago.' }) : it)); patch.view = 'exit'; }
+if (name === 'exiting') { patch.exiting = true; items = items.map((it) => (it.id === 'push-notification-settings' ? Object.assign({}, it, { state: 'held', at: 5, detail: 'Technical design done. Next: design review.', age: 'Changed 3 min ago.' }) : it)); }
+patch.items = items;
+this.setState(patch);
+if (name === 'exited' || name === 'own-exited') { this.renderVals().exitNow(); this.setState({ jump: name }); }
+}
+
+groups() { return ['Source', 'PRD', 'Design', 'Plan', 'Build']; }
+
+fine() {
+return [[0, 'Source material'], [1, 'PRD draft'], [1, 'PRD refinement'], [1, 'Early stakeholder review'], [2, 'Technical design'], [2, 'Design review'], [2, 'Design refinement'], [3, 'Phase plan'], [3, 'Final stakeholder review'], [4, 'Build'], [4, 'Delivery audit'], [4, 'Test audit']];
+}
+
+change(id, patch) {
+this.setState({ items: this.state.items.map((it) => (it.id === id ? Object.assign({}, it, patch) : it)) });
+}
+
+working(it, at) {
+const fine = this.fine();
+if (at === 9) return 'Implementing phase ' + Math.min((it.done || 0) + 1, it.total || 1);
+return 'Running ' + fine[at][1];
+}
+
+nextAfter(it, at, working) {
+if (at === 9) {
+const next = (it.done || 0) + (working ? 2 : 1);
+return next <= (it.total || 1) ? 'phase ' + next : 'delivery audit';
+}
+const i = working ? at + 1 : at;
+const after = this.fine()[i];
+if (after) return this.lower(after[1]);
+return i === this.fine().length ? 'the pull request' : 'merge';
+}
+
+stands(it, at, working) {
+const done = at === 9 ? (it.done || 0) + ' of ' + (it.total || 1) + ' phases built' : this.fine()[at - 1][1] + ' done';
+return done + '. Next: ' + this.nextAfter(it, at, working) + '.';
+}
+
+// A line stopped part-way through its current step, by Pause or by Exit now (AC-TRACK-03).
+partWay(it, word) { return word + ' part-way through ' + this.stepName(it) + '. Next: ' + this.nextAfter(it, it.at, true) + '.'; }
+
+act(it) {
+const fine = this.fine();
+if (it.kind === 'ready') return this.change(it.id, { kind: 'run', state: 'working', at: 1, branch: 'prd/' + it.id, unmerged: true, detail: 'Source material committed. Next: PRD refinement.', age: '', doing: 'Running PRD draft', since: 'Just started' });
+if (it.state === 'waiting') {
+const at = it.at + 1;
+const patch = { state: 'working', at: at, age: '', since: 'Just started' };
+if (at === 9 && !it.total) { patch.done = 0; patch.total = 4; }
+const next = Object.assign({}, it, patch);
+patch.doing = this.working(next, at);
+patch.detail = this.stands(next, at, true);
+return this.change(it.id, patch);
+}
+if (it.state === 'missing') return this.change(it.id, { state: 'working', detail: this.stands(it, it.at, true) + ' Set up again in a new folder.', age: '', doing: this.working(it, it.at), since: 'Just started' });
+if (it.state === 'stopped') return this.change(it.id, { state: 'working', detail: this.stands(it, it.at, true), age: '', doing: this.working(it, it.at), since: 'Just resumed' });
+if (it.state === 'working') return this.change(it.id, { state: 'paused', detail: this.partWay(it, 'Paused'), age: '' });
+return this.change(it.id, { state: 'working', detail: this.stands(it, it.at, true), age: '', doing: this.working(it, it.at), since: it.state === 'paused' ? 'Just resumed' : 'Just started' });
+}
+
+actLabel(it) {
+const fine = this.fine();
+if (it.kind === 'ready') return 'Start with the PRD draft';
+if (it.state === 'waiting') return it.at === 8 ? 'Start the build' : 'Continue to the technical design';
+if (it.state === 'missing') return 'Set this run up in a new folder';
+if (it.state === 'stopped') return 'Review the stop';
+if (it.state === 'working') return 'Pause';
+if (it.state === 'paused') return 'Resume';
+return it.at === 9 ? 'Continue the build' : 'Continue with the ' + this.lower(fine[it.at][1]);
+}
+
+pill(it) {
+if (it.kind === 'ready') return ['Not started', 'dash'];
+if (it.state === 'missing') return ['Folder missing', 'now'];
+if (it.state === 'waiting') return ['Waiting for your review', 'now'];
+if (it.state === 'stopped') return ['Needs you', 'now'];
+if (it.built && it.state !== 'working') return ['Ready to merge', 'now'];
+if (it.state === 'unread') return ['State not read', 'dash'];
+if (it.state === 'working') return ['Working', 'work'];
+if (it.state === 'paused') return ['Paused', 'out'];
+if (it.state === 'held') return ['Step finished · ends when the home screen exits', 'out'];
+return ['Not running', 'dash'];
+}
+
+steps(it) {
+const fine = this.fine();
+return this.groups().map((label, g) => {
+const idx = fine.map((f, i) => (f[0] === g ? i : -1)).filter((i) => i >= 0);
+const doneCount = idx.filter((i) => i < it.at).length;
+if (doneCount === idx.length) return { label: label, cls: 'done', fill: '100%' };
+if (idx.indexOf(it.at) < 0) return { label: label, cls: 'todo', fill: '0%' };
+let part = 0;
+if (g === 4) part = it.at > 9 ? 1 : it.total ? (it.done || 0) / it.total : 0;
+return { label: label, cls: 'cur', fill: Math.max(14, Math.round(part * 100)) + '%' };
+});
+}
+
+decorate(it) {
+const fine = this.fine();
+const pill = this.pill(it);
+const out = Object.assign({}, it, {
+steps: this.steps(it.kind === 'finished' ? Object.assign({}, it, { at: fine.length }) : it),
+pillText: pill[0],
+pillCls: pill[1],
+isWorking: it.state === 'working',
+unmerged: !!it.unmerged,
+originOnly: !!it.originOnly,
+uncommitted: !!it.uncommitted,
+canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused' || it.state === 'held')),
+doing: it.doing || '',
+sinceText: this.state.exiting && it.state === 'working' && !it.ownTerminal ? 'Home screen exits after this' : (it.since || ''),
+doingLine: it.state === 'unread' ? 'Kiln can\'t read its state' : (it.doing || '') + (it.since ? ' · ' + it.since : ''),
+trackLabel: it.kind === 'finished' ? 'Finished: every step done' : 'Stage: ' + fine[it.at][1],
+open: () => this.setState({ view: 'run', openId: it.id, toast: null }),
+setAside: () => { this.change(it.id, { aside: true }); this.setState({ toast: { id: it.id, text: it.title + ' set aside.' } }); },
+putBack: () => { this.change(it.id, { aside: false }); this.setState({ toast: null }); }
+});
+return out;
+}
+
+lower(t) { return t.indexOf('PRD') === 0 ? t : t.charAt(0).toLowerCase() + t.slice(1); }
+
+stepName(it) {
+const fine = this.fine();
+if (it.at === 9) return 'phase ' + Math.min((it.done || 0) + 1, it.total || 1);
+return 'the ' + this.lower(fine[it.at][1]);
+}
+
+plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+renderVals() {
+const s = this.state;
+const fine = this.fine();
+const all = s.items.map((it) => this.decorate(it));
+const open = all.filter((it) => !it.aside);
+const inRepo = (it) => !s.repo || it.repo === s.repo;
+const isNeed = (it) => it.kind === 'run' && (it.state === 'waiting' || it.state === 'missing' || it.state === 'stopped' || (it.built && it.state !== 'working'));
+const needsAll = open.filter(isNeed);
+const workingAll = open.filter((it) => it.kind === 'run' && it.state === 'working');
+const needs = needsAll.filter(inRepo);
+const workingList = workingAll.filter(inRepo);
+const idle = open.filter((it) => it.kind === 'run' && !isNeed(it) && it.state !== 'working').filter(inRepo);
+const own = s.exitFor ? all.find((it) => it.id === s.exitFor) : null;
+const homeStops = open.filter((it) => it.kind === 'run' && !it.ownTerminal && (it.state === 'working' || it.state === 'unread'));
+const stops = own ? (own.state === 'working' ? [own] : []) : homeStops;
+const unreadStops = stops.filter((it) => it.state === 'unread');
+const keeps = own ? [] : workingAll.filter((it) => it.ownTerminal);
+const ready = open.filter((it) => it.kind === 'ready').filter(inRepo);
+const notReady = open.filter((it) => it.kind === 'notready').filter(inRepo);
+const finished = all.filter((it) => it.kind === 'finished').filter(inRepo);
+const aside = all.filter((it) => it.aside).filter(inRepo);
+const live = open.filter((it) => it.kind !== 'finished');
+const repos = ['acme-shop', 'acme-admin', 'acme-mobile'];
+const chips = [{ label: 'All repositories', count: live.length, on: !s.repo, cls: s.repo ? '' : 'on', pick: () => this.setState({ repo: '' }) }].concat(repos.map((name) => ({ label: name, count: live.filter((it) => it.repo === name).length, on: s.repo === name, cls: s.repo === name ? 'on' : '', pick: () => this.setState({ repo: name }) })));
+const current = all.find((it) => it.id === s.openId);
+let run = { note: '', title: '', stages: [], pillText: '', pillCls: 'dash', detail: '', repo: '', branch: '', path: '', actLabel: '', hasAct: false, isWorking: false, act: () => {} };
+if (current) {
+const word = current.kind === 'ready' ? 'Next' : current.state === 'working' ? 'Working now' : current.state === 'waiting' ? 'Waiting for you' : current.state === 'paused' ? 'Paused' : current.state === 'held' ? 'Home screen exiting' : current.state === 'missing' || current.state === 'stopped' ? 'Stopped' : current.built ? 'Done, not merged' : 'Next';
+run = Object.assign({}, current, {
+note: current.state === 'working' ? current.doingLine : current.detail,
+actLabel: this.actLabel(current),
+hasAct: !current.built && current.state !== 'unread' && current.state !== 'held',
+act: () => this.act(current),
+stages: fine.map((f, i) => ({
+title: i === 9 && current.total ? 'Build, ' + (current.done || 0) + ' of ' + current.total + ' phases done' : f[1],
+cls: i < current.at ? 'done' : i === current.at ? 'cur' : 'todo',
+isDone: i < current.at,
+word: i < current.at ? 'Done' : i === current.at ? word : 'To do'
+}))
+});
+}
+const parts = [];
+if (needsAll.length) parts.push(this.plural(needsAll.length, 'needs you', 'need you'));
+if (workingAll.length) parts.push(workingAll.length + ' working');
+const jumpNote = this.jumpList().find((j) => j[0] === s.jump);
+return {
+jumps: this.jumpList().map((j) => ({ label: j[1], cls: s.jump === j[0] ? 'on' : '', go: () => this.jumpTo(j[0]) })),
+stateNote: jumpNote ? jumpNote[2] : '',
+unreachable: s.unreachable && !s.fetching,
+isHome: s.view === 'home',
+isExit: s.view === 'exit',
+isExited: s.view === 'exited',
+canExit: s.view !== 'exited',
+showExit: s.view !== 'exited',
+connText: s.view !== 'exited' ? 'Connected to Kiln' : s.exitedOwn ? 'Run exited' : 'Home screen exited',
+connColor: s.view === 'exited' ? '#8c8577' : '#9cc49a',
+askExit: () => this.setState({ view: 'exit', toast: null, exitFor: s.view === 'run' && current && current.ownTerminal ? current.id : null }),
+exitBack: () => (own ? this.setState({ view: 'run', exitFor: null }) : this.setState({ view: 'home', interrupted: [] })),
+noStopsText: own ? 'This run isn\'t working, so nothing is interrupted.' : 'Nothing it started is working, so nothing is interrupted.',
+ownExiting: s.ownExiting && s.view === 'run' && !!current && current.ownTerminal && current.state === 'working',
+ownExitingText: current ? current.title + ' exits when it finishes ' + this.stepName(current) + '.' : '',
+keepOwnOpen: () => this.setState({ ownExiting: false }),
+exitedOwn: !!s.exitedOwn,
+exitedTitle: s.exitedOwn ? s.exitedOwn.title + ' has exited.' : 'The home screen has exited.',
+reopenCmd: s.exitedOwn ? 'kiln run ' + s.exitedOwn.path : 'kiln',
+reopenDir: s.exitedOwn ? s.exitedOwn.repo + '/' : 'acme/',
+exiting: s.exiting && stops.length > 0,
+exitingText: (stops.length === 1 ? 'The home screen exits when ' + stops[0].title + ' finishes ' + (stops[0].state === 'unread' ? 'its current step' : this.stepName(stops[0])) + '.' : 'The home screen exits when ' + stops.length + ' runs finish their current step.') + unreadStops.map((it) => ' Kiln can\'t read ' + it.title + '\'s state.').join(''),
+keepOpen: () => this.setState({ exiting: false }),
+exitTitle: stops.length ? 'Exit Kiln and stop ' + this.plural(stops.length, 'run', 'runs') + '?' : 'Exit Kiln?',
+stops: stops, hasStops: stops.length > 0, noStops: stops.length === 0, stopsCount: String(stops.length),
+keeps: keeps, hasKeeps: keeps.length > 0 || (!!own && s.view === 'exit'), keepsCount: String(keeps.length),
+keepsText: own ? 'The home screen keeps running, with the runs it started.' : keeps.length === 1 ? keeps[0].title + ' was started in its own terminal and keeps running.' : keeps.map((it) => it.title).join(', ') + ' were started in their own terminals and keep running.',
+afterNote: stops.length === 1 && stops[0].state !== 'unread' ? 'It finishes ' + this.stepName(stops[0]) + ' first.' : stops.length === 1 ? 'It finishes its current step first.' : 'Each finishes its current step first.',
+nowNote: 'Interrupted part-way. Picks up there next time.',
+exitAfter: () => (own ? this.setState({ ownExiting: true, view: 'run', exitFor: null }) : this.setState({ exiting: true, view: 'home' })),
+exitNow: () => {
+const ids = stops.map((it) => it.id);
+this.setState({
+view: 'exited', exiting: false, toast: null, exitFor: null, ownExiting: false, exitedOwn: own ? { title: own.title, path: own.path, repo: own.repo } : null,
+interrupted: stops.map((it) => ({ title: it.title, note: it.state === 'unread' ? 'Stopped; Kiln couldn\'t read what it was doing.' : 'Interrupted part-way through ' + this.stepName(it) + '. It picks up there next time.' })),
+items: s.items.map((it) => (ids.indexOf(it.id) < 0 ? it : Object.assign({}, it, { state: 'idle', detail: it.state === 'unread' ? 'Stopped when the home screen exited. Kiln couldn\'t read what it was doing.' : this.partWay(it, 'Interrupted'), age: '', doing: '', since: '' })))
+});
+},
+interrupted: s.interrupted, hasInterrupted: s.interrupted.length > 0,
+isRun: s.view === 'run' && !!current,
+goHome: () => this.setState({ view: 'home', interrupted: [], exitFor: null, exitedOwn: null }),
+summary: parts.length ? parts.join(' · ') : 'Nothing needs you or is working',
+fetching: s.fetching,
+fetched: !s.fetching,
+fetchNow: () => this.fetchOrigin(),
+bringOpen: s.bringOpen,
+toggleBring: () => this.setState({ bringOpen: !s.bringOpen, copied: false }),
+copyLabel: s.copied ? 'Copied' : 'Copy prompt',
+copyPrompt: () => {
+try { navigator.clipboard.writeText('Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on the shared branch, and stop there. Kiln will take it from the PRD on.'); } catch (e) {}
+this.setState({ copied: true });
+},
+chips: chips,
+repoName: s.repo || 'this folder',
+nothingOpen: !needs.length && !workingList.length && !idle.length && !ready.length && !notReady.length,
+needs: needs, hasNeeds: needs.length > 0, needsCount: String(needs.length),
+workingList: workingList, hasWorking: workingList.length > 0, workingCount: String(workingList.length),
+idle: idle, hasIdle: idle.length > 0, idleCount: String(idle.length),
+ready: ready, hasReady: ready.length > 0, readyCount: String(ready.length),
+notReady: notReady, hasNotReady: notReady.length > 0, notReadyCount: String(notReady.length),
+finished: finished, hasFinished: finished.length > 0, finishedCount: String(finished.length),
+finishedOpen: s.finishedOpen, finishedTurn: s.finishedOpen ? '90deg' : '0deg',
+toggleFinished: () => this.setState({ finishedOpen: !s.finishedOpen }),
+aside: aside, hasAside: aside.length > 0, asideCount: String(aside.length),
+asideOpen: s.asideOpen, asideTurn: s.asideOpen ? '90deg' : '0deg',
+toggleAside: () => this.setState({ asideOpen: !s.asideOpen }),
+hasToast: !!s.toast,
+toastText: s.toast ? s.toast.text : '',
+undoAside: () => { if (s.toast) this.change(s.toast.id, { aside: false }); this.setState({ toast: null }); },
+run: run
+};
+}
+}
+component = new Component();
+render();
+if (component.componentDidMount) component.componentDidMount();
+</script>
+</body>
+</html>

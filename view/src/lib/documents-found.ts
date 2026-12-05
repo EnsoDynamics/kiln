@@ -187,38 +187,18 @@ export function startState(snapshot: Snapshot, refinementConfirmed: boolean, con
 
 /**
  * Why the agents hold Start, if they do (Kiln Phase Model Tiers AC-AGENTS-01, AC-AGENTS-02): any
- * needed agent still being read, Claude Code's billing when an activity runs on it, or an agent an
- * activity needs that isn't ready. An agent only a fallback names never holds it once read.
+ * needed agent, or its billing, still being read; then an agent an activity needs that isn't
+ * ready, or a choice that can't be used; then the choices' billing, which names the account's card
+ * (Kiln Home Status and Navigation AC-BILL-01). Both reasons are the engine's own, in the order
+ * Start refuses in: the page runs no billing rule.
  */
 export function agentsHoldStart(snapshot: Snapshot): string | undefined {
   const agents = neededAgents(snapshot);
   const pending = agents.find((agent) => agent.pending || agent.billing?.pending);
   if (pending) return pending.agentId === "codex" ? "Checking Codex information…" : pending.billing?.pending ? "Checking Claude settings…" : `Reading ${pending.agent} information…`;
-  const routes = snapshot.agents.flatMap(a => a.spendingRoutes ?? []);
-  for (const activity of new Set(routes.map(r => r.activity))) {
-    const choices = routes.filter(r => r.activity === activity);
-    const required = choices.filter(r => r.required);
-    if (required.length ? !required.every(r => !r.skipped && r.billing.canLaunch) : !choices.some(r => !r.skipped && r.billing.canLaunch)) return `Review spending and readiness for ${activity}. ${choices.flatMap(r => r.skipped ? [r.skipped] : []).join(" ")}`.trim();
-  }
-  if (routes.length) return snapshot.settings.models.problem;
-  const claude = agents.find((agent) => agent.agentId === "claude_code" && !agent.neededBy.fallbackOnly);
-  if (claude?.billing && !claude.billing.canLaunch) return billingHoldReason(claude.billing.next?.readinessError ?? (claude.readinessErrors?.length ? claude.readinessErrors.join(" ") : undefined), claude.neededBy.activities);
-  // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06).
-  return snapshot.settings.models.problem;
+  // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06); then the account's card and what to do there.
+  return snapshot.settings.models.problem ?? snapshot.settings.models.spendingHold;
 }
-
-/**
- * Start's reason for a missing Claude Code billing approval (AC-AGENTS-02 with AC-AGENTS-01's
- * table): the agent, what to do, and the activities that need it. Kept word for word with the
- * engine's refusal.
- *
- *   billingHoldReason(undefined, ["Phase 1", "the pull request session"])
- *   // "Claude Code isn't ready: its billing setup isn't approved. Review and approve it, or change its source and recheck. Needed by Phase 1 and the pull request session."
- */
-export function billingHoldReason(readinessError: string | undefined, activities: string[]): string {
-  return `Claude Code isn't ready: ${readinessError ?? BILLING_NOT_APPROVED} Needed by ${joinAnd(activities)}.`;
-}
-export const BILLING_NOT_APPROVED = "its billing setup isn't approved. Review and approve it, or change its source and recheck.";
 
 const FIELD_LABELS: Record<string, string> = { workspaceFolder: "Workspace folder", worktreePath: "Worktree", featureBranch: "Feature branch", baseBranch: "Base branch", model: "Model" };
 

@@ -9,11 +9,12 @@ import { writeDurableMetadata } from "./durable-file.js";
 import { checkedPath, privateJson } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 import type { ItemChange, MarkCompleteOffer } from "../engine/waivers.js";
+import type { ExitMode } from "../engine/engine.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
 
-export const ACTIONS = ["reply", "resume", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "settings", "outside-confirmation", "take-over", "message", "message-review", "waive-and-advance", "carry-on", "start-again", "reset", "locate-repository", "merge", "exit", "model"] as const;
+export const ACTIONS = ["reply", "resume", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "settings", "outside-confirmation", "take-over", "message", "message-review", "waive-and-advance", "carry-on", "start-again", "reset", "locate-repository", "merge", "exit", "cancel-exit", "model"] as const;
 /** The actions that start a new session of a stopped phase (run restart AC-CARRY-04; Kiln Audit Loop Limits): their receipts settle `started`, never `resumed`. */
 export const STARTING_ACTIONS: readonly string[] = ["carry-on", "start-again", "allow-more-loops", "accept-and-deliver"];
 /** A receipt is starting when its action is in the starting-action set or it carries `starts_session` (build preflight, Check Preflight again). */
@@ -61,13 +62,28 @@ export const WAIVE_ADVANCING_OUTCOMES = ["marked_complete", "checks_passed", "co
 /** Rechecks whose failed outcome carries the stop's Mark complete preview (AC-WAIVE-05). */
 const RECHECKS = ["check-again", "verify-and-advance"];
 /** An optional `--by` name: 1 to 64 printable characters, stored verbatim (AC-WAIVE-05, AC-WAIVE-08). */
+/**
+ * Why an exit mode that isn't among the modes that fit now is refused (Kiln Home Status and Navigation AC-EXIT-08, AC-CLI-01).
+ *
+ *   exitModeRefusal("nothing_working", ["after_current_step", "now"])  // "The run is working. Choose Exit after the current step or Exit now."
+ */
+export function exitModeRefusal(mode: ExitMode, modes: ExitMode[]): string {
+  if (mode === "nothing_working") return "The run is working. Choose Exit after the current step or Exit now.";
+  if (mode === "after_current_step" && modes.includes("now")) return "Kiln already exits this run after the current step.";
+  return "Nothing is working, so nothing is interrupted. Use Exit Kiln.";
+}
+
 export function validBy(value: unknown): value is string {
   return typeof value === "string" && [...value].length >= 1 && [...value].length <= 64 && /^[^\p{C}]+$/u.test(value) && /\S/u.test(value);
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Filled in by the control route when no Mark complete is offered, so the refusal is still a durable receipt. */
 export const NO_CHECK_RUN = "00000000-0000-0000-0000-000000000000";
-export interface ControlView { token: string; target: string; controls: { name: Action; available: boolean; reason: string | null }[] }
+export interface ControlView {
+  token: string; target: string;
+  /** `modes` on the `exit` control: how it can exit now (Kiln Home Status and Navigation AC-EXIT-08), empty while it is unavailable. */
+  controls: { name: Action; available: boolean; reason: string | null; modes?: import("../engine/engine.js").ExitMode[] }[];
+}
 export interface ControlHost {
   execution(): string; view(): ControlView; runState(): string;
   journalScope?(): { execution: string; commandIds: string[] } | undefined;
@@ -113,7 +129,7 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
   if (r.action === "model" && !saved && r.inputs && typeof r.inputs === "object" && "preflight_pr" in r.inputs) throw new ControlFailure("removed_command", REMOVED_PREFLIGHT_PR, 2);
   if (Object.keys(r).sort().join() !== ["action", "command_id", "execution_id", "inputs", "status_token"].join() || typeof r.command_id !== "string" || !/^[\w.-]{1,128}$/.test(r.command_id) || typeof r.execution_id !== "string" || !r.execution_id || typeof r.status_token !== "string" || !r.status_token || r.status_token.length > 512 || !ACTIONS.includes(r.action as Action) || !r.inputs || typeof r.inputs !== "object" || Array.isArray(r.inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const inputs = r.inputs as Record<string, unknown>; const keys = Object.keys(inputs).sort();
-  const allowed: Record<Action, string[]> = { exit: ["via"], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again"], "check-again": [], settings: ["keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight", "pull_request", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default", ...(saved ? ["preflight_pr"] : [])] };
+  const allowed: Record<Action, string[]> = { exit: ["via", "mode"], "cancel-exit": [], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again"], "check-again": [], settings: ["keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight", "pull_request", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default", ...(saved ? ["preflight_pr"] : [])] };
   if (keys.some(k => !allowed[r.action as Action].includes(k))) throw new ControlFailure("invalid_input", "Unexpected action input.", 2);
   if (inputs.refinement_confirmed !== undefined && typeof inputs.refinement_confirmed !== "boolean") throw new ControlFailure("invalid_input", "Refinement confirmation must be a boolean.", 2);
   if (inputs.reviewed_receipt_ids !== undefined && (!Array.isArray(inputs.reviewed_receipt_ids) || inputs.reviewed_receipt_ids.length > 50 || !inputs.reviewed_receipt_ids.every(id => typeof id === "string" && /^[\w.-]{1,128}$/.test(id)))) throw new ControlFailure("invalid_input", "Specify exact reviewed receipt IDs.", 2);
@@ -156,7 +172,9 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
   } else if (r.action === "merge") {
     if (inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Merge takes the entry point that pressed it: browser or command_line.", 2);
   } else if (r.action === "exit") {
-    if (keys.some(k => k !== "via") || inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Exit takes the entry point that pressed it: browser or command_line.", 2);
+    if (keys.some(k => k !== "via" && k !== "mode") || inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Exit takes the entry point that pressed it: browser or command_line.", 2);
+    // How the run exits (Kiln Home Status and Navigation AC-EXIT-08); none is the one Exit Kiln, which is what an older command line sends.
+    if (inputs.mode !== undefined && !["after_current_step", "now", "nothing_working"].includes(inputs.mode as string)) throw new ControlFailure("invalid_input", "Exit's mode is after_current_step, now or nothing_working.", 2);
   } else if (r.action === "carry-on") {
     // The reply is optional (AC-CARRY-05); when given it is a literal reply, as `kiln reply` takes.
     if (inputs.message !== undefined && (typeof inputs.message !== "string" || inputs.message.includes("\0") || inputs.message.trim().length > 4000)) throw new ControlFailure("invalid_input", "A literal reply of at most 4,000 characters is required.", 2);
@@ -413,6 +431,7 @@ export class CommandJournal {
     for (const receipt of this.receipts.filter(r => pending(r) && r !== this.applying && !r.message)) this.reconcileOne(receipt);
     const view = this.host.view();
     const control = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) ?? { available: false, reason: "Internal control unavailable." } : view.controls.find(c => c.name === instruction.action)!;
+    const exitModes = instruction.action === "exit" && "modes" in control ? control.modes : undefined;
     const unsent = this.unsent(view.target);
     const waive = instruction.action === "waive-and-advance";
     const offer = waive ? this.host.markCompleteOffer?.() : undefined;
@@ -420,6 +439,8 @@ export class CommandJournal {
       : waive && offer && !offer.offered ? ["mark_complete_not_offered", offer.reason]
       : waive && offer?.offered && offer.checkRunId !== instruction.inputs.check_run_id ? ["stale_check_run", "Mark complete was offered on an earlier check run. Refresh status."]
       : !control.available ? [waive && !offer ? "mark_complete_not_offered" : "control_unavailable", instruction.action === "locate-repository" ? this.host.admission?.(instruction) ?? control.reason! : control.reason!]
+      // A mode that doesn't fit now is refused at once, never accepted and failed later (Kiln Home Status and Navigation AC-CLI-01).
+      : exitModes && !exitModes.includes((instruction.inputs.mode ?? "nothing_working") as ExitMode) ? ["exit_unavailable", exitModeRefusal((instruction.inputs.mode ?? "nothing_working") as ExitMode, exitModes)]
       : this.host.admission?.(instruction) !== undefined ? ["control_unavailable", this.host.admission(instruction)!]
       : (instruction.action === "verify-and-advance" || waive) && unsent.length && instruction.inputs.without_sending_reply !== true ? ["unsent_reply_acknowledgement_required", "A preserved reply was not sent. Explicitly acknowledge it before advancing."] : null;
     if (refusal?.[0] === "stale_status_token") refusal[1] = this.host.staleReason?.(instruction) ?? refusal[1]!;

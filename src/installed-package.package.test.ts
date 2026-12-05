@@ -231,6 +231,8 @@ describe("the installed package", () => {
     const expected = ["status", "logs", "handoff", "account", "settings", "command-status", "message", "take-over", "reply", "resume", "locate-repository", "model", "model-defaults", "model-defaults set", "model-defaults fallback", "model-defaults mode", "model-defaults one-model", "model-defaults use-defaults", "model-defaults restore", "verify-and-advance", "waive-and-advance", "request-pause", "cancel-pause", "continue", "check-again", "run", "add-repository", "audit", "audit status", "audit snapshot", "audit submit", "delivery", "delivery status", "delivery assess", "delivery prepare", "delivery evidence", "preparation", "preparation status", "preparation submit", "carry-on", "start-again", "reset", "check-for-new-phases", "continue-with-phases", "merge", "exit"];
     // Requirements Stages adds the Home, feedback, final-review and saved stage model commands.
     expected.push("new", "feedback", "start-build", "model-defaults remember", "model-defaults forget");
+    // Home Status and Navigation adds the home screen's commands and cancelling a run's exit.
+    expected.push("cancel-exit", "home", "home list", "home set-aside", "home put-back", "home fetch", "home exit", "home keep-open");
     expect(inventory.map(c => c.path.join(" ")).sort()).toEqual([...expected].sort());
     // AC-HELP-01/02: root text names each people-facing command and counts the sessions' helpers;
     // the JSON and per-command help keep every command with its purpose.

@@ -26,7 +26,6 @@
   // A `loop_limit` stop saved by Kiln 1.3.0 shows one line and Check again only, which always
   // clears it (Kiln Deliver When Audit Loops Run Out AC-STOP-04, technical design "Upgrade").
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import ExitKiln from "../components/ExitKiln.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
@@ -128,6 +127,8 @@
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
   const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));
+  // On the standard page the failing rows lead the main card, before the session's last message, so a narrow window doesn't put them at the foot of the page (Kiln Home Status and Navigation AC-WHY-02).
+  const reasonsFirst = $derived(!stop.rowsAreCompletionChecks && reasonRows.length > 0);
   const checkedText = $derived(stop.checking ? "Checking…" : stop.checkedAt ? `${stop.checkRun?.origin === "recheck" ? stop.checkRun.finished ? "Checked again" : "Checked" : "Checked when Kiln stopped,"} ${clockTime(stop.checkedAt, nowDate, { afterWord: true })}.` : "Not yet checked");
   const runsAll = $derived(!stop.rowsAreCompletionChecks && stop.recheckRunsAll ? `Check again runs all of ${activityInSentence(stop.phaseId, snapshot)}’s completion checks.` : undefined);
   // A stopped phase's case (run restart AC-CASE-01): its own headline, first card and way forward.
@@ -203,8 +204,8 @@
   <div class="restart">
     {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
     <div class="headline">
-      <h2>{restart?.headline ?? copy.headline}</h2>
-      <p class="line">{restart?.line ?? copy.line}</p>
+      <h2>{stop.ownStep ? copy.headline : restart?.headline ?? copy.headline}</h2>
+      <p class="line">{stop.ownStep ? copy.line : restart?.line ?? copy.line}</p>
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
@@ -293,6 +294,7 @@
           <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
         </div>
+        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
         {#if copy.showFacts && ending}
@@ -359,7 +361,7 @@
           <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
             <!-- The amber line never holds Resume (AC-LIMIT-03). -->
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
           </div>
           {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
@@ -378,7 +380,7 @@
           </label>
           <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             <span class="hint">Uses whichever {accountAgent} account is signed in now. Close the session first if you opened it in a terminal.</span>
           </div>
           {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
@@ -450,8 +452,7 @@
 
     <div class="column-side">
       <aside class="card side">
-        <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
+        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}{/if}
         {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
@@ -469,8 +470,6 @@
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
-  <!-- A merge or push stop on a finished run also offers Exit Kiln (Kiln After Delivery AC-EXIT-01). -->
-  {#if snapshot.exit}<section class="exit-row" aria-label="Exit Kiln"><ExitKiln {snapshot} {connected} /></section>{/if}
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
   <BillingPanels {snapshot} />
 </main>
@@ -543,6 +542,7 @@
   .fresh-link { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; align-self: flex-start; }
   .fresh-link span { color: var(--red); font-weight: 600; }
   .side { gap: 18px; }
+  .why { display: flex; flex-direction: column; gap: 10px; }
   .checks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .mark { width: 20px; height: 20px; border-radius: 999px; border: 1px dashed rgba(230, 180, 80, 0.5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }

@@ -261,6 +261,8 @@ In order: the receipt completes and is flushed; the caller gets its answer; ever
 
 A page that receives `exited` shows the Kiln has exited state from the event and stops reconnecting, so it never shows the disconnected banner. Exit writes nothing but its receipt (AC-EXIT-02). An abandoned check saves nothing to the record. Files a part-way check may already have written, content-addressed baseline or proposal files and a pending approval marked superseded, are what Ctrl+C at the same moment leaves today, and the next check writes them again; they stay within AC-EXIT-02.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit Kiln, including §A run's own Exit Kiln and §After an exit (the header's Exit Kiln takes the place of the finished page's own on every run; on a run no live home started it is offered at any time, with its modes and exit page; it is unavailable on a run a live home started; the `exited` event names what exited and may carry the home's notice).
+
 ## Closing-Audit Names (AC-AUDIT-01)
 
 Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the line beneath an audit, the name of a batch, and the status-line and loops-used text joining the module).
@@ -324,6 +326,8 @@ continuation.check.result          — gains:
 ```
 
 Audit rows carry the title and line of §Closing-Audit Names, and a session of test fixes carries `fixing: { loop, session }`. The numeric `round` and `continuation_index` stay in JSON as identifiers. `kiln status` text prints the states of AC-BOT-02 in the page's words. In `kiln status` JSON the check is `continuation`, with `check`, `summary` (the terminal's sentence for the answer), `waiting` (the pull request the card names, while the delivery waits), `answer` (`source`, `notRead`, `uncommitted`, `origin` and the unfinished `phases`) and `proposal`; `after_delivery` is the saved reading without `headSha`. `interrupted` is an activity held at the restart review (§After-Delivery Activities), and wins over `waiting` while the review holds; `kiln status` prints it as "merging, interrupted" (or "pushing the plan, interrupted") and lists `continue` as the control that resumes it. `accepting` is a push activity past Done whose plan check has not yet decided (§Continue and the Push Session); its row and header are §Display Contract's.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API and A run's snapshot, and §Command line (`kiln exit`'s modes and `kiln cancel-exit`; `kiln exit` refused for a run a live home started; `exit` in the snapshot).
 
 ## Display Contract
 

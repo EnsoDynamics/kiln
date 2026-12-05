@@ -6,9 +6,11 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { BillingView } from "../../../src/billing/authority.js";
+import type { BillingCard } from "../../../src/billing/cards.js";
+import { billingHeading, cardReading } from "../../../src/billing/cards.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
 import { claudeAgent, documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { joinAnd, startState } from "../lib/documents-found.js";
+import { startState } from "../lib/documents-found.js";
 import DocumentsFound from "./DocumentsFound.svelte";
 import NeedsYou from "./NeedsYou.svelte";
 import Running from "./Running.svelte";
@@ -43,10 +45,18 @@ function codexAgent(change: Partial<AgentView> = {}): AgentView {
   };
 }
 
+/** An agent's billing card, headed from its reading as the snapshot heads it. */
+function cardOf(agent: AgentView): BillingCard[] {
+  const next = agent.billing?.next;
+  if (!next) return [];
+  return [{ id: `${agent.agentId}:`, agentId: agent.agentId, agent: agent.agent, ...billingHeading(next), billed: next.route === "subscription" ? "subscription" : "unknown", reading: cardReading(next), pending: false }];
+}
+
 /** Documents found with Claude Code and Codex both needed, each with its account and billing. */
 function twoAgents(claude: Partial<AgentView> = {}, codex: Partial<AgentView> = {}): Snapshot {
   const snapshot = documentsFoundSnapshot();
   snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { billing: CLAUDE_BILLING, ...claude }), codexAgent(codex)];
+  snapshot.billingCards = snapshot.agents.flatMap(cardOf);
   return snapshot;
 }
 
@@ -69,11 +79,14 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("shows the billing summary of an agent only a fallback names, without holding Start", () => {
     const metered: BillingView = { ...CLAUDE_BILLING, canLaunch: false, next: { ...CLAUDE_BILLING.next!, route: "metered", email: undefined, canApprove: true } };
     const snapshot = twoAgents({ neededBy: { activities: [], fallbackOnly: true }, billing: metered }, { neededBy: { activities: ["1", "2b", "3"], fallbackOnly: false } });
+    // The engine puts the warning and its acceptance on the paying account's card (Kiln Home Status and Navigation AC-BILL-02).
+    snapshot.billingCards[0] = { ...snapshot.billingCards[0]!, billed: "separate", separate: { terms: "API inference from the first request. Organization limit unreadable.", instructions: "Check Anthropic Console billing.", usedBy: [{ activity: "Phase 1", as: "Fallback 1" }], executionId: "e", readingId: "r", canAccept: true } };
     const page = documentsFound(snapshot);
     expect(page).toContain('aria-label="Claude billing"');
     expect(page).toContain('aria-label="Codex billing"');
     expect(text(page)).toContain("API payer identity unavailable");
-    expect(text(page)).toContain("Approval needed before AI work can start.");
+    expect(text(page)).toContain("Used by: Phase 1, as Fallback 1.");
+    expect(text(page)).toContain("Allow separate charges for this run.");
     expect(startState(snapshot, true, true).enabled).toBe(true);
   });
 
@@ -87,17 +100,25 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
     expect(text(page)).toContain("Run codex login in a terminal.");
   });
 
-  it("holds Start while any needed agent is still being read, and while Claude's billing can't launch for an activity", () => {
+  it("holds Start while any needed agent is still being read, then with the engine's own reason: the models' problem before the billing hold", () => {
     expect(startState(twoAgents({}, { pending: true }), true, true)).toEqual({ enabled: false, note: "Checking Codex information…" });
-    const held = twoAgents({ billing: { ...CLAUDE_BILLING, canLaunch: false, next: { ...CLAUDE_BILLING.next!, readinessError: "Approve API billing first." } } });
-    // The reason names the agent, what to do and the activities that need it (AC-AGENTS-02 with AC-AGENTS-01's table).
-    expect(startState(held, true, true)).toEqual({ enabled: false, note: `Claude Code isn't ready: Approve API billing first. Needed by ${joinAnd(held.agents[0]!.neededBy.activities)}.` });
-    expect(held.agents[0]!.neededBy.activities.length).toBeGreaterThan(0);
-    const unapproved = twoAgents({ billing: { ...CLAUDE_BILLING, canLaunch: false } });
-    // With no billing message, an agent readiness problem is the reason, as Start's refusal gives it.
-    const outdated = twoAgents({ billing: { ...CLAUDE_BILLING, canLaunch: false, next: { ...CLAUDE_BILLING.next!, readinessError: undefined } }, readinessErrors: ["Claude Code 2.0 is older than the 2.1 Kiln needs."] });
-    expect(startState(outdated, true, true).note).toBe(`Claude Code isn't ready: Claude Code 2.0 is older than the 2.1 Kiln needs. Needed by ${joinAnd(outdated.agents[0]!.neededBy.activities)}.`);
-    expect(startState(unapproved, true, true).note).toBe(`Claude Code isn't ready: its billing setup isn't approved. Review and approve it, or change its source and recheck. Needed by ${joinAnd(unapproved.agents[0]!.neededBy.activities)}.`);
+    expect(startState(twoAgents({ billing: { ...CLAUDE_BILLING, pending: true } }), true, true)).toEqual({ enabled: false, note: "Checking Claude settings…" });
+    // The page runs no billing rule: billing that can't launch holds Start only through the engine's reading, which names the
+    // account's card and what to do there (Kiln Home Status and Navigation AC-BILL-01).
+    const cannotLaunch = twoAgents({ billing: { ...CLAUDE_BILLING, canLaunch: false, next: { ...CLAUDE_BILLING.next!, readinessError: "Approve API billing first." } } });
+    expect(startState(cannotLaunch, true, true).enabled).toBe(true);
+    const hold = "Billing holds Phase 1. Allow separate charges in the Anthropic API card.";
+    const held = twoAgents();
+    held.settings.models.spendingHold = hold;
+    expect(startState(held, true, true)).toEqual({ enabled: false, note: hold });
+    expect(text(documentsFound(held))).toContain(hold);
+    // An agent that isn't ready is the reason first, as Start refuses in that order.
+    const problem = "Claude Code isn't ready: Claude Code 2.0 is older than the 2.1 Kiln needs. Needed by Phase 1.";
+    held.settings.models.problem = problem;
+    expect(startState(held, true, true).note).toBe(problem);
+    // Still being read comes before both.
+    held.agents[1]!.pending = true;
+    expect(startState(held, true, true).note).toBe("Checking Codex information…");
   });
 
   it("marks a Claude Code limit at or above the fallback's threshold before Start (AC-AGENTS-03)", () => {
@@ -193,5 +214,55 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
     expect(words).toContain("starts a new Codex session");
     expect(words).toContain("when fresh provider permission allows an attempt");
     expect(words).not.toContain("picks up the same session");
+  });
+});
+
+// Kiln Home Status and Navigation AC-BILL-05 and AC-BILL-06, as a plan row shows them: the
+// engine's `model.choices` (`src/engine/both-agents.integration.test.ts`,
+// `src/engine/cursor-build.integration.test.ts`) read from the page before Start.
+describe("each activity's choices on its own row (AC-BILL-05, AC-BILL-06)", () => {
+  const claude = { agentId: "claude_code" as const, agent: "Claude Code", model: "claude-fable-5-2", modelName: "Fable 5.2", effort: "high" };
+  const codex = { agentId: "codex" as const, agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" };
+  const cursor = { agentId: "cursor" as const, agent: "Cursor CLI", model: "other-model", modelName: "Other Model" };
+  const modelReason = "Cursor has not established every payer for other-model.";
+  const rowOf = (body: string) => /<span class="full choices[^"]*" data-choices[^>]*>[\s\S]*?<\/span>\s*<\/span>\s*(?=<|$)/.exec(body)?.[0] ?? "";
+  const withRow = (model: Snapshot["phases"][number]["model"]) => {
+    const snapshot = twoAgents();
+    const plan = snapshot.documents!.plan!;
+    plan.phases = plan.phases.map(row => ({ ...row, model: row.id === "2b" ? model : undefined }));
+    return documentsFound(snapshot);
+  };
+
+  it("lists the first choice and each fallback in order, with whether it is used, an alternative or skipped, and why", () => {
+    const body = withRow({ state: "will_run_on", choice: claude, choices: [
+      { slot: 0, choice: claude, standing: "used", why: "once separate charges are allowed in the Anthropic API card" },
+      { slot: 1, choice: codex, standing: "alternative", why: "used if Claude Code reaches 95% of its limit" },
+      { slot: 2, choice: cursor, standing: "skipped", why: modelReason },
+    ] });
+    expect(body.match(/data-choices/g)).toHaveLength(1);
+    expect(body.match(/data-standing="(\w+)"/g)).toEqual(['data-standing="used"', 'data-standing="alternative"', 'data-standing="skipped"']);
+    expect(text(rowOf(body))).toBe([
+      "First choice Claude Code · Fable 5.2 · high · Used, once separate charges are allowed in the Anthropic API card.",
+      "Fallback 1 Codex · GPT-6-Astra · high · Alternative, used if Claude Code reaches 95% of its limit.",
+      `Fallback 2 Cursor CLI · Other Model · Skipped. ${modelReason}`,
+    ].join(" "));
+  });
+
+  it("says why a choice is skipped once on the row: the heads-up beside the list doesn't repeat it, and no account card states it", () => {
+    const forecast = { choice: codex, slot: 2, limit: { agent: "Claude Code", label: "weekly limit", percent: 96 }, threshold: 95, skipped: [modelReason] };
+    const choices = [{ slot: 0, choice: claude, standing: "used" as const }, { slot: 1, choice: cursor, standing: "skipped" as const, why: modelReason }, { slot: 2, choice: codex, standing: "alternative" as const, why: "used if Claude Code reaches 95% of its limit" }];
+    const body = withRow({ state: "will_run_on", choice: claude, choices, forecast });
+    expect(text(body)).toContain("Or on Codex · GPT-6-Astra · high (forecast: Fallback 2), if Claude Code is still at or above 95% when it launches.");
+    expect(text(body).split(modelReason)).toHaveLength(2);
+    // A row that lists no choices keeps the heads-up's own account of what was skipped.
+    const unlisted = withRow({ state: "will_run_on", choice: claude, forecast });
+    expect(unlisted).not.toContain("data-choices");
+    expect(text(unlisted).split(modelReason)).toHaveLength(2);
+  });
+
+  it("lists nothing more for a row whose one choice is simply used, and lists a single choice that isn't", () => {
+    expect(withRow({ state: "will_run_on", choice: claude, choices: [{ slot: 0, choice: claude, standing: "used" }] })).not.toContain("data-choices");
+    const skipped = withRow({ state: "will_run_on", choice: cursor, choices: [{ slot: 0, choice: cursor, standing: "skipped", why: modelReason }] });
+    expect(text(rowOf(skipped))).toBe(`First choice Cursor CLI · Other Model · Skipped. ${modelReason}`);
   });
 });

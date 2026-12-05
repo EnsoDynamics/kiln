@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "d68e164b-e4db-434c-8d57-b542584db5ad",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test audit of the whole PRD: all 46 criteria are built and graded, none Missing and no mapped test failing. 13 are Adequate and 33 are Weak, each with a stated part no test would notice breaking; 4 of the Weak ones are high risk (AC-EXIT-08, AC-CLI-01, AC-EXIT-04, AC-FETCH-03). Seven red checks, covering both high-risk Adequate billing criteria and five others, all went red. The fixing is planned in test-audit.md as 4 batches, exit and commands first.",
+  "completionPhases": [],
+  "needsYou": [
+    {"kind": "test", "criterion": "AC-EXIT-08", "problem": "High-risk AC-EXIT-08 is Weak: no test shows a real kiln run ending after its current step under its own wait, or the run exit page's choices reaching the run.", "action": "None yet; the first test-fix batch covers it. Review it if it is still open at delivery."},
+    {"kind": "test", "criterion": "AC-CLI-01", "problem": "High-risk AC-CLI-01 is Weak: kiln home exit with no flag is never refused from the command line while a run works, and the after-current-step exit never ends a real process.", "action": "None yet; the first test-fix batch covers it. Review it if it is still open at delivery."},
+    {"kind": "test", "criterion": "AC-EXIT-04", "problem": "High-risk AC-EXIT-04 is Weak: nothing shows that a passing check or a saved waiver starts nothing while the home waits to exit, or that Exit now leaves pull requests untouched.", "action": "None yet; the first test-fix batch covers it. Review it if it is still open at delivery."},
+    {"kind": "test", "criterion": "AC-FETCH-03", "problem": "High-risk AC-FETCH-03 is Weak: no test shows the fetch leaves a linked worktree unchanged, or catches a pull when origin's shared branch has moved.", "action": "None yet; the first test-fix batch covers it. Review it if it is still open at delivery."}
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    {"criteria": ["AC-EXIT-08", "AC-CLI-01", "AC-EXIT-04", "AC-FETCH-03", "AC-EXIT-07", "AC-EXIT-02", "AC-EXIT-03", "AC-EXIT-01", "AC-CLI-02"]},
+    {"criteria": ["AC-NAV-03", "AC-NAV-04", "AC-FETCH-01", "AC-FETCH-02", "AC-NAV-01", "AC-NAV-02", "AC-NAV-06"]},
+    {"criteria": ["AC-TRACK-02", "AC-TRACK-01", "AC-DONE-02", "AC-BRANCH-02", "AC-GROUP-04", "AC-TRACK-03", "AC-TRACK-04", "AC-GROUP-01", "AC-GROUP-02", "AC-DONE-01"]},
+    {"criteria": ["AC-GROUP-03", "AC-GROUP-05", "AC-ASIDE-03", "AC-ASIDE-01", "AC-ASIDE-02", "AC-WHY-01", "AC-BILL-06"]}
+  ]
+}

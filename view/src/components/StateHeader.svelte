@@ -22,6 +22,8 @@
     // Nothing is needed from the person while Kiln waits, so it is styled as Paused is (usage-limit recovery AC-LIMIT-04).
     waiting: { tone: "strong-outline", icon: "clock" },
     complete: { tone: "green", icon: "pull-request" },
+    // Held until the home screen exits (Kiln Home Status and Navigation, "Its header"): quiet, since nothing is running.
+    held: { tone: "outline" },
   };
   const look = $derived(LOOKS[state.kind]);
   // A finished run's check (Kiln After Delivery "Display Contract"): never "Plan needs reconciliation",
