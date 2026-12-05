@@ -24,8 +24,10 @@ No new service, repository, database or dependency.
   - A launch decision takes its own fresh reading. A scheduled reading feeds the card and the forecast only.
   - A launch keeps the decision it saved, with the threshold recorded in it.
   - The forecast treats a Cursor reading older than the schedule's interval as unknown.
-  - Cursor's reset is a day with no time. It never schedules a recovery.
+  - Cursor's usage read needs `tmux`; without it Kiln takes no reading.
+  - Only two Cursor models name a pool today (`cursorModelMeter`); any other Cursor model has no meter, and its launch reads its usage as unknown.
   - A settings file holds only what the person set.
+  - A Kiln that meets a settings file of a newer schema refuses it with "update Kiln" and offers no Restore over it.
 
 ## Architecture
 
@@ -35,7 +37,7 @@ The existing local TypeScript application: the engine, its loopback server, the 
 
 ### Storage
 
-Model defaults and a PRD's own settings move to schema 4 for the thresholds (§Interfaces, Settings files). Nothing else is stored: the PRD record and the session record are unchanged, and account readings stay in memory.
+Model defaults and a PRD's own settings move to schema 5 for the thresholds (§Interfaces, Settings files). Nothing else is stored: the PRD record and the session record are unchanged, and account readings stay in memory.
 
 ### Dependencies
 
@@ -54,7 +56,7 @@ Claude Code, Codex and Cursor CLI, through their existing adapters and passive r
 | What happens next (AC-NEXT-02) | The same route preview for the next activity that hasn't started. For "close to its threshold" it runs once more with that account's limit taken as past its threshold | The line must name the agent the launch rules would give, so it comes from those rules and not from the saved order |
 | Which limits are marked, and the headline | One module with no file access, run by the server for a run's pages and by the page on Model defaults | AC-VIEW-05 makes the marks on Model defaults follow the settings in view, which can differ from the settings the run is on. AC-DEFAULTS-04 recomputes the headline as the model changes in the picker |
 | Where thresholds live | `fallback.thresholds`, by agent, in both settings files, holding only the agents the person set. An agent not held reads 95 | AC-THRESH-01 and THRESH-001: the threshold belongs to the agent, in the defaults or in a PRD's own settings |
-| The settings schema | Raised to 4 on the first write by this version. Schema 3 and older are read without being rewritten | An older Kiln reading a file with thresholds by agent would apply one number to every agent. Its rule for a newer schema makes it refuse the file instead |
+| The settings schema | Raised to 5 on the first write by this version. Schema 4, which Kiln Preflight and Pull Request Models introduced, and older are read without being rewritten | A Kiln at schema 4 reading `thresholds` would call the file unreadable and offer Restore over it, which would erase every setting. Its rule for a newer schema makes it refuse the file and say to update Kiln instead, with no Restore |
 | The threshold a saved decision names | The threshold of the agent the recorded limit belongs to. The record keeps its one number | AC-THRESH-04. A decision saved before this change recorded the one threshold, which was that agent's then, so nothing migrates |
 | The shape of a save from the page | One request per change, holding only what that control changed, applied under the state-root lock to the settings as they are then. The page sends no revision | AC-VIEW-02. A request that names only what the person just set has no older page state to write back, which is what the revision guarded |
 | A save for every PRD | Writes Model defaults and nothing else | AC-VIEW-02 and AC-VIEW-04: a PRD with its own settings keeps them. No save is left that writes two files |
@@ -77,7 +79,9 @@ CursorUsage:
   observedAt
 ```
 
-It is taken when the account's passive checks pass, whatever models the run chose, and is bracketed by the same account reads as today, so a sign-in that changed during the read yields no reading. Each pool is a limit of the account, scoped to its pool. The rule that says which limits count for a model gains Cursor's existing mapping from a model to its pool, so the launch decision and the per-model `meter` read the pool's row of this reading and decide as they do today. A panel in the older layout, whose rows name no pool for a model, gives no pool readings, and both pools read Unknown with that reason.
+It is taken when the account's passive checks pass, whatever models the run chose, and is bracketed by the same account reads as today, so a sign-in that changed during the read yields no reading. Each pool is a limit of the account, scoped to its pool. The rule that says which limits count for a model gains Cursor's existing mapping from a model to its pool, so the launch decision and the per-model `meter` read the pool's row of this reading and decide as they do today. A Cursor model that mapping doesn't name draws on no pool: its launch reads its usage as unknown, as today, and the picker's headline for it says its usage is unknown (AC-DEFAULTS-04). A panel in the older layout, whose rows name no pool for a model, gives no pool readings, and both pools read Unknown with that reason. Without `tmux`, both pools read Unknown and the entry says Cursor's usage needs `tmux`.
+
+The reset day is new to the reading: today's read parses none. It is shown only; Cursor's reset never schedules a recovery or a wait's end.
 
 **A limit's state** is one of three: read, with its percent; Unknown, when the latest attempt failed or the reading couldn't be tied to the signed-in account; Not reported, where the provider reports no figure for this plan, by the rules that say so today. Unknown and Not reported never carry a percent or a meter.
 
@@ -115,7 +119,7 @@ The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render i
 
 **Wording (AC-THRESH-04).** A decision records the limit that opened the list and the threshold of that limit's agent. A skipped choice's reason carries its own agent's threshold when it is written. The card of an activity that started on a fallback, the forecast on the next row, a phase's details and the terminal's line read those records, so each names the right account's threshold with no rule of its own.
 
-**Carried over (AC-THRESH-03).** A settings file of schema 3 or older is read through its existing upgrade rules, then its one threshold becomes every agent's, set where the one was set. The first write stores them by agent.
+**Carried over (AC-THRESH-03).** A settings file of schema 4 or older is read through its existing upgrade rules, then its one threshold becomes every agent's, set where the one was set. The first write stores them by agent.
 
 **On the page (AC-THRESH-01, AC-THRESH-05).** The option lists each installed agent with its plan and highest reading from the entries. A percentage is checked on the page and again by the save, which refuses one that isn't a whole number from 1 to 100. The notice for a percentage at or below the agent's highest reading is advisory, and the percentage is saved.
 
@@ -151,16 +155,16 @@ A setting changed to the threshold setting carries each agent's percentage shown
 
 ### Settings files
 
-`<state root>/model-defaults.json` and `<PRD state directory>/model-settings.json`, schema 4:
+`<state root>/model-defaults.json` and `<PRD state directory>/model-settings.json`, schema 5:
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "fallback": { "use": "threshold", "thresholds": { "cursor": 80 } }
 }
 ```
 
-`fallback.threshold` is no longer written. Every other field is as schema 3 has it.
+`thresholds` is keyed by agent ID (`claude_code`, `codex`, `cursor`), never by a display name; a key Kiln doesn't know makes the file unreadable, as any unknown field does. `fallback.threshold` is no longer written. Every other field is as schema 4 has it.
 
 ### HTTP
 
@@ -214,7 +218,8 @@ kiln model-defaults fallback [--never | --at-threshold | --for-everything | --on
 kiln model-defaults mode (--each-kind-of-work | --recommended | --one-model …) [--prd <PRD-path>]
 ```
 
-- `kiln account` keeps its fields and gains `data.accounts[]`: each entry's agent, tag, identity, plan, limits with percent and reset or their state, threshold, how it is billed, when it was read and a failed reading's times. `--refresh` rereads every installed agent.
+- `kiln account` keeps its fields and gains `data.accounts[]`: each entry's agent, tag, identity, plan, limits with percent and reset or their state, threshold, how it is billed, when it was read and a failed reading's times. It comes from the live controller's snapshot. Without `--refresh` it reports the readings held: an account the run doesn't need that no page has caused to be read since Kiln started has `usage: "unknown"` and no read time, and `--refresh` reads it. With no live controller the command answers from saved files as today, with no `accounts`.
+- `--refresh` rereads every installed agent. Its `provider_unavailable` errors still name only the agents the run needs; an account the run doesn't need that couldn't be read is reported in its entry's `failed`, never as a command error (AC-READ-03).
 - `--threshold` with `--agent` sets that agent's. Without it, it sets every agent's. `--agent` without `--threshold` is refused as malformed.
 - The Model defaults commands print each agent's threshold, and their data carries `fallback.thresholds`.
 - A command that saves with `--prd` runs the same save as the page, so a PRD whose settings come to match the defaults follows them again. Its result then reads `source: defaults` and its text says so.
@@ -230,9 +235,9 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 - Replaces in part: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`
   - §Design Decisions, "A save for every PRD from a PRD with its own settings", "Browser Back and Forward with a draft" and "Restore Kiln's defaults" (a save for every PRD writes Model defaults alone; no draft; Restore applies once confirmed and leaves a PRD's own settings).
   - §Saving (a change is saved as it is made; the table's fourth row goes; the comparison follows every save for one PRD; no choice is made in a Models block).
-  - §Interfaces, Settings files, HTTP, Snapshot and Command line (schema 4 and thresholds by agent; `view`; `choose` removed; the Models card; `--each-kind-of-work`; a `--prd` save can return the PRD to the defaults).
+  - §Interfaces, Settings files, HTTP, Snapshot and Command line (schema 5 and thresholds by agent; `view`; `choose` removed; the Models card; `--each-kind-of-work`; a `--prd` save can return the PRD to the defaults).
 - Replaces in part: `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`
-  - §Choosing and saving a model (a threshold for each agent in place of one; schema 4; no page draft or Discard; "Atomic scope changes": no save writes two files).
+  - §Choosing and saving a model (a threshold for each agent in place of one; schema 5; no page draft or Discard; "Atomic scope changes": no save writes two files).
   - §Forecast, dispatch and recovery (each choice is read against its own agent's threshold; Cursor's usage is one reading per account with both pools, read on the schedule).
 - Replaces in part: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Billing Cards (a card shows as its account's entry in the Accounts card; Cursor CLI's usage is its two pools; a failed reading shows Unknown and not the last reading) and §Interfaces, A run's snapshot (`accounts`).
 - Replaces in part: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Agents (the account and usage of every installed agent are read; limits are marked against their own agent's threshold) and §HTTP (`POST /api/metadata/refresh` rereads every installed agent in full).
