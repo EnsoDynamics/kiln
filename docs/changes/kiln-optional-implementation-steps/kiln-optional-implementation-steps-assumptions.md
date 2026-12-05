@@ -29,18 +29,18 @@
 
 ## Showing What Was Skipped
 
-### STEPS-005. On Cursor, does the page show only what each phase was asked to skip, with seeing steps start there left to a separate Cursor change? — ⏳ PENDING (Added 2026-12-05 — new question; 80% confidence)
+### STEPS-005. On Cursor, if a phase runs a step you turned off, is it acceptable that Kiln still shows and counts it as skipped, for now? — ⏳ PENDING (Added 2026-12-05 — new question; 80% confidence)
 
-**Assumption**: Yes: on a phase Kiln runs on **Cursor**, the page shows each step the phase was **asked to skip** struck through and marked skipped, as on Claude Code and Codex. This change **does not teach Kiln to see Cursor's steps start**, so a step run anyway there does not show; the plan, the pull request and `kiln status` count it as skipped.
+**Assumption**: Yes: on a phase Kiln runs on **Cursor**, a step you turned off **shows and counts as skipped even if the phase runs it anyway**, so the run's page, the pull request and `kiln status` could report a step as skipped when it actually ran. That happens only if the session ignores the request to skip, for example with an **older Enso Method**. The steps it was not asked to skip read as not yet started, as they do today, even when they run. **Recording Cursor's steps is left to a separate change.**
 
-Your test was "You would know that it's not working if you can see that it's actually doing that phase" (2026-12-04). Kiln sees each step start on Claude Code and Codex, but on Cursor it records **no steps at all today**, so every step of a Cursor phase reads as not reached, even one that ran. That gap is Cursor's already; this change does not create it.
+Your test was "You would know that it's not working if you can see that it's actually doing that phase" (2026-12-04). Kiln records each step as it starts on Claude Code and Codex, but on Cursor it records **no steps at all today**. That gap is Cursor's already; this change does not create it.
 
-**None of the Kiln runs recorded on the computers checked has used Cursor**, though Kiln can start a phase there as a fallback.
+**No Kiln run recorded on your computers has used Cursor yet.**
 
-**If they choose otherwise**: this change also teaches Kiln to see every step start on Cursor, as on Codex, **and to see the reviewer subagent** that tells a full deliverable review or test hardening from its skill being opened for other work (PRD AC-SHOW-05), so technical assumption STEPS-004 must hold on Cursor too. Kiln already receives what it would need from Cursor (Technical Design, Open Questions 2). That is **new parsing of steps and subagents, tests and proof on a live Cursor run**, added to this PRD.
+**If they choose otherwise**: this change also teaches Kiln to record every step on Cursor as it starts, as on Codex, **and to see the reviewer subagent** that tells a full deliverable review or test hardening from its skill being opened for other work (PRD AC-SHOW-05), so technical assumption STEPS-004 must hold on Cursor too. A step run anyway on Cursor then shows as run, as on the other agents. Kiln already receives what it would need from Cursor (Technical Design, Open Questions 2). That is **new parsing of steps and subagents, tests and proof on a live Cursor run**, added to this PRD.
 
 **Confirm or Correct**:
-- [ ] Correct — on Cursor, show what each phase was asked to skip; seeing steps start there is a separate change
+- [ ] Correct — on Cursor, a step run though turned off still shows and counts as skipped; recording Cursor's steps is a separate change
 - [ ] Wrong — teach Kiln to see Cursor's steps and subagents in this change, so a step run anyway shows there too
 - [ ] Wrong — different approach: _______________
 
