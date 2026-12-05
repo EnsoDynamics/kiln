@@ -182,11 +182,23 @@ it("with nothing working, lists no run, even one it started that waits for the p
   expect(exit).toMatchObject({ state: "open", stops: [], keepsRunning: [] });
   // A mode that doesn't fit is refused, and nothing stops.
   expect(await s.post("/api/home/exit", { mode: "now", stops: exit.token })).toMatchObject({ status: 409, body: { code: "exit_unavailable" } });
+  // So is kiln home exit --after-current-step: refused with its reason, and the home neither waits nor exits (AC-CLI-01).
+  const after = await s.cli(["home", "exit", "--after-current-step", "--only-if-status-matches", exit.token]);
+  expect(after.code, after.out).toBe(3);
+  expect(after.json().errors[0]).toMatchObject({ code: "exit_unavailable", message: "Nothing is working, so nothing is interrupted. Use Exit Kiln." });
+  expect(s.home.child.exitCode).toBeNull();
+  expect((await s.list()).exit.state).toBe("open");
   const told = s.events();
   await new Promise(resolve => setTimeout(resolve, 300));
+  const before = gitState(s.repo);
+  const pullRequestChanges = s.prChanges();
   expect(await s.post("/api/home/exit", { mode: "nothing_working", stops: exit.token })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
   expect(await s.home.exited).toBe(0);
   await waitFor(() => !alive(gift.pid) && !alive(returns.pid), 15_000);
+  // No agent process is left, and no ref, worktree, file or pull request changed (AC-EXIT-04, by AC-EXIT-06's Exit Kiln).
+  await waitFor(() => !agentProcessLeft(), 10_000);
+  expect(gitState(s.repo)).toBe(before);
+  expect(s.prChanges()).toEqual(pullRequestChanges);
   expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the page. Run cd ${s.repo} && kiln to open it again.`);
   // Every page is told, with the home named and nothing interrupted.
   const notice = JSON.parse(/event: exited\ndata: (.+)\n/.exec(told())![1]!) as ExitNotice;
@@ -219,10 +231,16 @@ it("refuses a stale token with the current list, then waits for a working run's 
   expect(await s.post("/api/home/keep-open")).toEqual({ status: 200, body: { ok: true, outcome: "not_waiting" } });
   // Again, and this time the step ends: the run starts no next phase and the home exits.
   expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: (await s.list()).exit.token })).toMatchObject({ status: 200 });
+  // The step lands and pushes a commit on the run's branch; the exit itself adds, removes or moves no branch or worktree, and asks GitHub for nothing (AC-EXIT-04).
+  const shape = branchesAndWorktrees(s.repo);
+  const pullRequestChanges = s.prChanges();
   s.release();
   expect(await s.home.exited).toBe(0);
   await waitFor(() => !alive(returns.pid), 15_000);
   expect(s.calls()).toBe(1);
+  await waitFor(() => !agentProcessLeft(), 10_000);
+  expect(branchesAndWorktrees(s.repo)).toBe(shape);
+  expect(s.prChanges()).toEqual(pullRequestChanges);
   expect(lastLine(s.home.out())).toBe(`Kiln's home screen exited from the page. Run cd ${s.repo} && kiln to open it again.`);
 }, 180_000);
 
@@ -248,6 +266,15 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
     await page.evaluate(`document.querySelector("[data-exit-kiln]").click()`);
     await page.waitFor(`location.href === ${JSON.stringify(`${s.homeOrigin}/home/exit`)} && document.querySelectorAll("[data-stop]").length === 1`, 20_000);
     expect(await page.evaluate<string>(`document.querySelector("[data-stop]").innerText`)).toMatch(/^Customer returns\s+Implementing phase 1 · .+ on this step$/);
+    // The page's own choices reach the home: Exit after the current step makes it wait, and Keep Kiln open cancels that (AC-EXIT-04, AC-EXIT-05).
+    await page.click(`[data-mode="after_current_step"]`);
+    await waitFor(async () => (await s.list()).exit.state === "waiting", 10_000);
+    await waitFor(async () => (await returns.snapshot()).home?.exiting === true, 10_000);
+    await page.waitFor(`!!document.querySelector("[data-keep-open]") && !document.querySelector("[data-keep-open]").disabled`, 10_000);
+    await page.click("[data-keep-open]");
+    await waitFor(async () => (await s.list()).exit.state === "open", 10_000);
+    await waitFor(async () => (await returns.snapshot()).home?.exiting === undefined, 10_000);
+    expect(alive(returns.pid)).toBe(true);
     const told = s.events();
     await new Promise(resolve => setTimeout(resolve, 300));
     expect(await s.post("/api/home/exit", { mode: "now", stops: (await s.list()).exit.token, via: "command_line" })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });
@@ -281,16 +308,77 @@ it("a home killed while it waits lifts the hold, and the run carries on (AC-EXIT
   s.home.child.kill("SIGKILL");
   await s.home.exited;
   await waitFor(async () => (await returns.snapshot()).home === undefined, 10_000);
+  // With its home screen gone, the run exits alone: its own exit choices, on its page and from kiln status, while it still works (AC-EXIT-01).
+  expect((await returns.snapshot()).exit).toMatchObject({ available: true, modes: ["after_current_step", "now"], working: true });
+  expect((await s.cli(["status", FOLDER])).json<StatusAnswer>().controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
   s.release();
   // Phase 1 lands and phase 2 starts: nothing holds the run any more.
   await waitFor(() => s.calls() >= 2, 60_000);
   expect(alive(returns.pid)).toBe(true);
 }, 180_000);
 
+// Catches a page change, a return to the home or a closed tab that pauses, holds or stops a working run (AC-NAV-04), and a run page other than its first that loses All work (AC-NAV-02).
+it("keeps a run it started and a run started with kiln run working while the person moves between a run's pages, returns home and closes the tab (AC-NAV-02, AC-NAV-04)", async () => {
+  const s = await setUp(release => [gated(release), gated(release, "src/stock.txt"), landingSession("src/credit.txt"), landingSession("src/credit.txt"), { actions: [{ waitForFile: `${release}-never` }] }, { actions: [{ waitForFile: `${release}-never` }] }]);
+  const returns = await s.open("Customer returns");
+  await returns.start();
+  const own = await s.ownRun("docs/prds/stock-alerts");
+  const working = async () => (await s.list()).workingNow.map(item => item.title).sort();
+  await waitFor(async () => (await working()).join() === "Customer returns,Stock alerts", 30_000);
+  const homeAddress = `${s.homeOrigin}/home`;
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.open(homeAddress, { width: 1280, height: 900 });
+    const button = `document.querySelector(${JSON.stringify(`li[data-item=${JSON.stringify(returns.id)}] button[data-open]`)})`;
+    await page.waitFor(`${button} && !${button}.disabled`, 20_000);
+    await page.click(`li[data-item=${JSON.stringify(returns.id)}] button[data-open]`);
+    await page.waitFor(`location.href.startsWith(${JSON.stringify(returns.address)})`, 20_000);
+    // Another of the run's pages, its phase page, leads back to the home too.
+    await page.evaluate(`location.href = ${JSON.stringify(`${returns.address}/phase/1`)}`);
+    await page.waitFor(`location.pathname.endsWith("/phase/1") && document.body.innerText.includes("Phase 1")`, 20_000);
+    await page.waitFor(`document.querySelector("[data-all-work]")?.href === ${JSON.stringify(homeAddress)}`, 10_000);
+    // The run's page counts what the home lists: both runs working, nothing needing the person (AC-NAV-03).
+    await page.waitFor(`document.querySelector('[data-testid="counts"]')?.textContent === "2 working"`, 10_000);
+    await page.click("[data-all-work]");
+    await page.waitFor(`location.href === ${JSON.stringify(homeAddress)} && document.querySelectorAll("li[data-item]").length > 0`, 20_000);
+    await page.close();
+  } finally { await chrome.close(); }
+  // The tab is gone: both runs still work, neither paused nor held, and the home waits to exit for nothing.
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  expect(await working()).toEqual(["Customer returns", "Stock alerts"]);
+  expect((await s.list()).exit.state).toBe("open");
+  for (const run of [returns, own]) {
+    const snapshot = await run.snapshot();
+    expect(snapshot.pause).toEqual({ pending: false, active: false });
+    expect(snapshot.home?.exiting).toBeUndefined();
+    expect(snapshot.home?.held).toBeUndefined();
+    expect(snapshot.feature.state).toBe("implementing");
+  }
+  expect(alive(returns.pid)).toBe(true);
+  expect(own.child.exitCode).toBeNull();
+  // Released, each lands its phase and starts the next.
+  s.release();
+  await waitFor(() => s.calls() >= 4, 60_000);
+  for (const run of [returns, own]) await waitFor(async () => (await run.snapshot()).activities?.find(row => row.id === "1")?.state === "done", 30_000);
+}, 180_000);
+
 /** The repository's refs, worktrees and working state: what an exit must leave as it was. */
 function gitState(repo: string): string {
   return ["for-each-ref", "worktree list --porcelain", "status --porcelain"].map(args => git(sandbox!, repo, ...args.split(" "))).join("\n");
 }
+
+/**
+ * Every local branch's name and every worktree's folder and branch, without the commits they point at: what a step
+ * that lands and pushes its phase leaves as it was, so only the exit could change them.
+ */
+function branchesAndWorktrees(repo: string): string {
+  const refs = git(sandbox!, repo, "for-each-ref", "--format=%(refname)", "refs/heads");
+  const worktrees = git(sandbox!, repo, "worktree", "list", "--porcelain").split("\n").filter(line => /^(worktree|branch) /.test(line)).join("\n");
+  return `${refs}\n${worktrees}`;
+}
+
+/** Whether any process still runs an agent stand-in from the sandbox's `bin`. */
+const agentProcessLeft = () => execFileSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" }).includes(join(sandbox!.root, "bin"));
 
 it("from the command line: lists the exits a working home offers, waits after the current step with a run held under Idle and a line opened then held, refuses a started run's own exit, keeps open, then Exit now stops only the runs it started; the run in its own terminal then exits alone (AC-EXIT-01 to 05, AC-EXIT-08, AC-CLI-01, AC-CLI-02, AC-GROUP-04)", async () => {
   const s = await setUp(release => [gated(release), gated(`${release}-b`, "src/credit.txt"), gated(`${release}-c`, "src/stock.txt"), { actions: [{ waitForFile: `${release}-never` }] }]);

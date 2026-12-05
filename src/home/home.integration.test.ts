@@ -6,14 +6,14 @@
 
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
-import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, createBareOrigin, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, type HomeList } from "./home.js";
 import { countsText } from "../../view/src/lib/home.js";
@@ -63,13 +63,13 @@ function env(): NodeJS.ProcessEnv {
 }
 
 /** `kiln` in `cwd` until `whileRunning` is done with its page, then Ctrl+C. */
-async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = []) {
+async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = [], childEnv: NodeJS.ProcessEnv = {}) {
   let out = "";
   let address = "";
   const signals = new EventEmitter();
   const context = { cwd, env: env(), signals, stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) }, openBrowser: async (url: string) => { address = url; return { kind: "opened" as const }; } };
   const childPorts = await reservePortRange();
-  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts } });
+  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts, ...childEnv } });
   let code: number | undefined;
   void done.then(c => (code = c));
   try {
@@ -124,6 +124,17 @@ async function openedRun(address: string) {
     start: async (previewId: string | undefined) => await fetch(`${origin}/api/start`, { method: "POST", headers, body: JSON.stringify({ previewId }) }),
   };
 }
+
+/**
+ * The Bring in something new panel's words beside a list, as the home screen said them before it moved behind a button
+ * (Kiln Home Status and Navigation AC-NAV-06: "It says what it says today"), with the panel's new Close button, spaces collapsed.
+ */
+function bringInPanel(scope: "repository" | "folder"): string {
+  const where = scope === "folder" ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository";
+  return "NOT LISTED? Bring your source material in Close Kiln starts from source material committed in " + where + ". That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Other folders in source-material/, such as a stakeholder's feedback, are not listed. " +
+    "Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln. Open Claude Code or Codex in " + (scope === "folder" ? "the repository this work belongs to" : "this repository") + ". Paste this, and say what you have and where it is. Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on " + (scope === "folder" ? "the shared branch" : "develop") + ", and stop there. Kiln will take it from the PRD on. Copy prompt When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on. HOW MUCH IS ENOUGH Several paragraphs on what you want and why, and screens wherever there is something to look at. Everything Kiln writes afterwards is only as good as this. Already know the folder? kiln run source-material/<name> opens it directly.";
+}
+const panelWords = (page: { evaluate<T>(expression: string): Promise<T> }) => page.evaluate<string>(`document.querySelector("section.panel").innerText`).then(text => text.replace(/\s+/g, " ").trim());
 
 async function openFromHome(homeAddress: string, itemId: string, action: string, options: { details?: string[] } = {}) {
   chrome ??= await launchChrome();
@@ -306,13 +317,21 @@ it("opens a quiet PRD from Idle in its own Kiln (AC-GROUP-01, AC-GROUP-04)", asy
   const { path: repo } = repository("acme-shop");
   sandbox.env.GIT_COMMITTER_DATE = "2026-11-18T12:00:00Z";
   commitFiles(sandbox, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses" });
+  // The Kiln the home starts may open a browser: stand-ins for the system's openers record any call (AC-NAV-01).
+  const openers = join(sandbox.root, "openers");
+  const opened = join(sandbox.root, "openers-called.txt");
+  mkdirSync(openers);
+  for (const name of ["open", "xdg-open"]) writeFileSync(join(openers, name), `#!/bin/sh\necho "$0 $*" >> '${opened}'\n`, { mode: 0o755 });
+  const childEnv = { KILN_NO_BROWSER: "", PATH: [openers, env().PATH].join(delimiter) };
   await home(repo, async page => {
     const [saved] = (await page.list()).idle;
     expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: "2026-11-18T12:00:00Z" });
-    const opened = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", "Documents changed", "Not running"] });
-    expect(new URL(opened).pathname).toBe("/saved-addresses");
-    expect((await (await openedRun(opened)).snapshot()).feature.state).toBe("not_started");
-  });
+    const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", "Documents changed", "Not running"] });
+    expect(new URL(address).pathname).toBe("/saved-addresses");
+    expect((await (await openedRun(address)).snapshot()).feature.state).toBe("not_started");
+    // The run showed in the home's tab, and its Kiln opened no tab or window of its own.
+    expect(existsSync(opened)).toBe(false);
+  }, [], childEnv);
 });
 
 it("opens an intake record from its source heading, file and kind on Home (AC-HOME-02)", async () => {
@@ -458,6 +477,68 @@ it("covers each repository directly inside a folder in one list, naming its repo
   }, ["new"]);
 });
 
+// Catches a Working now count that never counts (a fixed zero), and counts taken from the filtered list rather than the whole home (AC-NAV-03).
+it("counts a line that needs the person and a run that works, across a folder, whatever repository it is filtered to (AC-NAV-03)", async () => {
+  sandbox = createSandbox();
+  const folder = join(sandbox.root, "acme");
+  mkdirSync(folder);
+  const make = (name: string) => {
+    const path = createRepository(sandbox!, join("acme", name), createGithubOrigin(sandbox!, "acme", name).url);
+    git(sandbox!, path, "push", "-qu", "origin", "develop");
+    return path;
+  };
+  const shop = make("acme-shop");
+  const ops = make("acme-ops");
+  const docs = make("acme-docs");
+  // acme-shop: a run stopped for the person. acme-ops: a run started with kiln run, working. acme-docs: neither.
+  commitFiles(sandbox, shop, "docs/prds/customer-returns", { "customer-returns-prd.md": PRD, "technical-design.md": DESIGN, ...PHASES });
+  saveRun(shop, "customer-returns", "Customer returns", record => {
+    const at = "2026-11-01T10:30:00Z";
+    record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [] } };
+  });
+  commitFiles(sandbox, ops, "docs/prds/stock-alerts", { "stock-alerts-prd.md": PRD.replace("# PRD: Customer returns", "# PRD: Stock alerts"), "technical-design.md": DESIGN, ...PHASES });
+  git(sandbox, ops, "push", "-q", "origin", "develop");
+  commitFiles(sandbox, docs, "source-material/style-guide", { "style-guide-brief.md": "# Brief: Style guide\n" });
+  const release = join(sandbox.root, "release");
+  const scenario = join(sandbox.root, "ops-sessions.json");
+  writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, { exit: 0 }] }] }));
+  const own = kilnProcess(ops, ["run", "docs/prds/stock-alerts"], { ...env(), KILN_STANDIN_SCENARIO: scenario, KILN_PORT_RANGE: await reservePortRange() });
+  try {
+    await waitFor(() => /http:\/\/127\.0\.0\.1:\d+\/stock-alerts/.test(own.out()), 30_000);
+    const runAddress = /(http:\/\/127\.0\.0\.1:\d+\/stock-alerts)/.exec(own.out())![1]!;
+    const runOrigin = new URL(runAddress).origin;
+    const runToken = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(runAddress)).text())![1]!;
+    // Start is refused until Kiln has read the agents' models, as the page's button waits for.
+    await waitFor(async () => (await fetch(`${runOrigin}/api/start`, { method: "POST", headers: { "X-Kiln-Token": runToken, Origin: runOrigin, "Content-Type": "application/json" }, body: JSON.stringify({ refinementConfirmed: true }) })).status === 200, 30_000);
+    await home(folder, async page => {
+      await waitFor(async () => (await page.list()).workingNow.length === 1, 30_000);
+      const list = await page.list();
+      expect(list.needsYou.map(item => [item.repository, item.title])).toEqual([["acme-shop", "Customer returns"]]);
+      expect(list.workingNow.map(item => [item.repository, item.title])).toEqual([["acme-ops", "Stock alerts"]]);
+      expect(list.counts).toEqual({ needsYou: 1, working: 1 });
+      chrome = await launchChrome();
+      const browser = await chrome.open(page.address);
+      const counts = `document.querySelector('[data-testid="counts"]')`;
+      await browser.waitFor(`${counts}?.textContent === "1 needs you · 1 working"`, 20_000);
+      expect(await browser.evaluate<string>(`${counts}.href`)).toBe(page.address);
+      // Filtered to acme-docs, which has neither, the header still counts the whole home.
+      const docsIndex = await browser.evaluate<number>(`Array.from(document.querySelectorAll("nav.filters button")).findIndex(el => el.textContent.includes("acme-docs"))`);
+      expect(docsIndex).toBeGreaterThan(0);
+      await browser.click(`nav.filters button:nth-child(${docsIndex + 1})`);
+      await browser.waitFor(`Array.from(document.querySelectorAll("li[data-item] strong"), el => el.textContent).join() === "Style guide"`, 10_000);
+      expect(await browser.evaluate<string>(`${counts}.textContent`)).toBe("1 needs you · 1 working");
+      // Pressing it shows the home screen.
+      await browser.click('[data-testid="counts"]');
+      await browser.waitFor(`location.href === ${JSON.stringify(page.address)} && document.querySelectorAll("li[data-item]").length > 0`, 20_000);
+      await browser.close();
+    });
+  } finally {
+    writeFileSync(release, "go");
+    own.child.kill("SIGINT");
+    await own.exited;
+  }
+});
+
 it("copies the intake prompt and shows a newly committed brief on the open Home page (AC-HOME-06, AC-HOME-07)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
@@ -474,6 +555,11 @@ it("copies the intake prompt and shows a newly committed brief on the open Home 
     const readyTitle = `document.querySelector('section[aria-label="Ready to start"] li strong')?.textContent`;
     await page.waitFor(readyTitle, 20_000);
     expect(await page.evaluate(readyTitle)).toBe("Track a parcel");
+    // Once something is listed, the panel opens from Bring in something new, and says what it said beside the list (AC-NAV-06).
+    expect(await page.evaluate<boolean>(`!!document.querySelector("section.panel")`)).toBe(false);
+    await page.click(".heading-row button");
+    await page.waitFor(`!!document.querySelector("section.panel")`);
+    expect(await panelWords(page)).toBe(bringInPanel("repository"));
     expect(await page.evaluate("window.sameDocument")).toBe(true);
     await page.close();
   });
@@ -637,10 +723,7 @@ it("fetches origin when the home is shown and when the person comes back, says s
     await browser.click(".heading-row button");
     await browser.waitFor(panel);
     // It says what it says today.
-    const panelText = await browser.evaluate<string>(`document.querySelector("section.panel").innerText`);
-    expect(panelText).toContain("Bring your source material in");
-    expect(panelText).toContain("Help me bring it into source-material/ the way the method describes");
-    expect(panelText).toContain("kiln run source-material/<name> opens it directly.");
+    expect(await panelWords(browser)).toBe(bringInPanel("folder"));
     await browser.click("section.panel .panel-head button");
     await browser.waitFor(`!${panel}`);
     await browser.close();
@@ -648,6 +731,48 @@ it("fetches origin when the home is shown and when the person comes back, says s
   // Fetching changed nothing local (AC-FETCH-03).
   expect(git(sandbox, shop, "rev-parse", "develop")).toBe(developBefore);
   expect(git(sandbox, shop, "branch", "--list", "prd/*")).toBe("");
+});
+
+// Catches a list held back until the fetch ends, a top line that never says a fetch is running, and a page load that doesn't fetch (AC-FETCH-01, AC-FETCH-02).
+it("lists what this machine has at once while origin is still being fetched, says Fetching origin until the fetch ends, and fetches again when a page loads (AC-FETCH-01, AC-FETCH-02)", async () => {
+  sandbox = createSandbox();
+  // A plain local origin, which honours `remote.origin.uploadpack` (the GitHub-like stand-in's SSH command does not).
+  const bare = createBareOrigin(sandbox, "acme-shop");
+  const repo = createRepository(sandbox, "acme-shop", bare);
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
+  // Origin answers this repository's fetch only once the gate file exists, so a fetch is provably running until then.
+  const gate = join(sandbox.root, "origin-answers");
+  const slowOrigin = join(sandbox.root, "slow-upload-pack");
+  writeFileSync(slowOrigin, `#!/bin/sh\nwhile [ ! -f '${gate}' ]; do sleep 0.1; done\nexec git upload-pack "$@"\n`, { mode: 0o755 });
+  git(sandbox, repo, "config", "remote.origin.uploadpack", slowOrigin);
+  const teammate = join(sandbox.root, "teammate");
+  git(sandbox, sandbox.root, "clone", "-q", "-b", "develop", bare, teammate);
+  await home(repo, async page => {
+    // The home's own fetch on opening is running, and the list already holds what this machine has.
+    await waitFor(async () => (await page.list()).fetch.state === "fetching", 20_000);
+    const early = await page.list();
+    expect(early.fetch.state).toBe("fetching");
+    expect(early.ready.map(item => item.title)).toEqual(["Gift card balance lookup"]);
+    chrome = await launchChrome();
+    const browser = await chrome.open(page.address);
+    const fetchLine = `(document.querySelector("[data-top-line] [data-fetch]")?.innerText ?? "")`;
+    await browser.waitFor(`${fetchLine} === "Fetching origin"`, 20_000);
+    expect(await browser.evaluate<string>(`document.querySelector('section[aria-label="Ready to start"] li strong')?.textContent`)).toBe("Gift card balance lookup");
+    writeFileSync(gate, "");
+    await browser.waitFor(`/^Origin fetched/.test(${fetchLine})`, 30_000);
+    await waitFor(async () => (await page.list()).fetch.state === "idle", 10_000);
+    expect((await page.list()).fetch.unreachable).toEqual([]);
+    await browser.close();
+    // Pushed after every fetch so far settled: only the next page load's fetch can bring it in, with no Fetch pressed.
+    git(sandbox!, teammate, "switch", "-q", "-c", "prd/price-rules", "develop");
+    commitFiles(sandbox!, teammate, "docs/changes/price-rules", { "price-rules-prd.md": "# PRD: Price rules\n" });
+    git(sandbox!, teammate, "push", "-q", "origin", "prd/price-rules");
+    expect(allLines(await page.list()).some(item => item.title === "Price rules")).toBe(false);
+    const reloaded = await chrome.open(page.address);
+    await reloaded.waitFor(`[...document.querySelectorAll("li[data-item] strong")].some(el => el.textContent === "Price rules")`, 30_000);
+    await reloaded.close();
+  });
 });
 
 /** A built `kiln` command as its own process, its output collected, ended by `kill`. */
@@ -707,6 +832,15 @@ it("lists a run started with kiln run, opens it in the home's tab, leads every r
     expect(own.child.exitCode).toBeNull();
     expect((await ownRun.snapshot()).feature.state).toBe("not_started");
     expect((await startedRun.snapshot()).feature.state).toBe("not_started");
+    // With no home screen running, a run's pages show no All work (AC-NAV-02) and no counts (AC-NAV-03).
+    for (const address of [startedAddress, ownAddress]) {
+      const page = await chrome!.open(address);
+      await page.waitFor(`!!document.querySelector("[data-exit-kiln]")`, 20_000);
+      expect(await page.evaluate<boolean>(`!!document.querySelector("[data-all-work]")`)).toBe(false);
+      // Nor the home's counts (AC-NAV-03).
+      expect(await page.evaluate<boolean>(`!!document.querySelector('[data-testid="counts"]')`)).toBe(false);
+      await page.close();
+    }
   } finally {
     if (homeProcess.child.exitCode === null) homeProcess.child.kill("SIGINT");
     own.child.kill("SIGINT");

@@ -96,6 +96,16 @@ describe("Exit Kiln on the finished page (AC-EXIT-01, AC-EXIT-02)", () => {
     expect(exitControl()).toMatchObject({ available: true, reason: null, modes: ["nothing_working"] });
     expect(buildSnapshot(h!.engine).exit).toEqual({ available: true, modes: ["nothing_working"], working: false, command: "kiln run docs/prds/customer-returns" });
     expect(status().controls.find(one => one.name === "exit")).toMatchObject({ available: true, invocation: ["kiln", "exit", expect.any(String)] });
+    // `kiln exit --now` and `--after-current-step` don't fit a run that isn't working: refused at once with the reason, and nothing exits (AC-CLI-01).
+    for (const mode of ["now", "after_current_step"] as const) {
+      const command_id = `exit-refused-${mode}`;
+      h!.engine.commands.submit({ command_id, execution_id: h!.engine.record.executionId!, status_token: h!.engine.controlView().token, action: "exit", inputs: { via: "command_line", mode } });
+      await h!.engine.commands.settled();
+      expect(h!.engine.commands.lookup(command_id).operation).toMatchObject({ state: "refused", outcome: "exit_unavailable", reason: "Nothing is working, so nothing is interrupted. Use Exit Kiln." });
+    }
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(exits).toEqual([]);
+    expect(reports).toEqual([]);
     await pressExit();
   });
 
