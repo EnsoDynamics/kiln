@@ -29,7 +29,7 @@ import { deliveryEnabled } from "../engine/development-delivery.js";
 import { recordedAuditName } from "../audit/audit-names.js";
 import { limitSentence } from "../session/usage-limit.js";
 import { readSessionRecord, type OwnStep, type PrdRecord } from "../state/records.js";
-import { needsYouRow, placeWork, stepsOf, type Group, type PlaceFacts, type StepFacts, type Steps } from "./place.js";
+import { needsYouRow, placeWork, stepsOf, waitsForPerson, type Group, type PlaceFacts, type StepFacts, type Steps } from "./place.js";
 import { isSetAside, setAsideAt, type SetAsideFile } from "./set-aside.js";
 
 export type HomeKind = "brief" | "intake" | "planned_prd";
@@ -588,7 +588,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // The round part-way through whose work isn't committed: `kiln run` refuses the start until it finishes or stops (AC-BEGIN-04).
     const heldRound = inProgress && !begun ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
 
-    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !base });
+    // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
+    const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
+    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !base, mergedFromRunBranch });
     const group = placeWork(placed.place);
     const steps = stepsOf(stepFacts({ record: begun, names, folder, leaves, finished: group === "finished" }));
     const building = steps.build === "current";
@@ -622,7 +624,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const documents = leaves.length ? `Phase plan of ${leaves.length} written` : documentsStand(names, folder);
       return standsWithRound(documents, heldRound.size ? file => heldRound.has(file) : present, folder);
     })();
-    if (group === "needsYou") {
+    // A Needs you line set aside still says what it waits for (AC-GROUP-02).
+    if (group === "needsYou" || group === "setAside" && waitsForPerson(placed.place)) {
       const row = needsYouRow(placed.place);
       if (row === "folder_missing") { state = { kind: row, words: "Folder missing" }; sentence = `The folder Kiln set this run up in is gone. ${sentenceEnd(stand)} Open it to set the run up again.`; }
       else if (row === "review") {
@@ -660,7 +663,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       ...(state ? { state } : {}), ...(branch ? { branch } : {}), ...(holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
-      canSetAside: !!asideFile && (group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside",
+      canSetAside: !!asideFile && (group === "needsYou" || group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside",
       ...(finished ? { finished } : {}), alsoChanges };
     scan.items.push(item);
   }
@@ -675,7 +678,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const steps = stepsOf(stepFacts({ record, names: [], folder: "", leaves: [], finished: false }));
     let sentence: string;
     let state = placed.state;
-    if (group === "needsYou") {
+    if (group === "needsYou" || group === "setAside" && waitsForPerson(placed.place)) {
       const row = needsYouRow(placed.place);
       const stop = recordedStop(record);
       state = { kind: row, words: row === "folder_missing" ? "Folder missing" : row === "review" ? "Waiting for your review" : "Needs you" };
@@ -696,7 +699,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       ...(state ? { state } : {}), ...(lastChanged ? { lastChanged } : {}), branch: { name: record.settings.featureBranch, marks },
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "setAside" ? {} : { button: "open" as const }),
-      canSetAside: !!asideFile && group === "idle" && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside", alsoChanges: [] });
+      canSetAside: !!asideFile && (group === "needsYou" || group === "idle") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside", alsoChanges: [] });
   }
   scan.items.sort(newestFirst);
   return scan;
@@ -709,7 +712,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
 
   /** The facts that place a line with a record or a live run, and the state an Idle or Working now line carries (technical design, "Placing"; AC-GROUP-03, AC-GROUP-04). */
-  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
+  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean; mergedFromRunBranch?: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
     const { record, running } = input;
     // Opening a line moves nothing: while the run this home is starting can't answer yet, the line keeps the placing its record and files give (AC-GROUP-05).
     const startingHere = input.probe?.state === "unreadable" && !!input.work && !!starting?.(input.work);
@@ -721,7 +724,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const working = live ? live.line ? live.line.working : feature === "implementing" || feature === "waiting" : false;
     const hold = pauseNowHold(record);
     const paused = live ? live.line ? live.line.paused : feature === "paused" : !!hold?.releasedAt;
-    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" : !!record && !hold && !!recordedStop(record));
+    // A stop saved by a run that isn't running, from before its branch was merged into the shared branch, is settled by that merge; a plan push comes after the merge, so its stop still counts (AC-GROUP-01).
+    const saved = !live && !!record && !hold ? recordedStop(record) : undefined;
+    const settled = !!saved && input.mergedFromRunBranch && activityKeyKind(saved.key) !== "plan_push";
+    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" : !!saved && !settled);
     const reviewReady = live ? feature === "early_review" || feature === "final_review" : !!running && (running.requirements?.phase === "early_review" || running.requirements?.phase === "final_review");
     let folderMissing = live ? feature === "folder_missing" : false;
     if (!live && !unreadable && running?.setupCompletedAt !== undefined) {

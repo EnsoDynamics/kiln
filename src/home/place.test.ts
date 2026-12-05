@@ -14,10 +14,12 @@ it("places each piece of work by the first row of AC-GROUP-01's table that fits 
   expect(placeWork({ ...quiet, everyPhaseBuilt: true, merged: true, working: true })).toBe("workingNow");
   expect(placeWork({ ...quiet, everyPhaseBuilt: true, merged: true, stoppedAtNeedsYou: true })).toBe("needsYou");
   expect(placeWork({ ...quiet, everyPhaseBuilt: true, merged: true, roundPartWay: true })).toBe("idle");
-  // Needs you outranks working and set aside.
-  expect(placeWork({ ...quiet, reviewReady: true, setAside: true })).toBe("needsYou");
+  // A line that waits for the person is Needs you unless the person set it aside (AC-ASIDE-01).
+  expect(placeWork({ ...quiet, reviewReady: true })).toBe("needsYou");
   expect(placeWork({ ...quiet, folderMissing: true })).toBe("needsYou");
-  expect(placeWork({ ...quiet, stoppedAtNeedsYou: true, setAside: true })).toBe("needsYou");
+  expect(placeWork({ ...quiet, reviewReady: true, setAside: true })).toBe("setAside");
+  expect(placeWork({ ...quiet, folderMissing: true, setAside: true })).toBe("setAside");
+  expect(placeWork({ ...quiet, stoppedAtNeedsYou: true, setAside: true })).toBe("setAside");
   // Only the merge left is Needs you unless the run is still working on it.
   expect(placeWork({ ...quiet, onlyMergeLeft: true })).toBe("needsYou");
   expect(placeWork({ ...quiet, onlyMergeLeft: true, working: true })).toBe("workingNow");

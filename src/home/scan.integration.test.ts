@@ -547,8 +547,9 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   // A working line names its branch: the shared branch unmarked, or a branch that hasn't merged, marked (AC-BRANCH-02).
   expect(line("live")!.branch).toEqual({ name: "develop", marks: [] });
   expect(line("branched")!.branch).toEqual({ name: "feature/x", marks: ["not_merged"] });
-  // Set aside is offered on Idle lines and never on a working line or one that needs the person (AC-ASIDE-01).
-  expect(of(scan, "workingNow", "needsYou").map(item => item.canSetAside)).toEqual([false, false, false, false, false]);
+  // Set aside is offered on Idle lines and lines that need the person, never on a working line (AC-ASIDE-01).
+  expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false]);
+  expect(of(scan, "needsYou").map(item => item.canSetAside)).toEqual([true]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
   expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true, sentence: "1 of 3 phases built. Next: phase 3.", built: { done: 1, of: 3 }, steps: { build: "current" } });
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });

@@ -219,18 +219,19 @@ it("names bringing the local shared branch up to date when only origin's copy ho
   expect(of(await scanOf(repo, []), "ready").map(item => item.path)).toEqual(["docs/initiatives/teams/leads"]);
 });
 
-it("puts both stopped stakeholder reviews and a stopped phase under Needs you after their controllers exit, each saying what it waits for (AC-GROUP-01, AC-GROUP-02)", async () => {
+it("puts both stopped stakeholder reviews and a stopped phase under Needs you after their controllers exit, each saying what it waits for, and merged work under Finished whatever stop its record kept (AC-GROUP-01, AC-GROUP-02)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
-  const works = ["ordinary", "early", "final", "phase", "building", "drafting", "pushing"].map(name => {
+  const works = ["ordinary", "early", "final", "phase", "building", "drafting", "pushing", "merged"].map(name => {
     const dir = `docs/prds/${name}`;
     // The building PRD has one leaf closed, so its Build step is current.
-    commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}`, ...(name === "building" ? { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n" } : {}) });
+    commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}`, ...(name === "building" ? { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n" } : {}), ...(name === "merged" ? { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n" } : {}) });
     return record(repo, dir, one => {
       one.startedAt = at;
       if (name === "early" || name === "final") {
         one.requirements = requirements({ phase: `${name}_review`, review: { kind: name, readySince: at, file: dir + "/review.html", commit: "c".repeat(40) } });
-      } else if (name === "phase") {
+      } else if (name === "phase" || name === "merged") {
+        // The merged PRD's run, no longer running, kept a stop from before its work was merged by hand.
         one.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [] } };
       } else if (name === "building") {
         one.plan = [{ id: "1", title: "One" }, { id: "2", title: "Two" }] as NonNullable<PrdRecord["plan"]>;
@@ -256,6 +257,7 @@ it("puts both stopped stakeholder reviews and a stopped phase under Needs you af
   expect(needsYou.find(item => item.title === "final")).toMatchObject({ state: { kind: "review" }, sentence: `The final stakeholder review has been ready since ${time}.` });
   expect(needsYou.find(item => item.title === "phase")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, sentence: "Phase 1 stopped." });
   expect(of(scan, "idle").map(item => item.title)).toEqual(["ordinary"]);
+  expect(of(scan, "finished").map(item => item.title)).toEqual(["merged"]);
 });
 
 it("fills the steps from the record's accepted milestones and requirements phase as well as the documents, never from a stage Kiln didn't accept (AC-TRACK-02)", async () => {
