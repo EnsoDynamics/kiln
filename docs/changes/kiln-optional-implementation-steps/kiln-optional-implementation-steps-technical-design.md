@@ -46,7 +46,7 @@ Claude Code and Codex through their existing adapters. The Enso Method's impleme
 | How the setting is stored | The list of steps that are off, on the PRD record's settings. Absent or empty means every step is on | AC-STEPS-02: a PRD whose record predates this change, a reset and a new PRD all read as every step on with nothing written or migrated |
 | The record's schema | Raised by one. Nothing migrates | A Kiln from before this change that met a limit of 0 would call the record malformed, and one that met the new fields would drop them and run every step. Raising the schema makes it say "update Kiln" instead |
 | When a phase's request is fixed | When Kiln launches the phase's first session, in the write that records its start commits, whether or not that session ever answers | AC-PASS-03 and AC-SHOW-01 speak of the moment Kiln first starts the phase. A phase still waiting to launch has started nothing, so it follows the checkboxes |
-| Where a later prompt gets the request | From the phase's record, through the one function that gathers a phase prompt's values | Every new session of a phase is written from current state. Read from the settings, a change made mid-phase would reach the phase under way, which AC-PASS-03 forbids |
+| Where a later prompt gets the request | From the phase's record, through the one function that gathers a phase prompt's values. A phase not yet launched has no request on its record, so a prompt shown for it, such as a terminal takeover's after a stop before any session, reads the settings as they stand | Every new session of a phase is written from current state. Read from the settings, a change made mid-phase would reach the phase under way, which AC-PASS-03 forbids |
 | A resumed conversation | Its carry-on message restates the request | AC-PASS-03 names a stop, a reply, a pause and a usage limit. A conversation resumed after a long stop may have compacted its first message away, and the method reads a skip request only from the chat it is in |
 | What starts a skipped step | For deliverable review and test hardening, the sign of §Seeing a Step Run Anyway, and nothing else. For the refactor pass, its skill opening, as today. A phase not asked to skip a step reads it as today | AC-SHOW-05. The implement skill opens `test-hardening` to run the full suite when the step is skipped, and may open `deliverable-review` to look at a mockup |
 | Where "ran anyway" is kept | On the phase's record, only ever added to | AC-SHOW-03 and AC-SHOW-04 name it on a finished phase's row and in the pull request, after the session that showed it is gone from the page, and the delivery block is built from saved facts |
@@ -68,7 +68,7 @@ Claude Code and Codex through their existing adapters. The Enso Method's impleme
 
 **The lines (AC-STEPS-03, AC-STEPS-04).** Whether an audit "can still run" is whether its kind is open: the snapshot's existing `auditLoops.delivery.closed` and `auditLoops.test.closed`, which are true at a limit of 0 and once every loop is used. The page picks each step's line and the question's second sentence from them, so a limit changed in the section below changes the lines above at the next snapshot.
 
-**The phase under way (AC-STEPS-05).** The snapshot names the implementation phase that has started and not finished (`settings.steps.underWay`). While it is present the section shows the line that a change applies from the next phase to start, naming that phase. A phase stopped at Needs you, waiting on a usage limit or paused midway is under way.
+**The phase under way (AC-STEPS-05).** The snapshot names the implementation phase whose request is fixed on its record and that is not finished (`settings.steps.underWay`): the same moment §The Request fixes it, Kiln's launch of its first session, not the first model response that marks an activity started elsewhere in Kiln. While it is present the section shows the line that a change applies from the next phase to start, naming that phase. A phase stopped at Needs you, waiting on a usage limit or paused midway is under way.
 
 **After the pull request session starts, and on a finished run,** a change is saved and no phase of this execution reads it, as with a loop limit. It reaches a continuation, which copies the settings (STEPS-003).
 
@@ -116,9 +116,11 @@ A full deliverable review and a full test hardening each launch one reviewer sub
 
 | Step | Claude Code | Codex |
 |---|---|---|
-| Deliverable review | The main session calls a subagent whose prompt names the `deliverable-review` skill's `SKILL.md` | A child thread reads the installed `deliverable-review` skill's `SKILL.md`, by the rule that reads a skill's file in the parent today |
+| Deliverable review | The main session calls a subagent whose prompt names a path ending in `deliverable-review/SKILL.md` | A child thread makes a direct read (`cat`, `head` or `sed`) of the installed `deliverable-review` skill's `SKILL.md` |
 | Test hardening | The same, for `test-hardening` | The same, for `test-hardening` |
-| Refactor pass | Its skill opens, as today | Its skill's file is read by the parent, as today |
+| Refactor pass | Its skill opens, as today | The parent makes a direct read of the installed `refactor-pass` skill's `SKILL.md` |
+
+**A read on Codex is matched by real path.** A read counts when the file it names, with a leading `~` expanded and resolved from the command's folder, has the same real path as the installed skill's file, in the parent and in a child alike. Sessions reach a skill through other paths than the one Codex lists at launch: in a recorded Codex phase both reviewers read their skill's file through a `~` path into a folder of links to the listed files, and the literal comparison Kiln makes today recorded neither step for that phase.
 
 In a phase asked to skip deliverable review or test hardening, the skill opening in the main session starts nothing for that step. The sign starts the step at the sign's time, adds it to the phase's `ranAnyway`, and the step shows as started and marked **asked to skip**. Kiln does nothing else with it (AC-SHOW-02). On Codex a child's activity can reach Kiln when its history is read after the turn, so the step can show late; it still shows.
 
@@ -160,7 +162,7 @@ In a phase asked to skip deliverable review or test hardening, the skill opening
 ```
 settings.steps:
   deliverableReview, testHardening, refactorPass:  boolean      true is on
-  underWay?: { id, title }                         the implementation phase started and not finished
+  underWay?: { id, title }                         the implementation phase whose request is fixed and that is not finished
 
 a step (the current phase's, a stopped session's):
   state:        … | "skipped"
@@ -205,7 +207,7 @@ PRD record, each phase:
     ranAnyway:   OptionalStep[]            only ever added to; always within askedToSkip
 ```
 
-A phase with no `steps` has not been launched, or was launched before this change, and was asked to skip nothing. Whenever Kiln saves a session's steps, the phase's `ranAnyway` holds every step among them that the phase was asked to skip, so a save interrupted between the two is put right at the next. The limits frozen at the pull request accept 0 as the settings do. A reset writes fresh settings, so `stepsOff` is gone; a continuation copies the settings, so it is kept (STEPS-003), and its phases start with no `steps`.
+A phase with no `steps` and no session has not been launched, and takes the settings when it is. One with no `steps` and a session was launched before this change and was asked to skip nothing. Whenever Kiln saves a session's steps, the phase's `ranAnyway` holds every step among them that the phase was asked to skip, so a save interrupted between the two is put right at the next. The limits frozen at the pull request accept 0 as the settings do. A reset writes fresh settings, so `stepsOff` is gone; a continuation copies the settings, so it is kept (STEPS-003), and its phases start with no `steps`.
 
 ## Changes to Earlier Designs
 
@@ -216,7 +218,7 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 - Replaces in part: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §When an Activity Starts, "Planned rows" (an audit at 0 keeps a row that says skipped, with no model, through the run and on the finished page).
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, "The audits before Start" (the row of an audit at 0 says skipped in place of its choices).
 - Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Sessions, "The prompts" (a phase's prompts carry its skip request) and "Output and progress" (a step can be skipped; in a phase asked to skip a review, only its reviewer starts the step), §Interfaces (`POST /api/settings` and the snapshot) and §Kiln's State on Disk (the record's new fields).
-- Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Workspace Evidence, Output and Progress (a skipped step reads skipped, not unobserved; a child thread's read of a skill's file can start a step).
+- Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Workspace Evidence, Output and Progress (a skipped step reads skipped, not unobserved; a child thread's read of a review skill's file can start a step; a skill's file is matched by real path, with `~` expanded).
 - Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §CLI and Help Contracts (`kiln settings` gains the step options and a limit of 0) and §Status, Conversations and Handoff (the new status fields).
 
 ## Integration Points
@@ -232,7 +234,8 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
   - The Enso Method with **Steps the User Can Skip** is published, which it has been since 5 December 2026, and installed in Claude Code's and Codex's copy on the build computer. Whoever starts the build updates both.
   - Claude Code and Codex installed and signed in on the build computer, provided by whoever starts the build, for the live proof below.
 - **Expected build spend:** two live phase sessions, one on Claude Code and one on Codex, about an hour of the signed-in subscriptions in all and no metered charge. Each builds a phase of a small fixture PRD with a designed part, in a throwaway repository, with deliverable review and test hardening off. They prove that the method honors Kiln's sentence (AC-PASS-01) and that a skill opened for the suite run or for a mockup shows no sign (AC-SHOW-05, STEPS-004). Every other proof uses scripted provider sessions, real temporary repositories and the real browser view.
-- **After the build:** once the PRD's audits have closed and its pull request has merged, add the changelog entries under Unreleased. Added: the **Each implementation phase runs** section with its three optional steps, skipped steps on the phase card, the plan and the pull request, and the three options of `kiln settings`. Changed: each audit loop limit accepts 0, which skips that audit. The entry says to restart any Kiln still running an earlier version, which refuses a record this version has written. Release as a minor version: saved records are read as they are and no command or option is removed. Publish through the repository's publish gate.
+- **Changelog:** the build adds the entries under Unreleased, so they reach `develop` with the pull request that merges the work. Added: the **Each implementation phase runs** section with its three optional steps, skipped steps on the phase card, the plan and the pull request, and the three options of `kiln settings`. Changed: each audit loop limit accepts 0, which skips that audit. The entry says to restart any Kiln still running an earlier version, which refuses a record this version has written.
+- **After the build:** once the PRD's audits have closed and its pull request has merged, release as a minor version: saved records are read as they are and no command or option is removed. Publish through the repository's publish gate.
 
 ## Criteria Coverage
 
