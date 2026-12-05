@@ -227,8 +227,9 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     kilnGitCalls: () => kilnGitCalls(gitLog),
     cleanup: async () => {
       // close() releases watchers; stop() also drains the sessions and Git helpers that
-      // may still be writing into the sandbox. Remove it only after they have stopped.
-      await Promise.all([...engines].map(engine => engine.stop("sigint")));
+      // may still be writing into the sandbox. Remove it only after they have stopped. A test
+      // that sets harness.engine to an Engine it built itself has that one stopped too.
+      await Promise.all([...new Set([...engines, harness.engine])].map(engine => engine.stop("sigint")));
       auditGate?.mockRestore();
       await sandbox.cleanup();
     },
