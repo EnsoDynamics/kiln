@@ -43,7 +43,11 @@ async function opened(before: (h: Harness) => void = () => {}) {
 }
 
 const button = (label: string, scope = "main") => `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
-const press = (page: BrowserPage, label: string, scope?: string) => page.evaluate(`(() => { ${button(label, scope)}.click(); return true; })()`);
+/** Waits for the button to render, since a press can follow the change that shows it, then clicks it. */
+const press = async (page: BrowserPage, label: string, scope?: string) => {
+  await page.waitFor(`!!${button(label, scope)}`);
+  return page.evaluate(`(() => { ${button(label, scope)}.click(); return true; })()`);
+};
 const choose = (page: BrowserPage, name: string, value: string) => page.evaluate(`(() => { document.querySelector('input[name="${name}"][value="${value}"]').click(); return true; })()`);
 const chosen = (page: BrowserPage, name: string) => page.evaluate<string>(`document.querySelector('input[name="${name}"]:checked').value`);
 const pick = (page: BrowserPage, scope: string, index: number, value: string) => page.evaluate(`(() => { const select = document.querySelectorAll(${JSON.stringify(`${scope} select`)})[${index}]; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
