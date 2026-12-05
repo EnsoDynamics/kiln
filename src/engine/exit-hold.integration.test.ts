@@ -361,46 +361,58 @@ describe("the hold at a due build preflight (AC-EXIT-04, AC-EXIT-05)", () => {
   }, 120_000);
 });
 
-describe("the hold at a preflight due when the person's Resume now ends a wait (AC-EXIT-04, AC-EXIT-08)", () => {
-  /** A run reopened with `kiln run --resume` during a usage-limit wait, a preflight due before the waiting session resumes, and only Resume now to end the wait. */
-  async function waitingWithPreflightDue(): Promise<ScriptedClaude> {
-    const claude = new ScriptedClaude(() => new Date());
-    claude.queue(...Array.from({ length: 3 }, () => signedIn([usageRow("session", 40)])));
-    h = await createHarness({ sessions: [], preflight: true, engineOptions: { claude, onExit: exit => { exits.push(exit); void h!.engine.stop("sigterm").then(report => reports.push(report)); } } });
-    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [refusedSession(), landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)], preflightSessions: [preflightNoReport, preflightReady] }));
-    const read = readPlanAt(h.repository, "docs/prds/customer-returns");
-    if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
-    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
-    await waitFor(() => h!.engine.waitingPhaseKey() === "1" && claude.waiting, 60_000);
-    await h.engine.settled();
-    claude.deliver(signedIn([usageRow("session", 100)]));
-    await waitFor(() => claude.waiting || !!h!.engine.latestSession("1")!.runs[0]!.limitRefusal!.account);
-    if (claude.waiting) claude.deliver(signedIn([usageRow("session", 100)]));
-    await h.engine.stop("sigint");
-    h.reopenFromDisk();
-    expect((await h.engine.decide({ resume: true })).kind).toBe("waiting");
-    expect(h.engine.record.preflight!.due).toMatchObject({ trigger: "resume" });
-    // With Resume after a usage limit off, only the person's Resume now ends the wait.
-    h.engine.record.settings.resumeAfterUsageLimit = false;
-    await h.engine.continue();
-    expect(h.engine.waitingPhaseKey()).toBe("1");
-    return claude;
-  }
-  /** Resume now during the wait: the wait's reading still shows the limit used up, and Resume now goes ahead anyway. */
-  async function resumeNow(claude: ScriptedClaude): Promise<void> {
-    expect(controlOf("resume").available).toBe(true);
-    await waitFor(() => claude.waiting, 60_000);
-    claude.deliver(signedIn([usageRow("session", 100)]));
-    const pressed = h!.engine.resume(recoveryRequest(h!.engine));
-    claude.queue(...usageLeft());
-    expect(await pressed).toEqual({ ok: true });
-  }
+/**
+ * A run reopened with `kiln run --resume` during a usage-limit wait, with a preflight due before the
+ * waiting session resumes. With `ownResume` off, only the person's Resume now ends the wait.
+ */
+async function waitingWithPreflightDue(ownResume = false): Promise<ScriptedClaude> {
+  const claude = new ScriptedClaude(() => new Date());
+  claude.queue(...Array.from({ length: 3 }, () => signedIn([usageRow("session", 40)])));
+  h = await createHarness({ sessions: [], preflight: true, engineOptions: { claude, onExit: exit => { exits.push(exit); void h!.engine.stop("sigterm").then(report => reports.push(report)); } } });
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [refusedSession(), landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)], preflightSessions: [preflightNoReport, preflightReady] }));
+  const read = readPlanAt(h.repository, "docs/prds/customer-returns");
+  if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => h!.engine.waitingPhaseKey() === "1" && claude.waiting, 60_000);
+  await h.engine.settled();
+  claude.deliver(signedIn([usageRow("session", 100)]));
+  await waitFor(() => claude.waiting || !!h!.engine.latestSession("1")!.runs[0]!.limitRefusal!.account);
+  if (claude.waiting) claude.deliver(signedIn([usageRow("session", 100)]));
+  await h.engine.stop("sigint");
+  h.reopenFromDisk();
+  expect((await h.engine.decide({ resume: true })).kind).toBe("waiting");
+  expect(h.engine.record.preflight!.due).toMatchObject({ trigger: "resume" });
+  if (!ownResume) h.engine.record.settings.resumeAfterUsageLimit = false;
+  await h.engine.continue();
+  expect(h.engine.waitingPhaseKey()).toBe("1");
+  return claude;
+}
+/**
+ * Resume now during the wait, pressed as the page and `kiln resume` press it, through the command
+ * journal: the wait's reading still shows the limit used up, and Resume now goes ahead anyway.
+ */
+async function resumeNow(claude: ScriptedClaude): Promise<Receipt> {
+  expect(controlOf("resume").available).toBe(true);
+  await waitFor(() => claude.waiting, 60_000);
+  claude.deliver(signedIn([usageRow("session", 100)]));
+  const pressed = control("resume");
+  claude.queue(...usageLeft());
+  return pressed;
+}
+/** The home's stop request (`POST /api/control/v1/stop` calls this), then the run's end as `kiln run` ends it. */
+async function stoppedByHome(): Promise<void> {
+  h!.engine.stopForHome({ at: new Date().toISOString(), via: "browser", command: "kiln", what: "home", name: "returns" });
+  await waitFor(() => exits.length === 1 && reports.length === 1, 30_000);
+  expect(exits[0]).toMatchObject({ what: "home" });
+}
 
+describe("the hold at a preflight due when the person's Resume now ends a wait (AC-EXIT-04, AC-EXIT-08)", () => {
   // Catches a Resume now that, under the home's exit hold, resumes the waiting session past the due preflight.
   it("while the home screen waits to exit, keeps the pending resume and holds before the preflight, and lifting runs the preflight then resumes", async () => {
     const claude = await waitingWithPreflightDue();
     h!.engine.holdForHomeExit();
-    await resumeNow(claude);
+    // The command settles at the hold: nothing resumed, and the run is free to take the home's stop.
+    expect(await resumeNow(claude)).toMatchObject({ state: "completed", outcome: "held_for_exit", effects: { session: "not_started" } });
     await waitFor(() => h!.engine.heldForExit, 60_000);
     await h!.engine.settled();
     heldAndQuiet();
@@ -428,6 +440,57 @@ describe("the hold at a preflight due when the person's Resume now ends a wait (
     expect(h!.engine.record.preflight!.activities).toHaveLength(1);
     expect(prompts()).toHaveLength(2);
     expect(h!.engine.latestSession("1")!.runs).toHaveLength(1);
+  }, 120_000);
+});
+
+describe("stopping a run held before a preflight due at the end of a wait (AC-EXIT-04)", () => {
+  /**
+   * The next `kiln run --resume`: no command is left unsettled, so it opens on its saved wait with the
+   * preflight still due; once a reading shows usage left, the preflight runs, then the waiting session
+   * resumes and finishes its phase.
+   */
+  async function nextRunRunsPreflightThenResumes(): Promise<void> {
+    h!.reopenFromDisk();
+    expect(h!.engine.commands.blocked).toBe(false);
+    expect((await h!.engine.decide({ resume: true })).kind).toBe("waiting");
+    expect(h!.engine.record.preflight!.due).toMatchObject({ trigger: "resume" });
+    expect(h!.engine.record.preflight!.activities).toHaveLength(1);
+    expect(h!.engine.latestSession("1")!.runs).toHaveLength(1);
+    await h!.engine.continue();
+    await waitFor(() => h!.engine.isPhaseDone("1"), 60_000);
+    expect(isPreflightPrompt(prompts()[2]!)).toBe(true);
+    expect(h!.engine.latestSession("1")!.runs.map(run => run.cause)).toEqual(["launch", "limit_resume"]);
+    expect(h!.engine.record.preflight!.activities[1]).toMatchObject({ trigger: "resume", result: { outcome: "ready" } });
+    expect(h!.engine.record.preflight!.due).toBeUndefined();
+  }
+
+  // Catches Kiln's own resume command left in progress at the hold: the home's stop request waits on it for ever, and a run stopped there reopens at Needs you.
+  it("held by Kiln's own resume, stops when the home screen asks, and the next run runs the preflight and then resumes the waiting session", async () => {
+    const claude = await waitingWithPreflightDue(true);
+    h!.engine.holdForHomeExit();
+    claude.queue(...usageLeft());
+    await waitFor(() => h!.engine.heldForExit, 60_000);
+    await h!.engine.settled();
+    heldAndQuiet();
+    // Kiln's own resume command is over: it resumed nothing.
+    await h!.engine.commands.settled();
+    expect(h!.engine.commands.busy).toBe(false);
+    expect(h!.engine.record.controlApplied).toMatchObject({ outcome: "held_for_exit" });
+    await stoppedByHome();
+    await nextRunRunsPreflightThenResumes();
+  }, 120_000);
+
+  // Catches the same parking for the person's Resume now, which the page and `kiln resume` send as a command.
+  it("held by the person's Resume now, stops when the home screen asks, and the next run runs the preflight and then resumes the waiting session", async () => {
+    // Resume after a usage limit stays on, so the next run opens on the wait, not a stop. The reading
+    // before the press shows the limit used up, so it is Resume now that ends the wait.
+    const claude = await waitingWithPreflightDue(true);
+    h!.engine.holdForHomeExit();
+    expect(await resumeNow(claude)).toMatchObject({ state: "completed", outcome: "held_for_exit", effects: { session: "not_started" } });
+    heldAndQuiet();
+    expect((h!.engine as unknown as { requestedResume?: { cause: string } }).requestedResume).toMatchObject({ cause: "person_resume", atPreflight: true });
+    await stoppedByHome();
+    await nextRunRunsPreflightThenResumes();
   }, 120_000);
 });
 

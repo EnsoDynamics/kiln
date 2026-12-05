@@ -495,6 +495,8 @@ type ResumeRequest = { phaseKey: string; cause: "person_resume" | "limit_resume"
 /** Writes refused because an earlier durable control write failed; the controller does no more work until restart. */
 class ControllerFrozen extends Error {}
 class FrozenStateWrite extends RecoveryStateWriteFailed {}
+/** How a resume command settles when the run holds for an exit before the preflight that came due as its wait ended. */
+const HELD_FOR_EXIT = "held_for_exit";
 const MERGE_BUSY = "Kiln is checking or changing work. Try again when it has finished.";
 const refusedWhileFrozen = (error: unknown) => error instanceof ControllerFrozen || error instanceof FrozenStateWrite;
 
@@ -1111,6 +1113,8 @@ export class Engine {
           // Let the one accepted dispatch run; its ownership persists through asynchronous preflight.
           this.controlKickPending = false; this.kick();
           while (this.controlDispatch === receipt && (this.driving || this.checking)) await new Promise(resolve => setTimeout(resolve, 20));
+          // The run holds before a due preflight: nothing resumed, and the command is over (settleHeldDispatch).
+          if (receipt.outcome === HELD_FOR_EXIT) { this.record.controlApplied = { operationId: receipt.id, outcome: HELD_FOR_EXIT }; this.save(); return { ok: true, outcome: HELD_FOR_EXIT }; }
           if (receipt.outcome === "phase_already_complete") { this.controlDispatch = undefined; return { ok: true, outcome: "phase_already_complete" }; }
           if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: "dispatch_not_started", reason: "The existing launch checks did not start a session. Inspect status for recovery." }; }
           if (receipt.effects.session === "unknown") throw new Error("Dispatch outcome is uncertain.");
@@ -3209,6 +3213,18 @@ export class Engine {
     if (!this.exitHold) return false;
     if (!this.heldAtBoundary) { this.heldAtBoundary = true; this.changed(); }
     return true;
+  }
+
+  /**
+   * The resume command that ended a wait settles as `held_for_exit` when the run holds before the due
+   * preflight. It resumed nothing, and the pending resume stays for the hold's lift. Left in progress,
+   * it would keep the home's stop request waiting on it, and a run stopped there would reload it as
+   * unsettled and open at Needs you (technical design, "Exit after the current step", What is not held).
+   */
+  private settleHeldDispatch(): void {
+    if (!this.controlDispatch) return;
+    this.controlDispatch.outcome = HELD_FOR_EXIT;
+    this.controlDispatch = undefined;
   }
 
   /** The reason the hold gives each control whose own effect is launching a session or setting the run going; the snapshot's `exit.holds`. */
@@ -6799,7 +6815,7 @@ export class Engine {
       // A wait ended by the person's Resume now reaches the preflight only under an exit hold: there it holds as Kiln's own resume does.
       if (!this.requirementsOpen && this.requestedResume !== undefined && (this.requestedResume.cause === "limit_resume" || this.exitHold || this.requestedResume.atPreflight) && this.record.preflight?.due) {
         // An exit hold keeps the pending resume and holds before the preflight, which stays due (technical design, "Exit after the current step").
-        if (this.holdsHere()) { this.requestedResume.atPreflight = true; return; }
+        if (this.holdsHere()) { this.requestedResume.atPreflight = true; this.settleHeldDispatch(); return; }
         // A wait that held when the mark was set: the preflight comes before the waiting session is resumed.
         if (await this.drivePreflight() !== "go_on") { this.requestedResume = undefined; this.checking = false; this.changed(); return; }
       }

@@ -1,5 +1,7 @@
 # Phase 11: Exit a run held before a preflight that came due at the end of a wait
 
+**Closed:** 2026-12-04
+
 **Added by test audit:** 2026-12-04, after every planned phase and completion phases 5 to 10 closed. It builds what phases 3 and 5 left out of the criterion below.
 **Parent PRD:** [Kiln Home Status and Navigation](kiln-home-status-and-navigation-prd.md)
 **Technical design:** [Kiln Home Status and Navigation technical design](kiln-home-status-and-navigation-technical-design.md) — relevant sections: "Exit after the current step" (What is not held; Keep Kiln open: "on exit, its wait stays saved"); "Stopping a run"
