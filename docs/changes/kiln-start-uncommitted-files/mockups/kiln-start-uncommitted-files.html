@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mockup: Kiln Start and uncommitted files</title>
+<title>Mockup: Kiln Start Uncommitted Files</title>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
@@ -55,7 +55,7 @@ summary:hover{color:#ede8dd}
 </main>
 </div>
 </div></section>
-<section class="state"><h2 class="state-title">This PRD's documents changed, after a reset: Start waits</h2><p class="state-note">Documents found after a reset, with uncommitted changes in the PRD’s folder. The failed row names the folder and the files, and Start waits (AC-DIRTY-01).</p>
+<section class="state"><h2 class="state-title">This PRD's documents changed, after a reset: Start waits</h2><p class="state-note">Documents found after a reset, with uncommitted changes in the PRD’s folder. The failed row carries the line, and Start is unavailable (AC-DIRTY-01).</p>
 <div class="frame">
 <div style="width: 1040px; box-sizing: border-box; background: #12110e">
 <header style="display: flex; align-items: center; justify-content: space-between; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -80,9 +80,9 @@ summary:hover{color:#ede8dd}
 <span style="display: flex; align-items: baseline; gap: 6px; flex-basis: 100%; color: #e6b450"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#e6b450" stroke-width="2.2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"></path></svg><span><span class="mono" style="font-size: 12.5px">docs/prds/customer-returns/</span> has uncommitted changes in 2 files: <span class="mono" style="font-size: 12.5px">customer-returns-prd.md</span> and <span class="mono" style="font-size: 12.5px">phase-3-carrier-label-purchase.md</span>. Commit or discard them.</span></span>
 </div>
 </section>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px">
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 14px">
 <button type="button" disabled style="min-height: 48px; padding: 0 30px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #8c8577; font: inherit; font-size: 15px; font-weight: 600">Start</button>
-<span style="font-size: 13px; color: #bdb6a8">Fix what failed, then reload.</span>
+<div role="alert" style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid rgba(230,180,80,.55); border-radius: 14px; background: rgba(230,180,80,.06); font-size: 13.5px; line-height: 1.55"><strong style="font-size: 14.5px; font-weight: 600; color: #e6b450">Can’t start</strong><span>docs/prds/customer-returns/ has uncommitted changes in 2 files: customer-returns-prd.md and phase-3-carrier-label-purchase.md. Commit or discard them. Fix that, then reload this page.</span></div>
 </div>
 </main>
 </div>
@@ -102,7 +102,7 @@ Customer returns<span style="color: #8c8577">  ·  PRD, technical design, assump
 <span style="color: #8c8577">  Nothing was started.</span>
 <span style="color: #8c8577">~/code/acme-shop $</span></div>
 </div></section>
-<section class="state"><h2 class="state-title">Home screen: opening a PRD whose documents changed</h2><p class="state-note">The home screen after opening a PRD whose folder has uncommitted changes: the same line under that PRD (AC-DIRTY-01).</p>
+<section class="state"><h2 class="state-title">Home screen: opening a PRD whose documents changed</h2><p class="state-note">The home screen after opening a PRD whose folder has uncommitted changes: under that PRD, the lines kiln run printed, with the same line among them (AC-DIRTY-01).</p>
 <div class="frame">
 <div style="width: 1040px; box-sizing: border-box; background: #12110e">
 <header style="display: flex; align-items: center; justify-content: space-between; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -117,7 +117,7 @@ Customer returns<span style="color: #8c8577">  ·  PRD, technical design, assump
 <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><strong style="font-size: 16px; font-weight: 500">Customer returns</strong><span style="padding: 1px 9px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); font-size: 12px; color: #bdb6a8">PRD</span></span><span style="font-size: 13px; color: #8c8577">docs/prds/customer-returns · 5 phases planned</span></div>
 <button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #ede8dd; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer">Open</button>
 </div>
-<p role="alert" style="margin: 0; padding: 12px 16px; border: 1px solid rgba(230,180,80,.55); border-radius: 14px; background: rgba(230,180,80,.06); font-size: 13.5px; line-height: 1.55; color: #ede8dd"><span class="mono" style="font-size: 12.5px">docs/prds/customer-returns/</span> has uncommitted changes in 2 files: <span class="mono" style="font-size: 12.5px">customer-returns-prd.md</span> and <span class="mono" style="font-size: 12.5px">phase-3-carrier-label-purchase.md</span>. Commit or discard them.</p>
+<p role="alert" style="margin: 0; font-size: 13.5px; color: #e6b450; overflow-wrap: anywhere">✗ Can’t start Customer returns. docs/prds/customer-returns/ has uncommitted changes in 2 files: customer-returns-prd.md and phase-3-carrier-label-purchase.md. Commit or discard them. Nothing was started.</p>
 </li>
 <li style="display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-top: 1px solid rgba(237,232,221,.12)">
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
