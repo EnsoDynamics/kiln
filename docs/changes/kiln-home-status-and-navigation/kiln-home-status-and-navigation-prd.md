@@ -96,7 +96,8 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a working line names what it is doing in place of the state "working").
 - [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused, open with Start not yet pressed, held until the home screen exits (AC-EXIT-04), or not running, and how long ago its documents last changed. A line whose run's state can't be read says so and gives the address.
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the states an Idle line carries).
-- [ ] **AC-GROUP-05 — Opening a line moves nothing.** Opening a line never moves it to another group. A run whose Kiln, once started, carries on work it had left unfinished, such as its setup after Start or a Pause now not yet released, is under Working now once its Kiln answers, while that work runs, as any working run is.
+- [ ] **AC-GROUP-05 — Opening a line moves nothing.** Opening a line never moves it to another group. A run whose Kiln, once started, carries on work it had left unfinished, such as a Pause now not yet released, is under Working now once its Kiln answers, while that work runs, as any working run is. The setup Start began, if left unfinished, is finished before the Kiln answers, so no answer comes while it runs.
+  - Amended by the test audit, 2026-12-05, to match the technical design: `kiln run` finishes an unfinished setup before it serves, because a setup that fails is undone and Kiln then serves Documents found instead (Kiln v1 technical design, the startup order).
 
 ### Let finished work leave the list by itself
 
