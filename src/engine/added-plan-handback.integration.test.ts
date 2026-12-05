@@ -62,6 +62,8 @@ it("rechecks the repaired plan and sends the same browser draft exactly once", a
     expect(h.claudeCalls()).toHaveLength(2);
 
     writeFileSync(file, accepted);
+    // The button is disabled while the first send settles; a click on it then sends nothing.
+    await page.waitFor(`!${button}.disabled`);
     await page.evaluate(`${button}.click()`);
     await waitFor(() => h.claudeCalls().length === 3);
     await h.engine.settled();
