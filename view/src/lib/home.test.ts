@@ -2,7 +2,7 @@
 process.env.TZ = "America/New_York";
 
 import { expect, it } from "vitest";
-import { atItFor, doingWords, namesRepository } from "./home.js";
+import { atItFor, doingWords, namesRepository, quietFor } from "./home.js";
 
 const now = new Date("2026-12-03T15:42:00Z");
 
@@ -29,4 +29,11 @@ it("names the repository on every Finished line, and on every line of a home scr
   expect(namesRepository(finished, false)).toBe(true);
   expect(namesRepository({}, false)).toBe(false);
   expect(namesRepository({}, true)).toBe(true);
+});
+
+// Catches an Idle line that doesn't say how long ago its documents last changed, or says it wrongly (AC-GROUP-04).
+it("says how long ago an Idle line's documents last changed", () => {
+  expect(quietFor({ lastChanged: "2026-12-03T15:30:00Z" }, now)).toBe("Documents changed 12 min ago");
+  expect(quietFor({ lastChanged: "2026-12-03T13:12:00Z" }, now)).toBe("Documents changed 2h 30m ago");
+  expect(quietFor({}, now)).toBeUndefined();
 });

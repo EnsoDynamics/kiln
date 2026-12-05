@@ -523,9 +523,19 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
     await page.evaluate(`document.querySelector('[data-mode="after_current_step"]').click()`);
     await waitFor(async () => (await stock.snapshot()).exit?.waiting === true, 15_000);
     await page.waitFor(`${text}.includes("Stock alerts exits after its current step: Implementing phase 1.")`, 15_000);
-    // Keep Kiln open on its exit page cancels the wait, and the run keeps working.
+    // Keep Kiln open on the run's page, in the banner that says so, cancels the wait, and the run keeps working.
+    await page.waitFor(`!!document.querySelector("[data-exit-banner] [data-keep-open]") && !document.querySelector("[data-exit-banner] [data-keep-open]").disabled`, 15_000);
+    await page.evaluate(`document.querySelector("[data-exit-banner] [data-keep-open]").click()`);
+    await waitFor(async () => (await stock.snapshot()).exit?.waiting === undefined, 15_000);
+    await page.waitFor(`!document.querySelector("[data-exit-banner]")`, 15_000);
+    expect(stock.child.exitCode).toBeNull();
+    // Waiting again, Keep Kiln open on its exit page cancels the wait too.
     await openExitPage();
-    await page.evaluate(`document.querySelector("[data-keep-open]").click()`);
+    await page.evaluate(`document.querySelector('[data-mode="after_current_step"]').click()`);
+    await waitFor(async () => (await stock.snapshot()).exit?.waiting === true, 15_000);
+    await page.waitFor(`!!document.querySelector("[data-exit-banner] [data-keep-open]")`, 15_000);
+    await openExitPage();
+    await page.evaluate(`document.querySelector(".choice [data-keep-open]").click()`);
     await waitFor(async () => (await stock.snapshot()).exit?.waiting === undefined, 15_000);
     expect(stock.child.exitCode).toBeNull();
     // Exit now reaches the run: interrupted as Ctrl+C interrupts it, and the page names where, keeping All work.

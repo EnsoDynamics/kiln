@@ -43,6 +43,7 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   git(sandbox, repo, "fetch", "-q", "origin");
   // Material Kiln started a PRD from, material with an initiative of its name, and material whose PRD is only on another branch: none listed.
   commitFiles(sandbox, repo, "source-material/boxes", { "boxes-brief.md": "# Brief: Boxes\n" });
+  commitFiles(sandbox, repo, "source-material/crates", { "crates-brief.md": "# Brief: Crates\n" });
   commitFiles(sandbox, repo, "source-material/loyalty", { "loyalty-brief.md": "# Brief: Loyalty\n" });
   commitFiles(sandbox, repo, "docs/initiatives/loyalty", { "loyalty-initiative-prds.md": "# Loyalty Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Points](c.md#points) | None | in production 2026-11-01 |\n| 2 | [Redeem](c.md#redeem) | Points | planned |\n", "c.md": "## Points\n\n**PRD directory, when written:** `docs/prds/points`\n\n## Redeem\n\n**PRD directory, when written:** `docs/prds/redeem`\n" });
   commitFiles(sandbox, repo, "source-material/labels", { "labels-brief.md": "# Brief: Labels\n" });
@@ -71,27 +72,40 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
     one.plan = [{ id: "1", title: "One" }, { id: "2", title: "Two" }] as NonNullable<PrdRecord["plan"]>;
     one.phases = { "1": { sessionIds: [], doneAt: "2026-11-26T02:00:00Z" } } as unknown as PrdRecord["phases"];
   });
-  const states = new Map([[fromSource, { state: "waiting_for_you" as const, address: "http://127.0.0.1:4701/boxes", feature: "early_review" }], [building, { state: "unreadable" as const, address: "http://127.0.0.1:4702/returns" }]]);
-  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [fromSource, building], probe: async work => states.get(work) ?? { state: "not_running" } });
+  // A run from source material writing its PRD: working, so outside Needs you, and its probe says what comes next (AC-TRACK-03).
+  const writing = record(repo, "source-material/crates", one => {
+    delete one.prdDirectory;
+    one.origin = { kind: "brief", path: "source-material/crates", title: "Crates", files: [], commit: "b".repeat(40), committedAt: "2026-11-27T00:00:00Z" };
+    one.startedAt = "2026-11-27T02:00:00Z";
+  });
+  const states = new Map<SavedWork, Awaited<ReturnType<typeof probeRun>>>([[fromSource, { state: "waiting_for_you" as const, address: "http://127.0.0.1:4701/boxes", feature: "early_review" }], [building, { state: "unreadable" as const, address: "http://127.0.0.1:4702/returns" }],
+    [writing, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Writing the PRD", since: "2026-11-27T02:00:00Z" }, next: "write the PRD" } }]]);
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [fromSource, building, writing], probe: async work => states.get(work) ?? { state: "not_running" } });
 
   expect(scan.sharedBranch).toBe("develop");
   expect(of(scan, "ready").map(item => item.title)).toEqual(["Loyalty: Redeem"]);
   // Its dependency is marked in production, so its build waits for nothing (AC-HOME-02).
   expect(of(scan, "ready")[0]!.buildWaitsFor).toBeUndefined();
+  // Ready material has Source finished; material not ready yet is on Source (AC-TRACK-02). Each names the shared branch it was read from (AC-BRANCH-02).
+  expect(of(scan, "ready")[0]).toMatchObject({ steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, branch: { name: "develop", marks: [] }, button: "review_and_start" });
+  expect(of(scan, "notReady")[0]).toMatchObject({ steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } });
   expect(of(scan, "notReady").map(item => [item.title, item.sentence])).toEqual([["Origin only", "Committed on origin's develop only. Bring your local develop up to date and it moves up."]]);
   // A review waiting is Needs you; an unreadable Kiln is Idle and keeps its address; everything else here is quiet (AC-GROUP-01, AC-GROUP-02).
   expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Boxes", "review", "The early stakeholder review is ready."]]);
-  expect(of(scan, "needsYou")[0]).toMatchObject({ path: "source-material/boxes", branch: { name: "feature/boxes" } });
-  expect(of(scan, "workingNow")).toEqual([]);
+  // A run from source material has Open, like any line with a run (AC-TRACK-04).
+  expect(of(scan, "needsYou")[0]).toMatchObject({ path: "source-material/boxes", branch: { name: "feature/boxes" }, button: "open" });
+  expect(of(scan, "workingNow").map(item => [item.title, item.sentence, item.button])).toEqual([["Crates", "No PRD written yet. Next: write the PRD.", "open"]]);
   expect(of(scan, "idle").map(item => [item.title, item.state?.kind]).sort()).toEqual([["Drafted", "not_running"], ["Labels", "not_running"], ["Newer", "not_running"], ["Older", "not_running"], ["returns", "unreadable"]]);
   // Labels' PRD is only on a branch that hasn't merged: the line names that branch, marked, and starts from it (AC-BRANCH-02).
   expect(of(scan, "idle").find(item => item.title === "Labels")).toMatchObject({ branch: { name: "elsewhere", marks: ["not_merged"] }, startBranch: "elsewhere", path: "docs/changes/labels" });
   // During the build: phases built out of how many, then the first leaf not closed (AC-TRACK-03).
-  expect(of(scan, "idle").find(item => item.title === "returns")).toMatchObject({ sentence: "1 of 2 phases built. Next: phase 2.", built: { done: 1, of: 2 }, state: { kind: "unreadable", address: "http://127.0.0.1:4702/returns" } });
+  expect(of(scan, "idle").find(item => item.title === "returns")).toMatchObject({ sentence: "1 of 2 phases built. Next: phase 2.", built: { done: 1, of: 2 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4702/returns" } });
   expect(of(scan, "idle").find(item => item.title === "Drafted")!.sentence).toBe("PRD written, no technical design yet, with the design refinement part-way through. Kiln continues from there, with the early review once the PRD is refined.");
   // Quiet lines, newest documents first.
   expect(of(scan, "idle").slice(-2).map(item => item.title)).toEqual(["Newer", "Older"]);
   expect(of(scan, "idle").find(item => item.title === "Newer")!.lastChanged).toBe("2026-11-18T12:00:00Z");
+  // A quiet PRD on the shared branch names it, unmarked (AC-BRANCH-02).
+  expect(of(scan, "idle").find(item => item.title === "Newer")).toMatchObject({ branch: { name: "develop", marks: [] }, state: { kind: "not_running", words: "Not running" } });
 });
 
 it("places what only origin or another branch holds, uncommitted material, rows without a directory line, records never started or completed, and every repository a PRD changes (AC-HOME-02 to 05, 10, 12, 13)", async () => {
@@ -330,7 +344,7 @@ it("places origin-only PRDs, uncommitted initiative lists, written PRD-list rows
   // Only origin's copy holds it: the step kiln run needs, in place of what comes next (technical design, "What a line says").
   expect(merged).toMatchObject({ sentence: "PRD written, no technical design yet. Bring your local develop up to date to open it.", branch: { name: "develop", marks: ["origin_only"] } });
   // Open with Start not yet pressed is Idle, and says so (AC-GROUP-04).
-  expect(of(scan, "idle").find(one => one.title === "Waiting")).toMatchObject({ state: { kind: "not_started" }, branch: { name: "prd/waiting", marks: ["not_merged"] } });
+  expect(of(scan, "idle").find(one => one.title === "Waiting")).toMatchObject({ state: { kind: "not_started", words: "Open, not started" }, branch: { name: "prd/waiting", marks: ["not_merged"] } });
   const idle = of(scan, "idle").map(one => one.title);
   expect(idle.filter(title => title === "West" || title === "East")).toEqual(["West", "East"]);
 
@@ -480,6 +494,12 @@ it("counts work merged only when a shared copy has every leaf closed and no bran
   expect(of(scan, "idle")[0]).toMatchObject({ branch: { name: "fix/fixing", marks: ["not_merged"] }, built: { done: 2, of: 3 }, sentence: "2 of 3 phases built. Next: phase 3." });
   // Set aside: a quiet PRD and source material, each with Put back and nothing else (AC-ASIDE-01).
   expect(of(scan, "setAside").map(item => [item.title, item.canPutBack, item.canSetAside, item.button]).sort()).toEqual([["Labels", true, false, undefined], ["Quiet", true, false, undefined]]);
+  // Set aside lines still name their branch and say their stage and what comes next (AC-BRANCH-02, AC-TRACK-03).
+  expect(of(scan, "setAside").map(item => [item.title, item.branch, item.sentence]).sort()).toEqual([
+    // Source material ready to start keeps the line AC-HOME-02 gives it, with no sentence.
+    ["Labels", { name: "develop", marks: [] }, ""],
+    ["Quiet", { name: "develop", marks: [] }, "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined."],
+  ]);
   expect(of(scan, "ready")).toEqual([]);
 });
 
@@ -489,12 +509,17 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   const phases = { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n", "phase-3-three.md": "# Phase 3: Three\n" };
   for (const folder of ["live", "limit", "pausing", "paused", "released", "gone"]) commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, ...phases });
+  // A run working on a feature branch that holds its PRD and hasn't merged (AC-BRANCH-02).
+  git(sandbox, repo, "switch", "-q", "-c", "feature/x");
+  commitFiles(sandbox, repo, "docs/prds/branched", { "branched-prd.md": "# PRD: branched\n", ...phases });
+  git(sandbox, repo, "switch", "-q", "develop");
   const started = (folder: string, change: (one: PrdRecord) => void = () => undefined) => record(repo, `docs/prds/${folder}`, one => { one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = "develop"; change(one); });
   const since = "2026-12-03T14:00:00Z";
   const live = started("live");
   const limit = started("limit");
   const pausing = started("pausing");
   const paused = started("paused");
+  const branched = started("branched", one => { one.settings.featureBranch = "feature/x"; });
   // Not running, its Pause now hold released: Paused in the activity it held.
   const released = started("released", one => {
     one.liveControl = { version: 1, revision: 1, takeover: { target: { executionId: one.executionId ?? "e", activityId: "a", activityKey: "2", sessionId: "s", providerSessionId: "p", attemptId: "t" }, operationId: "o", instructionId: "i", requestedAt: since, state: "released", observedAt: since, reason: "Pause now", releasedAt: since } };
@@ -509,13 +534,17 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
     // Pause now reads Pausing and is working, even with the feature state underneath at needs_you.
     [pausing, { state: "waiting_for_you", feature: "needs_you", line: { working: true, held: false, paused: false, doing: { text: "Pausing phase 2", since }, next: "phase 3" } }],
     [paused, { state: "paused", feature: "paused", line: { working: false, held: false, paused: true, next: "phase 2" } }],
+    [branched, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
   ]);
-  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [live, limit, pausing, paused, released, gone], probe: async work => probes.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [live, limit, pausing, paused, released, gone, branched], probe: async work => probes.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
   const line = (title: string) => scan.items.find(item => item.title === title);
 
-  expect(of(scan, "workingNow").map(item => item.title).sort()).toEqual(["limit", "live", "pausing"]);
+  expect(of(scan, "workingNow").map(item => item.title).sort()).toEqual(["branched", "limit", "live", "pausing"]);
+  // A working line names its branch: the shared branch unmarked, or a branch that hasn't merged, marked (AC-BRANCH-02).
+  expect(line("live")!.branch).toEqual({ name: "develop", marks: [] });
+  expect(line("branched")!.branch).toEqual({ name: "feature/x", marks: ["not_merged"] });
   // Set aside is offered on Idle lines and never on a working line or one that needs the person (AC-ASIDE-01).
-  expect(of(scan, "workingNow", "needsYou").map(item => item.canSetAside)).toEqual([false, false, false, false]);
+  expect(of(scan, "workingNow", "needsYou").map(item => item.canSetAside)).toEqual([false, false, false, false, false]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
   expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true, sentence: "1 of 3 phases built. Next: phase 3.", built: { done: 1, of: 3 }, steps: { build: "current" } });
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
@@ -526,4 +555,54 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(line("paused")).toMatchObject({ state: { kind: "paused", words: "Paused" }, sentence: "1 of 3 phases built. Next: phase 2." });
   expect(line("released")).toMatchObject({ state: { kind: "paused", words: "Paused in phase 2" } });
   expect(of(scan, "needsYou").map(item => [item.title, item.state, item.sentence])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again."]]);
+});
+
+// Whether every phase is built, and whether it merged, comes from the phase documents and Git, whatever
+// the run's record says and whether its folder still exists (AC-DONE-02); the merge alone left is
+// Needs you once the run's audits are done (AC-GROUP-01, AC-GROUP-02).
+it("places built work by its phase documents and Git, whatever the record says and with its folder gone, and the merge left as Needs you only once the run is done (AC-DONE-02, AC-GROUP-01, AC-GROUP-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const closedPhases = { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n\n**Closed:** 2026-11-02\n" };
+  // Built and merged on develop.
+  for (const folder of ["started", "moved", "refining"]) commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, ...closedPhases });
+  // A feedback round part-way through on a merged PRD keeps it out of Finished.
+  commitFiles(sandbox, repo, "docs/prds/refining", { "refining-prd-refinement-state.md": "round 2\n" });
+  // Built only on feature branches that haven't merged: develop holds the PRD with its phases open.
+  // Completed in Kiln's record, with both phases recorded done, but phase 2's document is not closed.
+  commitFiles(sandbox, repo, "docs/prds/claimed", { "claimed-prd.md": "# PRD: claimed\n", "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n" });
+  for (const folder of ["open", "completed"]) {
+    commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, "phase-1-one.md": "# Phase 1: One\n", "phase-2-two.md": "# Phase 2: Two\n" });
+    git(sandbox, repo, "switch", "-q", "-c", `feature/${folder}`);
+    commitFiles(sandbox, repo, `docs/prds/${folder}`, closedPhases);
+    git(sandbox, repo, "switch", "-q", "develop");
+  }
+  const goneFolder = (one: PrdRecord) => {
+    one.setupCompletedAt = "2026-12-01T00:01:00Z";
+    one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, baseBranch: "develop", worktreePath: join(sandbox!.root, "no-such-worktree"), setupCompletedAt: "2026-12-01T00:01:00Z" }] as unknown as PrdRecord["repositories"];
+  };
+  const started = (folder: string, change: (one: PrdRecord) => void = () => undefined) => record(repo, `docs/prds/${folder}`, one => { one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = `feature/${folder}`; change(one); });
+  // Started and never completed, not running: the record still reads as under way.
+  const startedRun = started("started");
+  // Set up in a folder that is gone since.
+  const moved = started("moved", goneFolder);
+  // Started, not completed, every phase built on its unmerged branch: Kiln has more to run (its audits).
+  const openRun = started("open");
+  // Completed, its folder gone, its branch not merged: only the merge is left.
+  const completed = started("completed", one => { goneFolder(one); one.completedAt = "2026-12-02T00:00:00Z"; });
+  const claimed = record(repo, "docs/prds/claimed", one => {
+    one.startedAt = "2026-12-01T00:00:00Z"; one.completedAt = "2026-12-02T00:00:00Z"; one.settings.featureBranch = "develop";
+    one.phases = { "1": { sessionIds: [], doneAt: "2026-12-01T01:00:00Z" }, "2": { sessionIds: [], doneAt: "2026-12-01T02:00:00Z" } } as unknown as PrdRecord["phases"];
+  });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [startedRun, moved, openRun, completed, claimed], probe: async () => ({ state: "not_running" }), setAside: { schemaVersion: 1, repositories: {} } });
+  const line = (title: string) => scan.items.find(item => item.title === title)!;
+
+  expect(of(scan, "finished").map(item => item.title).sort()).toEqual(["moved", "started"]);
+  expect(line("moved")).toMatchObject({ group: "finished", finished: { phases: 2, mergedInto: "develop" } });
+  expect(line("open")).toMatchObject({ group: "idle", sentence: "2 of 2 phases built. Every phase is built. Kiln continues from there.", steps: { build: "current" }, branch: { name: "feature/open", marks: ["not_merged"] } });
+  expect(line("completed")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge", words: "Ready to merge" }, branch: { name: "feature/completed", marks: ["not_merged"] } });
+  expect(line("refining").group).toBe("idle");
+  // The documents, not the record, say how much is built: neither Finished nor Ready to merge.
+  expect(line("claimed")).toMatchObject({ group: "idle", built: { done: 1, of: 2 }, steps: { build: "current" } });
 });

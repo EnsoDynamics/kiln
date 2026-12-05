@@ -222,7 +222,7 @@ it("names bringing the local shared branch up to date when only origin's copy ho
 it("puts both stopped stakeholder reviews and a stopped phase under Needs you after their controllers exit, each saying what it waits for (AC-GROUP-01, AC-GROUP-02)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
-  const works = ["ordinary", "early", "final", "phase", "building"].map(name => {
+  const works = ["ordinary", "early", "final", "phase", "building", "drafting", "pushing"].map(name => {
     const dir = `docs/prds/${name}`;
     // The building PRD has one leaf closed, so its Build step is current.
     commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}`, ...(name === "building" ? { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n" } : {}) });
@@ -235,6 +235,10 @@ it("puts both stopped stakeholder reviews and a stopped phase under Needs you af
       } else if (name === "building") {
         one.plan = [{ id: "1", title: "One" }, { id: "2", title: "Two" }] as NonNullable<PrdRecord["plan"]>;
         one.phases["2"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [{ name: "Pushed", passed: false }, { name: "Tests", passed: true }] } } as unknown as PrdRecord["phases"][string];
+      } else if (name === "drafting" || name === "pushing") {
+        // A requirements stage stopped: the line names it by the title its session ran.
+        one.requirements = requirements({ stages: [{ activityId: "d1", key: "kiln:next", task: "stage", expected: { skill: "x", title: "Write the PRD" }, ran: [{ skill: "prd-writing-standards", title: "Draft PRD" }], reaches: [], startedAt: at }] as unknown as RequirementsState["stages"] });
+        one.phases["req-d1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [{ name: "Pushed", passed: false }], ...(name === "pushing" ? { ownStep: { step: "push", detail: "rejected" } } : {}) } } as unknown as PrdRecord["phases"][string];
       }
     });
   });
@@ -243,7 +247,9 @@ it("puts both stopped stakeholder reviews and a stopped phase under Needs you af
   // Not today, so the time carries its date.
   const time = new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const needsYou = of(scan, "needsYou");
-  expect(needsYou.map(item => item.title).sort()).toEqual(["building", "early", "final", "phase"]);
+  expect(needsYou.map(item => item.title).sort()).toEqual(["building", "drafting", "early", "final", "phase", "pushing"]);
+  expect(needsYou.find(item => item.title === "drafting")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, sentence: "Draft PRD stopped. Kiln couldn't confirm: Pushed." });
+  expect(needsYou.find(item => item.title === "pushing")).toMatchObject({ state: { kind: "needs_you" }, sentence: "Draft PRD is committed. Kiln couldn't push the feature branch." });
   // During the build the sentence names the phase, the count, and the checks that failed.
   expect(needsYou.find(item => item.title === "building")).toMatchObject({ state: { kind: "needs_you" }, sentence: "Build stopped in phase 2, with 1 of 2 phases built. Kiln couldn't confirm: Pushed." });
   expect(needsYou.find(item => item.title === "early")).toMatchObject({ state: { kind: "review", words: "Waiting for your review" }, sentence: `The early stakeholder review has been ready since ${time}.` });
@@ -255,14 +261,22 @@ it("puts both stopped stakeholder reviews and a stopped phase under Needs you af
 it("fills the steps from the record's accepted milestones and requirements phase as well as the documents, never from a stage Kiln didn't accept (AC-TRACK-02)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
-  const stage = (milestones: string[], pushed = true) => ({ activityId: milestones.join("-") || "s", key: "kiln:next", task: "stage", expected: { skill: "x", title: "A stage" }, ran: [], reaches: [], startedAt: "2026-11-27T00:00:00Z",
-    ...(pushed ? { pushedSha: "d".repeat(40) } : {}), report: { kilnReport: 1, finished: true, ran: [], milestones: milestones.map(name => ({ name, by: "this_session" })) } });
+  const stage = (milestones: string[], pushed = true, by = "this_session") => ({ activityId: milestones.join("-") || "s", key: "kiln:next", task: "stage", expected: { skill: "x", title: "A stage" }, ran: [], reaches: [], startedAt: "2026-11-27T00:00:00Z",
+    ...(pushed ? { pushedSha: "d".repeat(40) } : {}), report: { kilnReport: 1, finished: true, ran: [], milestones: milestones.map(name => ({ name, by })) } });
   const cases: Record<string, { files?: Record<string, string>; change: (one: PrdRecord) => void }> = {
     // The early review is due once the PRD is refined, so the PRD step stays current until the person leaves it.
     due: { change: one => { one.requirements = requirements({ stages: [stage(["prd_refined"])] as unknown as RequirementsState["stages"] }); } },
     held: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined"])] as unknown as RequirementsState["stages"] }); } },
     unaccepted: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined"], false)] as unknown as RequirementsState["stages"] }); } },
     designed: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined", "design_ready"])] as unknown as RequirementsState["stages"] }); } },
+    // A milestone reached outside Kiln counts once a Kiln session has found it reached.
+    found: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined"], true, "earlier")] as unknown as RequirementsState["stages"] }); } },
+    // A technical design is the PRD step finished, with no milestone recorded.
+    drafted: { files: { "drafted-technical-design.md": "# Technical design: drafted\n" }, change: () => undefined },
+    // A phase plan with the final review waiting: Design finished, Plan the step the work is on.
+    reviewing: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.requirements = requirements({ phase: "final_review" }); } },
+    // The requirements finished, with the final review waiting: Plan stays the step the work is on.
+    finishing: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.requirements = requirements({ phase: "final_review", earlyReviewHeld: true, stages: [stage(["prd_refined", "design_ready", "requirements_finished"])] as unknown as RequirementsState["stages"] }); } },
     // Start the build closes the requirements; a phase started is the Plan step done too.
     closed: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.requirements = requirements({ phase: "closed" }); } },
     started: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.phases["1"] = { sessionIds: ["s1"], finishedByPerson: false, repositories: {} } as unknown as PrdRecord["phases"][string]; } },
@@ -272,9 +286,16 @@ it("fills the steps from the record's accepted milestones and requirements phase
     commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}`, ...files });
     return record(repo, dir, one => { one.startedAt = "2026-11-27T00:00:00Z"; change(one); });
   });
+  // Refined by hand, with no record: the documents can't show the refinement, so the PRD step stays current.
+  commitFiles(sandbox, repo, "docs/prds/by-hand", { "by-hand-prd.md": "# PRD: by-hand\n\nRefined by hand.\n" });
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   const scan = await scanOf(repo, works);
   const steps = (title: string) => scan.items.find(item => item.title === title)!.steps;
+  expect(steps("found")).toEqual({ source: "done", prd: "done", design: "current", plan: "empty", build: "empty" });
+  expect(steps("drafted")).toEqual({ source: "done", prd: "done", design: "current", plan: "empty", build: "empty" });
+  expect(steps("reviewing")).toEqual({ source: "done", prd: "done", design: "done", plan: "current", build: "empty" });
+  expect(steps("finishing")).toEqual({ source: "done", prd: "done", design: "done", plan: "current", build: "empty" });
+  expect(steps("by-hand")).toEqual({ source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" });
   expect(steps("due")).toEqual({ source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" });
   expect(steps("held")).toEqual({ source: "done", prd: "done", design: "current", plan: "empty", build: "empty" });
   expect(steps("unaccepted")).toEqual({ source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" });

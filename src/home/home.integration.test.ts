@@ -632,6 +632,11 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect(saved.ok && Object.keys(saved.file.repositories[repo] ?? {})).toEqual(["source-material/gift-card-balance"]);
     // Nothing is written into the repository for it (AC-ASIDE-03).
     expect(git(sandbox!, repo, "status", "--porcelain")).toBe("");
+    // A folded line shows the same five steps, in order, once its group is opened (AC-TRACK-01).
+    const stepsIn = (group: string) => browser.evaluate<string[][]>(`Array.from(document.querySelectorAll('section[data-group="${group}"] li'), li => Array.from(li.querySelectorAll("[data-step]"), step => step.dataset.step + ":" + step.dataset.state))`);
+    await browser.click('section[data-group="setAside"] button.fold');
+    await browser.waitFor(`document.querySelectorAll('section[data-group="setAside"] li').length === 1`);
+    expect(await stepsIn("setAside")).toEqual([["source:done", "prd:current", "design:empty", "plan:empty", "build:empty"]]);
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     // Finished folds shut; opened, each line says its repository, its phases, where it merged and when, with no buttons (AC-DONE-01).
@@ -641,6 +646,7 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
     expect(finished[0]).toMatch(/^newer-merge acme-shop · 2 phases · merged into develop · Nov 20, 2026/);
     expect(finished[1]).toMatch(/^older-merge acme-shop · 2 phases · merged into develop · Nov 10, 2026/);
+    expect(await stepsIn("finished")).toEqual(Array(2).fill(["source:done", "prd:done", "design:done", "plan:done", "build:done"]));
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li button').length`)).toBe(0);
     expect((await page.list()).setAside).toEqual([]);
     await browser.close();

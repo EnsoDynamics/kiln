@@ -71,6 +71,9 @@ it("groups lines by what the person does next, each with its five steps, its sen
   expect(html).toMatch(/data-step="design" data-state="current"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 35%;"/);
   expect(html).not.toMatch(/class="track[^"]* live"[^>]*aria-label="Source done, PRD done, Design on now/);
   expect(html).toContain('aria-label="Source done, PRD done, Design on now, Plan not reached, Build not reached"');
+  // Finished steps are filled, later steps empty (AC-TRACK-01).
+  expect(html).toMatch(/data-step="source" data-state="done"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 100%;"/);
+  expect(html).toMatch(/data-step="plan" data-state="empty"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 0%;"/);
   // Bringing in something new is a button by the heading, its panel shut until pressed (AC-NAV-06).
   expect(shown).not.toContain("Not listed? Bring your source material in");
   expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Bring in something new<\/button>/);
@@ -140,4 +143,11 @@ it("says Fetching origin while a fetch runs, with no Fetch link until it ends, a
   expect(top(fetching)).toBe("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Fetching origin");
   expect(fetching).toMatch(/data-fetch="fetching" role="status"/);
   expect(top(markup(list({ fetch: { state: "idle", unreachable: [] } })))).toBe("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Fetch");
+});
+
+// Catches an empty Finished or Set aside group still drawn as a heading with a count of 0 (AC-GROUP-01).
+it("shows no Finished or Set aside group when it holds no line", () => {
+  const shown = page(list({ finished: [], setAside: [] }));
+  expect(shown).toContain("Needs you 1");
+  expect(shown).not.toMatch(/Finished \d|Set aside \d/);
 });
