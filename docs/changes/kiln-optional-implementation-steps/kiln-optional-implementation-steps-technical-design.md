@@ -50,7 +50,7 @@ Claude Code and Codex through their existing adapters. The Enso Method's impleme
 | A resumed conversation | Its carry-on message restates the request | AC-PASS-03 names a stop, a reply, a pause and a usage limit. A conversation resumed after a long stop may have compacted its first message away, and the method reads a skip request only from the chat it is in |
 | What starts a skipped step | For deliverable review and test hardening, the sign of §Seeing a Step Run Anyway, and nothing else; the skill opening neither starts the step nor sets the last skill seen. For the refactor pass, its skill opening, as today. A phase not asked to skip a step reads it as today | AC-SHOW-05. The implement skill opens `test-hardening` to run the full suite when the step is skipped, and may open `deliverable-review` to look at a mockup |
 | Where "ran anyway" is kept | On the phase's record, only ever added to | AC-SHOW-03 and AC-SHOW-04 name it on a finished phase's row and in the pull request, after the session that showed it is gone from the page, and the delivery block is built from saved facts |
-| Which phases the pull request counts | The implementation phases Kiln started in this execution, as the loops beside them count this execution's | AC-SHOW-04 puts the counts beside the loops. A continuation's pull request then names what the continuation's phases skipped |
+| Which phases the pull request counts | The implementation phases Kiln started in this execution (started as §Data Models defines it), as the loops beside them count this execution's | AC-SHOW-04 puts the counts beside the loops. A continuation's pull request then names what the continuation's phases skipped |
 | A kind whose limit is 0 | Closed, by the existing comparison of loops used with the limit in force. No new flag | AC-ZERO-02 asks for what AC-LAST-03 of Kiln Deliver When Audit Loops Run Out already does for a kind that has used its loops |
 | The floor of a limit | The loops of that kind already made in this execution, with no minimum of 1; 0 once the pull request session has started | AC-ZERO-01: 0 is allowed only while no run of that audit has started, and the existing floor already says so once its minimum goes |
 | Test audits with no delivery audit | Judged as they are after a delivery audit that passed and is current | With the delivery limit at 0 there is no delivery audit to follow. Without this rule a test audit that passed would be followed by another until its loops ran out |
@@ -68,7 +68,7 @@ Claude Code and Codex through their existing adapters. The Enso Method's impleme
 
 **The lines (AC-STEPS-03, AC-STEPS-04).** Whether an audit "can still run" is whether its kind is open: the snapshot's existing `auditLoops.delivery.closed` and `auditLoops.test.closed`, which are true at a limit of 0 and once every loop is used. The page picks each step's line and the question's second sentence from them, so a limit changed in the section below changes the lines above at the next snapshot.
 
-**The phase under way (AC-STEPS-05).** The snapshot names the implementation phase whose request is fixed on its record and that is not finished (`settings.steps.underWay`). A phase is under way from the moment its request is fixed (Design Decisions, "When a phase's request is fixed"), just before Kiln writes its first prompt, not from the first model response that marks an activity started elsewhere in Kiln. While it is present the section shows the line that a change applies from the next phase to start, naming that phase. A phase stopped at Needs you, held on billing, waiting on a usage limit or paused midway is under way.
+**The phase under way (AC-STEPS-05).** The snapshot names the unfinished implementation phase Kiln has started, as §Data Models defines it (`settings.steps.underWay`). A phase launched after this change is under way from the moment its request is fixed (Design Decisions, "When a phase's request is fixed"), just before Kiln writes its first prompt. A phase launched before this change and relaunched after the upgrade is under way too, and the line stays true for it: it keeps the steps it started with, which asked to skip nothing. While `underWay` is present the section shows the line that a change applies from the next phase to start, naming that phase. A phase stopped at Needs you, held on billing, waiting on a usage limit or paused midway is under way.
 
 **After the pull request session starts, and on a finished run,** a change is saved and no phase of this execution reads it, as with a loop limit. It reaches a continuation, which copies the settings (STEPS-003).
 
@@ -90,9 +90,9 @@ The person running this PRD has asked to skip {{steps}} in this phase.
 
 ## Showing a Skipped Step (AC-SHOW-01, AC-SHOW-03, AC-SHOW-04)
 
-**The step line and the Progress list.** A phase **skips** a step when its record's `askedToSkip` names the step and its `ranAnyway` does not. The step states gain `skipped`, given to each step the phase skips whatever the session's own steps say. This is computed from the phase's record, so it holds from the moment the phase starts, in every later session of the phase, and on Cursor, where a session records no steps. A step in `ranAnyway` shows as that session's steps have it, with `askedToSkip` set. On Codex, `skipped` takes the place of unobserved for a step the phase skips. A step counts as finished once the next step that starts does so; a skipped step never starts and so never finishes one.
+**The step line and the Progress list.** A phase **skips** a step when its record's `askedToSkip` names the step and its `ranAnyway` does not. The step states gain `skipped`, given to each step the phase skips whatever the session's own steps say. This is computed from the phase's record, so it holds from the moment the phase starts, in every later session of the phase, and on Cursor, where a session records no steps. A phase can be the current phase before Kiln has started it (§Data Models), while it waits on the launch decision or agent checks; until then the card's step line and the Progress list mark each step off in the settings as skipped, the same source the `will_skip` row reads, so a skipped step is never shown as waiting (AC-SHOW-01). Once the phase has started, its record governs, and a phase launched before this change, with a session and no `steps`, skips nothing. A step in `ranAnyway` shows as that session's steps have it, with `askedToSkip` set. On Codex, `skipped` takes the place of unobserved for a step the phase skips. A step counts as finished once the next step that starts does so; a skipped step never starts and so never finishes one.
 
-The current phase's card strikes a skipped step through and marks it **skipped**, as mockup 4 draws. The Progress list on the phase's details page, which is context, says the step was turned off in this PRD's settings when the phase started, in place of what would start it; for a step that ran anyway it adds that the phase was asked to skip it, and names the reviewer subagent as what Kiln saw.
+The current phase's card strikes a skipped step through and marks it **skipped**, as mockup 4 draws. The Progress list on the phase's details page, which is context, says the step was turned off in this PRD's settings when the phase started, or is off in them now while the phase has not started, in place of what would start it; for a step that ran anyway it adds that the phase was asked to skip it, and names the reviewer subagent as what Kiln saw.
 
 **The plan row.** Each implementation row carries `skips` when it has anything to name:
 
@@ -102,7 +102,7 @@ The current phase's card strikes a skipped step through and marks it **skipped**
 | Started and not finished | `skipping` | The same |
 | Not started | `will_skip` | The steps off in the settings now |
 
-A row Kiln never started, such as a phase finished by the person before any session, or a split parent, names nothing. Before Start, Documents found draws its plan from the documents, where no phase has started: each row Kiln will start, an unclosed leaf, reads the settings and says what it will skip, and closed rows and split parents name nothing, as during a run. One function writes the sentence from `skips` for the page and for `kiln status`.
+Started is as §Data Models defines it. A started row names `askedToSkip` less `ranAnyway` as skipped and `ranAnyway` as ran anyway; a phase launched before this change, with a session and no `steps`, is started and names nothing. A row Kiln never started, such as a phase finished by the person before any session, or a split parent, names nothing. Before Start, Documents found draws its plan from the documents, where no phase has started: each row Kiln will start, an unclosed leaf, reads the settings and says what it will skip, and closed rows and split parents name nothing, as during a run. One function writes the sentence from `skips` for the page and for `kiln status`.
 
 **The pull request (AC-SHOW-04).** The delivery block's **Closing audits** section gains a second sentence after the loops, present only when a phase of this execution skips a step:
 
@@ -110,7 +110,7 @@ A row Kiln never started, such as a phase finished by the person before any sess
 Skipped steps: test hardening in 5 of 6 phases; the refactor pass in 6 of 6 phases.
 ```
 
-The second number is the implementation phases Kiln started in this execution. A phase that ran a step anyway is not counted as skipping it. The block is saved and checked as today, so every pull request of a multi-repository run carries it.
+The second number is the implementation phases Kiln started in this execution, started as §Data Models defines it. A phase that ran a step anyway is not counted as skipping it. The block is saved and checked as today, so every pull request of a multi-repository run carries it.
 
 ## Seeing a Step Run Anyway (AC-SHOW-02, AC-SHOW-05, STEPS-004)
 
@@ -124,9 +124,9 @@ A full deliverable review and a full test hardening each launch one reviewer sub
 
 **A read on Codex is matched by real path.** A read counts when the file it names, with a leading `~` expanded and resolved from the command's folder, has the same real path as the installed skill's file, in the parent and in a child alike. Sessions reach a skill through other paths than the one Codex lists at launch: in a recorded Codex phase both reviewers read their skill's file through a `~` path into a folder of links to the listed files, and a comparison of the literal path recorded neither step for that phase.
 
-In a phase asked to skip deliverable review or test hardening, the skill opening in the main session starts nothing for that step and does not set the last skill seen (`lastSkill`), which feeds the current phase's "Seen in the session" line, `kiln status`'s activity list and the last skill seen on Needs you and Waiting; otherwise the card would announce the skipped step while its step line says skipped. The session's output line for the skill call stays as today. The sign starts the step at the sign's time, sets the last skill seen as a step start does, adds the step to the phase's `ranAnyway`, and the step shows as started and marked **asked to skip**. Kiln does nothing else with it (AC-SHOW-02).
+In a phase asked to skip deliverable review or test hardening, the skill opening in the main session starts nothing for that step and does not set the last skill seen (`lastSkill`), which feeds the current phase's "Seen in the session" line, `kiln status`'s activity list and the last skill seen on Needs you and Waiting; otherwise the card would announce the skipped step while its step line says skipped. The session's output line for the skill call stays as today. The sign starts the step at the sign's time, sets the last skill seen as a step start does, adds the step to the phase's `ranAnyway`, and the step shows as started and marked **asked to skip**. On Claude Code the sign makes Deliverable review the current step before the subagent call is judged, so the reviewer's lines are tagged as the reviewer's. Kiln does nothing else with it (AC-SHOW-02).
 
-**The sign's time on Codex** is the time Codex recorded on the child's command (`startedAtMs`), else the start of the child's turn, else the time Kiln read the history, the order Kiln already uses for a history start. If the sign first arrives live, its arrival time stands. Either way the step can show late, but its start time is when the reviewer read the skill, so it falls after Build and in plan order with the other steps. For that, the history read times each item on its own, and it reads a child's commands for the sign.
+**The sign's time on Codex** is the time Codex recorded on the child's command (`startedAtMs`), else the start of the child's turn, else the time Kiln read the history, the order Kiln already uses for a history start. If the sign first arrives live, its arrival time stands. Either way the step can show late, but its start time is when the reviewer read the skill, so it falls after Build and in plan order with the other steps. For that, the history read takes the sign's time from the child's own command and reads a child's commands for the sign; saved Codex output lines keep the times they have.
 
 **A subagent alone is not the sign.** A session starts subagents for other reasons after a skill has opened, to search code or to look into a failing test. Recorded sessions show it: one subagent started after `test-hardening` opened and was sent to no skill file.
 
@@ -166,7 +166,7 @@ In a phase asked to skip deliverable review or test hardening, the skill opening
 ```
 settings.steps:
   deliverableReview, testHardening, refactorPass:  boolean      true is on
-  underWay?: { id, title }                         the implementation phase whose request is fixed and that is not finished
+  underWay?: { id, title }                         the unfinished implementation phase Kiln has started (§Data Models)
 
 a step (the current phase's, a stopped session's):
   state:        … | "skipped"
@@ -191,7 +191,7 @@ kiln settings <PRD-path> [--deliverable-review on|off] [--test-hardening on|off]
                          [--delivery-audit-loops <N>] [--test-audit-loops <N>]      N is 0 or more
 ```
 
-- Each step option takes effect as its checkbox does. `--deliverable-review off` asks nothing, and its help says what the page's question says (BOT-001).
+- Each step option takes effect as its checkbox does. `--deliverable-review off` asks nothing. Its help, in the command contracts file, carries both cases of the page's question (AC-STEPS-04) in one entry, since help text is static: deliverable review is the only check inside a phase that the build does what the requirements ask; while a delivery audit can still run, a missed criterion is first caught after the last phase and repairing it takes another phase; at a delivery limit of 0, nothing in the run catches it (BOT-001).
 - The command's data, with and without a change, gains `deliverable_review`, `test_hardening` and `refactor_pass`.
 - A step option or a limit of 0 sent to a controller without `optional_steps` is refused as `instance_incompatible`.
 - `kiln status`, in text and JSON (AC-BOT-02): `optional_steps`, the three as on or off; `skips` on every row of `plan_models` and `progress`, as the snapshot's row has it; the current activity's `steps`, each with its state, start time and `asked_to_skip`; and `audit_loops.delivery.skipped` and `audit_loops.test.skipped`. `--detail full`'s settings gain the three steps.
@@ -211,7 +211,11 @@ PRD record, each phase:
     ranAnyway:   OptionalStep[]            only ever added to; always within askedToSkip
 ```
 
-A phase with no `steps` and no session has not reached its first prompt, and takes the settings when it does. One with `steps` and no session was stopped before its first session was saved, and keeps its request. One with no `steps` and a session was launched before this change and was asked to skip nothing, and stays so when it relaunches, since Kiln writes `steps` only while a phase has no session. Kiln saves the record when it writes `steps`, whether or not a start commit changed, and writes them only for an implementation phase's key. Whenever Kiln saves a session's steps, the phase's `ranAnyway` holds every step among them that the phase was asked to skip, so a save interrupted between the two is put right at the next. The limits frozen at the pull request accept 0 as the settings do. A reset writes fresh settings, so `stepsOff` is gone; a continuation copies the settings, so it is kept (STEPS-003), and its phases start with no `steps`.
+A phase with no `steps` and no session has not reached its first prompt, and takes the settings when it does. One with `steps` and no session was stopped before its first session was saved, and keeps its request. One with no `steps` and a session was launched before this change and was asked to skip nothing, and stays so when it relaunches, since Kiln writes `steps` only while a phase has no session.
+
+**Kiln has started a phase** when its record has `steps` or at least one session; the session is recorded before the first prompt and before the billing check. Wherever this design says a phase is started, it means this, not the first model response that marks an activity started elsewhere in Kiln.
+
+Kiln saves the record when it writes `steps`, whether or not a start commit changed, and writes them only for an implementation phase's key. Whenever Kiln saves a session's steps, the phase's `ranAnyway` holds every step among them that the phase was asked to skip, so a save interrupted between the two is put right at the next. The limits frozen at the pull request accept 0 as the settings do. A reset writes fresh settings, so `stepsOff` is gone; a continuation copies the settings, so it is kept (STEPS-003), and its phases start with no `steps`.
 
 ## Changes to Earlier Designs
 

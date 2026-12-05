@@ -1,6 +1,6 @@
 # Design Refinement State — Kiln Optional Implementation Steps
 
-Started: 2026-12-05   Current pass: 2   Status: In progress
+Started: 2026-12-05   Current pass: 3   Status: In progress
 Branch: develop (shared checkout, documents only; do not push)
 Existing code posture: Preserve (source: TD)
 PRD words: at start 3818 · growth baseline 3818, blob 69d5c942ca84e7e8e68fe90b2d5411998c0a7c9b
@@ -18,6 +18,7 @@ Last updated: 2026-12-05
 | Pass | Surfaced (new) | Taken | Resolved | Assumptions | Deferred | Blocked | Dropped |
 |---|---|---|---|---|---|---|---|
 | 1 | 6 | 5 | 5 | 0 | 0 | 0 | 0 |
+| 2 | 3 | 4 (incl. Q6) | 4 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -26,7 +27,10 @@ Last updated: 2026-12-05
 | Q2 | 1 | Codex: time given to a ran-anyway step found only in history read after the turn | Technical | LOW | 60 → 90 | Resolved | TD §Seeing a Step Run Anyway, The sign's time on Codex |
 | Q3 | 1 | Refactor pass off: keep the prompt's refactor authorization line; where the skip sentence goes | Technical | LOW | 75 → 90 | Resolved | TD §The Request, Where it sits / Where it goes |
 | Q4 | 1 | Where the phase's `steps` is written given `recordStartCommits` precedes billing/stop checks | Technical | MEDIUM | 85 → 95 | Resolved | TD decision row; §Data Models |
-| Q6 | 1 | `underWay` misses a phase launched before this change and relaunched after the upgrade (no request on record): count it, or accept the line hidden in that one-time case? (from conformance) | Technical | LOW | 70 → | Pending | — |
+| Q6 | 1 | `underWay` misses a phase launched before this change and relaunched after the upgrade (no request on record): count it, or accept the line hidden in that one-time case? (from conformance) | Technical | LOW | 70 → 90 | Resolved | TD §Data Models, §The Setting |
+| Q7 | 2 | One "Kiln has started this phase" predicate (`steps` present or a session) for row `when`, `underWay` and the PR's "of N" | Technical | MEDIUM | 80 → 90 | Resolved | TD §Data Models, plan row, pull request |
+| Q8 | 2 | Step line before the request is fixed (phase on the card, launch checks pending): steps off in settings show skipped | Technical | LOW | 75 → 90 | Resolved | TD §Showing a Skipped Step |
+| Q9 | 2 | `kiln settings --deliverable-review off` help with the question's two variants | Technical | LOW | 90 | Resolved | TD §Command line |
 | Q5 | 1 | Documents found: do closed rows and split parents say "Will skip"? | Technical | LOW | 85 → 90 | Resolved | TD §Showing a Skipped Step, The plan row |
 
 ## Question notes
@@ -41,6 +45,8 @@ Proposed answer (fold into TD §Seeing a Step Run Anyway): "On Codex, the sign's
 Placement settled (before "Nobody is watching", inserted in `phaseSessionPrompt` before `authorizedPhase`; resume after carry-on paragraph). Investigator put overall confidence at 85% only because the live proof doesn't cover a phase that starts with preparation, whose turn opens "continue … for the remaining implementation, reviews, test hardening"; method's "Steps the User Can Skip" (SKILL.md:107-109) accepts a skip anywhere in the starting prompt, so the line stays. Evidence: prompts/phase-session.txt:7,9; preparation-implementation.txt:1; src/session/prompts.ts:105-115,183-189,294-316,400-405 (origin/develop).
 
 Pass 1 conformance: 9 fixes (design pointer/contradiction fixes, code-narration trims, STEPS-005 technical detail moved to TD Open Questions 2, register edit narratives removed, PRD Changes header). No criteria changed.
+
+Pass 2 conformance: 3 fixes in TD (step-line rule keyed to the started definition; Progress list wording; reviewer-tag narration trimmed). No criteria changed.
 
 ## Exploration scripts
 | Script | Question | Finding |
@@ -65,4 +71,4 @@ Pass 1: 2026-12-05 · 3 open entries · 0 moved to design · 1 written up (STEPS
 | No session has run the method asked to skip a step (STEPS-004 negative half) | — | Live proof planned in the design's Delivery section |
 
 ## Next action
-Pass 2: discovery (with Q6 carried first), then resolve.
+Pass 3: discovery.
