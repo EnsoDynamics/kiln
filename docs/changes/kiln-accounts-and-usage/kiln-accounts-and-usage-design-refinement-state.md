@@ -1,12 +1,13 @@
 # Design Refinement State — Kiln Accounts and Usage
 
-Started: 2026-12-04   Current pass: 3   Status: In progress
+Started: 2026-12-04   Current pass: 4   Status: In progress
 Branch: develop
 Existing code posture: Preserve (source: TD)
 PRD words: at start 6138 · growth baseline 6138, blob 6b3a3cb943ac8a959ce03c321111ee1e19f43771 (reset by each growth check, and by a feedback amendment applied on a resume)
 Last updated: 2026-12-04 23:50 EST
 Pass 1 conformance: done (6 fixes; 2 candidates → Q19, Q20). Growth check: not triggered (6138 → ~6700).
 Pass 2 conformance: done (4 fixes; 1 candidate → Q32). Growth check: not triggered (→ 6783).
+Pass 3 conformance: done (13 fixes; no candidates). Growth check: not triggered (→ ~6900).
 
 ## Documents
 | Document | Path |
@@ -21,6 +22,7 @@ Pass 2 conformance: done (4 fixes; 1 candidate → Q32). Growth check: not trigg
 |---|---|---|---|---|---|---|---|
 | 1 | 18 | 12 | 9 | 2 | 1 (+5 not taken) | 0 | 0 |
 | 2 | 10 | 12 | 11 (incl. Q27, Q29 settled alongside) | 1 | 3 (+5 not taken) | 0 | 0 |
+| 3 | 5 | 12 | 13 (incl. Q30, Q31, Q38 alongside) | 1 | 2 (Q36, Q37) | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -37,24 +39,30 @@ Pass 2 conformance: done (4 fixes; 1 candidate → Q32). Growth check: not trigg
 | Q10 | 1 | Under Always use fallbacks, before Start, which entry comes first and carries the next line | Business | LOW | 60 → 90 | Resolved | ROLE-002 (Written up); PRD AC-ACCT-02, AC-NEXT-02; TD Tags and order |
 | Q11 | 1 | Models card thresholds vanish when a reading fails (entry.threshold only on read limits) vs AC-MODELS-01 | Technical | LOW | 80 → 92 | Resolved | TD §Model Defaults Models card; §Snapshot |
 | Q12 | 1 | Usage Limit Recovery AC-LIMIT-01 labels limits as the account panel does; do AC-ACCT-03 labels change the wait screen Out of Scope keeps? | Technical | LOW | 70 → 95 | Resolved | TD §The Accounts Card Limit names; §Snapshot; Delivery |
-| Q13 | 1 | Does an unused installed agent get an entry before its sign-in is known or when the read fails? | Technical | LOW | 70 → 88 | Deferred | — |
+| Q13 | 1 | Does an unused installed agent get an entry before its sign-in is known or when the read fails? | Technical | LOW | 70 → 88 | Resolved by decision | TD Design Decisions; Accounts Card |
 | Q14 | 1 | AC-NEXT-03 wording once the limit is back below the threshold while still on the fallback | Technical | LOW | 70 → 90 | Resolved | TD A fallback in use; Snapshot; PRD AC-NEXT-03 | — |
-| Q15 | 1 | Does `accounts.reading` show for scheduled and on-connect reads too, disabling Refresh? | Technical | LOW | 70 → 88 | Deferred | — |
-| Q16 | 1 | Tags and order when one agent has two entries (two payers) | Technical | LOW | 75 → 82 | Deferred | — |
+| Q15 | 1 | Does `accounts.reading` show for scheduled and on-connect reads too, disabling Refresh? | Technical | LOW | 70 → 88 | Resolved by decision | TD Design Decisions; Accounts Card |
+| Q16 | 1 | Tags and order when one agent has two entries (two payers) | Technical | LOW | 75 → 82 | Resolved by decision | TD Design Decisions; Accounts Card |
 | Q18 | 1 | The 422 "change both sides in one save" (model-defaults-edit.ts:174) assumes a whole row is saved; with one-position cell saves (mockup 9) can a row's first choice move onto its fallback's agent at all? | Technical | MEDIUM | 50 → 90 | Resolved | TD §Model Defaults Saving; Criteria Coverage |
 | Q19 | 1 | Paused page's switch-accounts line goes on "the account the next activity will run on" (AC-ACCT-05), which can differ from the lead entry while an activity is in use — always the lead entry? + pass 2 N5: lead rule breaks for a started-but-paused activity (resume continues on the started session's agent; preview ignores it) — lead = forecastAgent's agent? | Technical | MEDIUM | 60 → 90 | Resolved | TD Tags and order, Details; PRD AC-ACCT-02, AC-ACCT-05, AC-NEXT-02 |
 | Q20 | 1 | Billing line keeping the last good on-demand setting after a failed read is only in the TD and mockup 10 A — does the PRD need it? | Technical | LOW | 70 → 90 | Resolved | No change: AC-READ-02 covers limits only; mockup 10 A and Design to Build carry it | — |
 | Q21 | 2 | FALSE CLAIM: `pending` calling isNeeded at read time recurses (forTarget reads pending; spendingTargets → plannedRoute → … → forTarget; neededBy built on spendingTargets) — needed-agent set must be billing-free (from routesFor)? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Account Readings The schedule |
 | Q22 | 2 | Cursor reading on a 5-min schedule vs "older than 5 min is unknown": each reading lands ~20 s after its tick, so forecast/heads-up/line go Unknown at cycle ends — count current for interval + read timeout? (with Q23) | Technical | MEDIUM | 75 → 90 | Resolved | TD The schedule; Existing Code; Changes to Earlier Designs | — |
 | Q23 | 2 | Should a scheduled Cursor reading arriving run fallbackEndsWait (only Claude/Codex readings do today)? | Technical | LOW | 75 → 90 | Resolved | TD The schedule | — |
-| Q30 | 2 | Interrupted activity whose agent holds no position under the settings now in force: lead entry would be tagged Used later / Not used — what tag? | Technical | LOW | 60 → 60 | Deferred | — |
-| Q31 | 2 | `accounts.readAt` (oldest of the entries' last attempts) is undefined when an entry was never read — what does the heading show? | Technical | LOW | 60 → 60 | Deferred | — |
-| Q32 | 2 | The swap within a row (picking an agent another position holds trades them; adding an empty position with it is refused) is stated only in the TD — should AC-DEFAULTS-03/04 state it? | Technical | LOW | 70 → 70 | Pending | — |
+| Q30 | 2 | Interrupted activity whose agent holds no position under the settings now in force: lead entry would be tagged Used later / Not used — what tag? | Technical | LOW | 60 → 90 | Resolved | TD Tags and order; PRD AC-ACCT-02 |
+| Q31 | 2 | `accounts.readAt` (oldest of the entries' last attempts) is undefined when an entry was never read — what does the heading show? | Technical | LOW | 60 → 90 | Resolved | TD Refresh; Snapshot readAt |
+| Q32 | 2 | The swap within a row (picking an agent another position holds trades them; adding an empty position with it is refused) is stated only in the TD — should AC-DEFAULTS-03/04 state it? | Technical | LOW | 70 → 90 | Resolved | No change: TD Saving + Criteria Coverage already state it; PRD implies it |
+| Q33 | 3 | NEXT-002's started:false line and the lead's `next` use the plain preview, which ignores a fixed launch without a started session (recovering attempt at restart review, unknown start, held decision) — so the card can say "starts on Codex" while Resume continues on Claude Code; guard like headsUp() and use forecastAgent's pick? (with Q30) | Technical | MEDIUM | 80 → 92 | Resolved | TD A fallback in use; What happens next |
+| Q34 | 3 | Threshold fields disabled while another field's save is in flight (ModelDefaults.svelte:275 `busy`) — tabbing between per-agent fields drops focus/keystrokes; keep threshold inputs editable and serialize their saves? | Technical | MEDIUM | 80 → 90 | Resolved | TD A refused save; Refresh; HTTP |
+| Q35 | 3 | handedOver.limit must match the current reading, but the saved decision records the reader's label (or a refusal reason / Codex text with no percent) — match by agent + reader label, else highest counted past limit, else name only activity and agent? | Technical | LOW | 75 → 90 | Resolved | TD A fallback in use; Snapshot |
+| Q36 | 3 | Model defaults' Accounts card order: fixed agent order (mockups 5–8) vs the run page's lead-first? | Technical | LOW | 90 → 90 | Deferred | — |
+| Q37 | 3 | Browser Back/Forward away from Model defaults (not in AC-VIEW-03's list) — run the same leave routine? | Technical | LOW | 85 → 85 | Deferred | — |
+| Q38 | 3 | Snapshot entries have no per-entry read time (only failed.at), yet `kiln account` reports when each was read and accounts.readAt is built from entries' attempts — add entries[].readAt? | Technical | LOW | 92 → 92 | Resolved | TD Snapshot; Refresh; Command line |
 | Q24 | 2 | Before Start / paused between activities, at a threshold, first choice past it: lead is Fallback 1 (ROLE-002), so nothing says "past its threshold, the next phase starts on Codex" — first choice carries an AC-NEXT-03-style line? | Business | MEDIUM | 60 → 80 | Assumption | NEXT-002; PRD AC-NEXT-03; TD A fallback in use |
-| Q25 | 2 | close/past decided by "highest counted limit" — counted for which model? PRD says any limit of the account | Technical | MEDIUM | 60 → 60 | Deferred | — |
-| Q26 | 2 | AC-VIEW-07 comparison counts settings not in force (hidden thresholds under Never, rows under One model) — compare only what is in force? | Business | MEDIUM | 70 → 70 | Deferred | — |
+| Q25 | 2 | close/past decided by "highest counted limit" — counted for which model? PRD says any limit of the account | Technical | MEDIUM | 60 → 90 | Resolved | TD What happens next; PRD AC-NEXT-02 |
+| Q26 | 2 | AC-VIEW-07 comparison counts settings not in force (hidden thresholds under Never, rows under One model) — compare only what is in force? | Business | MEDIUM | 70 → 85 | Assumption | VIEW-005 (widened, 70%); TD Saving; PRD AC-VIEW-07 |
 | Q27 | 2 | One model editor: picking Cursor CLI sends an empty model (422 on Cursor-only install) — save nothing until a named model is picked? | Technical | LOW | 70 → 93 | Resolved | TD §Model Defaults Cursor with no named model (with Q6) | — |
-| Q28 | 2 | Unused separately-billed account drawn in full vs AC-ACCT-04 one line "charged separately" — full only when its card carries the warning? | Technical | LOW | 85 → 85 | Deferred | — |
+| Q28 | 2 | Unused separately-billed account drawn in full vs AC-ACCT-04 one line "charged separately" — full only when its card carries the warning? | Technical | LOW | 85 → 93 | Resolved | TD Full and one line |
 | Q29 | 2 | handedOver defined for "the running activity" but in use now includes waiting / Needs you — use the in-use activity's started session? | Technical | LOW | 85 → 90 | Resolved | with Q14 | — |
 | Q17 | 1 | `followsAgain` when the PRD already followed the defaults and the save changed nothing | Technical | LOW | 75 → 90 | Resolved | TD Saving; HTTP; Command line | — |
 
@@ -130,20 +138,45 @@ Proposed answer (investigator 88 / 90; orchestrator 90 for Q14: saying "past its
 ### Q17
 Proposed answer (90%): saved.followsAgain only when the PRD had own settings before the save (saveSettingsLocked knows own = inForce.source === "prd", model-defaults-edit.ts:258-268). If it already followed and new own settings equal the defaults, they're removed the same way; the panel says saved and still follows ("✓ Saved. This PRD (Customer returns) still follows your defaults"); --prd text says "follows again" or "still does". No PRD change (AC-VIEW-07's text is an example). Prose for TD Saving, §HTTP POST row, §Command line --prd bullet. Folded.
 
+### Pass 3 decisions on Q13, Q15, Q16 (+ Q31)
+Deferred in pass 2 at 82–88%; pass 3 discovery added supporting evidence and nothing against (Q13: TD §Command line already presumes a never-read entry; Q15: today scheduled reads set the reader's pending and disable Recheck — the proposal is a deliberate change with no blocker; Q16: nothing new). These are build choices whose gap investigation can't close: recorded as design decisions with the alternative beaten. Q31: readAt = oldest among entries that have an attempt, absent when none has (follows from Q13). Folded.
+
+### Q25
+Proposed answer (investigator 88; orchestrator 90: the "any limit" reading makes the line false — "Past, stays on Claude Code" when only an uncounted Opus limit is past — so counting is a correctness rule): next.limit and close/past come from the lead entry's highest read limit that countedFor counts for one model on the lead's agent — the next activity's model there when NEXT-001's condition holds, else the model the subject runs or will run on. Marks stay per limit. Evidence: previewRoute → routeCandidate → usageSide engine.ts:2295-2305; readUsage launch-decision.ts:84-86; countedFor 54-59; mockups 1, 4, 10 A/C, 10 G unaffected. PRD AC-NEXT-02 narrowing: header "The limit the line reads is" + one sentence. Folded.
+
+### Q33 + Q30
+Q33 (92%): NEXT-002's started:false handedOver is set by the heads-up (headsUp names the subject), not the plain preview — so no line for an unknown start, a recovering attempt, or a launch under way (engine.ts:2217, 2301, 2390-2391, 2506-2508, 2794, 8949, 8962). For `next`: when the next activity holds a recovering attempt or held decision, its pick is that agent (forecastAgent) → `stays` when it's this entry's; while its start is unknown, no to/stays. No PRD change.
+Q30 (investigator 85; orchestrator 90: a lead drawn as one-line "Not used by this run" is plainly false): a recovering attempt's agent isn't in plannedRoutes (1833-1841), so it can be tagged Not used. Rule: when the agent the subject continues on (started session's or recovering attempt's) holds no position under the settings now, its entry takes the place its saved launch decision launched from (Fallback 1/2 via launch.fallback.slot, else First choice); an entry holding that same place now is tagged as if it held none; the lead is never Used later or Not used. PRD AC-ACCT-02 clause added. Folded.
+
+### Q26
+Proposed answer (85%, Business → assumption; widens VIEW-005's one-model sentence, not a new entry): after a This PRD only save, compare only what the page shows for the settings in view (AC-VIEW-05): the mode; under Model for each kind of work every row position (fallback cells included, even under Never) and the fallback setting, plus each agent's threshold only while At a threshold; under One model, the one model only. A hidden per-PRD value is lost (same trade VIEW-005 accepts for the one model); switching back to At a threshold shows the defaults' value. Other answer: today's sameSettings stands (compares hidden values); page says "has its own settings" while every visible value matches. Build: sameSettings compares rows+fallback use only under recommended, thresholds only at threshold, one model only under one_model; reword TD §Saving, PRD AC-VIEW-07; CLI note: `fallback --threshold 80 --prd X` on a Never PRD reports "still follows the defaults" (use --at-threshold --threshold 80). Evidence: model-defaults-edit.ts:337-361; ModelDefaults.svelte:235-274; ordered-route.ts:25; model-defaults.ts:108; owner 2026-11-26 "for this session only"; 2026-12-04 save-as-you-go; SAVE-001 against; Model Modes SAVE-005 note. Folded: VIEW-005 widened (80 → 70 combined), TD Saving + Design Decisions row + Command line + Open Questions, PRD AC-VIEW-07.
+
+### Q35
+Proposed answer (90%): look the recorded limit up in the entry's current reading. A reading-based decision records the reader's label (one row): while that row carries past, handedOver carries it (card name, reset); else only activity + agent. Labels naming no row (Codex "ordinary usage blocked"/"one automatic attempt used"; the sentence recorded when a decision is retaken after a pre-work refusal): use the highest of the entry's past limits counted (countedFor, recorded-limit tie rule) for the decision's first-choice model; none → activity + agent only. A refusal-retaken decision qualifies like any other. Premise correction: a wait ending on a fallback records no refusal text (engine.ts:11101); only a retake after a pre-work refusal does (8791-8792, 2341-2350; ordered-route.ts:28). Follow-ons: NEXT-002 sentence → "with the limit found as above from the heads-up's recorded limit"; delete "so always present when started is false" from the Snapshot comment. No PRD change. Folded. Evidence: launch-decision.ts:11, 43-44, 76-90, 109-111; ordered-route.ts:23-41; engine.ts:2304, 2310-2372, 2418-2428, 2500-2516; claude-session.ts:503; records.ts:545; codex-metadata.ts:63. Fold: writer running.
+
+### Q34
+Proposed answer (investigator 88 on the rule, 100 on the browser behavior; orchestrator 90: tested in Chromium and WebKit, any rule that disables controls on a threshold's save drops the tab-in focus and swallows the press on Back, the mark, the switch, Use my defaults here, Done and the radios, against AC-VIEW-03 — so "a threshold's save disables nothing" is a correctness rule): saves run one at a time in order; while a non-threshold save is in flight controls are disabled as today; a threshold's save disables nothing and carries only its agent's percentage; each answer handled on its own, a change behind a refused one still sent, status line shows the latest; a redraw leaves alone a threshold field typed in since its save began; the switch/back/mark/Use my defaults here pressed during a threshold save waits for its answer and doesn't go ahead if refused. Replaces A refused save's first sentence. Evidence: ModelDefaults.svelte 50-54, 166-173, 189-202, 219-309, 275; TD HTTP SettingsChange.fallback.thresholds; scratchpad focus tests (run.cjs, click.cjs). Folded.
+
+### Q28 + Q32
+Q28 (93%): TD "Full and one line" last sentence contradicts AC-ACCT-04 (one-line "charged separately" form) and AC-PAY-01 ("such an entry" = one carrying the warning). Replace with: an entry billed outside a subscription is drawn in full while its billing card carries the warning (card's `separate`, present when an unfinished activity would use the route or a billing hold names the agent; AC-BILL-03), its usage saying why it has no limits; one tagged Not used by this run whose card carries no warning is one line like any other, saying it's charged separately (AC-ACCT-04); Show usage opens it. Evidence: billing-cards.ts:68-75; PRD AC-ACCT-04, AC-PAY-01, AC-BILL-03. No PRD change. Folded.
+Q32 (investigator 88; orchestrator 90: the swap follows from rules the PRD keeps — each position a different CLI, "change or remove either" — under one-cell editing, so an implementer has no judgment call): no PRD change; TD Saving and Criteria Coverage already state it.
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
+| scratchpad focus/run.cjs, click.cjs (Playwright, Chromium + WebKit) | Q34 | Disabling controls on blur loses tab-in focus and the press that caused the blur |
 
 ## Conflict check
 Pass 1: 2026-12-04 · 30 earlier criteria changed (19 already had Replaces lines) · 10 Replaces lines written (9 as proposed, item 9 split across AC-NAME-01 and AC-MODELS-02; items 3 and 8 narrowed to what the earlier criteria say) · 1 raised as a question (audits' choices before Start vs Home Status AC-BILL-05 / Cursor AC-ROUTE-05; merges with the design's Open Question 2)
 Side note: Usage Limit Recovery AC-LIMIT-01 shows a limit "by the label the account panel has"; if AC-ACCT-03's labels are shared, the wait screen's wording changes while Out of Scope keeps that panel unchanged — candidate question.
-Changed after pass 1: AC-MODELS-03 (audit rows before Start); AC-MODELS-03 / AC-PICK-02 Replaces line; AC-ACCT-02 (order, lead entry); AC-NEXT-02 (lead entry; NEXT-001 rule); AC-ACCT-02 (in-use subject wording); AC-ACCT-03 (limit names); AC-ACCT-02 (lead sentence, pass 2); AC-ACCT-05 (switch line in first entry); AC-NEXT-02 ("will run on"); AC-NEXT-03 (will start on a fallback, NEXT-002)
+Changed after pass 1: AC-MODELS-03 (audit rows before Start); AC-MODELS-03 / AC-PICK-02 Replaces line; AC-ACCT-02 (order, lead entry); AC-NEXT-02 (lead entry; NEXT-001 rule); AC-ACCT-02 (in-use subject wording); AC-ACCT-03 (limit names); AC-ACCT-02 (lead sentence, pass 2); AC-ACCT-05 (switch line in first entry); AC-NEXT-02 ("will run on"); AC-NEXT-03 (will start on a fallback, NEXT-002); AC-NEXT-02 (the limit the line reads, pass 3); AC-ACCT-02 (a started activity keeps its place, pass 3); AC-VIEW-07 (compares what the page shows, VIEW-005, pass 3); AC-PAY-01 (full only while the warning shows, pass 3)
 
 ## Register re-sort
 Pass 1: 2026-12-04 · 5 open entries · 0 moved to design · 0 written up · 2 settled by lookup (SCOPE-001, MODELS-003) · 0 moved to technical · 0 raised as Technical questions · 2 stay business (VIEW-005 above, THRESH-001 below the line); READ-001 stays technical. Folded.
 Also raised: the design's Open Question 2 (audits' choices before Start show on no page, reversing Home Status AC-BILL-05) as a question for the pass.
 
 ## Noticed, out of scope
+- neededBy/plannedRoutes omit a recovering attempt's agent (engine.ts:1833-1842), so its readiness and usage may not be read while held at the restart review (existing behavior).
 - When a Cursor launch's billing check throws, the hold shows billing.view.next (Claude Code's no-model reading, engine.ts:9243); once an unneeded Claude Code is read, a Cursor-only run's hold could draw on Claude Code's entry.
 - billingCards() makes a card for every installed agent now; kiln status output grows.
 - A billing read of an unneeded agent still writes paidRoutes and Claude's billing.current to the run's record (authority.ts:149, spending.ts:70-72); harmless.
@@ -156,4 +189,4 @@ Also raised: the design's Open Question 2 (audits' choices before Start show on 
 | No Cursor account with the current two-pool panel (READ-001) | READ-001 | A Cursor account on the current plan layout |
 
 ## Next action
-Pass 3: discovery, then Q13, Q15, Q16 (decide if unchanged), Q25, Q26, Q28, Q30, Q31, Q32 first.
+Pass 4: discovery, then Q36, Q37 first.

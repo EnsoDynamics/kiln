@@ -29,28 +29,37 @@
 
 ## Model Defaults Assumptions
 
-### VIEW-005. When a change for this PRD only makes its own settings the same as your defaults, does the PRD go back to following them? — ⏳ PENDING (Added 2026-12-04 — new question; 80% confidence)
+### VIEW-005. When a change for this PRD only makes what the page shows the same as your defaults, does the PRD go back to following them? — ⏳ PENDING (Added 2026-12-04 — new question; 70% confidence)
 
-**Assumption**: Yes: **any change** saved **for this PRD only** that leaves its own settings **the same as your defaults** returns the PRD to **following your defaults**, as Use my defaults here would, and **later changes to your defaults reach it**. The page stays on This PRD only, says the PRD follows your defaults, and no longer offers Use my defaults here. A command that saves for one PRD does the same.
+**Assumption**: Yes: **any change** saved **for this PRD only** that leaves **what the page shows** of its own settings **the same as your defaults** returns the PRD to **following your defaults**, as Use my defaults here would, and **later changes to your defaults reach it**. The page stays on This PRD only, says the PRD follows your defaults, and no longer offers Use my defaults here. A command that saves for one PRD does the same.
 
-While **Model for each kind of work** is selected the one model isn't in use, so it doesn't count: **a one model picked for this PRD alone is lost** when the PRD returns to your defaults. A change saved for **every PRD** never does this (VIEW-002).
+**Only what the page shows counts**: how models are picked; under **Model for each kind of work**, every position in every row (fallbacks included, **even under Never**, where the page still shows them and lets you change them) and **Use the fallback**, plus each agent's **threshold only while Use the fallback is When an account reaches its threshold**; under **One model for everything**, the one model alone.
 
-**If they choose otherwise**: After a change for this PRD only, Kiln **would not check** whether its settings now match your defaults. The PRD **keeps its own settings**, a one model picked for it alone included, so later changes to your defaults don't reach it until you press Use my defaults here. **Model defaults never says it follows your defaults again**, and keeps opening on This PRD only for it.
+So **a setting picked for this PRD alone that the page hides is lost** when the PRD returns to your defaults: a one model while Model for each kind of work is selected, a threshold while Use the fallback is Never or Always, or the rows, Use the fallback and the thresholds while One model for everything is selected. A change saved for **every PRD** never does this (VIEW-002).
+
+**If they choose otherwise**:
+- **No return at all**: after a change for this PRD only, Kiln **would not check** whether its settings now match your defaults. The PRD **keeps its own settings** until you press Use my defaults here, so later changes to your defaults don't reach it. **Model defaults never says it follows your defaults again**, and keeps opening on This PRD only for it.
+- **A return only when hidden settings match too**: Kiln compares every setting, shown or not, as its check after choosing how models are picked does today. A threshold or one model picked for this PRD alone keeps its own settings, so the page can say it **has its own settings while every value it shows matches your defaults**. The way back is still Use my defaults here.
 
 **Example**: Customer returns has its own settings only because, for a busy week, you set **Use the fallback** to **Always use configured fallbacks** for it. You then set it back to what your defaults use. The panel says **"✓ Saved. This PRD (Customer returns) follows your defaults again"**, not "Saved for this PRD only". When you later change the Standard row for every PRD, Customer returns gets it.
 
+A hidden setting: your defaults say **Never**, and Customer returns alone hands over when an account reaches its threshold, with **Cursor CLI at 80%**. You set it back to Never. It **follows your defaults again and the 80% is gone**: choosing the threshold option later shows your defaults' **95%**, there to retype. Nothing launches differently meanwhile, since Never reads no threshold.
+
 **Evidence**: Of settings for one PRD you said "I kind of don't want that to be permanent. I want it to be for this session only" (2026-11-26). You chose saving as you go (2026-12-04) on the understanding that **you undo a change by changing it back**; without this, changing it back would leave the PRD quietly cut off from your later defaults. When a run continues, Kiln already drops a kept model choice that equals its current default (Kiln Phase Model Tiers).
 
-**Against it, and why you are asked**: on 2026-11-26 you confirmed that a change for one PRD applies to it **"until Use my defaults here"** (Kiln Model Modes). This adds a second way back. Today's narrower rule, a return only after choosing how models are picked, existed because that choice was instant and the page's Save was not; with every change saved as it is made, nothing would tell you which changes return the PRD.
+Counting only what the page shows: what you change back is what you can see. Kiln's existing check, made today only after choosing how models are picked, already **skips the one model** while Model for each kind of work is selected. A launch under Never or Always **reads no threshold**, and one model for everything uses no fallback, so a dropped hidden setting changes no launch at the moment it is dropped. **None of your messages speaks to hidden settings.**
 
-**Researched**: 2026-12-04; still theirs. Tried: the owner's messages of 2026-11-26, 2026-11-27, 2026-12-03 and 2026-12-04; Kiln Model Modes' PRD, assumptions and technical design (its matching question has no answer); how Kiln saves settings for one PRD and continues a run; mockups 10 and 12. Not tried: how other products treat a setting changed back to its default.
+**Against it, and why you are asked**: on 2026-11-26 you confirmed that a change for one PRD applies to it **"until Use my defaults here"** (Kiln Model Modes). This adds a second way back, and it can **drop a threshold or one model you set for this PRD and can't see at that moment**. Today's narrower rule, a return only after choosing how models are picked, existed because that choice was instant and the page's Save was not; with every change saved as it is made, nothing would tell you which changes return the PRD.
+
+**Researched**: 2026-12-04; still theirs. Tried: the owner's messages of 2026-11-26, 2026-11-27, 2026-12-03 and 2026-12-04; Kiln Model Modes' PRD, assumptions and technical design (its matching question has no answer); how Kiln saves settings for one PRD, compares them with your defaults and continues a run; which settings Model defaults shows and lets you change under each choice, and which a launch reads; mockups 10 and 12. Not tried: how other products treat a setting changed back to its default.
 
 **Confirm or Correct**:
-- [ ] Correct — after any change for this PRD only, the PRD follows your defaults again, and the panel says so
+- [ ] Correct — after any change for this PRD only, the PRD follows your defaults again once what the page shows matches them, and the panel says so
 - [ ] Wrong — the PRD keeps its own settings until Use my defaults here
+- [ ] Wrong — it follows your defaults again only when hidden settings match too
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+**Confidence**: 70% | **Impact**: 🟡 MEDIUM
 
 ---
 
