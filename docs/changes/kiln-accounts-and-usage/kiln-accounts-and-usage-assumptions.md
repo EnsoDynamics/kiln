@@ -117,6 +117,31 @@ In the mockup review (2026-12-04) you were told the audits' model **"is still ch
 
 ---
 
+### MODELS-005. When a PRD switches to one model for everything, does a model it already picked for its audits stay? — ⏳ PENDING (Added 2026-12-04 — new question; 75% confidence)
+
+**Assumption**: Yes: switching this PRD to **One model for everything**, or changing **the one model**, leaves alone a choice the PRD already holds **for its audits**. That choice **keeps outranking the one model**, as a phase's own choice does, and the plan shows the audits as **Changed by you**.
+
+To undo it **before Start**: switch to **Model for each kind of work**, choose the **Audits** row's first choice and press Done, then switch back. **After Start**: Use the default on an audit's row.
+
+**If they choose otherwise**: Saving how models are picked or the one model **for this PRD only** would also send the audits back to the defaults when the PRD holds a choice for them. Those commands for one PRD would then **need Kiln running for that PRD**, as the Audits row's command does. Phases would **keep their own choices**, and switching back to Model for each kind of work **would not bring the audits' choice back**.
+
+**Example**: Customer returns has its audits on Codex, picked before this change. You switch it to One model for everything with Claude Code · Opus · high. The phases run on Opus; the audits **still run on Codex**, marked Changed by you.
+
+**Evidence**: It follows what you approved for Kiln Model Modes: one model runs every activity **"that the person hasn't changed"**. Kiln Phase Model Tiers says a changed choice **"keeps its choice whatever its tier or Model defaults later say"**. It is **rare**: before Start, only a record an earlier Kiln wrote holds such a choice, since nothing in this change sets one before Start. It is **easy to change** later.
+
+**Against it**: You described the mode as **"just use this one model for everything"** (2026-12-04), though that was about the mode, not about choices made for one activity. Under one model the page **hides the Audits row**, so the place to undo the choice is reached only by switching modes. **Nothing you have said addresses a choice for one activity under one model.**
+
+**Researched**: 2026-12-04; still theirs. Tried: Kiln Model Modes' PRD (AC-MODE-02) and Kiln Phase Model Tiers' PRD (AC-PICK-03), both reviewed by you; the owner's messages of 2026-12-04; how Kiln resolves a PRD's own choice for the audits ahead of its settings; what Model defaults shows under each mode. Not tried: other products.
+
+**Confirm or Correct**:
+- [ ] Correct — the audits' own choice stays under one model, shown as Changed by you
+- [ ] Wrong — switching to one model, or changing it, for this PRD sends the audits back to the defaults
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 75% | **Impact**: 🟢 LOW
+
+---
+
 ### NEXT-001. When the next step won't start on the account in use, or nothing comes after it, what does that account's threshold line say? — ⏳ PENDING (Added 2026-12-04 — new question; 85% confidence)
 
 **Assumption**: The line keeps only its first sentence, **"Close to its threshold."** or **"Past its threshold."**, and **leaves off what happens next**. The second sentence, as in "Past it, the next phase starts on Codex", is added only when the next step **would start on this account if this account were below its threshold**. So it is left off when:
