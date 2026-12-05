@@ -218,6 +218,9 @@ it("keeps a starting run's Needs you placing through the list build, with the re
   // One this home started, no longer starting, whose state can't be read: Exit Kiln lists it as such and counts it as working, so the one Exit Kiln isn't offered and both exit choices are (AC-EXIT-02).
   const startedUnread = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { startedHere: () => true });
   expect(startedUnread.exit.stops).toEqual([{ id: startedUnread.idle[0]!.id, title: "stopped", unreadable: true }]);
-  const controls = projectList(startedUnread, { running: true, address: "http://127.0.0.1:4790" }).controls as { name: string; mode?: string; available: boolean }[];
+  const projected = projectList(startedUnread, { running: true, address: "http://127.0.0.1:4790" });
+  // Its Set aside isn't available from the command line, and says why (AC-CLI-02).
+  expect((projected.idle as { controls: unknown[] }[])[0]!.controls[0]).toMatchObject({ name: "set-aside", available: false, reason: "Kiln can't read this run's state, so it may be working; it can't be set aside." });
+  const controls = projected.controls as { name: string; mode?: string; available: boolean }[];
   expect(controls.filter(one => one.name === "exit").map(one => [one.mode, one.available])).toEqual([["after_current_step", true], ["now", true], ["nothing_working", false]]);
 }, 30_000);

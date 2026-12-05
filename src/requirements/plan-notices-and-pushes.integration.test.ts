@@ -20,6 +20,7 @@ import { boundPort } from "../test-support/os-ports.js";
 import { enumerateWork } from "../control/private-state.js";
 import { statusProjection } from "../control/projection.js";
 import { scanRepository } from "../home/scan.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
@@ -179,6 +180,20 @@ it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
       expect(facts.stop!.ownStep).toBeUndefined();
       expect(check.name).toBe("Everything committed");
       expect(check.facts).toContain(problem === "unfinished report" ? "The session did not report a finished stage." : tree + " must be on " + branch + ".");
+      if (problem === "unfinished report") {
+        // Check again finds everything committed and pushes, and Git refuses the push; the session never reported its
+        // stage finished, so the stop is not headed by Kiln's own step (AC-WHY-01).
+        const base = git(h.sandbox, bare, "rev-parse", "develop").trim();
+        const elsewhere = git(h.sandbox, bare, "commit-tree", base + "^{tree}", "-p", base, "-m", "remote edit").trim();
+        git(h.sandbox, bare, "update-ref", "refs/heads/" + branch, elsewhere);
+        expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+        await h.engine.settled();
+        const again = h.engine.record.phases["req-" + stages[0]!.activityId]!;
+        expect(again.stop!.checks.find(one => !one.passed)).toMatchObject({ name: "Pushed", facts: [expect.stringMatching(/rejected/i)] });
+        expect(git(h.sandbox, bare, "rev-parse", branch).trim()).toBe(elsewhere);
+        expect(again.stop!.ownStep).toBeUndefined();
+        expect(buildSnapshot(h.engine).needsYou?.ownStep).toBeUndefined();
+      }
     }
   },
 );

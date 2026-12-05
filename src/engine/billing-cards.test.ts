@@ -55,7 +55,8 @@ describe("one card for each account", () => {
     const [card, ...more] = cards({ targets: [phase("cursor", "composer-2.5[fast=false]"), phase("cursor", "claude-opus-4-8", "Phase 2")],
       views: { "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8": read({ ...account, route: "settings" }, [base]) } });
     expect(more).toEqual([]);
-    expect(card).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", agent: "Cursor CLI", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "subscription", pending: false });
+    expect(card).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", agent: "Cursor CLI", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "subscription", pending: false,
+      line: "Billing follows your Cursor account settings." });
     expect(card).not.toHaveProperty("separate");
     expect(card).not.toHaveProperty("held");
   });
@@ -330,5 +331,35 @@ describe("what to do about a launch billing holds (AC-BILL-01)", () => {
     expect(remedy(withCharge(api, charge("fixture-api-payer", "Anthropic API", "paid", { paidId: "decision-1" })), "before resuming")).toBe("Check the Anthropic API card before resuming.");
     expect(remedy(withCharge(summary("cursor", { email: "sam@acme-shop.dev" }), charge("sam@acme-shop.dev", "Cursor Pro", "subscription")), "before continuing")).toBe("Check the Cursor account card before continuing.");
     expect(remedy(undefined, "before continuing")).toBe("Recheck billing in the account's card before continuing.");
+  });
+});
+
+// The engine's own rule for what an activity's row says of each choice whose billing Kiln can't use (AC-BILL-06): a
+// reason about one model is given on the row itself; a reason about the account sends the person to that account's card.
+describe("each choice's standing on an activity's row (AC-BILL-06)", () => {
+  const cursorAccount = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
+  const views: Fake["views"] = {
+    "cursor:model": { ...unread(cursorAccount, "Cursor has not established every payer for model."), about: "model" },
+    "cursor:account": { ...unread(cursorAccount, "This managed Cursor route has not been qualified."), about: "account" },
+    "codex:": read(summary("codex", { email: "alex@acme-shop.dev" }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]),
+  };
+  const candidate = (agentId: AgentId, model: string, slot: number) => ({ agentId, model, modelName: model, slot, usage: { agentId, model, account: undefined } });
+  const standings = (choices: ReturnType<typeof candidate>[]) => {
+    const engine = { billingTarget: Engine.prototype.billingTarget, choiceBilling: (Engine.prototype as unknown as { choiceBilling: unknown }).choiceBilling,
+      fallbackReadyProblem: () => undefined,
+      billing: { forTarget: (target: { agentId: AgentId; model: string }): BillingView => ({ executionId: "execution-1", pending: false, canLaunch: false, ...views[`${target.agentId}:${target.model}`] }),
+        reasonAbout: (target: { agentId: AgentId; model: string }) => views[`${target.agentId}:${target.model}`]?.about } };
+    const [primary, ...alternatives] = choices;
+    const route = { key: "phase:1", row: "Phase 1", kind: undefined, plan: { policy: "never", threshold: 90, first: {}, alternatives: alternatives.map(() => ({})) }, primary, alternatives };
+    const standingsOf = (Engine.prototype as unknown as { standings: (this: unknown, r: unknown) => { slot: number; standing: Standing; why?: string }[] }).standings;
+    return standingsOf.call(engine, route).map(one => ({ slot: one.slot, standing: one.standing, why: one.why }));
+  };
+
+  it("gives a model's own reason on the row, and sends an account's reason to its card without stating it", () => {
+    expect(standings([candidate("cursor", "model", 0), candidate("cursor", "account", 1), candidate("codex", "gpt", 2)])).toEqual([
+      { slot: 0, standing: "skipped", why: "Cursor has not established every payer for model." },
+      { slot: 1, standing: "skipped", why: "Kiln can't use this account. The Cursor account card says why." },
+      { slot: 2, standing: "alternative", why: "used if the choices before it can't be used" },
+    ]);
   });
 });

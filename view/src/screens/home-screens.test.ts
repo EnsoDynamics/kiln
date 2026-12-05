@@ -151,3 +151,20 @@ it("shows no Finished or Set aside group when it holds no line", () => {
   expect(shown).toContain("Needs you 1");
   expect(shown).not.toMatch(/Finished \d|Set aside \d/);
 });
+
+// Catches a working line without its time or moving mark, and a waiting line that moves (AC-GROUP-03).
+it("puts the time on this step under a working line's words, with the moving mark and a live step while a session works, and nothing moving while it waits", () => {
+  const since = new Date(Date.now() - 7 * 60_000).toISOString();
+  const working = item("Customer returns", { group: "workingNow", steps: building, moving: true, state: { kind: "working", words: "Implementing phase 3", since } });
+  const waiting = item("Order export", { group: "workingNow", steps: building, state: { kind: "usage_limit", words: "Waiting for the 5-hour limit", since, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() } });
+  const row = (html: string, title: string) => html.slice(html.indexOf(`data-item="acme-shop:${title}"`), html.indexOf("</li>", html.indexOf(`data-item="acme-shop:${title}"`)));
+  const html = markup(list({ workingNow: [working, waiting] }));
+  const live = row(html, "Customer returns");
+  expect(text(live)).toContain("Implementing phase 3 7 min on this step");
+  expect(live).toMatch(/<span class="spin[^"]*" aria-hidden="true"><\/span>/);
+  expect(live).toMatch(/class="track[^"]*\blive\b/);
+  const wait = row(html, "Order export");
+  expect(text(wait)).toMatch(/Waiting for the 5-hour limit, resets \d{1,2}:\d{2} [AP]M 7 min on this step/);
+  expect(wait).not.toContain('class="spin');
+  expect(wait).not.toMatch(/class="track[^"]*\blive\b/);
+});

@@ -80,7 +80,7 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   });
   const states = new Map<SavedWork, Awaited<ReturnType<typeof probeRun>>>([[fromSource, { state: "waiting_for_you" as const, address: "http://127.0.0.1:4701/boxes", feature: "early_review" }], [building, { state: "unreadable" as const, address: "http://127.0.0.1:4702/returns" }],
     [writing, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Writing the PRD", since: "2026-11-27T02:00:00Z" }, next: "write the PRD" } }]]);
-  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [fromSource, building, writing], probe: async work => states.get(work) ?? { state: "not_running" } });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [fromSource, building, writing], probe: async work => states.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
 
   expect(scan.sharedBranch).toBe("develop");
   expect(of(scan, "ready").map(item => item.title)).toEqual(["Loyalty: Redeem"]);
@@ -89,6 +89,8 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   // Ready material has Source finished; material not ready yet is on Source (AC-TRACK-02). Each names the shared branch it was read from (AC-BRANCH-02).
   expect(of(scan, "ready")[0]).toMatchObject({ steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, branch: { name: "develop", marks: [] }, button: "review_and_start" });
   expect(of(scan, "notReady")[0]).toMatchObject({ steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } });
+  // Lines under Ready to start and Not ready yet can be set aside (AC-ASIDE-01).
+  expect([...of(scan, "ready"), ...of(scan, "notReady")].map(item => item.canSetAside)).toEqual([true, true]);
   expect(of(scan, "notReady").map(item => [item.title, item.sentence])).toEqual([["Origin only", "Committed on origin's develop only. Bring your local develop up to date and it moves up."]]);
   // A review waiting is Needs you; an unreadable Kiln is Idle and keeps its address; everything else here is quiet (AC-GROUP-01, AC-GROUP-02).
   expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Boxes", "review", "The early stakeholder review is ready."]]);
@@ -99,7 +101,9 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   // Labels' PRD is only on a branch that hasn't merged: the line names that branch, marked, and starts from it (AC-BRANCH-02).
   expect(of(scan, "idle").find(item => item.title === "Labels")).toMatchObject({ branch: { name: "elsewhere", marks: ["not_merged"] }, startBranch: "elsewhere", path: "docs/changes/labels" });
   // During the build: phases built out of how many, then the first leaf not closed (AC-TRACK-03).
-  expect(of(scan, "idle").find(item => item.title === "returns")).toMatchObject({ sentence: "1 of 2 phases built. Next: phase 2.", built: { done: 1, of: 2 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4702/returns" } });
+  expect(of(scan, "idle").find(item => item.title === "returns")).toMatchObject({ sentence: "1 of 2 phases built. Next: phase 2.", built: { done: 1, of: 2 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4702/returns" }, canSetAside: false });
+  // An Idle PRD whose run answers can be set aside; one whose run's state can't be read can't (AC-ASIDE-01).
+  expect(of(scan, "idle").find(item => item.title === "Newer")!.canSetAside).toBe(true);
   expect(of(scan, "idle").find(item => item.title === "Drafted")!.sentence).toBe("PRD written, no technical design yet, with the design refinement part-way through. Kiln continues from there, with the early review once the PRD is refined.");
   // Quiet lines, newest documents first.
   expect(of(scan, "idle").slice(-2).map(item => item.title)).toEqual(["Newer", "Older"]);

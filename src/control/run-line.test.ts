@@ -20,3 +20,17 @@ it("gives a Pausing line the start of the paused activity's latest session run o
   const running = { phaseKey: "3", session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
   expect(runLine(engine(running), pausing).doing).toEqual({ text: "Pausing phase 3", since: "2026-12-04T08:20:00Z" });
 });
+
+// Catches a usage-limit wait's line without the limit, its reset or the time it began (AC-GROUP-03).
+it("gives a run waiting for usage the limit it waits for, when that resets and when the wait began", () => {
+  const waiting = { feature: { state: "waiting", currentPhaseId: "3" }, phases: [{ id: "3", state: "waiting" }, { id: "4", state: "planned" }],
+    waiting: { phaseId: "3", since: "2026-12-04T09:30:00Z", limit: { label: "5-hour limit", resetsAt: "2026-12-04T12:00:00Z" } } } as unknown as Snapshot;
+  expect(runLine(engine(undefined), waiting)).toMatchObject({ working: true, doing: { text: "Waiting for usage", since: "2026-12-04T09:30:00Z" }, limit: { label: "5-hour limit", resets_at: "2026-12-04T12:00:00Z" } });
+});
+
+// Catches a run carrying on its setup after Start that isn't working, or that says something else (AC-GROUP-05).
+it("counts a run setting up after Start as working, saying so since Start", () => {
+  const settingUp = { ...engine(undefined), settingUp: true } as unknown as Engine;
+  const view = { feature: { state: "not_started" }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
+  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
+});

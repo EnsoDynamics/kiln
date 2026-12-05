@@ -1,6 +1,7 @@
 // The home screen's exit page with a long list of runs it stops (Kiln Home Status and Navigation
 // AC-EXIT-02): in headless Chrome at a laptop-sized window, which fifteen rows would overrun, the list scrolls by itself and the choices under
-// it stay in view. The built view, served as the home process serves it, with a fixture home list.
+// it stay in view; and a working line's moving mark and live step, still for a person who asked for
+// reduced motion (AC-GROUP-03). The built view, served as the home process serves it, with a fixture home list.
 
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { HomeList } from "./home.js";
@@ -48,4 +49,22 @@ it("scrolls a long list of runs by itself, keeping the choices under it in view 
     expect(await page.evaluate<boolean[]>(inView)).toEqual([true, true, true]);
     expect(await page.evaluate<number>("scrollY")).toBe(0);
   } finally { await page.close(); }
+}, 60_000);
+
+// Catches a moving mark or live step that keeps moving for a person who asked for reduced motion (AC-GROUP-03).
+it("moves the working line's mark and step, and nothing for a person who asked for reduced motion (AC-GROUP-03)", async () => {
+  const list = longList();
+  list.workingNow = [{ ...list.workingNow[0]!, moving: true }];
+  list.counts = { needsYou: 0, working: 1 };
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list });
+  const animations = `(() => { const row = document.querySelector("li[data-item]"); return [row.querySelector(".spin"), row.querySelector(".track.live .st.current .fill")].map(el => el && getComputedStyle(el).animationName); })()`;
+  for (const reducedMotion of [false, true]) {
+    const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 900, reducedMotion });
+    try {
+      await page.waitFor(`!!document.querySelector("li[data-item] .spin")`, 15_000);
+      const names = await page.evaluate<(string | null)[]>(animations);
+      if (reducedMotion) expect(names).toEqual(["none", "none"]);
+      else expect(names.every(name => !!name && name !== "none"), String(names)).toBe(true);
+    } finally { await page.close(); }
+  }
 }, 60_000);

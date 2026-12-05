@@ -399,9 +399,11 @@ it("from the command line: lists the exits a working home offers, waits after th
   // kiln home list offers the two exits with the runs they stop, and not the one Exit Kiln (AC-CLI-02).
   const listed = await s.cli(["home", "list"]);
   expect(listed.code, listed.out).toBe(0);
-  const listAnswer = listed.json<CliAnswer<{ controls: { name: string; mode?: string; available: boolean; stops?: { title: string }[] }[]; exit: { token: string } }>>().data;
+  type Controls = { controls: { name: string; mode?: string; available: boolean; reason: string | null; stops?: { title: string }[] }[]; exit: { token: string } };
+  const listAnswer = listed.json<CliAnswer<Controls>>().data;
   const controls = listAnswer.controls;
-  expect(controls.filter(one => one.name === "exit").map(one => [one.mode, one.available])).toEqual([["after_current_step", true], ["now", true], ["nothing_working", false]]);
+  expect(controls.filter(one => one.name === "exit").map(one => [one.mode, one.available, one.reason])).toEqual([["after_current_step", true, null], ["now", true, null],
+    ["nothing_working", false, "A run this home screen started is working, or Kiln can't read its state: exit after the current step, or now."]]);
   expect(controls.find(one => one.mode === "now")!.stops!.map(stop => stop.title).sort()).toEqual(["Customer returns", "Order export"]);
   const token = listAnswer.exit.token;
   expect(token).toBe(exit.token);
@@ -428,6 +430,10 @@ it("from the command line: lists the exits a working home offers, waits after th
   const waiting = await s.cli(["home", "exit", "--after-current-step", "--only-if-status-matches", token]);
   expect(waiting.code, waiting.out).toBe(0);
   expect(waiting.json().data).toMatchObject({ outcome: "waiting", mode: "after_current_step" });
+  // While the home waits, kiln home list says why Exit after the current step isn't offered again; Exit now still is (AC-CLI-02).
+  const waitingControls = (await s.cli(["home", "list"])).json<CliAnswer<Controls>>().data.controls.filter(one => one.name === "exit");
+  expect(waitingControls.map(one => [one.mode, one.available, one.reason])).toEqual([["after_current_step", false, "The home screen is already exiting after the current step."], ["now", true, null],
+    ["nothing_working", false, "A run this home screen started is working, or Kiln can't read its state: exit after the current step, or now."]]);
   // Nothing more starts while it waits: a line opened now opens held, its Start unavailable (AC-EXIT-04; technical design §Exit Kiln).
   const gift = await s.open("Gift wrap");
   expect((await gift.snapshot()).exit?.holds).toBe(EXIT_HOLD_HOME_REASON);
@@ -438,9 +444,11 @@ it("from the command line: lists the exits a working home offers, waits after th
   const held = (await s.list()).idle.find(item => item.title === "Customer returns")!;
   expect(held.state).toEqual({ kind: "held", words: "Step finished · ends when the home screen exits" });
   // kiln home list gives each line's state as the page shows it (AC-CLI-02).
-  const heldListed = (await s.cli(["home", "list"])).json<CliAnswer<{ idle: { title: string; state: unknown; group: string }[]; working_now: { title: string; state: { kind: string; words: string } }[] }>>().data;
+  const heldListed = (await s.cli(["home", "list"])).json<CliAnswer<{ idle: { title: string; state: unknown; group: string }[]; working_now: { title: string; state: { kind: string; words: string }; controls: { name: string; available: boolean; reason: string | null }[] }[] }>>().data;
   expect(heldListed.idle.find(line => line.title === "Customer returns")).toMatchObject({ group: "idle", state: { kind: "held", words: "Step finished · ends when the home screen exits" } });
   expect(heldListed.working_now.find(line => line.title === "Order export")!.state).toMatchObject({ kind: "working", words: "Implementing phase 1" });
+  // A working line's Set aside isn't available, and says why (AC-CLI-02).
+  expect(heldListed.working_now.find(line => line.title === "Order export")!.controls[0]).toEqual({ name: "set-aside", available: false, reason: "A line that is working can't be set aside.", invocation: expect.any(Array) });
   expect((await s.list()).workingNow.map(item => item.title).sort()).toEqual(["Order export", "Stock alerts"]);
   expect(s.calls()).toBe(3);
   expect(s.home.child.exitCode).toBeNull();
@@ -467,6 +475,14 @@ it("from the command line: lists the exits a working home offers, waits after th
   expect(notice.interrupted!.map(run => run.title).sort()).toEqual(["Customer returns", "Order export"]);
   expect(notice.keepsRunning).toEqual([{ title: "Stock alerts", doing: "Implementing phase 1" }]);
   expect(own.child.exitCode).toBeNull();
+  // With the home screen gone, its exit commands stop nothing, the run in its own terminal included, and say so (AC-CLI-02).
+  for (const args of [["home", "exit", "--now"], ["home", "exit", "--after-current-step"]]) {
+    const answer = await s.cli(args);
+    expect(answer.code, answer.out).toBe(0);
+    expect(answer.json<CliAnswer<{ outcome: string; message: string }>>().data).toMatchObject({ outcome: "not_running", message: expect.stringContaining("Nothing was stopped.") });
+  }
+  expect(own.child.exitCode).toBeNull();
+  expect((await s.cli(["status", "docs/prds/stock-alerts"])).json<StatusAnswer>().controls.find(one => one.name === "exit")).toMatchObject({ available: true });
   expect(gitState(s.repo)).toBe(before);
   expect(s.prChanges()).toEqual(pullRequestChanges);
 

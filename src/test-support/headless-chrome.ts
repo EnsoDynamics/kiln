@@ -44,9 +44,10 @@ export interface BrowserPage {
 export interface HeadlessChrome {
   /**
    * Opens a page. `clock` pins the page's clock to that time (milliseconds since the epoch), so
-   * relative times read as drawn; `timeZone` sets the page's time zone.
+   * relative times read as drawn; `timeZone` sets the page's time zone; `reducedMotion` has the page
+   * read as for a person who asked for reduced motion.
    */
-  open(url: string, options?: { width?: number; height?: number; clock?: number; timeZone?: string }): Promise<BrowserPage>;
+  open(url: string, options?: { width?: number; height?: number; clock?: number; timeZone?: string; reducedMotion?: boolean }): Promise<BrowserPage>;
   close(): Promise<void>;
 }
 
@@ -142,6 +143,7 @@ export async function launchChrome(): Promise<HeadlessChrome> {
       await send("Page.enable", {}, sessionId);
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
       if (options.timeZone) await send("Emulation.setTimezoneOverride", { timezoneId: options.timeZone }, sessionId);
+      if (options.reducedMotion) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
       if (options.clock !== undefined) {
         // Injected by DevTools, so the page's Content Security Policy doesn't apply to it.
         const source = `(() => { const Real = Date; const offset = ${options.clock} - Real.now();

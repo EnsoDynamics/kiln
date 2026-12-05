@@ -37,6 +37,8 @@ function shop() {
   const origin = createGithubOrigin(sandbox!, "acme", "acme-shop");
   const repo = createRepository(sandbox!, "acme-shop", origin.url);
   commitFiles(sandbox!, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
+  // Every phase built and merged into develop: Finished, which can't be set aside.
+  commitFiles(sandbox!, repo, "docs/prds/shipped", { "shipped-prd.md": "# PRD: Shipped\n", "phase-1-one.md": closed("# Phase 1: One\n") });
   git(sandbox!, repo, "push", "-qu", "origin", "develop");
   git(sandbox!, repo, "switch", "-q", "-c", "prd/data-viewer");
   commitFiles(sandbox!, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "technical-design.md": DESIGN, ...Object.fromEntries(Object.entries(PHASES).map(([file, text]) => [file, closed(text)])) });
@@ -76,6 +78,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   ]);
   expect(line(list, "Data viewer")).toMatchObject({ group: "needs_you", branch: { name: "prd/data-viewer" } });
   expect(line(list, "Data viewer").controls[0]).toMatchObject({ name: "set-aside", available: false, reason: "A line that needs you can't be set aside." });
+  expect(line(list, "Shipped")).toMatchObject({ group: "finished", controls: [{ name: "set-aside", available: false, reason: "A finished line can't be set aside." }, { name: "put-back", available: false }] });
   // The home's controls: Fetch works without a home; the exits and Keep Kiln open have nothing to act on.
   const controls = list.data.controls as { name: string; mode?: string; available: boolean; reason: string | null }[];
   expect(controls.map(one => [one.name, one.mode, one.available])).toEqual([["fetch", undefined, true], ["exit", "after_current_step", false], ["exit", "now", false], ["exit", "nothing_working", false], ["keep-open", undefined, false]]);
@@ -87,7 +90,14 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   expect(aside.json().data).toMatchObject({ outcome: "set_aside", line: { title: "Saved addresses", path: "docs/changes/saved-addresses" } });
   expect(readSetAside(stateRoot(environment))).toMatchObject({ ok: true, file: { repositories: { [repo]: { "docs/changes/saved-addresses": expect.any(Object) } } } });
   const after = (await kiln(repo, ["home", "list", "--json"], environment)).json();
-  expect(line(after, "Saved addresses")).toMatchObject({ group: "set_aside", controls: [{ name: "set-aside", available: false }, { name: "put-back", available: true, reason: null }] });
+  expect(line(after, "Saved addresses")).toMatchObject({ group: "set_aside", controls: [{ name: "set-aside", available: false, reason: "This line is already set aside." }, { name: "put-back", available: true, reason: null }] });
+  // Every home screen on the machine that lists the work agrees: the folder holding the repository, and a linked worktree of it (AC-ASIDE-03).
+  const folderHome = (await kiln(sandbox.root, ["home", "list", "--json"], environment)).json();
+  expect(folderHome.data).toMatchObject({ scope: { kind: "folder" } });
+  expect(line(folderHome, "Saved addresses").group).toBe("set_aside");
+  const linked = join(sandbox.root, "linked", "acme-shop-side");
+  git(sandbox, repo, "worktree", "add", "-q", "-b", "side", linked, "develop");
+  expect(line((await kiln(linked, ["home", "list", "--json"], environment)).json(), "Saved addresses").group).toBe("set_aside");
   // Again succeeds; a line that needs you is refused with the home's reason; a path the list doesn't have is not found.
   expect((await kiln(repo, ["home", "set-aside", "docs/changes/saved-addresses", "--json"], environment)).code).toBe(0);
   const refused = await kiln(repo, ["home", "set-aside", "docs/prds/data-viewer", "--json"], environment);
@@ -115,7 +125,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
 
   // With no home screen running, the exits succeed, stopping nothing, and say so.
   // With no home running there is no list to make a token from, so none is asked for.
-  for (const args of [["home", "exit"], ["home", "exit", "--now"], ["home", "keep-open"]]) {
+  for (const args of [["home", "exit"], ["home", "exit", "--after-current-step"], ["home", "exit", "--now"], ["home", "keep-open"]]) {
     const answer = await kiln(repo, [...args, "--json"], environment);
     expect(answer.code, args.join(" ")).toBe(0);
     expect(answer.json().data).toMatchObject({ home: { running: false }, outcome: "not_running", message: "No home screen is running for acme-shop. Nothing was stopped." });
@@ -159,14 +169,17 @@ it("asks the home screen running for the folder: its list, Set aside, Fetch, and
     expect(line(list, "Saved addresses").started_here).toBe(false);
     const exit = list.data.exit as { token: string; stops: unknown[] };
     expect(exit).toMatchObject({ state: "open", token: expect.any(String), stops: [] });
-    const controls = list.data.controls as { name: string; mode?: string; available: boolean; invocation: string[] | null }[];
+    const controls = list.data.controls as { name: string; mode?: string; available: boolean; reason: string | null; invocation: string[] | null }[];
     expect(controls.map(one => [one.name, one.mode, one.available])).toEqual([["fetch", undefined, true], ["exit", "after_current_step", false], ["exit", "now", false], ["exit", "nothing_working", true], ["keep-open", undefined, true]]);
+    // Each exit that isn't available says why (AC-CLI-02).
+    expect(controls.map(one => one.reason)).toEqual([null, "Nothing this home screen started is working; the one Exit Kiln exits now.", "Nothing this home screen started is working; the one Exit Kiln exits now.", null, null]);
     expect(controls[3]!.invocation).toEqual(["kiln", "home", "exit", "--only-if-status-matches", exit.token]);
 
     // Set aside through the home: its list shows it at once.
     expect((await kiln(repo, ["home", "set-aside", "docs/changes/saved-addresses", "--json"], environment)).code).toBe(0);
     expect(line((await kiln(repo, ["home", "list", "--json"], environment)).json(), "Saved addresses").group).toBe("set_aside");
     expect((await kiln(repo, ["home", "put-back", "docs/changes/saved-addresses", "--json"], environment)).code).toBe(0);
+    expect(line((await kiln(repo, ["home", "list", "--json"], environment)).json(), "Saved addresses").group).toBe("idle");
     const refused = await kiln(repo, ["home", "set-aside", "docs/prds/data-viewer", "--json"], environment);
     expect(refused.code).toBe(3);
     expect(refused.json().errors[0]).toMatchObject({ code: "control_unavailable", message: "A line that needs you can't be set aside." });

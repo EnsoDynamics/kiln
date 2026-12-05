@@ -4,9 +4,9 @@
 // origin, keeps the list current, opens each item in a Kiln of its own in the home's tab, and
 // across a folder of repositories shows one list.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -288,15 +288,35 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   });
 
   // Open also restores a saved run whose Kiln is no longer live, without resuming it.
+  // The Kiln it starts reads Git slowly, so the home lists the line while that Kiln can't answer yet.
+  const slowGit = join(sandbox.root, "slow-git");
+  mkdirSync(slowGit);
+  writeFileSync(join(slowGit, "git"), `#!/bin/sh\nsleep 0.2\nexec '${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
   await home(repo, async page => {
     // A stop saved in the record keeps it under Needs you with no Kiln running (technical design, "Placing").
     const labels = (await page.list()).needsYou.find(item => item.id === stoppedId)!;
     expect(labels).toMatchObject({ title: "Return labels", state: { kind: "needs_you" } });
-    const again = await openFromHome(page.address, labels.id, "Open");
+    // Opening it moves nothing: while the Kiln this home is starting can't answer, the line stays under Needs you (AC-GROUP-05).
+    // Setting another line aside and back rebuilds the list meanwhile, so each sample is a fresh build, not the list before the open.
+    const other = allLines(await page.list()).find(item => item.canSetAside)!;
+    const seen: string[] = [];
+    let opening = true;
+    const watch = (async () => {
+      for (let aside = true; opening; aside = !aside) {
+        expect((await page.post(aside ? "set-aside" : "put-back", other.id)).status).toBe(200);
+        const line = allLines(await page.list()).find(item => item.id === labels.id);
+        seen.push(`${line?.group}:${line?.starting ? "starting" : line?.state?.kind}`);
+      }
+      await page.post("put-back", other.id);
+    })();
+    const again = await openFromHome(page.address, labels.id, "Open").finally(() => { opening = false; });
+    await watch;
+    expect(seen).toContain("needsYou:starting");
+    expect(seen.filter(one => !one.startsWith("needsYou:"))).toEqual([]);
     expect(again).toMatch(/\/return-labels$/);
     expect((await openedRun(again).then(run => run.snapshot())).feature.state).toBe("needs_you");
     expect(calls()).toHaveLength(1);
-  });
+  }, [], { PATH: [slowGit, env().PATH].join(delimiter) });
 
   // An item whose Kiln can't start says why: here a PRD refinement part-way through (AC-BEGIN-04).
   // The refinement runs in the branch's own worktree, where its state file sits beside the PRD.
@@ -585,11 +605,14 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   const { path: repo } = repository("acme-shop");
   commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
   commitFiles(sandbox, repo, "docs/prds/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
-  // Two PRDs merged on different days: Finished, newest merge first (AC-DONE-01).
-  for (const [folder, at] of [["older-merge", "2026-11-10T12:00:00Z"], ["newer-merge", "2026-11-20T12:00:00Z"]] as const) {
+  // Two PRDs merged on different days: Finished, newest merge first (AC-DONE-01). The earlier merge sorts first by
+  // name and its PRD changed last, so only the merge date puts the newer one first.
+  for (const [folder, at] of [["earlier-merge", "2026-11-10T12:00:00Z"], ["newer-merge", "2026-11-20T12:00:00Z"]] as const) {
     sandbox.env.GIT_COMMITTER_DATE = at;
     commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, "phase-1-one.md": closed("# Phase 1: One\n"), "phase-2-two.md": closed("# Phase 2: Two\n") });
   }
+  sandbox.env.GIT_COMMITTER_DATE = "2026-11-25T12:00:00Z";
+  commitFiles(sandbox, repo, "docs/prds/earlier-merge", { "earlier-merge-prd.md": "# PRD: earlier-merge\n\nEdited.\n" });
   delete sandbox.env.GIT_COMMITTER_DATE;
   // Every phase built on a branch not merged: Needs you, which can't be set aside.
   git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer");
@@ -601,14 +624,14 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   // A PRD whose run worked after it was set aside, with no home screen open, and is quiet again (AC-ASIDE-04).
   commitFiles(sandbox, repo, "docs/prds/worked-since", { "worked-since-prd.md": "# PRD: Worked since\n", "phase-1-one.md": "# Phase 1: One\n" });
   saveRun(repo, "worked-since", "Worked since", record => { record.settings.featureBranch = "develop"; record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, doneAt: "2026-12-02T00:00:00Z" } as unknown as PrdRecord["phases"][string]; });
-  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/older-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
+  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/earlier-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
   await home(repo, async page => {
     const first = await page.list();
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
     const viewer = first.needsYou.find(item => item.title === "Data viewer")!;
     expect(first.finished.map(item => [item.title, item.finished])).toEqual([
       ["newer-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T12:00:00Z" }],
-      ["older-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-10T12:00:00Z" }],
+      ["earlier-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-10T12:00:00Z" }],
     ]);
     expect(brief.canSetAside).toBe(true);
     expect(viewer.canSetAside).toBe(false);
@@ -639,13 +662,21 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect(await stepsIn("setAside")).toEqual([["source:done", "prd:current", "design:empty", "plan:empty", "build:empty"]]);
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
+    // Later, in the opened Set aside group, the line's only control is Put back, which returns it to its group (AC-ASIDE-02).
+    await browser.waitFor(`${button("Set aside")} && !${button("Set aside")}.disabled`);
+    await browser.evaluate(`${button("Set aside")}.click()`);
+    await browser.waitFor(`!!document.querySelector('section[data-group="setAside"] ${row}')`);
+    expect(await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="setAside"] ${row} button'), el => el.textContent.trim())`)).toEqual(["Put back"]);
+    await browser.evaluate(`document.querySelector('section[data-group="setAside"] ${row} button').click()`);
+    await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
+    expect((await page.list()).setAside).toEqual([]);
     // Finished folds shut; opened, each line says its repository, its phases, where it merged and when, with no buttons (AC-DONE-01).
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li').length`)).toBe(0);
     await browser.click('section[data-group="finished"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="finished"] li').length === 2`);
     const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
     expect(finished[0]).toMatch(/^newer-merge acme-shop · 2 phases · merged into develop · Nov 20, 2026/);
-    expect(finished[1]).toMatch(/^older-merge acme-shop · 2 phases · merged into develop · Nov 10, 2026/);
+    expect(finished[1]).toMatch(/^earlier-merge acme-shop · 2 phases · merged into develop · Nov 10, 2026/);
     expect(await stepsIn("finished")).toEqual(Array(2).fill(["source:done", "prd:done", "design:done", "plan:done", "build:done"]));
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li button').length`)).toBe(0);
     expect((await page.list()).setAside).toEqual([]);
@@ -658,6 +689,16 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect((await page.list()).setAside).toMatchObject([{ title: "Saved addresses", canPutBack: true }]);
     expect(await page.post("put-back", quiet.id)).toEqual({ status: 200, body: { ok: true } });
     expect((await page.list()).idle.map(item => item.title)).toContain("Saved addresses");
+    // Setting aside and putting back a line with a saved run leaves the run's record as it was (AC-ASIDE-03).
+    const runFolder = prdStateDirectory(root, repo, "acme-shop", "docs/prds/worked-since");
+    const runFiles = () => readdirSync(runFolder).sort().map(name => [name, readFileSync(join(runFolder, name), "utf8")]);
+    const runBefore = runFiles();
+    const worked = (await page.list()).idle.find(item => item.title === "Worked since")!;
+    expect(await page.post("set-aside", worked.id)).toEqual({ status: 200, body: { ok: true } });
+    expect((await page.list()).setAside.map(item => item.title)).toEqual(["Worked since"]);
+    expect(runFiles()).toEqual(runBefore);
+    expect(await page.post("put-back", worked.id)).toEqual({ status: 200, body: { ok: true } });
+    expect(runFiles()).toEqual(runBefore);
 
     // A file a newer Kiln wrote: every line shows in its own group, the page says why, and both routes refuse (AC-ASIDE-03; technical design "Set Aside").
     writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 2, repositories: { [repo]: { "docs/prds/saved-addresses": { at: "x" } } } }));
