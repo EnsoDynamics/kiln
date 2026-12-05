@@ -29,7 +29,7 @@ With ordered fallbacks, the next phase can start on a different agent from the o
 - **A PRD's own settings and the defaults can't be seen side by side.** Model defaults shows one or the other, decided by whether the PRD has its own settings, and where a change goes is a choice in the Save bar at the foot of the page. It is also the only page in Kiln where a change waits for a Save button.
 - **One threshold doesn't fit different plans.** Two accounts on large plans can run to 95% of a limit. An account on a small plan needs to hand over sooner, at 80% say, and there is one percentage for all of them.
 
-The owner's test for the result is that it matches the mockups, which the owner approved on 2026-12-04. Most of this change is how the screens are laid out. Seven things are new behavior: a threshold for each agent, reading usage for accounts the run doesn't use, usage on Model defaults, one Refresh, one place to choose how models are picked, one switch for which settings Model defaults shows and saves, with each change saved as it is made, and a PRD following the defaults again after any change for it alone that makes its settings match them, where today only a choice on a PRD's page does that.
+The owner's test for the result is that it matches the mockups, which the owner approved on 2026-12-04. Most of this change is how the screens are laid out. Eight things are new behavior: a threshold for each agent, reading usage for accounts the run doesn't use, usage on Model defaults, one Refresh, one place to choose how models are picked, one switch for which settings Model defaults shows and saves, with each change saved as it is made, the audits' rows in the plan before Start, and a PRD following the defaults again after any change for it alone that makes its settings match them, where today only a choice on a PRD's page does that.
 
 Terms used below:
 
@@ -52,20 +52,23 @@ A person sees all their accounts in one place on a run's pages, the one in use f
   - Replaces in part: AC-MODE-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (while one model is in force the card still lists every signed-in account; what Kiln checks and bills is unchanged).
   - Replaces: AC-BILL-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (Cursor CLI has an entry like the others whenever it is signed in, with its usage as AC-READ-01 says).
   - Replaces in part: AC-BILL-03 and AC-BILL-06 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (what an account's card says is said in its entry; the rest remains).
+  - Replaces in part: AC-WATCH-08 and AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Documents found's account line and the Running and Paused account panel become the account's entry in the Accounts card, as this change's mockups draw it; the rest remains).
+  - Replaces in part: AC-SHOW-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (Documents found's account line is the Accounts card, as this change's mockups draw it; the rest of the layout remains).
+  - Replaces in part: AC-SETUP-01 and AC-LOOK-01 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (the setup panel's account lines and billing panel are the Accounts card; the rest remains).
 
-- [ ] **AC-ACCT-02 — Each entry is tagged with its place in this run, and the entries are in that order.** The tag is the account's place for the activity running now or, when none is running, the next one to start. A fallback has a place only while the fallback setting lets that activity use it.
+- [ ] **AC-ACCT-02 — Each entry is tagged with its place in this run, and the entries are in that order.** The tag is the account's place for the activity in use now, one that is running, waiting or needs the person, or, when none is, the next one to start. A fallback has a place only while the fallback setting lets that activity use it.
 
   | The account | Tag |
   |---|---|
-  | The activity is running on it | In use now |
+  | The activity in use is on it | In use now |
   | It is the activity's first choice and is not in use | First choice |
   | It is one of the activity's fallbacks | Fallback 1 or Fallback 2, by its position |
   | That activity can't use it, but a later activity that hasn't finished can | Used later |
   | No activity that hasn't finished can use it | Not used by this run |
 
-  The entries are listed in the table's order, and the account in use is the most prominent.
+  The first entry, and the most prominent, is the account the activity runs on: the one In use now or, when no activity is in use, the one Kiln's launch rules would start the next activity on (AC-NEXT-02). It keeps its own tag, so under Always use configured fallbacks it is Fallback 1, or Fallback 2 when Fallback 1 can't be used, and the first choice follows it. The other entries are listed in the table's order.
 
-- [ ] **AC-ACCT-03 — An entry shows who is signed in, every limit and how the account is billed.** An entry of an account the run uses shows the agent's name, its tag, the signed-in identity and plan, each limit with its percent used and when it resets, and one line saying how the account is billed, with its credits or on-demand spending where the account has them. A limit is named for its window, as in 5-hour and Weekly, with the model or pool it covers when it covers only one. A limit at 80% or above is marked, as today.
+- [ ] **AC-ACCT-03 — An entry shows who is signed in, every limit and how the account is billed.** An entry of an account the run uses shows the agent's name, its tag, the signed-in identity and plan, each limit with its percent used and when it resets, and one line saying how the account is billed, with its credits or on-demand spending where the account has them. A limit is named for its window, as in 5-hour and Weekly, with the model it covers when it covers only one; Cursor CLI's are named for their pools (AC-READ-01). A limit at 80% or above is marked, as today.
 
 - [ ] **AC-ACCT-04 — An account the run doesn't use is one line.** An entry tagged Not used by this run shows the agent's name, its tag, and its highest reading with that limit's reset, as in "Other models 64% used, resets Dec 14". **Show usage** opens the full entry in place, and **Hide usage** closes it. With no reading the line says the usage is unknown, or that the account is charged separately (AC-PAY-01).
 
@@ -80,13 +83,15 @@ A percentage means little without the point at which Kiln acts on it. Each accou
 - [ ] **AC-NEXT-01 — Each account's threshold is marked on its meters.** While fallbacks are used at a threshold, every limit with a reading carries a mark at its account's threshold (AC-THRESH-01), and an entry with such a limit names the threshold beneath its limits, as in "Falls back at 95%". A limit at or above its account's threshold is marked as past it. While fallbacks are off or always used, or one model is in force, no meter carries the mark and no entry names a threshold.
   - Replaces in part: AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a limit is marked against its own account's threshold, shown on the meter; the rest remains).
 
-- [ ] **AC-NEXT-02 — The entry of the account in use says what happens next.** The card's first entry, tagged In use now or First choice (AC-ACCT-02), adds one line as the table says. The agent it names is the one Kiln's launch rules (AC-ROUTE-01 and AC-ROUTE-02 of Kiln Cursor CLI and Ordered Fallbacks, with AC-THRESH-02) give the next activity that hasn't started, applied to the latest readings. When those rules would keep that activity on this account, the line says that instead.
+- [ ] **AC-NEXT-02 — The entry of the account the activity runs on says what happens next.** The card's first entry, the account the activity runs on or will start on (AC-ACCT-02), adds one line as the table says. The agent it names is the one Kiln's launch rules (AC-ROUTE-01 and AC-ROUTE-02 of Kiln Cursor CLI and Ordered Fallbacks, with AC-THRESH-02) give the next activity that hasn't started, applied to the latest readings. When those rules would keep that activity on this account, the line says that instead. At a threshold, the line names what happens next only when that activity would start on this account if this account's limit were below its threshold. When it would start on another account anyway, or no activity follows, the line says only that the account is close to or past its threshold (NEXT-001).
 
   | Fallback setting | A limit of the account is | The line says |
   |---|---|---|
-  | At a threshold | At 80% or above, and below the account's threshold | It is close to its threshold, and which agent the next activity starts on once it is past it |
-  | At a threshold | At or above the account's threshold | It is past its threshold, and which agent the next activity starts on |
+  | At a threshold | At 80% or above, and below the account's threshold | It is close to its threshold, and, as above, which agent the next activity starts on once it is past it |
+  | At a threshold | At or above the account's threshold | It is past its threshold, and, as above, which agent the next activity starts on |
   | Never, always, or one model in force | At 80% or above | What its card says today about a limit that is close |
+
+  - Replaces in part: AC-WATCH-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (while fallbacks are used at a threshold, a limit at 80% or above says what Kiln does next in place of suggesting a switch of accounts; the paused page's switching line stays, AC-ACCT-05; the rest remains).
 
 - [ ] **AC-NEXT-03 — While a fallback is in use, the first choice's entry says so.** When the current activity started on a fallback because its first choice was past its threshold, the first choice's entry says it is past its threshold, which limit and when that limit resets, and which activity started on the fallback.
 
@@ -97,6 +102,7 @@ Cursor CLI was one line of text, shown only when the plan used it. It reads like
 - [ ] **AC-READ-01 — Cursor CLI's pools are limits with meters.** Cursor CLI's entry shows its two pools, Cursor models and Other models, each with its percent used, its meter and its reset, as its usage reading reports them. Whether on-demand spending is on, and its monthly limit when it has one, is in the billing line. No dollars-left figure is shown.
 
 - [ ] **AC-READ-02 — A reading Kiln couldn't get says Unknown, never 0%.** A limit Kiln couldn't read shows **Unknown** in place of a percent and has no meter. The entry says when the reading failed and when the last good reading was, and its one-line form (AC-ACCT-04) says the usage is unknown. A limit the provider doesn't report for this plan says **Not reported**.
+  - Replaces in part: AC-USAGE-03 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (a limit whose reading failed shows Unknown with the time of the last good reading, not the retained percentage, and an unreported limit says Not reported; the rest remains).
 
 - [ ] **AC-READ-03 — Kiln reads every signed-in account.** Wherever the Accounts card shows, Kiln reads the usage of every signed-in account, and keeps it as current as it keeps the reading of an account the run uses today. Reading an account the run doesn't use never holds Start, stops a run or changes which agent an activity launches on. A launch decision still takes its own fresh reading, as today.
   - Replaces in part: AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (usage is read and shown for every signed-in account, not only the agents the run can use; the rest remains).
@@ -126,9 +132,12 @@ A run's pages say how models are picked in two labelled settings. The choice its
 
 - [ ] **AC-MODELS-02 — How models are picked is changed in one place.** No page of a run has a control that switches between a model for each kind of work and one model, or that changes the one model's agent, model or effort. Both are changed on Model defaults, which the card's link opens for that PRD, and are saved there for this PRD only or for every PRD (AC-VIEW-02). A change made there reaches a run underway as a save does today: the activities that haven't started. Change on an activity in the plan stays as it is.
   - Replaces: AC-PRD-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the choice is no longer made on a PRD's page, and a PRD's return to the defaults is AC-VIEW-07's).
+  - Replaces in part: AC-MODEL-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (One model for this PRD is One model for everything saved for this PRD only on Model defaults; the rest remains).
 
-- [ ] **AC-MODELS-03 — The audits' model for one PRD is changed on Model defaults or in the plan.** Before Start, it is changed on Model defaults with This PRD only in view (MODELS-003). After Start, it is changed there or with Change on an audit's row in the plan. Kiln's messages that point to the Audits line name these places instead.
+- [ ] **AC-MODELS-03 — The audits' choices show in the plan, and their model for one PRD is changed on Model defaults or in the plan.** Before Start, the plan on Documents found lists the Delivery audit and Test audit rows the run will have, as the plan does after Start, and each shows its choices and whether each will be used, is an alternative or will be skipped, and why, as AC-BILL-05 of Kiln Home Status and Navigation requires of every activity (MODELS-004). These rows have no Change: before Start, the audits' model is changed on Model defaults with This PRD only in view. After Start, it is changed there or with Change on an audit's row in the plan. Kiln's messages that point to the Audits line name these places instead.
+  - Replaces in part: AC-PICK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the planned Delivery audit and Test audit rows also show before Start, with no Change; the rest remains).
   - Replaces in part: AC-OTHER-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the audits' choice for one PRD is no longer changed in Documents found's delivery panel or the run's settings; the rest remains).
+  - Replaces in part: AC-PICK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (at a preflight stop the audits' choice is changed on Model defaults or with Change on an audit's row in the plan, not with the Models card's Change; the rest remains).
   - Added in refinement.
 
 ### See and save the settings for every PRD, or for this one
@@ -198,6 +207,7 @@ Whether fallbacks are used at all stays one setting. The percentage at which an 
 
 - [ ] **AC-THRESH-02 — Each choice is measured against its own agent's threshold.** When Kiln decides where an activity launches, AC-ROUTE-01's threshold rules apply to each choice in order with the threshold of that choice's agent. With Claude Code at 95 and Cursor CLI at 80, a first choice on Claude Code reading 90% keeps the activity, and a fallback on Cursor CLI reading 82% is skipped.
   - Replaces in part: AC-ROUTE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (which threshold a choice is compared with; the rest remains).
+  - Replaces in part: AC-USAGE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (Cursor CLI's limits are compared with Cursor CLI's own threshold; the rest remains).
 
 - [ ] **AC-THRESH-03 — A threshold saved before this change keeps its meaning.** After the upgrade, the one percentage that was saved, in the defaults or in a PRD's own settings, is every agent's threshold there. Nothing else that was saved changes.
 
@@ -209,6 +219,7 @@ Only the three phase tiers are recommendations. The audits and the other rows ar
 
 - [ ] **AC-NAME-01 — "Recommended model for each phase" becomes "Model for each kind of work".** Every place Kiln names that choice uses the new name, wherever it appears: on any page, a PRD's own page and settings included, in what the commands print and their help, and in the guide. "Recommended" stays only on the Phases group's line (AC-DEFAULTS-02). A script or bot that selects the choice with today's command option, or reads the value Kiln stores and prints for it, keeps working.
   - Replaces in part: AC-MODE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the name of the first choice; the rest remains).
+  - Replaces in part: AC-MODEL-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the choice named Recommended model selection is Model for each kind of work; the rest remains).
 
 ### Do the same from a terminal
 
@@ -216,6 +227,7 @@ A script or a chat bot can see and set what a person can.
 
 - [ ] **AC-CLI-01 — The accounts and the thresholds have commands.** The command that reports a run's accounts reports every signed-in account as the Accounts card shows it: its tag, identity and plan, each limit with its percent used and reset or that it is unknown, its threshold, how it is billed and when it was read. Its refresh option rereads all of them. The Model defaults commands print each agent's threshold and can set one agent's. Setting the threshold without naming an agent sets every agent's, as it does today.
   - Replaces in part: AC-CLI-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the commands also cover each agent's threshold; the rest remains).
+  - Replaces in part: AC-ACCOUNT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (the account report covers every signed-in account, Cursor CLI included, with its tag, threshold and billing line; the rest remains).
 
 ### Explain it where people install Kiln
 
@@ -248,8 +260,8 @@ Every account, percentage, reset, credit balance, model name and phase in the mo
 
 ## Out of Scope
 
-- The accounts on the home screen. They show on a run's pages and Model defaults only (SCOPE-001).
-- Any change to a run's page beyond the Accounts card, the Models card, the picker that Change opens, and the wording and buttons that AC-THRESH-04, AC-MODELS-03 and AC-ACCT-06 change elsewhere on it. The header, the current phase's card and the phase plan otherwise stay exactly as they are.
+- The accounts on the home screen. They show on a run's pages and Model defaults only.
+- Any change to a run's page beyond the Accounts card, the Models card, the picker that Change opens, and the wording, buttons and audit rows that AC-THRESH-04, AC-MODELS-03 and AC-ACCT-06 change elsewhere on it. The header, the current phase's card and the phase plan otherwise stay exactly as they are.
 - The "Signed in now" panel a usage-limit wait shows. It belongs to Kiln Usage Limit Recovery and is unchanged.
 - The "Spending for this execution" card. Kiln Home Status and Navigation already removes it.
 - A dollars-left figure for Cursor CLI. Kiln reads a percent used, not a balance.
