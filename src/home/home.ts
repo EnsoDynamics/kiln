@@ -117,9 +117,9 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
   }
   const shared = new Set(scans.map(scan => scan.sharedBranch));
   const lines = scans.flatMap(scan => scan.items);
-  // A set-aside line that starts working, needs the person or is finished is no longer set aside (AC-ASIDE-04).
+  // A set-aside line that starts working, worked since, or is finished is no longer set aside; one that waits for the person stays set aside (AC-ASIDE-04).
   if (aside.ok) {
-    const remove = [...lines.filter(line => (line.group === "needsYou" || line.group === "workingNow" || line.group === "finished") && isSetAside(aside.file, line.checkout, line.path)).map(line => ({ checkout: line.checkout, path: line.path })), ...scans.flatMap(scan => scan.workedSinceAside)];
+    const remove = [...lines.filter(line => (line.group === "workingNow" || line.group === "finished") && isSetAside(aside.file, line.checkout, line.path)).map(line => ({ checkout: line.checkout, path: line.path })), ...scans.flatMap(scan => scan.workedSinceAside)];
     if (remove.length) await changeSetAside(root, { remove });
   }
   const exitState = extra.exitState ?? "open";
@@ -565,7 +565,6 @@ const CONTENT_TYPES: Record<string, string> = { ".js": "text/javascript; charset
 
 /** Why a line has no Set aside (AC-ASIDE-01); `kiln home` gives the same reason. */
 export function setAsideRefusal(item: HomeItem): string {
-  if (item.group === "needsYou") return "A line that needs you can't be set aside.";
   if (item.group === "workingNow") return "A line that is working can't be set aside.";
   if (item.group === "finished") return "A finished line can't be set aside.";
   if (item.starting) return "Kiln is still starting this run and can't read its state yet; it can't be set aside.";

@@ -613,7 +613,7 @@ it("shows the reason the plan read it just made failed, never an older method's 
   });
 });
 
-it("sets a line aside and puts it back from the page, keeps the choice in the state root, refuses lines that need the person, and drops the choice once a line needs them (AC-ASIDE-01 to 04)", async () => {
+it("sets a line aside and puts it back from the page, keeps the choice in the state root, sets aside a line that needs the person, and drops the choice once a line finishes or its run works again (AC-ASIDE-01 to 04)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
   commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
@@ -627,17 +627,16 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   sandbox.env.GIT_COMMITTER_DATE = "2026-11-25T12:00:00Z";
   commitFiles(sandbox, repo, "docs/prds/earlier-merge", { "earlier-merge-prd.md": "# PRD: earlier-merge\n\nEdited.\n" });
   delete sandbox.env.GIT_COMMITTER_DATE;
-  // Every phase built on a branch not merged: Needs you, which can't be set aside.
+  // Every phase built on a branch not merged: Needs you, which can be set aside.
   git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer");
   commitFiles(sandbox, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "phase-1-one.md": closed("# Phase 1: One\n") });
   git(sandbox, repo, "switch", "-q", "develop");
   const root = stateRoot(sandbox.env);
-  // An entry left for a line that now needs the person is dropped when the list is built.
   mkdirSync(root, { recursive: true });
   // A PRD whose run worked after it was set aside, with no home screen open, and is quiet again (AC-ASIDE-04).
   commitFiles(sandbox, repo, "docs/prds/worked-since", { "worked-since-prd.md": "# PRD: Worked since\n", "phase-1-one.md": "# Phase 1: One\n" });
   saveRun(repo, "worked-since", "Worked since", record => { record.settings.featureBranch = "develop"; record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, doneAt: "2026-12-02T00:00:00Z" } as unknown as PrdRecord["phases"][string]; });
-  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/earlier-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
+  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/earlier-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
   await home(repo, async page => {
     const first = await page.list();
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
@@ -647,12 +646,21 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
       ["earlier-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-10T12:00:00Z" }],
     ]);
     expect(brief.canSetAside).toBe(true);
-    expect(viewer.canSetAside).toBe(false);
+    expect(viewer.canSetAside).toBe(true);
     expect(first.idle.map(item => item.title)).toContain("Worked since");
-    // Entries for a line that needs the person, is finished or worked since it was set aside are dropped (AC-ASIDE-04).
+    // Entries for a line that is finished or worked since it was set aside are dropped (AC-ASIDE-04).
     const read = readSetAside(root);
     expect(read.ok && read.file.repositories).toEqual({});
-    expect(await page.post("set-aside", viewer.id)).toEqual({ status: 409, body: { ok: false, reason: "A line that needs you can't be set aside." } });
+    // A line that needs the person can be set aside, stays set aside while it still waits, and is put back to Needs you (AC-ASIDE-01, AC-ASIDE-04).
+    expect(await page.post("set-aside", viewer.id)).toEqual({ status: 200, body: { ok: true } });
+    const viewerAside = await page.list();
+    expect(viewerAside.setAside.map(item => [item.title, item.sentence])).toEqual([["Data viewer", viewer.sentence]]);
+    expect(viewerAside.needsYou.map(item => item.title)).not.toContain("Data viewer");
+    expect(viewerAside.counts.needsYou).toBe(viewerAside.needsYou.length);
+    const kept = readSetAside(root);
+    expect(kept.ok && Object.keys(kept.file.repositories[repo] ?? {})).toEqual(["docs/prds/data-viewer"]);
+    expect(await page.post("put-back", viewer.id)).toEqual({ status: 200, body: { ok: true } });
+    expect((await page.list()).needsYou.map(item => item.title)).toContain("Data viewer");
 
     // Set aside from the page: the line folds into Set aside, and Undo puts it back (AC-ASIDE-01, AC-ASIDE-02).
     chrome = await launchChrome();

@@ -15,8 +15,9 @@ section to the new version.
 - Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
   Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
   documents are on. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
-  start and Not ready yet. Finished work and work you set aside fold away; set aside is
-  remembered on this machine and can be put back.
+  start and Not ready yet. Finished work and work you set aside fold away. Lines under Needs
+  you can be set aside too; set aside is remembered on this
+  machine and can be put back.
 - Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
   read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
   list back.
