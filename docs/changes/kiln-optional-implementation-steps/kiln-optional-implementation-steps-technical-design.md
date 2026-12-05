@@ -9,7 +9,7 @@ Five things carry the design:
 - **Three switches, saved where the loop limits are.** The steps that are off live in the PRD's settings on its record and travel the path a loop limit travels: the page's save, the `settings` control, `kiln settings`, a reset and a continuation (§The Setting).
 - **A phase's request is fixed on the phase.** Just before Kiln writes a phase's first prompt it copies the steps that are off onto the phase's record. Every prompt Kiln writes for that phase afterwards reads the phase's record and never the settings (§The Request).
 - **Skipped is a step state Kiln computes; ran anyway is one it records.** A step the phase was asked to skip shows as skipped from the phase's record alone, on every agent. It stops being skipped only when a session shows the sign of that step running in full (§Showing a Skipped Step).
-- **The sign of a full review is its reviewer being sent to the skill's file.** That tells a full deliverable review or test hardening from the skill being opened for other work, and settles STEPS-004 (§Seeing a Step Run Anyway).
+- **The sign of a full review is its reviewer being sent to the skill's file.** That tells a full deliverable review or test hardening from the skill being opened for other work, and answers STEPS-004 until the live proof settles it (§Seeing a Step Run Anyway).
 - **A limit of 0 is a kind that is closed from the start.** The routing already skips a closed kind, so 0 needs one new routing case, a row that says skipped, and wording (§A Limit of 0).
 
 No new service, repository, database or dependency.
@@ -18,7 +18,7 @@ No new service, repository, database or dependency.
 
 **Posture: Preserve**, by default; nobody stated one. Kiln is released. The three designed parts of the PRD's Design to Build section are new, and each is drawn only on the screens that section names: the step line is drawn on the current phase's card alone, the plan on the run's pages and Documents found, and the settings on Documents found and in Settings for this PRD.
 
-- **Reused:** the PRD record's settings with their save route, `settings` control, receipt echo and `kiln settings`; the reset and the continuation, which already drop and copy the whole settings; the phase facts and their write-once start commits; the phase prompt builders and the template loader; the step readers of Claude Code and Codex; the loop ledger, the limits in force, the floor and the closed-kind routing; the planned rows; the delivery block and its description check; the command contracts file.
+- **Reused:** the PRD record's settings with their save route, `settings` control, receipt echo and `kiln settings`; the reset and the continuation, which already drop and copy the whole settings; the phase facts and their write-once start commits; the phase prompt builders and the template loader; the step readers of Claude Code and Codex; the read of each retained earlier execution's archived record that gives a phase finished there its model; the loop ledger, the limits in force, the floor and the closed-kind routing; the planned rows; the delivery block and its description check; the command contracts file.
 - **Kept, and not visible from the code alone:**
   - A resumed conversation is told only to carry on, and relies on its first message for everything else.
   - The delivery block a pull request session is given is built from saved facts only, and the description check passes only on that exact block.
@@ -98,11 +98,15 @@ The current phase's card strikes a skipped step through and marks it **skipped**
 
 | The row | `when` | Steps named |
 |---|---|---|
-| Finished | `skipped` | The steps the phase skips, and `ranAnyway` |
+| Finished, in this execution or an earlier one | `skipped` | The steps the phase skips, and `ranAnyway` |
 | Started and not finished | `skipping` | The same |
 | Not started | `will_skip` | The steps off in the settings now |
 
-Started is as §Data Models defines it. A started row names `askedToSkip` less `ranAnyway` as skipped and `ranAnyway` as ran anyway; a phase launched before this change, with a session and no `steps`, is started and names nothing. A row Kiln never started, such as a phase finished by the person before any session, or a split parent, names nothing. Before Start, Documents found draws its plan from the documents, where no phase has started: each row Kiln will start, an unclosed leaf, reads the settings and says what it will skip, and closed rows and split parents name nothing, as during a run. One function writes the sentence from `skips` for the page and for `kiln status`.
+Started is as §Data Models defines it. A started row names `askedToSkip` less `ranAnyway` as skipped and `ranAnyway` as ran anyway; a phase launched before this change, with a session and no `steps`, is started and names nothing.
+
+A continuation, or a Start from the base branch after Folder missing, begins a fresh execution with no phases on its record, so a phase finished in an earlier execution has no `steps` in this one. Its row reads that phase's `steps` from the retained earlier executions' archived records, by the read that already gives such a row its model (Kiln Phase Model Tiers, "A phase finished in an earlier execution"); when several executions started the phase, the latest wins. The row's `when` is `skipped`, and it names what it skipped and ran anyway as a started row does. An archived phase with no `steps`, launched before this change, or an archived record that cannot be read, names nothing. The pull request still counts only this execution's phases (the decision on which phases it counts).
+
+A row no execution started, such as a phase finished by the person before any session, or a split parent, names nothing. Before Start, Documents found draws its plan from the documents, where no phase has started: each row Kiln will start, an unclosed leaf, reads the settings and says what it will skip; a closed leaf this execution has not started, such as one finished before Folder missing, reads the archived records as above, as its model already does there; and other closed rows and split parents name nothing, as during a run. One function writes the sentence from `skips` for the page and for `kiln status`, so `kiln status`'s rows, a phase finished in an earlier execution included, name what the page's rows name.
 
 **The pull request (AC-SHOW-04).** The delivery block's **Closing audits** section gains a second sentence after the loops, present only when a phase of this execution skips a step:
 
@@ -114,7 +118,7 @@ The second number is the implementation phases Kiln started in this execution, s
 
 ## Seeing a Step Run Anyway (AC-SHOW-02, AC-SHOW-05, STEPS-004)
 
-A full deliverable review and a full test hardening each launch one reviewer subagent and tell it to read that skill's own file and follow its checklist (the skills' sub-agent steps). Opening either skill for other work launches no such reviewer. So the sign is the reviewer being sent to the skill's file:
+A full deliverable review and a full test hardening each launch one reviewer subagent and tell it to read that skill's own file and follow its checklist (the skills' sub-agent steps). Opening either skill for other work launches no such reviewer, apart from the one case under "The sign over-reports" below. So the sign is the reviewer being sent to the skill's file:
 
 | Step | Claude Code | Codex |
 |---|---|---|
@@ -133,6 +137,8 @@ In a phase asked to skip deliverable review or test hardening, the skill opening
 **What the recorded sessions show.** Every full run in them carried the sign: all 18 skill runs in the latest Claude Code sessions of one PRD (9 deliverable reviews, 9 test hardenings), and all 20 Codex phase sessions that reached the steps. No recorded session was asked to skip a step, so the other half, that a skill opened for other work shows no sign, rests on the skills' text until the live proof in §Delivery (Open Questions, 1).
 
 **Where the sign fails,** AC-SHOW-05 governs: the step stays shown as skipped even if it ran. That is every step on Cursor (STEPS-005, and the PRD's Out of Scope), and would be a step on Claude Code or Codex if the method stopped sending its reviewer to the skill's file.
+
+**The sign over-reports in one known case,** and that is accepted. When a phase's PRD directory holds pending feedback changes, the implement skill first applies them with `assumptions-document-feedback`, whose check of each amended PRD runs `deliverable-review` and launches its reviewer subagent, sent to deliverable-review's own skill file. That is the sign on Claude Code and on Codex, so in a phase asked to skip deliverable review the page shows Deliverable review as run anyway, and the pull request does not count that phase as skipping it. It needs a stakeholder feedback round to land mid-build. Telling the two apart would need Kiln to know which of the method's skills launched the reviewer, and Kiln holds no list of what they do (§Existing Code). It errs toward showing a review that did run, which meets the owner's test.
 
 ## A Limit of 0 (AC-ZERO-01 to 03)
 
@@ -213,7 +219,7 @@ PRD record, each phase:
 
 A phase with no `steps` and no session has not reached its first prompt, and takes the settings when it does. One with `steps` and no session was stopped before its first session was saved, and keeps its request. One with no `steps` and a session was launched before this change and was asked to skip nothing, and stays so when it relaunches, since Kiln writes `steps` only while a phase has no session.
 
-**Kiln has started a phase** when its record has `steps` or at least one session; the session is recorded before the first prompt and before the billing check. Wherever this design says a phase is started, it means this, not the first model response that marks an activity started elsewhere in Kiln.
+**Kiln has started a phase** when its record has `steps` or at least one session; for a phase of an earlier execution, that execution's archived record decides. The session is recorded before the first prompt and before the billing check. Wherever this design says a phase is started, it means this, not the first model response that marks an activity started elsewhere in Kiln.
 
 Kiln saves the record when it writes `steps`, whether or not a start commit changed, and writes them only for an implementation phase's key. Whenever Kiln saves a session's steps, the phase's `ranAnyway` holds every step among them that the phase was asked to skip, so a save interrupted between the two is put right at the next. The limits frozen at the pull request accept 0 as the settings do. A reset writes fresh settings, so `stepsOff` is gone; a continuation copies the settings, so it is kept (STEPS-003), and its phases start with no `steps`.
 
@@ -265,6 +271,6 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 
 ## Open Questions
 
-1. **The sign is unproved on a session asked to skip (STEPS-004).** The live proof in §Delivery settles it. If a skill opened for other work does show the sign on an agent, that step is never started from the sign there: it stays shown as skipped even when it runs in full, and §Seeing a Step Run Anyway names that step and agent beside Cursor.
+1. **The sign is unproved on a session asked to skip (STEPS-004).** The live proof in §Delivery settles it. If a skill opened for other work (the suite run, the mockup guidance) does show the sign on an agent, that step is never started from the sign there: it stays shown as skipped even when it runs in full, and §Seeing a Step Run Anyway names that step and agent beside Cursor.
 2. **One business assumption is open (STEPS-005),** built at its proposed answer. If the other answer is chosen, Cursor's reader records the six steps and the sign from the tool calls it already receives, each with its name and input, subagent calls included (Cursor opens a skill by reading its file), and §Seeing a Step Run Anyway gains a Cursor column, proved on a live Cursor run.
 3. **The audit rows before Start rest on an open assumption of Kiln Accounts and Usage (its MODELS-004).** If that PRD drops those rows, Documents found has no row to say an audit is skipped, and AC-ZERO-03's "before Start" is met only by the line under the limit. This PRD would then need that part of AC-ZERO-03 reworded.

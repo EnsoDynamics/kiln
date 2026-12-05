@@ -19,6 +19,7 @@ Last updated: 2026-12-05
 |---|---|---|---|---|---|---|---|
 | 1 | 6 | 5 | 5 | 0 | 0 | 0 | 0 |
 | 2 | 3 | 4 (incl. Q6) | 4 | 0 | 0 | 0 | 0 |
+| 3 | 2 (+1 from conformance) | 3 | 3 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -31,9 +32,21 @@ Last updated: 2026-12-05
 | Q7 | 2 | One "Kiln has started this phase" predicate (`steps` present or a session) for row `when`, `underWay` and the PR's "of N" | Technical | MEDIUM | 80 → 90 | Resolved | TD §Data Models, plan row, pull request |
 | Q8 | 2 | Step line before the request is fixed (phase on the card, launch checks pending): steps off in settings show skipped | Technical | LOW | 75 → 90 | Resolved | TD §Showing a Skipped Step |
 | Q9 | 2 | `kiln settings --deliverable-review off` help with the question's two variants | Technical | LOW | 90 | Resolved | TD §Command line |
+| Q10 | 3 | Continuation plan: does a phase finished in an earlier execution say what it skipped? | Technical | MEDIUM | 60 → 90 | Resolved | TD §Showing a Skipped Step, The plan row |
+| Q11 | 3 | Pending-feedback amendment inside a phase runs deliverable-review's reviewer, firing the sign (new evidence vs STEPS-004) | Technical | MEDIUM | 65 → 90 | Resolved by decision | TD §Where the sign fails; STEPS-004 |
+| Q12 | 3 | Documents found after Folder missing: closed leaves finished in an earlier execution name their skips before Start? (from conformance) | Technical | LOW | 70 → 95 | Resolved | TD §Showing a Skipped Step, The plan row |
 | Q5 | 1 | Documents found: do closed rows and split parents say "Will skip"? | Technical | LOW | 85 → 90 | Resolved | TD §Showing a Skipped Step, The plan row |
 
 ## Question notes
+
+### Q12
+Verified: `documentsModel` (snapshot.ts ~2268, origin/develop) already reads `earlierExecutionModel` for a closed leaf with no phase in this execution's record; rows follow the same read.
+
+### Q10
+Verified: `earlierExecutionModel` (engine.ts:2156-2189, origin/develop) reads each retained execution's archived record (`readExecution`), matching launched keys to plan phases via `judgedPhase`; later execution wins. Answer: a finished row from an earlier execution reads that archived phase's `steps` by the same read; latest execution that started it wins; an archived record without `steps` or an unreadable one names nothing; pull request count stays this execution's.
+
+### Q11
+Verified: implement-from-requirements SKILL.md:139 applies `{name}-pending-feedback-changes.md` via assumptions-document-feedback first, whose Step 5a (SKILL.md ~372-378) runs deliverable-review with its reviewer subagent on the amended PRD. Decision: accept the over-report (rare: a feedback round mid-build); telling them apart would need Kiln to know the method's file names, breaking "Kiln holds no list of what the method's skills do". Record in TD §Where the sign fails and STEPS-004 evidence; live proof fixture need not include it.
 
 ### Q4
 Answer: write `steps` in `recordStartCommits` only while absent AND the phase has no session (guard keeps pre-change phases "asked nothing" on relaunch, launchAtStop 8552); after route/decision/agent checks (launchReadiness/ensureDecision run first: engine.ts 6950, 6844-6847, 9001), before billing (9241-9256). Billing hold / Kiln stopping keep the request; relaunch reuses it. Save regardless of start-commit `changed` flag (9721); only for implementation phase keys (activity-keys.ts:36). Split: facts keyed by launched leaf (factsKeyOf 2678). Preparation turn fixes it. Replacement decision row and Data Models wording in the investigator's report (folding).
@@ -48,13 +61,15 @@ Pass 1 conformance: 9 fixes (design pointer/contradiction fixes, code-narration 
 
 Pass 2 conformance: 3 fixes in TD (step-line rule keyed to the started definition; Progress list wording; reviewer-tag narration trimmed). No criteria changed.
 
+Pass 3 / final conformance: 6 fixes (Overview STEPS-004 wording, sign exception pointer, plan-row clause merge, started definition for earlier executions, AC-SHOW-05 narrowed, STEPS-004 wording).
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
 
 ## Conflict check
 Pass 1: 2026-12-05 · 10 earlier criteria changed but unnamed (AUDIT-01, TEST-01, PICK-02, WATCH-04 start rule, Codex VIEW-03 start rule, LOOK-01, multi-repo SHOW-01, STOP-06, Codex RECOVER-02, LEFT-01) · 6 Replaces lines written (A–F), Changes header extended · 0 raised as questions. Optional G (completion audits AC-LOOP-02) not written: it holds as worded. Existing 11 lines all correct.
-Changed after pass 1: AC-PASS-03 (fresh-session prompt sentence, from the conflict-check fold)
+Changed after pass 1: AC-PASS-03 (fresh-session prompt sentence, from the conflict-check fold); AC-SHOW-05 (narrowed: a deliverable review checking a PRD amended by stakeholder feedback mid-phase shows as run anyway, final conformance)
 
 ## Register re-sort
 Pass 1: 2026-12-05 · 3 open entries · 0 moved to design · 1 written up (STEPS-003) · 0 settled by lookup · 0 moved to technical · 0 raised as Technical questions · 1 stays business (STEPS-005, above the line); STEPS-004 stays technical, confidence lowered 90 → 85 (negative half unobserved). Folded (register: STEPS-003 to Validated, project-team section removed, STEPS-004 at 85%; TD Open Question 2 now STEPS-005 only).
@@ -63,6 +78,8 @@ Pass 1: 2026-12-05 · 3 open entries · 0 moved to design · 1 written up (STEPS
 - Pre-existing: in a phase running every step, opening `deliverable-review` during Build for mockup guidance starts the Deliverable review step early (Claude Code and a Codex parent read).
 - Pre-existing: steps recovered from Codex history are stamped with the turn's start time.
 - Pre-existing: Codex history loops stamp every item with its turn's start, not the item's own time (all saved Codex output lines).
+- Pre-existing: a settings change on a finished run while a continuation is being prepared is lost (changeSettings doesn't refuse, engine.ts:4530).
+- A long phase session that compacts on its own may lose the skip request (method/agent behaviour; the page shows a step run anyway on Claude Code and Codex).
 - Local `develop` and origin/develop have diverged (14 local docs commits, 54 origin commits); code checked against origin/develop.
 
 ## Blockers
@@ -71,4 +88,4 @@ Pass 1: 2026-12-05 · 3 open entries · 0 moved to design · 1 written up (STEPS
 | No session has run the method asked to skip a step (STEPS-004 negative half) | — | Live proof planned in the design's Delivery section |
 
 ## Next action
-Pass 3: discovery.
+Phase 7: commit pass 3; conflict re-check of AC-PASS-03, AC-SHOW-05; final verification.
