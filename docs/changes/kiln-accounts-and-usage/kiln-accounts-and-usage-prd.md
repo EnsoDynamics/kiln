@@ -29,14 +29,14 @@ With ordered fallbacks, the next phase can start on a different agent from the o
 - **A PRD's own settings and the defaults can't be seen side by side.** Model defaults shows one or the other, decided by whether the PRD has its own settings, and where a change goes is a choice in the Save bar at the foot of the page. It is also the only page in Kiln where a change waits for a Save button.
 - **One threshold doesn't fit different plans.** Two accounts on large plans can run to 95% of a limit. An account on a small plan needs to hand over sooner, at 80% say, and there is one percentage for all of them.
 
-The owner's test for the result is that it matches the mockups, which the owner approved on 2026-12-04. Most of this change is how the screens are laid out. Six things are new behavior: a threshold for each agent, reading usage for accounts the run doesn't use, usage on Model defaults, one Refresh, one place to choose how models are picked, and one switch for which settings Model defaults shows and saves, with each change saved as it is made.
+The owner's test for the result is that it matches the mockups, which the owner approved on 2026-12-04. Most of this change is how the screens are laid out. Seven things are new behavior: a threshold for each agent, reading usage for accounts the run doesn't use, usage on Model defaults, one Refresh, one place to choose how models are picked, one switch for which settings Model defaults shows and saves, with each change saved as it is made, and a PRD following the defaults again after any change for it alone that makes its settings match them, where today only a choice on a PRD's page does that.
 
 Terms used below:
 
 - An **account** is the account one agent (Claude Code, Codex or Cursor CLI) is signed in to on this computer.
 - A **limit** is one usage allowance of an account, such as its weekly limit or its 5-hour limit. Cursor CLI's limits are its two **pools**: one for Cursor's own models and one for other models run through Cursor.
 - A **reading** is what Kiln last read of an account's limits: the percent used and the reset of each.
-- An account's **threshold** is the percent of a limit at which Kiln starts work that hasn't started on a fallback instead.
+- An account's **threshold** is the one set for its agent (AC-THRESH-01): the percent of a limit at which Kiln starts work that hasn't started on a fallback instead.
 - An **entry** is one account's part of the Accounts card.
 - **A run's pages** are the pages Kiln shows for one PRD: Documents found, the pages while it runs, is paused, waits or needs the person, the requirements stages' pages, and the setup panel shown when the run's folder is missing.
 - The other terms are those of Kiln Phase Model Tiers and Kiln Model Modes: activity, tier, first choice, fallback, Model defaults, and a PRD's own settings.
@@ -53,7 +53,7 @@ A person sees all their accounts in one place on a run's pages, the one in use f
   - Replaces: AC-BILL-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (Cursor CLI has an entry like the others whenever it is signed in, with its usage as AC-READ-01 says).
   - Replaces in part: AC-BILL-03 and AC-BILL-06 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (what an account's card says is said in its entry; the rest remains).
 
-- [ ] **AC-ACCT-02 — Each entry is tagged with its place in this run, and the entries are in that order.** The tag is the account's place for the activity running now or, when none is running, the next one to start (ROLE-001). A fallback has a place only while the fallback setting lets that activity use it.
+- [ ] **AC-ACCT-02 — Each entry is tagged with its place in this run, and the entries are in that order.** The tag is the account's place for the activity running now or, when none is running, the next one to start. A fallback has a place only while the fallback setting lets that activity use it.
 
   | The account | Tag |
   |---|---|
@@ -77,16 +77,16 @@ A person sees all their accounts in one place on a run's pages, the one in use f
 
 A percentage means little without the point at which Kiln acts on it. Each account shows that point on its meters, and says in a sentence what Kiln will do.
 
-- [ ] **AC-NEXT-01 — Each account's threshold is marked on its meters.** While fallbacks are used at a threshold, every limit with a reading carries a mark at its account's threshold (AC-THRESH-01), and the entry names it beneath the limits, as in "Falls back at 95%". A limit at or above its account's threshold is marked as past it. While fallbacks are off or always used, or one model is in force, no meter carries the mark and no entry names a threshold.
+- [ ] **AC-NEXT-01 — Each account's threshold is marked on its meters.** While fallbacks are used at a threshold, every limit with a reading carries a mark at its account's threshold (AC-THRESH-01), and an entry with such a limit names the threshold beneath its limits, as in "Falls back at 95%". A limit at or above its account's threshold is marked as past it. While fallbacks are off or always used, or one model is in force, no meter carries the mark and no entry names a threshold.
   - Replaces in part: AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a limit is marked against its own account's threshold, shown on the meter; the rest remains).
 
-- [ ] **AC-NEXT-02 — The entry of the account in use says what happens next.** The entry of the account the current activity runs on, or before Start the first activity's first choice, adds one line as the table says. The agent it names is the one Kiln's launch rules (AC-ROUTE-01 and AC-ROUTE-02 of Kiln Cursor CLI and Ordered Fallbacks, with AC-THRESH-02) give the next activity that hasn't started, applied to the latest readings. When those rules would keep that activity on this account, the line says that instead.
+- [ ] **AC-NEXT-02 — The entry of the account in use says what happens next.** The card's first entry, tagged In use now or First choice (AC-ACCT-02), adds one line as the table says. The agent it names is the one Kiln's launch rules (AC-ROUTE-01 and AC-ROUTE-02 of Kiln Cursor CLI and Ordered Fallbacks, with AC-THRESH-02) give the next activity that hasn't started, applied to the latest readings. When those rules would keep that activity on this account, the line says that instead.
 
   | Fallback setting | A limit of the account is | The line says |
   |---|---|---|
   | At a threshold | At 80% or above, and below the account's threshold | It is close to its threshold, and which agent the next activity starts on once it is past it |
   | At a threshold | At or above the account's threshold | It is past its threshold, and which agent the next activity starts on |
-  | Never, or one model in force | At 80% or above | What its card says today about a limit that is close |
+  | Never, always, or one model in force | At 80% or above | What its card says today about a limit that is close |
 
 - [ ] **AC-NEXT-03 — While a fallback is in use, the first choice's entry says so.** When the current activity started on a fallback because its first choice was past its threshold, the first choice's entry says it is past its threshold, which limit and when that limit resets, and which activity started on the fallback.
 
@@ -112,46 +112,61 @@ Charges outside a subscription are the one case where Kiln asks before spending.
 
 A run's pages say how models are picked in two labelled settings. The choice itself is made on Model defaults and nowhere else, so a person never has to work out which of two switches to use.
 
-- [ ] **AC-MODELS-01 — A run's pages show how models are picked as two labelled settings.** Every page of a run that shows the Models block or card today (Documents found, the requirements stages' pages, the run's settings while Kiln works or is paused, Needs you, a wait, a phase handed back, and the setup panel for a missing folder) shows the Models card. It has two labelled settings as the table says, a line saying the PRD has its own settings when it has, and one link, **Change in Model defaults**. It has no other control, and no Audits line (MODELS-002).
+- [ ] **AC-MODELS-01 — A run's pages show how models are picked as two labelled settings.** Every page of a run that shows the Models block or card today (Documents found, the requirements stages' pages, the run's settings while Kiln works or is paused, Needs you, a wait, a phase handed back, and the setup panel for a missing folder) shows the Models card. It has two labelled settings as the table says, a line saying the PRD has its own settings when it has, and one link, **Change in Model defaults**. It has no other control: no Audits line and no Use my defaults here.
 
   | Setting | Shows |
   |---|---|
   | Using | Model for each kind of work, or One model for everything with its agent, model and effort |
-  | Fallbacks, at a threshold | At each account's threshold, with the threshold of each account the run uses beneath it, as in "Claude Code 95% · Codex 95%" |
+  | Fallbacks, at a threshold | At each account's threshold, with the threshold of each account the run uses that has usage limits beneath it, as in "Claude Code 95% · Codex 95%" |
   | Fallbacks, never | Off, and that a phase waits at its account's limit |
   | Fallbacks, always | Always, and that every phase runs on its fallback for now |
   | Fallbacks, one model in force | That one model has no fallback |
 
   - Replaces: AC-PRD-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the summary replaces the two choices, the Audits line and Use my defaults here on a run's pages).
 
-- [ ] **AC-MODELS-02 — How models are picked is changed in one place.** No page of a run has a control that switches between a model for each kind of work and one model, or that changes the one model's agent, model or effort. Both are changed on Model defaults, which the card's link opens for that PRD, and are saved there for this PRD only or for every PRD (AC-VIEW-02). A change made there reaches a run underway as a save does today: the activities that haven't started. Change on an activity in the plan stays as it is, the audits' rows included.
-  - Replaces: AC-PRD-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the choice is no longer made on a PRD's page).
+- [ ] **AC-MODELS-02 — How models are picked is changed in one place.** No page of a run has a control that switches between a model for each kind of work and one model, or that changes the one model's agent, model or effort. Both are changed on Model defaults, which the card's link opens for that PRD, and are saved there for this PRD only or for every PRD (AC-VIEW-02). A change made there reaches a run underway as a save does today: the activities that haven't started. Change on an activity in the plan stays as it is.
+  - Replaces: AC-PRD-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the choice is no longer made on a PRD's page, and a PRD's return to the defaults is AC-VIEW-07's).
+
+- [ ] **AC-MODELS-03 — The audits' model for one PRD is changed on Model defaults or in the plan.** Before Start, it is changed on Model defaults with This PRD only in view (MODELS-003). After Start, it is changed there or with Change on an audit's row in the plan. Kiln's messages that point to the Audits line name these places instead.
+  - Replaces in part: AC-OTHER-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the audits' choice for one PRD is no longer changed in Documents found's delivery panel or the run's settings; the rest remains).
+  - Added in refinement.
 
 ### See and save the settings for every PRD, or for this one
 
 Model defaults holds two sets of settings: the defaults every PRD follows, and one PRD's own. A person can look at either and change either, and always knows which one is in front of them. A change is saved as it is made, like every other setting in Kiln.
 
-- [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, in a panel of its own that stands out from the cards below, a switch headed **Show and save settings for** offers **Every PRD on this computer** and **This PRD only**. A line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. The panel is marked while This PRD only is in view, and stays in view as the page scrolls. Wherever the page refers to that PRD it says "this PRD", with the PRD's name in parentheses. The line above the title no longer says every PRD on this computer, since the switch says what is in view. Everything below shows the settings in view: how models are picked, the one model, the rows, the fallback setting and the thresholds. The Accounts card's threshold marks follow them. The page opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise (VIEW-001).
-  - Replaces in part: AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a PRD's own settings show while This PRD only is in view, and the page keeps its title; the rest remains).
+- [ ] **AC-VIEW-01 — One switch says which settings Model defaults shows.** Under the page's title, in a panel of its own that stands out from the cards below, a switch headed **Show and save settings for** offers **Every PRD on this computer** and **This PRD only**. A line beneath it says what is in view and whether the PRD the page was opened from follows the defaults or has its own settings. The panel is marked while This PRD only is in view, and stays in view as the page scrolls. The panel's lines call that PRD "this PRD", with its name in parentheses. The page is titled Model defaults in either view, and the line above the title no longer says which settings are in view, since the switch says so.
 
-- [ ] **AC-VIEW-02 — A change is saved as it is made, to what is in view.** The page has no Save bar, Save or Discard. Each change takes effect when it is made, as the first table says, and the panel then says it was saved and where, with a check mark, as in "Saved for this PRD only (Customer returns)". The line stays until the next change or until the view is switched. Until a change is made, the panel says changes are saved as they are made. The second table says what each view shows and what a change there does.
+- [ ] **AC-VIEW-05 — Everything below the switch shows the settings in view.** How models are picked, the one model, the rows, the fallback setting and the thresholds show the settings in view, and the Accounts card's threshold marks follow them.
+  - Replaces in part: AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a PRD's own settings show while This PRD only is in view, whichever view the page opened on (AC-VIEW-06), and the page is titled Model defaults, the panel of AC-VIEW-01 naming the PRD; the rest remains).
+
+- [ ] **AC-VIEW-06 — The page opens on the settings the PRD runs on.** Model defaults opens on This PRD only when the PRD it was opened from has its own settings, and on Every PRD on this computer otherwise.
+
+- [ ] **AC-VIEW-02 — A change is saved as it is made, to what is in view.** The page has no Save bar, Save or Discard. Each change takes effect when it is made, as the first table says. The second table says what each view shows and what a change there does.
 
   | Change | Saved when |
   |---|---|
   | How models are picked, the fallback setting, or the one model's agent, model or effort | It is chosen |
   | A cell of the table | **Done** is pressed in its editor; Cancel changes nothing |
-  | An agent's threshold | The person leaves the field or presses Enter; one that isn't valid isn't saved (AC-THRESH-01) |
+  | An agent's threshold | The person leaves the field or presses Enter; one that isn't valid isn't saved (AC-THRESH-05) |
 
   | In view | The page shows | A change |
   |---|---|---|
-  | Every PRD on this computer | The defaults | Changes the defaults. A PRD with its own settings keeps them (VIEW-002) |
-  | This PRD only, and the PRD follows the defaults | The defaults, and a line saying the PRD follows them | Gives the PRD its own settings, as AC-SAVE-04 of Kiln Model Modes says |
-  | This PRD only, and the PRD has its own settings | Its own settings, with **Use my defaults here** | Changes its own settings |
+  | Every PRD on this computer | The defaults | Changes the defaults. A PRD with its own settings keeps them |
+  | This PRD only, and the PRD follows the defaults | The defaults, and a line saying the PRD follows them | Gives the PRD its own settings, as AC-SAVE-04 of Kiln Model Modes says, unless AC-VIEW-07 applies |
+  | This PRD only, and the PRD has its own settings | Its own settings, with **Use my defaults here** | Changes its own settings, unless AC-VIEW-07 applies |
 
   - Replaces: AC-SAVE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (changes are saved as they are made, and the switch at the top of the page says where).
   - Replaces in part: AC-SAVE-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a change for every PRD no longer writes into the own settings of the PRD the page was opened from; the rest remains).
 
-- [ ] **AC-VIEW-03 — Nothing is left unsaved, so leaving and switching need no question.** The switch changes the view at once. The button back to the PRD, the Kiln mark and Use my defaults here work at once, and the browser no longer asks before the page is closed or reloaded. A cell's editor left open, or a threshold still being typed, is dropped as Cancel drops it. The page has two ways back to the PRD, each named for it: the button at the top, as today, and a button at the foot of the page, where a person finishes.
+- [ ] **AC-VIEW-08 — The panel says where each change was saved.** After each change the panel says it was saved and where, with a check mark, as in "Saved for this PRD only (Customer returns)". The line stays until the next change or until the view is switched. Until a change is made, the panel says changes are saved as they are made.
+  - Split from AC-VIEW-02.
+
+- [ ] **AC-VIEW-07 — A PRD whose settings come to match the defaults follows them again.** A change saved for this PRD only that leaves the PRD's settings the same as the defaults leaves the PRD following the defaults, as Use my defaults here does, so later changes to the defaults reach it. On Model defaults the view stays on This PRD only, and the panel says so instead of "Saved for this PRD only" (AC-VIEW-08), as in "✓ Saved. This PRD (Customer returns) follows your defaults again". A command that saves for one PRD does the same, since it saves with the page's effect (AC-CLI-01 of Kiln Model Modes). While Model for each kind of work is selected the one model doesn't count, so a one model picked for this PRD alone is not kept once the PRD follows the defaults again (VIEW-005).
+  - Replaces in part: AC-SAVE-04 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (a PRD's own settings also end when a change for this PRD only makes them the same as the defaults; the rest remains).
+  - Added in refinement.
+
+- [ ] **AC-VIEW-03 — Nothing is left unsaved, so leaving and switching need no question.** The switch, the buttons back to the PRD, the Kiln mark and Use my defaults here work at once, and the browser no longer asks before the page is closed or reloaded. Pressing any of them first saves a threshold being typed, as leaving its field does, and drops a cell's editor left open, as Cancel does. The page has two ways back to the PRD, each named for it: the button at the top, as today, and a button at the foot of the page, where a person finishes.
   - Replaces in part: AC-SAVE-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (there are no unsaved changes to save or discard first; the way back to the PRD stays).
 
 - [ ] **AC-VIEW-04 — Restore Kiln's defaults asks first.** Restore Kiln's defaults shows only while Every PRD on this computer is in view. Pressing it opens a confirmation in place that says what goes back to Kiln's choices and that a PRD with its own settings keeps them. Cancel changes nothing. Confirming restores the defaults alone, at once.
@@ -166,7 +181,7 @@ A person choosing which agent takes over should see how much each account has le
 - [ ] **AC-DEFAULTS-02 — The table has two groups.** Under **Phases**, with the line "Each phase document recommends one of these tiers", are Demanding, Standard and Mechanical. Under **Other work** are the rows that have no tier: Audits, Preflight, Pull request, Requirements stages and Refining the design. The rows, their order and what each runs are unchanged.
 
 - [ ] **AC-DEFAULTS-03 — Each cell is one button.** A cell that holds a choice is a single button showing the agent, then the model and effort, and pressing it opens the editor for that position. An empty position that can be filled shows **Add Fallback 1** or **Add Fallback 2**. Removing a fallback is inside its editor, named for the position, as in **Remove Fallback 1**; the table has no Remove of its own. A cell shows no usage. What a position may hold, and what removing one does, are unchanged.
-  - Replaces in part: AC-CHOICE-02 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (how a position is opened and where Remove is; the rest remains).
+  - Replaces in part: AC-CHOICE-02 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (how a position is opened, where Remove is, and Discard, since the page keeps no draft to restore (AC-VIEW-02); the rest remains).
 
 - [ ] **AC-DEFAULTS-04 — The picker shows each agent's usage.** In the editor, each agent is an option showing its headline reading, as in "Weekly 84% used", on a meter with its threshold mark, and the chosen agent is marked the way a selected radio button is. The headline is the highest reading among the account's limits. For the chosen agent it is the highest among the limits its chosen model draws on, so it changes with the model. An account with no reading says its usage is unknown, and one billed outside a subscription says it is charged separately. An agent that already holds another position in the row says which. The same picker opens from **Change** on an activity in the plan.
 
@@ -176,8 +191,10 @@ A person choosing which agent takes over should see how much each account has le
 
 Whether fallbacks are used at all stays one setting. The percentage at which an account hands over is set for each agent, because their plans differ.
 
-- [ ] **AC-THRESH-01 — The threshold option holds one percentage for each agent.** On Model defaults, **Use the fallback** offers **Never**, **When an account reaches its threshold** and **Always use configured fallbacks**. Choosing the second shows one percentage for each agent Kiln can run, a whole number from 1 to 100, beside that agent's plan and its highest reading now. Each is 95 until the person changes it, whatever plan its account is on, and belongs to the agent, whichever account is signed in to it (THRESH-001). A percentage at or below the agent's reading says its next launch goes to a fallback. One that isn't a whole number from 1 to 100 says so and isn't saved. A percentage is saved for what is in view (AC-VIEW-02).
+- [ ] **AC-THRESH-01 — The threshold option holds one percentage for each agent.** On Model defaults, **Use the fallback** offers **Never**, **When an account reaches its threshold** and **Always use configured fallbacks**. Choosing the second shows one percentage for each agent Kiln can run, beside that agent's plan and its highest reading now. Each is 95 until the person changes it, whatever plan its account is on, and belongs to the agent, whichever account is signed in to it (THRESH-001). A percentage is saved for what is in view (AC-VIEW-02).
   - Replaces in part: AC-ROUTE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (one percentage for each agent in place of one threshold, and the second setting's name; the rest remains).
+
+- [ ] **AC-THRESH-05 — A percentage that isn't valid, or is already reached, says so.** A percentage is a whole number from 1 to 100; one that isn't says so and isn't saved. One at or below the agent's highest reading says the agent's next launch may go to a fallback.
 
 - [ ] **AC-THRESH-02 — Each choice is measured against its own agent's threshold.** When Kiln decides where an activity launches, AC-ROUTE-01's threshold rules apply to each choice in order with the threshold of that choice's agent. With Claude Code at 95 and Cursor CLI at 80, a first choice on Claude Code reading 90% keeps the activity, and a fallback on Cursor CLI reading 82% is skipped.
   - Replaces in part: AC-ROUTE-01 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (which threshold a choice is compared with; the rest remains).
@@ -190,7 +207,7 @@ Whether fallbacks are used at all stays one setting. The percentage at which an 
 
 Only the three phase tiers are recommendations. The audits and the other rows are simply the person's choice for that work.
 
-- [ ] **AC-NAME-01 — "Recommended model for each phase" becomes "Model for each kind of work".** Every place Kiln names that choice uses the new name (NAME-001): Model defaults, the Models card, the text that refers to the choice by name, what the commands print, their help, and the guide. "Recommended" stays only on the Phases group's line (AC-DEFAULTS-02). The command option that selects the choice keeps working under its present name.
+- [ ] **AC-NAME-01 — "Recommended model for each phase" becomes "Model for each kind of work".** Every place Kiln names that choice uses the new name, wherever it appears: on any page, a PRD's own page and settings included, in what the commands print and their help, and in the guide. "Recommended" stays only on the Phases group's line (AC-DEFAULTS-02). A script or bot that selects the choice with today's command option, or reads the value Kiln stores and prints for it, keeps working.
   - Replaces in part: AC-MODE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the name of the first choice; the rest remains).
 
 ### Do the same from a terminal
@@ -224,7 +241,7 @@ The mockups start from a prototype the owner approved on 2026-12-04 and carry th
 
 - On a run's page: the header, the current phase's card, the phase plan, the Pause card and every card the mockups don't draw.
 - The rest of Settings for this PRD on a running or paused page, and Change on each activity in the plan.
-- On Model defaults: the page's title, the button back to the PRD at the top, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
+- On Model defaults: the page's title, Model defaults, now in either view (AC-VIEW-01), the button back to the PRD at the top, the two ways to pick models apart from the first one's name, each row's name and description, the model and effort controls and Cursor's model search inside the editor, and which agent a position may hold.
 - Kiln's colors, type and the style of its controls.
 
 Every account, percentage, reset, credit balance, model name and phase in the mockups is invented. The thresholds drawn (95, 95 and 80) are an example of what a person might set; each agent's starts at 95.
@@ -232,12 +249,11 @@ Every account, percentage, reset, credit balance, model name and phase in the mo
 ## Out of Scope
 
 - The accounts on the home screen. They show on a run's pages and Model defaults only (SCOPE-001).
-- Any change to a run's page beyond the Accounts card, the Models card, and the picker that Change opens. The header, the current phase's card and the phase plan stay exactly as they are, apart from naming the right account's threshold (AC-THRESH-04).
+- Any change to a run's page beyond the Accounts card, the Models card, the picker that Change opens, and the wording and buttons that AC-THRESH-04, AC-MODELS-03 and AC-ACCT-06 change elsewhere on it. The header, the current phase's card and the phase plan otherwise stay exactly as they are.
 - The "Signed in now" panel a usage-limit wait shows. It belongs to Kiln Usage Limit Recovery and is unchanged.
 - The "Spending for this execution" card. Kiln Home Status and Navigation already removes it.
 - A dollars-left figure for Cursor CLI. Kiln reads a percent used, not a balance.
 - A threshold for each signed-in account, plan or limit. A threshold belongs to the agent (THRESH-001).
 - Any change to which limits count for a model, when a launch decision reads usage, what an unknown reading does to that decision, or what the billing rules allow.
-- Any change to the commands that set how models are picked for one PRD. They keep working as they do.
-- A new name for the command option that selects Model for each kind of work.
+- Any change to the commands that set how models are picked for one PRD, apart from a PRD following the defaults again (AC-VIEW-07). They keep working as they do.
 - Building this before Kiln Home Status and Navigation merges. This change starts from that one's cards, so it goes to the technical design's Delivery section, "Before the build".
