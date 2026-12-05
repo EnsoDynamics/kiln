@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "e2f54b91-cd85-48b9-b127-24f8ba92be6a",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Repair audit of the whole PRD after completion phases 7 and 8, covering the 20 criteria those phases list or whose code changed since the last audit. 2 criteria are still not fully built. Phase 9 completes them: in a repository where Kiln can't tell the shared branch, a started run with every phase built is never placed Ready to merge or Finished, though the design has it judged against its record's base (AC-GROUP-01); and three branch-mark sites still fail: a run from source material whose branch holds committed documents never shows Not merged, an initiative list whose rows can't be read never shows Not committed for uncommitted changes, and material only in a secondary worktree names the main checkout's branch (AC-BRANCH-02). Two rounds ran, confirming 4 and 0 new gaps.",
+  "completionPhases": ["9"],
+  "needsYou": [],
+  "settled": []
+}

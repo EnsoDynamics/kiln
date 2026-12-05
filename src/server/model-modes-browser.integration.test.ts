@@ -54,7 +54,9 @@ it("marks the First choice column as skipped and the Fallback column as in use w
   await page.waitFor(`document.querySelector('li.phase[data-phase="1"] [data-fallback]') !== null`);
   const phase = await page.evaluate<string>(`document.querySelector('li.phase[data-phase="1"]').innerText.replace(/\\s+/g, " ")`);
   expect(phase).toContain("Codex · GPT Sol · high Fallback");
-  expect(phase).not.toContain("Claude Code");
+  // The row's model is the fallback; its first choice is listed below it as skipped, with why (Kiln Home Status and Navigation AC-BILL-05).
+  expect(await page.evaluate<string>(`document.querySelector('li.phase[data-phase="1"] [data-model-state]').innerText`)).not.toContain("Claude Code");
+  expect(phase).toContain("First choice Claude Code · Opus 5.5 · medium · Skipped. The fallback is used for everything.");
   expect(await page.evaluate<string>(`document.querySelector(".lines").innerText.replace(/\\s+/g, " ")`)).toContain("Recommended model for each phase Every phase runs on its fallback for now.");
   expect(page.problems).toEqual([]);
 });

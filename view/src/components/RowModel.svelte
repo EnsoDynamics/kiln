@@ -8,12 +8,14 @@
   // Request Models AC-SPLIT-01). Every
   // row whose choice is the PRD's own is marked Changed by you, Change or not (AC-PICK-03,
   // AC-KEEP-02). While the fallback is used for everything, a row that hasn't started shows its
-  // fallback with the Fallback tag, or says why it has none (AC-WHEN-02, AC-WHEN-03).
+  // fallback with the Fallback tag, or says why it has none (AC-WHEN-02, AC-WHEN-03). A row
+  // that hasn't started lists its first choice and its fallbacks in order, each used, an
+  // alternative or skipped, and why (Kiln Home Status and Navigation AC-BILL-05).
   import { parseCursorSpec, cursorKey } from "../../../src/models/cursor-choice.js";
   import type { ModelView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
-  import { codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
+  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
@@ -27,7 +29,8 @@
   const offered = $derived(target !== undefined && model.change !== undefined);
   // The Fallback tag, the "fallback wasn't used" note and the heads-up (AC-FALLBACK-03, AC-FALLBACK-04).
   const notUsed = $derived(fallbackNotUsedNote(model.fallback));
-  const headsUp = $derived(forecastLine(model.forecast));
+  // A row that lists its choices says why each is skipped there, so the heads-up doesn't say it again (AC-BILL-05).
+  const headsUp = $derived(forecastLine(model.forecast && choicesShown(model) ? { ...model.forecast, skipped: [] } : model.forecast));
   // The usual note that the row runs on Codex gives way to the one saying it has no fallback.
   const noFallback = $derived(noFallbackNote(model));
   let open = $state(false);
@@ -55,7 +58,7 @@
   }
 </script>
 
-{#if line || model.problem || offered || headsUp}
+{#if line || model.problem || offered || headsUp || choicesShown(model)}
   <span class="model-line">
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
     {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}
@@ -66,10 +69,18 @@
     {#if offered && open}<button type="button" class="link" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button><button type="button" class="link quiet" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>{/if}
     {#if offered && model.change && !model.change.available && model.change.reason}<span class="note">{model.change.reason}</span>{/if}
     {#if model.problem}<span class="problem">{model.problem}</span>{/if}
+    {#if choicesShown(model)}
+      <span class="full choices" data-choices>
+        {#each model.choices ?? [] as choice (choice.slot)}
+          <span class="choice" data-standing={choice.standing}><span class="position" class:skipped={choice.standing === "skipped"}>{choicePosition(choice.slot)}</span> {choiceLine(choice.choice)} · {choiceStanding(choice)}</span>
+        {/each}
+      </span>
+    {/if}
     {#if noFallback}<span class="full note" data-no-fallback>{noFallback}</span>{/if}
     {#if notUsed}<span class="full note" data-fallback-not-used>{notUsed}</span>{/if}
     {#if model.forecastAt && model.fallback?.first}
-      <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {model.fallback.skipped?.join(" ") ?? ""}</span>
+      <!-- A row that lists its choices says why each is skipped there, so this note doesn't say it again (AC-BILL-06). -->
+      <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {choicesShown(model) ? "" : model.fallback.skipped?.join(" ") ?? ""}</span>
     {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
     {#if open}<span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} disabled={!connected || busy} onchange={(choice) => (draft = choice)} /></span>{/if}
@@ -84,6 +95,10 @@
   .note, .changed { font-size: 12.5px; color: var(--dim); }
   .tag { font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); }
   .problem, .full { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+  .choices { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
+  .choice { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .position { display: inline-block; margin-right: 4px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11.5px; white-space: nowrap; }
+  .position.skipped { border-style: dashed; color: var(--dim); }
   .problem { font-size: 12.5px; color: var(--amber); line-height: 1.5; }
   .link { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .changed .link { font-size: 12.5px; }

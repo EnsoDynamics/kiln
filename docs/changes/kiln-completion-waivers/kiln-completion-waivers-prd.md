@@ -58,6 +58,7 @@ When the person has checked again and Kiln still refuses, they can mark the acti
 - [ ] **AC-WAIVE-04 — Kiln checks again before saving, and waives only what it showed.** Submitting reruns every completion check and compares the result with the latest check run since the stop, the one Mark complete was offered on:
   - Superseded in part by: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (at a preflight stop: Mark complete's label, heading, placement and when it shows and can be pressed; where its sentence sits; the rerun before saving; each waived item saved as the session wrote it, with no check or checked-against value).
   - Superseded in part by: AC-ITEM-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (where an item holds the run, the offer is **Continue anyway**, which goes on to deliver as when nothing holds the run and never marks final delivery complete, even after a pull request session has run; where every repository is already merged or delivered early, that delivery completes the run)
+  - Superseded in part by: AC-EXIT-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while the home screen waits to exit, or a run started with `kiln run` waits on its own exit, a saved waiver starts no next activity).
 
   | Result of the rerun | What happens |
   |---|---|

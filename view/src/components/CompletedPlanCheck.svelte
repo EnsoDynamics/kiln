@@ -9,7 +9,8 @@
   import { authorizeContinuation, checkForNewPhases, continueFeature, type PageConfig } from "../lib/api.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   // inCard: once every pull request has merged, the answer sits in the pull request card beside Exit Kiln (AC-WAIT-03, mockup state 3).
-  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false }: { check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
+  // `holds`: an exit hold's reason, which keeps Continue and Retry unavailable (Kiln Home Status and Navigation, "Exit after the current step").
+  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds }: { holds?: string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
   // loading: the page's own check as it opens (AC-FIND-01), which the screen starts; it reads as checking here until it answers.
   let refreshing = $state(false);
   const pending = $derived(refreshing || loading);
@@ -67,7 +68,7 @@
     <h3>{acceptance.state === "preparing" ? "Preparing additional work" : "Preparation needs attention"}</h3>
     {#if acceptance.reason}<p class="problem">{acceptance.reason}</p>{/if}
     {#each acceptance.repositories as repository}<p>{repository.label}: {repository.ready ? "Workspace ready" : "Waiting for setup"} · {repository.worktreePath}</p>{/each}
-    {#if acceptance.state === "blocked"}<button class="button" class:busy={accepting} aria-busy={accepting} disabled={!connected || continuing || pending} onclick={() => accept(true)}>Retry preparation</button>{#if accepting}<BusyStatus text="Preparing the workspace for the new phases." />{/if}{/if}
+    {#if acceptance.state === "blocked"}<button class="button" class:busy={accepting} aria-busy={accepting} disabled={!connected || continuing || pending || !!holds} onclick={() => accept(true)}>Retry preparation</button>{#if accepting}<BusyStatus text="Preparing the workspace for the new phases." />{/if}{/if}
     <p>The accepted plan is retained. Earlier delivery remains complete while preparation is reconciled.</p>
   {/if}
   {#if result && dismissed === result.proposal?.id}
@@ -90,11 +91,11 @@
       {#each result.proposal.authorization?.targets ?? [] as row}
         <p>Early merges to {row.target.repository} / {row.target.baseBranch} may run its existing CI/CD before the PRD finishes.</p>
         {#if row.granted}<p>Authorized for this run: {row.target.repository} / {row.target.baseBranch}</p>
-        {:else}<label><input type="checkbox" checked={false} disabled={!connected || !config || continuing || pending || earlier || !result.proposal.grantEligible} onchange={event => { event.currentTarget.checked = false; void grant(row.target); }} /> Authorize early merges to {row.target.repository} / {row.target.baseBranch}</label>{/if}
+        {:else}<label><input type="checkbox" checked={false} disabled={!connected || !config || continuing || pending || !!holds || earlier || !result.proposal.grantEligible} onchange={event => { event.currentTarget.checked = false; void grant(row.target); }} /> Authorize early merges to {row.target.repository} / {row.target.baseBranch}</label>{/if}
       {/each}
       {#each result.problems as problem}<p class="problem">{problem}</p>{/each}
       <div class="actions">
-        <button class="button" type="button" disabled={!connected || !config || continuing || pending || earlier || result.proposal.readiness !== "ready" || acceptance?.state === "preparing"} class:busy={accepting} aria-busy={accepting} onclick={() => accept()}>Continue with {result.added.length} {result.added.length === 1 ? "phase" : "phases"}</button>
+        <button class="button" type="button" disabled={!connected || !config || continuing || pending || !!holds || earlier || result.proposal.readiness !== "ready" || acceptance?.state === "preparing"} class:busy={accepting} aria-busy={accepting} onclick={() => accept()}>Continue with {result.added.length} {result.added.length === 1 ? "phase" : "phases"}</button>
         <button class="button" type="button" disabled={!connected || continuing || pending || acceptance?.state === "preparing"} onclick={() => { dismissed = result.proposal!.id; }}>Not now</button>
       </div>
       <p>{continueLine(result.added.length, result.source.branch)}</p>

@@ -1,0 +1,45 @@
+// The status answer's `line` (Kiln Home Status and Navigation, technical design "Interfaces", the
+// status `line` and "What working means"): what the home screen shows for a live run, in the run's
+// own words. It changes only when the run's words, what comes next, its working state or its hold
+// change: no relative times, so the home's fingerprint never rebuilds the list for the clock alone.
+
+import type { Engine } from "../engine/engine.js";
+import { nextWords, runWords, wordsAreWorking } from "../engine/run-words.js";
+import type { Snapshot } from "../engine/snapshot.js";
+
+export interface RunLine {
+  working: boolean;
+  /** True from the moment an exit hold arrives: the run starts no new activity (technical design, "Exit after the current step"). */
+  held: boolean;
+  /** The run's header reads Paused: a restart review, a Pause after it reached, or a released Pause now hold. */
+  paused: boolean;
+  doing?: { text: string; since?: string };
+  next?: string;
+  limit?: { label: string; resets_at?: string };
+}
+
+/**
+ * A live run's line, from the snapshot the status projection built and the engine's own facts.
+ *
+ *   runLine(engine, view)  // { working: true, held: false, paused: false, doing: { text: "Implementing phase 3", since: "2026-12-03T14:02:11Z" }, next: "phase 4" }
+ */
+export function runLine(engine: Engine, view: Snapshot): RunLine {
+  const words = runWords(view);
+  const folderMissing = view.feature.state === "folder_missing";
+  // Setting up after Start, and Kiln's own checks between sessions, are working too; a run stopped at an exit hold is not.
+  const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
+  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" };
+  // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
+  const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
+  if (next) line.next = next;
+  if (!working) return line;
+  // Preparing a continuation's work: the page's words, since preparation began.
+  const preparing = view.continuation?.acceptance?.state === "preparing";
+  const since = view.waiting?.since ?? (preparing ? engine.preparingSince ?? view.continuation!.acceptance!.acceptedAt
+    : engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt
+    // Pausing after the session's process ended: the start of the paused activity's latest session run.
+    : engine.current?.session?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
+  line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : words.label, ...(since ? { since } : {}) };
+  if (view.waiting) line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
+  return line;
+}

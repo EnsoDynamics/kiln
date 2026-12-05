@@ -77,31 +77,36 @@ const kept = (h: Harness) => [
   readFileSync(join(h.stateDirectory, "prd.json"), "utf8"),
 ].join("\n");
 
-it("Exit Kiln on the finished page ends kiln run with code 0 and its last line, and the page says Kiln has exited", { timeout: 120_000 }, async () => {
+it("Exit Kiln in the finished page's header opens the run's exit page, whose Exit Kiln ends kiln run with code 0 and its last line, and the page names the run (AC-EXIT-01, AC-EXIT-07, AC-EXIT-08)", { timeout: 120_000 }, async () => {
   const h = await finishedPrd();
   await withKilnRun(h, async ({ address, stdout, done }) => {
     const page = await chrome.open(address, { width: 1280, height: 1100 });
     try {
-      await page.waitFor(`[...document.querySelectorAll("button")].some(b => b.innerText === "Exit Kiln" && !b.disabled)`, 30_000);
-      expect(await page.evaluate<string>(text)).toContain("Stops Kiln in its terminal. The pull request and the worktree stay.");
-      // The page's own load reads GitHub first; Exit leaves what that saved, and changes nothing after.
       // "Merged it yourself?" can already show from the check kiln run made as it opened, so wait for the page's own: its link reads Checking… until that answers.
       await page.waitFor(`${text}.includes("Merged it yourself?") && [...document.querySelectorAll("button")].some(b => b.innerText === "Check now" && !b.disabled)`, 30_000);
       // kiln run reads the delivery history as it opens, and the end of that read changes the status token Exit is admitted against.
       await page.waitFor(`!${text}.includes("Reading delivery history…")`, 30_000);
+      // The header's Exit Kiln is the only one on the page (AC-EXIT-01).
+      expect(await page.evaluate<number>(`[...document.querySelectorAll("a, button")].filter(b => b.innerText.trim() === "Exit Kiln").length`)).toBe(1);
+      await page.evaluate(`document.querySelector("[data-exit-kiln]").click()`);
+      await page.waitFor(`location.pathname.endsWith("/exit") && Boolean(document.querySelector('[data-mode="nothing_working"]:not([disabled])'))`, 15_000);
+      expect(await page.evaluate<string>(text)).toContain("Keep Kiln open");
       const before = kept(h);
-      await page.evaluate(`[...document.querySelectorAll("button")].find(b => b.innerText === "Exit Kiln").click()`);
-      await page.waitFor(`${text}.includes("Kiln has exited")`, 15_000);
+      await page.evaluate(`document.querySelector('[data-mode="nothing_working"]').click()`);
+      await page.waitFor(`${text}.includes("Customer returns has exited.")`, 15_000);
       const shown = await page.evaluate<string>(text);
-      expect(shown).toMatch(/You exited Kiln from this page at \d{1,2}:\d{2} [AP]M\. Nothing is running\. The pull request and the worktree stay as they are, and this page no longer updates\./);
-      expect(shown).toContain("To open this PRD in Kiln again:");
+      expect(shown).toMatch(/You exited it from this page at \d{1,2}:\d{2} [AP]M\. This page no longer updates\./);
+      expect(shown).not.toMatch(/Kiln has exited|Nothing is running/);
+      expect(shown).toContain("To open it again:");
       expect(shown).toContain("kiln run docs/prds/customer-returns");
+      // The header shows no counts and no Exit Kiln after the exit.
+      expect(await page.evaluate<boolean>(`Boolean(document.querySelector("[data-exit-kiln]"))`)).toBe(false);
       expect(await done).toBe(0);
       expect(stdout().trimEnd().split("\n").at(-1)).toBe("Kiln exited from the page. Run kiln run docs/prds/customer-returns to open it again.");
       // Kiln is gone, and the page never shows the disconnected banner, even after the 15-second heartbeat watchdog would have fired.
       await new Promise(resolve => setTimeout(resolve, 16_000));
       const after = await page.evaluate<string>(text);
-      expect(after).toContain("Kiln has exited");
+      expect(after).toContain("Customer returns has exited.");
       expect(after).not.toMatch(/Disconnected|cannot reach Kiln/);
       expect(page.problems.filter(problem => !/ERR_CONNECTION_REFUSED|Failed to load resource/.test(problem))).toEqual([]);
       expect(kept(h)).toBe(before);

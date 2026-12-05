@@ -1,13 +1,16 @@
 // The view's client-side routes beneath its one address (technical design, "HTTP API"): the
 // progress view at `/<PRD folder name>`, and Phase detail or Full session output at
-// `/<PRD folder name>/phase/<id>`, and Model defaults at `/<PRD folder name>/model-defaults`.
+// `/<PRD folder name>/phase/<id>`, Model defaults at `/<PRD folder name>/model-defaults`, and the
+// exit page at `/<PRD folder name>/exit`, or the home screen's at `/home/exit` (Kiln Home Status and
+// Navigation, "A run's own Exit Kiln", "The exit page").
 
-export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string } | { screen: "model-defaults" };
+export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string } | { screen: "model-defaults" } | { screen: "exit" };
 
 /** The route for a path under the view's base. */
 export function routeOf(path: string, base: string): Route {
   const rest = path.startsWith(base) ? path.slice(base.length) : "";
   if (/^\/model-defaults\/?$/.test(rest)) return { screen: "model-defaults" };
+  if (/^\/exit\/?$/.test(rest)) return { screen: "exit" };
   const match = /^\/phase\/([^/]+)\/?$/.exec(rest);
   return match ? { screen: "phase", phaseId: decodeURIComponent(match[1]!) } : { screen: "progress" };
 }

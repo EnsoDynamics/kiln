@@ -150,7 +150,16 @@ export interface PhaseStop {
   holdLeadsTo?: "pull_request_session" | "complete";
   /** Each question the stop asks about a repository Kiln couldn't place (find repositories anywhere AC-ASK-07; schema 26). */
   locate?: SavedQuestion[];
+  /**
+   * A step Kiln takes itself that failed after the session reported its work finished and everything
+   * was committed: its push of the feature branch, with what Git said (Kiln Home Status and Navigation
+   * AC-WHY-01, "Why Kiln Stopped"). Absent on every stop written before it, which keeps today's heading.
+   */
+  ownStep?: OwnStep;
 }
+
+/** Kiln's own step that stopped a requirements stage. */
+export interface OwnStep { step: "push"; detail: string }
 
 /**
  * A question a stop saves whole (find repositories anywhere, "Data Models"): `phaseFile` on the

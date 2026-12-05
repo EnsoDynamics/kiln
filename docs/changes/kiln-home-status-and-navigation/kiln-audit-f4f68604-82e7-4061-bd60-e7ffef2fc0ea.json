@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "f4f68604-82e7-4061-bd60-e7ffef2fc0ea",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Repair audit of the whole PRD after completion phases 5 and 6, covering the 27 criteria those phases list or whose code changed since the last audit. 9 criteria are still not fully built. Phase 7 completes the home lines: the On origin only and Not committed marks, stops recorded after completion and how stops are named, a working line's words and time while preparing a continuation or pausing, an older Kiln's waiting run, and Set aside on a line still starting (AC-ASIDE-01, AC-GROUP-01, AC-GROUP-02, AC-TRACK-03, AC-GROUP-03, AC-BRANCH-02, AC-FETCH-03). Phase 8 completes the audit rows' choices for the test audit and states a row's skip reason once (AC-BILL-05, AC-BILL-06). AC-GROUP-05 was amended to match the technical design: a run that carries on unfinished work when its Kiln starts is under Working now once its Kiln answers. Four rounds ran, confirming 6, 2, 2 and 0 new gaps; the fourth added two missing parts to gaps already confirmed.",
+  "completionPhases": ["7", "8"],
+  "needsYou": [],
+  "settled": []
+}

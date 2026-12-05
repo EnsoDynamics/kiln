@@ -184,4 +184,15 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
     expect(text(page)).toMatch(/Will run on Codex · GPT-6\.2-Sol · high Forecast · Fallback 2/);
     expect(page.match(/data-fallback(="")?>Forecast · Fallback 2</g)).toHaveLength(1);
   });
+
+  it("says why a skipped fallback is skipped once, in the row's choices, not again in its first-choice note (Kiln Home Status and Navigation AC-BILL-06)", () => {
+    const snapshot = onTheFallback();
+    const always: FallbackView = { used: true, forEverything: true, slot: 2, skipped: SKIPPED, first: FABLE, from: "model_defaults" };
+    const choices = [{ slot: 0, choice: FABLE, standing: "skipped" as const, why: "The fallback is used for everything." },
+      { slot: 1, choice: SOL, standing: "skipped" as const, why: "Cursor CLI isn't signed in." }, { slot: 2, choice: SOL, standing: "used" as const }];
+    snapshot.phases = snapshot.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: SOL, from: "model_defaults", fallback: always, forecastAt: "2026-12-01T15:00:00.000Z", choices } } as PhaseView : row);
+    const words = text(running(snapshot));
+    expect(words).toContain("First choice: Claude Code · Fable 5.2. Forecast as of");
+    expect(words.match(/Cursor CLI isn't signed in\./g)).toHaveLength(1);
+  });
 });

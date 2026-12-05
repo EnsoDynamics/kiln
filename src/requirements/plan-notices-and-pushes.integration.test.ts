@@ -17,6 +17,10 @@ import { methodOf, updatePlanFile } from "./plan.js";
 import { startLocalServer } from "../server/local-server.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { boundPort } from "../test-support/os-ports.js";
+import { enumerateWork } from "../control/private-state.js";
+import { statusProjection } from "../control/projection.js";
+import { scanRepository } from "../home/scan.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
@@ -156,9 +160,40 @@ it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
       expect(check.name).toBe("Pushed");
       expect(check.facts.join(" ")).toMatch(/rejected/i);
       expect(git(h.sandbox, bare, "rev-parse", branch).trim()).toBe(remoteTip);
+      // The session finished and committed everything, so the stop names Kiln's own step, with what Git said (Kiln Home Status and Navigation AC-WHY-01).
+      expect(facts.stop!.ownStep).toEqual({ step: "push", detail: expect.stringMatching(/rejected/i) });
+      expect(buildSnapshot(h.engine).needsYou?.ownStep).toEqual(facts.stop!.ownStep);
+      const work = enumerateWork(h.env).work.find(one => one.record.executionId === h.engine.record.executionId)!;
+      expect((statusProjection(work, h.engine).stop as { own_step?: unknown }).own_step).toEqual(facts.stop!.ownStep);
+      // The home's Needs you line says the work is committed and only Kiln's push failed (AC-GROUP-02).
+      const scan = await scanRepository({ git: { git: "git", env: h.env }, repository: { name: h.engine.record.repository.name, path: h.engine.record.repository.mainCheckoutPath }, works: [work], probe: async () => ({ state: "not_running" }) });
+      expect(scan.items.find(item => item.group === "needsYou")?.sentence).toMatch(/ is committed\. Kiln couldn't push the feature branch\.$/);
+      // kiln status for a run whose Kiln isn't answering reads the saved stop, and says the same.
+      expect((statusProjection(work).stop as { own_step?: unknown }).own_step).toEqual(facts.stop!.ownStep);
+      // At a billing hold the hold's page governs: no own step in status or on the home line (technical design, "Why Kiln Stopped").
+      const held = { ...work, record: { ...work.record, billing: { ...work.record.billing, hold: { phaseKey: "req-" + stages[0]!.activityId, action: "resume", reason: "Approve spending first.", observed: {}, at: new Date().toISOString() } } as unknown as NonNullable<typeof work.record.billing> } };
+      expect((statusProjection(held).stop as { own_step?: unknown } | undefined)?.own_step).toBeUndefined();
+      const heldScan = await scanRepository({ git: { git: "git", env: h.env }, repository: { name: h.engine.record.repository.name, path: h.engine.record.repository.mainCheckoutPath }, works: [held], probe: async () => ({ state: "not_running" }) });
+      expect(heldScan.items.find(item => item.title === scan.items.find(one => one.group === "needsYou")!.title)?.sentence).not.toContain("Kiln couldn't push");
     } else {
+      // Kiln's own step failed no more than any other check here: the stop names none.
+      expect(facts.stop!.ownStep).toBeUndefined();
       expect(check.name).toBe("Everything committed");
       expect(check.facts).toContain(problem === "unfinished report" ? "The session did not report a finished stage." : tree + " must be on " + branch + ".");
+      if (problem === "unfinished report") {
+        // Check again finds everything committed and pushes, and Git refuses the push; the session never reported its
+        // stage finished, so the stop is not headed by Kiln's own step (AC-WHY-01).
+        const base = git(h.sandbox, bare, "rev-parse", "develop").trim();
+        const elsewhere = git(h.sandbox, bare, "commit-tree", base + "^{tree}", "-p", base, "-m", "remote edit").trim();
+        git(h.sandbox, bare, "update-ref", "refs/heads/" + branch, elsewhere);
+        expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+        await h.engine.settled();
+        const again = h.engine.record.phases["req-" + stages[0]!.activityId]!;
+        expect(again.stop!.checks.find(one => !one.passed)).toMatchObject({ name: "Pushed", facts: [expect.stringMatching(/rejected/i)] });
+        expect(git(h.sandbox, bare, "rev-parse", branch).trim()).toBe(elsewhere);
+        expect(again.stop!.ownStep).toBeUndefined();
+        expect(buildSnapshot(h.engine).needsYou?.ownStep).toBeUndefined();
+      }
     }
   },
 );

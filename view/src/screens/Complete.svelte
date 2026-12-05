@@ -23,7 +23,6 @@
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import Icon from "../components/Icon.svelte";
   import KilnPanel from "../components/KilnPanel.svelte";
-  import ExitKiln from "../components/ExitKiln.svelte";
   import PhasePlan from "../components/PhasePlan.svelte";
   import StateHeader from "../components/StateHeader.svelte";
   import { deliveryGroups, deliveryTime } from "../lib/delivery-history.js";
@@ -68,8 +67,6 @@
   const mergeActivity = $derived(after?.merge);
   const mergeOpen = $derived(!!mergeActivity && mergeActivity.state !== "done");
   const allMerged = $derived(!!after && pullRequests.length > 0 && pullRequests.every(pull => readingOf(pull)?.state === "merged"));
-  // Merged: Exit Kiln is the pull request card's main button (Kiln After Delivery AC-EXIT-01, mockup state 3).
-  const exitInCard = $derived(allMerged && !!snapshot.exit);
   // Once merged, the check's answer shows in the card beside Exit Kiln, not in a panel of its own (AC-WAIT-03, mockup state 3).
   // Phases found keep their prominent panel above the earlier delivery (Kiln Continue Added Phases AC-OFFER-01), and the card names them in one line.
   const phasesFound = $derived((check?.result ?? check?.earlierResult)?.added.length ?? 0);
@@ -124,7 +121,7 @@
       <p class="merge-line"><span class="eyebrow">Merge session</span> {mergeAgent}{mergeRow?.details?.model ? ` · ${mergeRow.details.model}` : ""}</p>
       {#if mergeActivity.startedAt}<p class="note">Started {clockTime(mergeActivity.startedAt, new Date(now), { afterWord: true })} in <span class="mono">{mergeActivity.folder}</span></p>{/if}
       {#if mergeActivity.state === "interrupted"}
-        <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming} onclick={pressResume}>{resuming ? "Resuming…" : "Resume"}</button></div>
+        <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{resuming ? "Resuming…" : "Resume"}</button></div>
         <p class="note">{snapshot.restartReview?.action === "wait" ? "Kiln was stopped while the merge session waited for usage. Resume reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session." : "Kiln was stopped while the merge session ran. Resume reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped."}</p>
         {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
       {:else}
@@ -139,9 +136,11 @@
     {#if mergeActivity?.summary}
       <div class="merge-summary"><h3 class="eyebrow">The merge session’s summary</h3><p class="summary-text">{mergeActivity.summary}</p></div>
     {/if}
-    <div class="open"><ExitKiln {snapshot} {connected} main line={`Nothing is left for Kiln to do on this PRD. Exiting stops Kiln in its terminal; the ${pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove ${pullRequests.length > 1 ? "them" : "it"}.`} />{#if url}<a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a>{/if}</div>
+    <!-- Exit Kiln is in the header of every page, and no page has another (Kiln Home Status and Navigation AC-EXIT-01). -->
+    <p class="note done-line" data-nothing-left>Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the {pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove {pullRequests.length > 1 ? "them" : "it"}.</p>
+    {#if url}<div class="open"><a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
     {#if panelShown && !planPush && phasesFound}<p class="note">{addedHeading(phasesFound)}. Continue is at the top of this page.</p>{/if}
-    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} loading={checking} acceptance={snapshot.continuation?.acceptance} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   {:else if after?.offer.note}
     <div class="open">
       <button class="button solid" type="button" disabled={!connected || !config || merging || !after.offer.available} title={after.offer.available ? undefined : after.offer.reason} onclick={pressMergeButton}>{merging ? "Starting…" : `Merge with ${mergeAgent}`}</button>
@@ -181,7 +180,7 @@
       <h2>Push the plan</h2>
       {#if pushRow?.file}<p class="note">{pushRow.file}</p>{/if}
       {#if planPush.state === "interrupted"}
-        <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming} onclick={pressResume}>Resume</button></div>
+        <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>Resume</button></div>
         <p class="note">Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped.</p>
         {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
       {:else if planPush.state === "accepting"}
@@ -192,7 +191,7 @@
       {/if}
     </section>
   {/if}
-  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck loading={checking} acceptance={snapshot.continuation?.acceptance} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   {#if multi && pullRequests.length > 0}
@@ -222,7 +221,7 @@
       <div class="size"><span>{commitCount(pr)}</span><span class="dot" aria-hidden="true">·</span><span>+{number(pr.additions)} −{number(pr.deletions)}</span>{#if readingOf(pr)?.state === "merged" || readingOf(pr)?.state === "closed" || readingOf(pr)?.conflicts}<span class="dot" aria-hidden="true">·</span>{@render pullFacts(pr)}{/if}</div>
       {#if after}
         {@render mergePart(pr.url)}
-        {#if (!after.offer.note || mergeOpen) && !exitInCard}<div class="open"><a class="button" class:solid={!mergeOpen} href={pr.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
+        {#if (!after.offer.note || mergeOpen) && !allMerged}<div class="open"><a class="button" class:solid={!mergeOpen} href={pr.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
       {:else}
         <div class="open">
           <a class="button solid" href={pr.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a>
@@ -303,10 +302,7 @@
           {/if}
         </dl>
       </section>
-      <KilnPanel {connected} text={snapshot.developmentDelivery?.authorization.enabled || mergedBranches.length ? "Every phase is done. Ctrl+C in the terminal closes Kiln; the workspace and recorded delivery results stay." : multi ? "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay." : "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull request and worktree stay."}>
-        <!-- Once Merged, Exit Kiln is the pull request card's main button instead (Kiln After Delivery AC-EXIT-01). -->
-        {#if exitInCard}<p class="note">Exit Kiln is in the merge card. Ctrl+C in the terminal does the same.</p>{:else}<ExitKiln {snapshot} {connected} />{/if}
-      </KilnPanel>
+      <KilnPanel {connected} text={snapshot.developmentDelivery?.authorization.enabled || mergedBranches.length ? "Every phase is done. Ctrl+C in the terminal closes Kiln; the workspace and recorded delivery results stay." : multi ? "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay." : "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull request and worktree stay."} />
     </div>
   </div>
 </main>

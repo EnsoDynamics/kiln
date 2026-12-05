@@ -352,7 +352,7 @@ describe("the limits both session-starting buttons keep (AC-CARRY-03)", () => {
     expect(buildSnapshot(h.engine).needsYou!.case).toBe("could_not_start");
     expect(control(h.engine, "start-again")).toMatchObject({ available: true });
     const restoreSubscription = await introduceExternalBilling(h.engine);
-    const billing = "Billing restrictions would stop a launch. Review and approve this billing setup, or change its source and recheck.";
+    const billing = "Billing restrictions would stop a launch. Allow separate charges in the Anthropic API card first.";
     expect(h.engine.startAgainControl()).toEqual({ offered: true, available: false, reason: billing });
     expect(buildSnapshot(h.engine).needsYou!.startAgain).toEqual({ available: false, reason: billing });
     expect(control(h.engine, "start-again")).toMatchObject({ available: false, reason: billing });
