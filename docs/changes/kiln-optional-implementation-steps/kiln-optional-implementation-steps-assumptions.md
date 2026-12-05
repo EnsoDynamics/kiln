@@ -21,9 +21,32 @@
 **Last Updated**: 2026-12-05
 **Status**: DRAFT - Pending business validation
 
-**Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Optional Implementation Steps. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry is a business assumption.
+**Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Optional Implementation Steps. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
 **Technical details** will be documented in the technical design, which is not written yet.
+
+---
+
+## Showing What Was Skipped
+
+### STEPS-005. On Cursor, does the page show only what each phase was asked to skip, with seeing steps start there left to a separate Cursor change? — ⏳ PENDING (Added 2026-12-05 — new question; 80% confidence)
+
+**Assumption**: Yes: on a phase Kiln runs on **Cursor**, the page shows each step the phase was **asked to skip** struck through and marked skipped, as on Claude Code and Codex. This change **does not teach Kiln to see Cursor's steps start**, so a step run anyway there does not show; the plan, the pull request and `kiln status` count it as skipped.
+
+Your test was "You would know that it's not working if you can see that it's actually doing that phase" (2026-12-04). Kiln sees each step start on Claude Code and Codex, but on Cursor it records **no steps at all today**, so every step of a Cursor phase reads as not reached, even one that ran. That gap is Cursor's already; this change does not create it.
+
+**None of the Kiln runs recorded on the computers checked has used Cursor**, though Kiln can start a phase there as a fallback.
+
+**If they choose otherwise**: this change also teaches Kiln to see every step start on Cursor, as on Codex, **and to see the reviewer subagent** that tells a full deliverable review or test hardening from its skill being opened for other work (PRD AC-SHOW-05), so technical assumption STEPS-004 must hold on Cursor too. Kiln already receives each Cursor tool call with its name and input, subagent calls included, and Cursor opens a skill by reading its file. That is **new parsing of steps and subagents, tests and proof on a live Cursor run**, added to this PRD.
+
+**Confirm or Correct**:
+- [ ] Correct — on Cursor, show what each phase was asked to skip; seeing steps start there is a separate change
+- [ ] Wrong — teach Kiln to see Cursor's steps and subagents in this change, so a step run anyway shows there too
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+
+**Researched**: 2026-12-05; the Cursor and Codex PRDs, their validated rulings and designs, how Kiln reads a Cursor session and records steps, Kiln's recorded runs by agent, Cursor's own transcripts, and the owner's messages of 2026-12-04; a second pass, of a dev box's Kiln records, found nothing new
 
 ---
 
@@ -31,133 +54,44 @@
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### STEPS-001. If a session runs a step you turned off, does the page show that it ran? — ⏳ PENDING (Added 2026-12-05 — new question; 75% confidence)
+### STEPS-003. When a finished PRD is continued with new phases, do the checkboxes stay as they were? — ⏳ PENDING (Added 2026-12-05 — new question; 90% confidence)
 
-**Assumption**: Yes: the step shows as **started, with its time**, marked **asked to skip**, and the phase's row in the plan says it **ran though the phase was asked to skip it**. Kiln **does not stop the run** or send the session anything.
+**Assumption**: Yes: a continuation **keeps the PRD's checkboxes as the earlier run left them**, as it keeps the audit loop limits and the PRD's other settings. Each new phase's row in the plan says what it will skip, so a carried-over choice shows before the phase starts.
 
-A checkbox is a request Kiln passes to the session, and the session decides what it does. Your test for this change was that you would know it isn't working if you can see the step happening, so the page shows what Kiln saw, not only what was asked.
-
-One limit: when test hardening is skipped, the method still runs the full test suite before the commit. That run alone is never shown as test hardening.
-
-**If they choose otherwise**: A skipped step always shows struck through as **skipped**, from the checkbox alone, whatever the session does.
-
-**Confirm or Correct**:
-- [ ] Correct — show that it ran, marked asked to skip, and carry on
-- [ ] Wrong — always show it as skipped
-- [ ] Wrong — stop the run at Needs you when a skipped step runs
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
-
----
-
-### STEPS-002. Does the pull request say which steps were skipped? — ⏳ PENDING (Added 2026-12-05 — new question; 65% confidence)
-
-**Assumption**: Yes: when any phase skipped a step, each pull request's description **names each skipped step and how many phases skipped it**, beside the loop counts it already gives, as in "Test hardening skipped in 3 of 5 phases." When nothing was skipped it says nothing about steps.
-
-The description already says how many audit loops ran, so a reviewer can see how much checking the work got. A skipped step is the same kind of fact, and the reviewer may not be the person who unticked the box. Each phase's commit message also names what it skipped, but few reviewers read every commit.
-
-**If they choose otherwise**: The description says nothing about steps. The plan on the run's pages, `kiln status` and each phase's commit message still say what was skipped.
-
-**Confirm or Correct**:
-- [ ] Correct — the pull request names the skipped steps
-- [ ] Wrong — leave the steps out of the pull request
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 65% | **Impact**: 🟢 LOW
-
----
-
-### STEPS-003. When a finished PRD is continued with new phases, do the checkboxes stay as they were? — ⏳ PENDING (Added 2026-12-05 — new question; 85% confidence)
-
-**Assumption**: Yes: a continuation **keeps the PRD's checkboxes as the earlier run left them**, as it keeps the audit loop limits. **Resetting a run** puts all three back to ticked, as it restores the other settings.
-
-You said the choice is always made for one PRD and that every new PRD starts with all three ticked. A continuation is the same PRD, and its other settings already carry over. Each new phase's row in the plan says what it will skip, so a carried-over choice is visible before the phase starts.
+You said "It's just always on a per-PRD basis" and "if you were going to do this, you would do it for all phases for the entire PRD." A continuation is the same PRD. Against it: you also said "you should have to come in here and explicitly uncheck it if you want that," and you want a warning before deliverable review is skipped.
 
 **If they choose otherwise**: Every continuation starts with all three ticked again, and you untick them each time.
 
 **Confirm or Correct**:
-- [ ] Correct — a continuation keeps the checkboxes; a reset ticks all three
+- [ ] Correct — a continuation keeps the checkboxes
 - [ ] Wrong — a continuation starts with all three ticked
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 85% | **Impact**: 🟢 LOW
+**Confidence**: 90% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-05; the brief and approved prototype, the criteria and rulings of Kiln Run Restart, Audit Loop Limits, Deliver When Audit Loops Run Out, Continue Added Phases, Phase Model Tiers and Model Modes, and how Kiln sets up a continuation and a reset
 
 ---
 
-### ZERO-001. Does Kiln ask "are you sure?" when an audit's loops are set to 0? — ⏳ PENDING (Added 2026-12-05 — new question; 80% confidence)
+## Technical Assumptions
 
-**Assumption**: No: setting **Max delivery audit loops** or **Max test audit loops** to **0** takes effect **with no question**. A line under the limit says the audit is skipped and what is then left unchecked, and the audit's row in the plan says **Skipped for this PRD**.
+> Facts the build relies on that research could not reach. Answered by the build team, not business stakeholders; the stakeholder review package leaves this section out.
 
-You asked for a warning when deliverable review is unticked, and described zero loops as behavior to capture, not a screen to design. Typing 0 into a number field is also a more deliberate act than unticking a box.
+### STEPS-004. Can Kiln tell a step running in full from its skill being opened for other work? — ⏳ PENDING (Added 2026-12-05 — new question; 85% confidence)
 
-**If they choose otherwise**: Setting a limit to 0 opens a question in place, like the one for deliverable review, and the limit stays where it was until you confirm.
+**Assumption**: Yes: a full deliverable review and a full test hardening each start a fresh reviewer subagent (deliverable-review Step 3, test-hardening Step 2), which Kiln can see on Claude Code and on Codex, and opening either skill for other work starts none. So on those agents Kiln can show either step that ran though the phase was asked to skip it (PRD AC-SHOW-02) without showing that other work as the step (AC-SHOW-05). The refactor pass needs no such sign, and Cursor is left out because Kiln records no steps there (STEPS-005). If this proves false for a step on an agent, AC-SHOW-05 governs: that step stays shown as skipped there even when it runs in full, so the page cannot show that failure for it, and the technical design names which steps and agents that leaves.
 
-**Confirm or Correct**:
-- [ ] Correct — no question at 0; the line and the plan say the audit is skipped
-- [ ] Wrong — ask before either audit is skipped
-- [ ] Wrong — ask before the delivery audit is skipped only
-- [ ] Wrong — different approach: _______________
+**Evidence**: Kiln sees a step today only when its skill starts: the Skill tool call on Claude Code, the read of the skill's SKILL.md on Codex. When test hardening is skipped, the implement skill still loads `test-hardening` to run its Step 4, the full suite before the commit, and writes "Test hardening skipped at your request." (implement-from-requirements, "Steps the User Can Skip"). A session building a designed part is sent to deliverable-review's "Look at Visual Deliverables" section, which it may open through the Skill tool. So a skill starting alone cannot tell them apart. The refactor pass is the main agent's own judgment, with no subagent, and no other work opens its skill (refactor-pass). Kiln already sees subagents: on Claude Code it marks each Agent call made during deliverable review as the reviewer's (`reviewerCalls`, src/session/session-output.ts), and on Codex it reads subagent calls and activity (`collabAgentToolCall`, `subAgentActivity`, src/session/codex-output.ts).
 
-**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+**Blocked by**: no session has yet run the method asked to skip a step, since the skip change was made on 2026-12-05, so what such a session shows Kiln on either agent cannot be read from a real session's output.
 
----
-
-### BOT-001. From the command line, does turning off deliverable review need an extra confirming option? — ⏳ PENDING (Added 2026-12-05 — new question; 65% confidence)
-
-**Assumption**: Yes: `kiln settings` turns deliverable review off **only when the command also carries a confirming option**. Without it the command **changes nothing** and prints what the browser's question says. Test hardening and the refactor pass, and turning any step back on, need no such option.
-
-A command can't stop and ask, and you want a warning before this one step is skipped. Kiln's command for marking a check complete already works this way: it acts only with its confirming option.
-
-**If they choose otherwise**: The command turns deliverable review off at once and prints the warning after the fact.
+**Would settle it**: run one phase on Claude Code and one on Codex with the current method, asked to skip test hardening and deliverable review, with a designed part to build, and read its session output for what tells a full step from the suite run and from the mockup guidance.
 
 **Confirm or Correct**:
-- [ ] Correct — the command needs a confirming option to turn deliverable review off
-- [ ] Wrong — the command turns it off at once and prints the warning
-- [ ] Wrong — different approach: _______________
+- [ ] Correct as stated
+- [ ] Wrong — the fact is: _______________
 
-**Confidence**: 65% | **Impact**: 🟢 LOW
-
----
-
-### METHOD-001. Does Kiln check that the installed Enso Method can honor a skip request? — ⏳ PENDING (Added 2026-12-05 — new question; 70% confidence)
-
-**Assumption**: No: Kiln **does not check** which Enso Method release is installed. Kiln's guide **names the release a skip request needs** and says that with an older one a phase may run the step anyway.
-
-Kiln checks no method release today; its guide tells people to keep the method current, because Kiln's sessions run whatever is installed. With an older release, a session asked to skip a step would most likely either run it anyway, which the page shows (STEPS-001), or skip it without the full test suite run that the current release keeps before the commit.
-
-**If they choose otherwise**: Before a phase starts with a step off, Kiln checks the installed release and, when it is too old, says so on the page and holds the phase or runs it with every step on.
-
-**Confirm or Correct**:
-- [ ] Correct — no check; the guide names the release needed
-- [ ] Wrong — check, and warn on the page but still start the phase
-- [ ] Wrong — check, and hold the phase until the method is updated
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 70% | **Impact**: 🟡 MEDIUM
-
----
-
-### DESIGN-001. Are the three parts of the prototype you saw but didn't remark on built as drawn? — ⏳ PENDING (Added 2026-12-05 — new question; 80% confidence)
-
-**Assumption**: Yes: these three are built **in the prototype's arrangement**, like the section you worked through:
-
-| Part | Where |
-|---|---|
-| Steps struck through and marked **skipped** on the step line | The current phase's card |
-| One line saying what the phase skipped, is skipping or will skip | Each phase's row in the plan |
-| One line under a loop limit of 0 saying the audit is skipped | The Audit loops settings |
-
-You approved the prototype as a whole after seeing them, and each is the smallest addition that puts the skip on screen where a person is already looking.
-
-**If they choose otherwise**: These three are context: Kiln shows the same facts, and the build is free to arrange them to fit the screens as they stand.
-
-**Confirm or Correct**:
-- [ ] Correct — build all three as the prototype draws them
-- [ ] Wrong — treat them as context, to be arranged in the build
-- [ ] Wrong — corrections: _______________
-
-**Confidence**: 80% | **Impact**: 🟢 LOW
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
 
 ---
 
@@ -165,3 +99,12 @@ You approved the prototype as a whole after seeing them, and each is the smalles
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
+| STEPS-001 | When a session runs any of the three steps in a phase asked to skip it, the page shows it started, marked asked to skip, and the phase no longer counts as skipping it, on the plan row, in the pull request and in `kiln status` | Written up 2026-12-05 | One sensible answer: the owner's success test, "You would know that it's not working if you can see that it's actually doing that phase" (approved brief, 2026-12-04); showing such a step as skipped would make the page false exactly when it fails. Covers test hardening too, which the draft always showed as skipped because a skill starting cannot tell it from the full suite run; telling them apart is STEPS-004. In the PRD: AC-SHOW-02, AC-SHOW-05 |
+| STEPS-001 (part) | When a step runs though the phase was asked to skip it, Kiln does not stop the run, message the session or change whether the phase counts as done | Answered 2026-12-05 | Follows from the owner's principle for Kiln (Kiln v1): "Kiln doesn't interpret a session. Whether a phase is done comes from three facts in Git and the phase documents." In the PRD: AC-SHOW-02 |
+| STEPS-002 | When any phase skipped a step, each pull request's description names each skipped step and how many phases skipped it; otherwise the description is unchanged | Written up 2026-12-05 | Research settled it: the method records every skip "so nobody reads the step as done" (the method change the owner reviewed, 2026-12-05), and the description is the one place a reviewer sees the whole PRD, beside the loops and any skipped audit. Wording and placement are left to the design. In the PRD: AC-SHOW-04 |
+| STEPS-003 (part) | Resetting the run puts all three checkboxes back to ticked | Answered 2026-12-05 | Follows from the owner's rule for reset, which "deletes any state that Kiln was holding on to… as if you were running Kiln for the first time" (2026-11-12), and the released reset, which forgets the PRD's settings. In the PRD: AC-STEPS-02 |
+| BOT-001 | `kiln settings` turns deliverable review off at once, with no confirming option, and its help carries the browser question's warning | Answered 2026-12-05 | Follows from the owner's ruling on bot reset (Kiln Run Restart CTRL-001), in chat, 2026-11-12: "Let's allow the bot to do it and to address the downside in the CLI help for it. It should, you know, clearly mention the risk/downside in the help text, but allow it." Reset can't be undone; turning a step off can, so it gets no stronger guard. Replaces the draft's confirming option. In the PRD: AC-BOT-01 |
+| DESIGN-001 | The struck-through steps marked skipped on the current phase's card, and the line on each phase's row in the plan saying what it skipped, is skipping or will skip, are built as the prototype draws them | Answered 2026-12-05 | The owner, in the prototype session, 2026-12-04, answering a request to approve the whole design including those marks on the phase card and the plan rows: "Okay, I think this is good now, so let's go ahead and wrap this up." In the PRD: Design to Build, design list |
+| DESIGN-001 (part) | What shows at a loop limit of 0, under the limit and on the audit's row in the plan, is context, arranged in the build | Answered 2026-12-05 | The owner, in the prototype session, 2026-12-04, of zero loops: "I don't think it's a UI thing that we need to worry about here." The brief lists the plan among the parts drawn roughly. In the PRD: Design to Build, context list; AC-ZERO-03 |
+| ZERO-001 | Setting either audit's loop limit to 0 takes effect at once, with no question; the settings and the audit's row in the plan say it is skipped | Answered 2026-12-05 | The owner, in the prototype session, 2026-12-04, shown that 0 skips the delivery audit as well as the test audit, with only a line saying what is lost: "if you say 'zero loops' for either delivery audit or test audit, it should honor that and basically skip it if that's what you said. I don't think it's a UI thing that we need to worry about here." The only warning the owner then defended was deliverable review's. So unticking deliverable review and then setting the delivery audit to 0 asks nothing more; Deliverable review's line says what is lost instead. In the PRD: AC-ZERO-03, AC-STEPS-03 |
+| METHOD-001 | Kiln does not check that the installed Enso Method can honor a skip request: it asks each phase to skip whatever is off, whatever is installed, and its guide says the section a skip needs and links the method's update instructions | Written up 2026-12-05 | One sensible answer. Kiln runs whatever method is installed and nothing it does waits on the method's wording: the installed skill owns the procedure (the owner's brief for the requirements stages, 2026-11-23: "Kiln holds no list of requirements skills"; "The method has no version numbers: whatever is installed is the latest"; and Kiln's rule that the Enso Method stands alone). Beat: reading the installed implement skill for the heading "Steps the User Can Skip" before a phase with a step off, and warning on the page or holding the phase when it is missing. That check would guard only the one-time move to the new method, go quiet once it is installed, and warn or hold every such phase if the method ever renamed the section. A date cannot stand in for it: Kiln shows the method's last-updated date only while requirements stages are open, and an update made on 5 December before the change was published still reads 5 December. Risk accepted, stated in the guide: an older method may run a skipped step, which the page shows on Claude Code and Codex, or skip test hardening together with the full suite run before the commit, recording nothing. For the guide: each agent keeps its own copy (Claude Code and Codex each install a plugin; Cursor reads a skills folder a person keeps); the method's update instructions cover such a folder as well as each plugin, while Kiln's update section covers only the plugins. In the PRD: AC-GUIDE-01, Out of Scope |

@@ -58,13 +58,16 @@ ol.progress li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 
 .ask{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5);max-width:420px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;white-space:nowrap;box-sizing:border-box}
 .btn.amberb{border-color:#e0b45c;color:#e0b45c}
+.circle.quietc{border:1px dashed rgba(237,232,221,.24);background:transparent;color:#8c8577;font-weight:400}
+.ptitle.quiet{color:#8c8577}
+.pill.planned{background:transparent;border:1px dashed rgba(237,232,221,.24);color:#8c8577}
 @keyframes spin{to{transform:rotate(360deg)}}
 .spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
 @media (prefers-reduced-motion: reduce){.spin{animation:none}}
 </style>
 </head>
 <body>
-<p class="mock-note"><strong>6. Other states.</strong> A: a phase's details page lists a skipped step as skipped (AC-SHOW-01). B: a step that runs though the phase was asked to skip it says so, on the step line, in the phase's details and on its row in the plan (AC-SHOW-02). C: the question before deliverable review is skipped, when the delivery audit is skipped too (AC-STEPS-04). D: the loops a run used, when an audit was skipped (AC-ZERO-03). Each panel is drawn alone; the page around it is unchanged.</p>
+<p class="mock-note"><strong>6. Other states.</strong> A: a phase's details page lists a skipped step as skipped (AC-SHOW-01). B: a deliverable review that runs though the phase was asked to skip it says so, on the step line, in the phase's details and on its row in the plan (AC-SHOW-02, AC-SHOW-03). C: the question before deliverable review is skipped, when the delivery audit is skipped too (AC-STEPS-04). D: the loops a run used, when an audit was skipped (AC-ZERO-03). E: an audit's row in the plan during a run, with its limit at 0 (AC-ZERO-03). Each panel is drawn alone; the page around it is unchanged.</p>
 <main>
 
 <section class="state">
@@ -107,7 +110,7 @@ ol.progress li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 
 <div class="head"><span class="eyebrow">Progress</span><span class="source">Read from the session’s tool calls and Git</span></div>
 <ol class="progress">
 <li class="finished"><span class="rail"><span class="dot"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" style="stroke-width:2.1"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></span><span class="rule"></span></span><span class="words"><span class="name">Build</span><span class="line">implement-from-requirements skill started</span></span><span class="when mono">9:00:14 AM<span>skill call</span></span></li>
-<li class="current"><span class="rail"><span class="dot"><svg class="ic spin" width="14" height="14" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></span></span><span class="words"><span class="name">Deliverable review<span class="sk">asked to skip</span></span><span class="line">deliverable-review skill started. <span class="amber">This phase was asked to skip it.</span></span></span><span class="when mono">9:33:02 AM<span>skill call</span></span></li>
+<li class="current"><span class="rail"><span class="dot"><svg class="ic spin" width="14" height="14" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></span></span><span class="words"><span class="name">Deliverable review<span class="sk">asked to skip</span></span><span class="line">deliverable-review skill started; its reviewer subagent is working. <span class="amber">This phase was asked to skip it.</span></span></span><span class="when mono">9:34:18 AM<span>reviewer subagent</span></span></li>
 </ol>
 </div>
 <div class="prow">
@@ -136,6 +139,19 @@ ol.progress li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 
 <h2>D. The loops a run used, when an audit was skipped</h2>
 <p>The finished page's line for a run with Max delivery audit loops at 0. Each pull request's description and <span class="mono">kiln status</span> say the same.</p>
 <div class="card" style="gap:6px"><span class="eyebrow">Audit loops</span><span style="font-size:14.5px">Delivery audit: skipped (max 0). Test audit: 1 loop (max 4).</span></div>
+</section>
+
+<section class="state">
+<h2>E. An audit's row in the plan during a run, with its limit at 0</h2>
+<p>Max delivery audit loops is 0. The row says the audit is skipped in place of its model, has no Change, and its state says skipped.</p>
+<div class="prow">
+<span class="circle quietc mono">DA</span>
+<span class="names">
+<span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px"><span class="ptitle quiet">Delivery audit</span></span>
+<span class="pmodel">Skipped for this PRD</span>
+</span>
+<span class="pill planned">Skipped</span>
+</div>
 </section>
 
 </main>
