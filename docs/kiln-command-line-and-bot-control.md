@@ -28,7 +28,7 @@ new feature branch or on a branch that already exists.
 
 `billing_cards` holds one card for each account the run can be billed on, as the page shows them: the account, its plan and how it is billed (`billed` is `subscription`, `separate` or `unknown`), Cursor CLI's `usage` readings with the time each was read (`percent` is `null` for a reading Kiln couldn't get), the billing at the agent's last launch once it has run (`lastLaunch`), and `unusable.reason` when Kiln can't use the account. A route billed separately from a subscription carries `separate`: the charge terms, the activities that would use it and as which choice, and whether it is accepted. Accepting it is done on the account's card in the browser; no command accepts or withdraws it.
 
-`kiln model` changes one phase that hasn't started, this PRD's Audits choice (`--audits`), or its Preflight and pull request choice (`--preflight-pr`), in a run underway. Like the other changing commands it takes a command ID and the status token:
+`kiln model` changes one phase that hasn't started, this PRD's Audits choice (`--audits`), its Preflight choice (`--preflight`), or its Pull request choice (`--pull-request`), which the merge and push sessions after delivery also run on, in a run underway. `--preflight-pr`, from before the preflight and the pull request had a row each, is refused. Like the other changing commands it takes a command ID and the status token:
 
 ```sh
 kiln model <PRD-path> --phase 3 --agent codex --model gpt-6.2-sol --effort high --only-if-status-matches <token> --command-id <id>
@@ -46,16 +46,16 @@ kiln model-defaults mode --one-model --agent codex --model sol --effort high
 kiln model-defaults mode --recommended --prd <PRD-path>
 kiln model-defaults one-model --agent claude_code --model opus --effort high
 kiln model-defaults set --row mechanical --first-agent claude_code --first-model sonnet --first-effort high
-kiln model-defaults set --row preflight-pr --first-agent claude_code --first-model sonnet --first-effort medium
+kiln model-defaults set --row pull-request --first-agent claude_code --first-model opus --first-effort high
 kiln model-defaults fallback --at-threshold --threshold 90
 kiln model-defaults fallback --for-everything --prd <PRD-path>
 kiln model-defaults restore
 kiln model-defaults use-defaults --prd <PRD-path>
 ```
 
-`mode` chooses the recommended model for each phase or one model for everything; `--one-model` without `--agent` and `--model` saves the one model the command would print. `one-model` saves the one model alone and leaves the mode as it is, so you can pick it while every PRD stays on the recommended model for each phase. One model has no fallback, so a run on it waits at a usage limit. `set` takes a model family (`fable`, `opus`, `sonnet`, `haiku`, `sol`, `astra`), resolved when each activity launches to the newest version its agent offers, for the `demanding`, `standard`, `mechanical`, `audits` or `preflight-pr` row; `preflight-pr` covers the preflight, the pull request session, and the merge and push sessions after delivery. A row can't have its first choice and fallback on the same agent.
+`mode` chooses the recommended model for each phase or one model for everything; `--one-model` without `--agent` and `--model` saves the one model the command would print. `one-model` saves the one model alone and leaves the mode as it is, so you can pick it while every PRD stays on the recommended model for each phase. One model has no fallback, so a run on it waits at a usage limit. `set` takes a model family (`fable`, `opus`, `sonnet`, `haiku`, `sol`, `astra`), resolved when each activity launches to the newest version its agent offers, for the `demanding`, `standard`, `mechanical`, `audits`, `preflight`, `pull-request`, `requirements` or `refining-design` row; `preflight` covers the preflight, and `pull-request` the pull request session and the merge and push sessions after delivery. `preflight-pr`, the row they replaced, is refused. A row can't have its first choice and fallback on the same agent.
 
-`fallback` chooses when an activity launches on its row's fallback: `--never`; `--at-threshold`, when a limit on the first choice's account reads at or above the threshold and the fallback can take it; or `--for-everything`, without reading usage, which keeps a run off the first choices' account until you change it. `--on` and `--off` still work and mean `--at-threshold` and `--never`. The fallback spends the other agent's account. `restore` returns the mode, the five rows, the one model and the fallback setting to Kiln's choices. `use-defaults --prd` removes a PRD's own settings, so it follows Model defaults again.
+`fallback` chooses when an activity launches on its row's fallback: `--never`; `--at-threshold`, when a limit on the first choice's account reads at or above the threshold and the fallback can take it; or `--for-everything`, without reading usage, which keeps a run off the first choices' account until you change it. `--on` and `--off` still work and mean `--at-threshold` and `--never`. The fallback spends the other agent's account. `restore` returns the mode, the eight rows, the one model and the fallback setting to Kiln's choices. `use-defaults --prd` removes a PRD's own settings, so it follows Model defaults again.
 
 A save for every PRD made on the page of a PRD with its own settings goes into both: the same command without `--prd`, then with it.
 

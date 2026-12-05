@@ -19,6 +19,7 @@ import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../sta
 import { auditLoopsText, loopSettingInputs, SETTING_FLAGS, type AuditLoopsView } from "./loop-text.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
 import { modelDefaultsCommand } from "./model-defaults-command.js";
+import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
 import { terminalColors } from "../terminal-output.js";
 
 interface Capability { protocol_major: number; execution_id: string; prd_path: string; instance: { pid: number; process_start_time: string | null }; features: string[] }
@@ -141,6 +142,8 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     // The loop stop controls and the third loop setting were removed (AC-STOP-04): refused before any other flag is read or the controller is looked up.
     if (args[0] === "allow-more-loops" || args[0] === "accept-and-deliver") throw new ControlFailure("removed_command", REMOVED_LOOP_COMMAND, 2);
     if (args[0] === "settings" && args.includes("--after-last-test-audit-loop")) throw new ControlFailure("removed_command", REMOVED_LOOP_SETTING, 2);
+    // The flag the Preflight and Pull request choices replaced (Kiln Preflight and Pull Request Models AC-SPLIT-02).
+    if (args[0] === "model" && args.includes("--preflight-pr")) throw new ControlFailure("removed_command", REMOVED_PREFLIGHT_PR, 2);
     const legacy = ["run", "new", "audit", "delivery", "add-repository", "preparation"].includes(args[0]!);
     if (legacy && !args.includes("--help") && !args.includes("-h")) return undefined;
     const parsed = parseCommand(args); const name = parsed.contract.path[0]!; const flags = parsed.flags;
@@ -287,9 +290,9 @@ export function waiveInputs(flags: Record<string, string | true | string[]>): Re
   return { confirm, ...(typeof flags.by === "string" ? { by: flags.by } : {}), ...(flags["without-sending-reply"] ? { without_sending_reply: true } : {}) };
 }
 
-/** `kiln model`'s journal inputs: the phase, the Audits choice or the Preflight and pull request choice, and a choice or a return to the default. */
+/** `kiln model`'s journal inputs: the phase, a requirements stage, the Audits, Preflight or Pull request choice, and a choice or a return to the default. */
 function modelInputs(flags: Record<string, string | true | string[]>): Record<string, unknown> {
-  return { ...(typeof flags.phase === "string" ? { phase: flags.phase } : typeof flags.stage === "string" ? { stage: flags.stage, ...(flags.remember ? { remember: true } : {}) } : flags["preflight-pr"] ? { preflight_pr: true } : { audits: true }), ...(flags["use-default"] ? { use_default: true } : { agent_id: flags.agent, model: flags.model, ...(typeof flags.effort === "string" ? { effort: flags.effort } : {}) }) };
+  return { ...(typeof flags.phase === "string" ? { phase: flags.phase } : typeof flags.stage === "string" ? { stage: flags.stage, ...(flags.remember ? { remember: true } : {}) } : flags.preflight ? { preflight: true } : flags["pull-request"] ? { pull_request: true } : { audits: true }), ...(flags["use-default"] ? { use_default: true } : { agent_id: flags.agent, model: flags.model, ...(typeof flags.effort === "string" ? { effort: flags.effort } : {}) }) };
 }
 
 /** The saved record as it is now, for naming a waiver's activity and source; the target's snapshot when it cannot be reread. */

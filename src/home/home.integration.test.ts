@@ -243,7 +243,20 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect((await page.list()).ready.some(item => item.title === "Store locator")).toBe(true);
     expect((await page.list()).notReady.map(item => item.title).sort()).toEqual(["Email digest", "Promo codes"]);
 
-    // kiln run needs a clean checkout: the material still uncommitted goes.
+    // kiln run needs a clean checkout. While it isn't, the reason shows under the line pressed, where the person is looking.
+    {
+      const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;
+      chrome ??= await launchChrome();
+      const browser = await chrome.open(page.address);
+      const line = `li[data-item=${JSON.stringify(gift.id)}]`;
+      await browser.waitFor(`document.querySelector(${JSON.stringify(`${line} button`)})?.disabled === false`);
+      await browser.click(`${line} button`);
+      const alert = `document.querySelector(${JSON.stringify(`${line} [role=alert]`)})?.textContent`;
+      await browser.waitFor(alert);
+      expect(await browser.evaluate(alert)).toContain("uncommitted changes");
+      await browser.close();
+    }
+    // The material still uncommitted goes.
     rmSync(join(repo, "source-material/email-digest"), { recursive: true });
     // Review and start opens the item in a Kiln of its own, at its own address, and the home starts nothing itself (AC-HOME-05).
     const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;

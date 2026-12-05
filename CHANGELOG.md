@@ -33,6 +33,12 @@ section to the new version.
 
 ### Changed
 
+- The preflight and the pull request session no longer share one model. Model defaults has a
+  **Preflight** row, on Opus at medium effort, and a **Pull request** row, on Opus at high
+  effort, which also runs the merge and push sessions after delivery, since those can mean
+  resolving merge conflicts. Settings you saved for the old shared row carry over to both.
+  `kiln model` takes `--preflight` or `--pull-request` in place of `--preflight-pr`, and
+  `kiln model-defaults set --row` takes `preflight` or `pull-request` in place of `preflight-pr`.
 - A stopped phase shows its failed completion checks above the agent’s last message.
   Codex conversation details expand on demand, with requests that need attention and
   warnings still visible when collapsed.
@@ -56,6 +62,11 @@ section to the new version.
 - Pressing Start while Kiln is still checking the base branch now waits for the check.
 
 ### Fixed
+
+- A PRD whose documents link widely across its repository no longer fails to start with
+  `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and
+  no longer follows the links inside a linked document. A run already in progress keeps its
+  finished phases.
 
 - Kiln no longer says "Claude Code doesn't offer Fable on this account" when a Claude Code
   version lists a model only by its full ID, with no short alias. Kiln now finds the family

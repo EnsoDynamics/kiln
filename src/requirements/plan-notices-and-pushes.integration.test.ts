@@ -198,6 +198,40 @@ it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
   },
 );
 
+it("lets each requirements session push its own branch, and leaves a branch origin already holds alone when a pre-push hook refuses (AC-STAGE-02)", async () => {
+  // A pre-push hook that refuses a push until someone does what it asks, here leaving an approval file it reads.
+  // Each session does that, pushes and takes the approval back, so a push by Kiln afterwards would be refused.
+  const approval = "$(git rev-parse --git-common-dir)/push-approved";
+  const gate = { bash: `hooks=$(git rev-parse --git-path hooks) && mkdir -p "$hooks" && printf '#!/bin/sh\\n[ -f "%s" ] && exit 0\\necho Refused until reviewed >&2\\nexit 1\\n' "${approval}" > "$hooks/pre-push" && chmod +x "$hooks/pre-push"` };
+  const approveAndPush = { bash: `touch "${approval}" && git push -q -u origin HEAD; status=$?; rm -f "${approval}"; exit $status` };
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY)], sessions: [
+    { actions: [gate, { write: { path: prd, content: PRD } }, { commit: "draft" }, approveAndPush, report(["prd-writing-standards"], "stakeholder-review-package", ["prd_refined"], ["review_made"]), { exit: 0 }] },
+    { actions: [{ write: { path: review, content: "<h1>Early review</h1>" } }, { commit: "review" }, approveAndPush, reviewReport, { exit: 0 }] },
+  ] });
+  const bare = hostOnGithub();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const branch = h.engine.record.settings.featureBranch;
+  expect(h.claudeCalls()).toHaveLength(2);
+  for (const call of h.claudeCalls()) {
+    expect(call.prompt).toContain("Kiln created this worktree and branch for this PRD; it is not a shared checkout and not a parallel-session worktree.");
+    expect(call.prompt).toContain(`and push it to origin (\`git push -u origin ${branch}\`)`);
+    expect(call.prompt).not.toContain("Do not push");
+  }
+  // Both sessions' pushes stand, and Kiln's own push skipped the branch instead of stopping at the hook's refusal.
+  expect(h.engine.reviewStop).toBe("early");
+  const stages = h.engine.record.requirements!.stages;
+  expect(stages.map(stage => stage.task)).toEqual(["stage", "review"]);
+  for (const stage of stages) expect(h.engine.record.phases["req-" + stage.activityId]?.stop).toBeUndefined();
+  const head = git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD").trim();
+  expect(stages.at(-1)!.pushedSha).toBe(head);
+  expect(git(h.sandbox, bare, "rev-parse", branch).trim()).toBe(head);
+  // Git runs the hook even with nothing to send, so the push Kiln would have made is still refused.
+  expect(() => git(h.sandbox, h.engine.worktreePath, "push", "origin", `refs/heads/${branch}:refs/heads/${branch}`)).toThrow(/Refused until reviewed/);
+});
+
 it("pushes the person's own commits when Continue or Resume leaves a review and when the build starts, and stays at the review when Git rejects the push (AC-STAGE-02)", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-phase-10-"));
   const phase = "phase-1-return-intake.md";

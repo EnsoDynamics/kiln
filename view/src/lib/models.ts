@@ -94,19 +94,21 @@ export function noFallbackNote(model: Pick<ModelView, "noFallback" | "claudeCode
   return model.claudeCodeMissing ? "No fallback: Claude Code isn't installed, so this already runs on its Codex choice." : "No fallback: the model you picked is on the same agent as its fallback.";
 }
 
-/** What a row's Change sets: one phase's choice, this PRD's Audits choice, or its Preflight and pull request choice. */
-export type ModelTarget = { phase: string } | "audits" | "preflight_pr";
+/** What a row's Change sets: one phase's choice, or this PRD's Audits, Preflight or Pull request choice. */
+export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_request";
 
 /**
- * What a plan row's Change targets (Kiln Model Modes, "HTTP"): a Delivery audit or Test audit row
- * the Audits choice; a Preflight or pull request row the Preflight and pull request choice,
- * whatever phase id it also carries; a phase its own. A merge or push row offers none.
+ * What a plan row's Change targets (Kiln Model Modes, "HTTP"; Kiln Preflight and Pull Request
+ * Models AC-SPLIT-01): a Delivery audit or Test audit row the Audits choice; a Preflight row the
+ * Preflight choice and a pull request row the Pull request choice, whatever phase id it also
+ * carries; a phase its own. A merge or push row offers none.
  *
- *   rowModelTarget({ id: "pr", kind: "final_delivery" })  // "preflight_pr"
+ *   rowModelTarget({ id: "pr", kind: "final_delivery" })  // "pull_request"
  */
 export function rowModelTarget(row: { id: string; kind?: string | undefined; plannedActivity?: boolean | undefined }): ModelTarget | undefined {
   if (row.kind === "delivery_audit" || row.kind === "test_audit") return "audits";
-  if (row.kind === "preflight" || row.kind === "final_delivery") return "preflight_pr";
+  if (row.kind === "preflight") return "preflight";
+  if (row.kind === "final_delivery") return "pull_request";
   return (row.kind === undefined || row.kind === "implementation") && !row.plannedActivity ? { phase: row.id } : undefined;
 }
 

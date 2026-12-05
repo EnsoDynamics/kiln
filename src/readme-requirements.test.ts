@@ -118,7 +118,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   it("say how to change a phase's model in the browser and from a terminal", () => {
     expect(choosing).toMatch(/press \*\*Change\*\* on a phase that hasn't started/);
     expect(choosing).toContain("until you press **Use the default**");
-    expect(terminal).toContain("`kiln model` changes a phase's model, the Audits choice or the Preflight and pull request choice");
+    expect(terminal).toContain("`kiln model` changes a phase's model, or the Audits, Preflight or Pull request choice, in a run underway.");
     expect(guide.indexOf("\n## Choosing models\n")).toBeGreaterThanOrEqual(0);
     expect(guideModels).toContain("kiln model <PRD-path> --phase 3 --agent codex");
     expect(guideModels).toContain("kiln model <PRD-path> --audits --use-default");
@@ -159,11 +159,19 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(guideModels).toContain("`--on` and `--off` still work and mean `--at-threshold` and `--never`");
   });
 
-  it("say that the preflight and the pull request session have a row of their own", () => {
-    expect(choosing).toContain("have a row of their own, **Preflight and pull request**");
-    expect(choosing).toContain("| Preflight and pull request | Claude Code · Opus · medium | Codex · GPT Sol · medium |");
-    expect(guideModels).toContain("kiln model-defaults set --row preflight-pr");
-    expect(guideModels).toContain("its Preflight and pull request choice (`--preflight-pr`)");
+  it("say that the preflight and the pull request session each have a row of their own, and the commands that change them (AC-SPLIT-04)", () => {
+    expect(choosing).toContain("The preflight has a row of its own, **Preflight**");
+    expect(choosing).toContain("The pull request session, and the merge and push sessions after delivery, which can mean resolving merge conflicts, have theirs, **Pull request**.");
+    expect(choosing).toContain("| Preflight | Claude Code · Opus · medium | Codex · GPT Sol · medium |");
+    expect(choosing).toContain("| Pull request, and the merge and push sessions after delivery | Claude Code · Opus · high | Codex · GPT Sol · high |");
+    expect(choosing).not.toContain("Preflight and pull request");
+    expect(choosing).toContain("**Change** on the Preflight row changes its Preflight choice, and **Change** on the pull request row its Pull request choice.");
+    expect(guideModels).toContain("kiln model-defaults set --row pull-request");
+    expect(guideModels).toContain("its Preflight choice (`--preflight`), or its Pull request choice (`--pull-request`)");
+    expect(guideModels).toContain("`--preflight-pr`, from before the preflight and the pull request had a row each, is refused.");
+    expect(guideModels).toContain("for the `demanding`, `standard`, `mechanical`, `audits`, `preflight`, `pull-request`, `requirements` or `refining-design` row; `preflight` covers the preflight, and `pull-request` the pull request session and the merge and push sessions after delivery. `preflight-pr`, the row they replaced, is refused.");
+    expect(guideModels).not.toContain("`preflight-pr` covers");
+    expect(guideModels).toContain("returns the mode, the eight rows,");
   });
 
   it("say a change is saved for every PRD or for one PRD, in the browser and from a terminal", () => {

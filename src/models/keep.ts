@@ -93,8 +93,30 @@ export function convertAcceptanceSettings(settings: Record<string, unknown>): vo
  *   // the choices now also hold preflightPr: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }
  */
 export function migratePreflightPrChoice(choices: ModelChoices | undefined): void {
-  if (!choices || choices.preflightPr !== undefined || choices.audits === undefined) return;
-  choices.preflightPr = choices.audits === "default" ? "default" : { ...choices.audits };
+  const saved = choices as SavedChoices | undefined;
+  if (!saved || saved.preflightPr !== undefined || saved.preflight !== undefined || saved.pullRequest !== undefined || saved.audits === undefined) return;
+  saved.preflightPr = saved.audits === "default" ? "default" : { ...saved.audits };
+}
+
+/** Model choices as a record saved before schema 31 may hold them, with the Preflight and pull request entry. */
+type SavedChoices = ModelChoices & { preflightPr?: ModelChoice | "default" };
+
+/**
+ * Migration to schema 31 (Kiln Preflight and Pull Request Models AC-SPLIT-03): the Preflight and
+ * pull request entry becomes the Preflight entry and the Pull request entry, each a copy of it, a
+ * choice or `"default"` alike, so the preflight, the pull request session, the merge and the plan
+ * push resolve after the upgrade as they did before it.
+ *
+ *   splitPreflightPrChoice({ phases: {}, preflightPr: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" } })
+ *   // the choices now hold preflight and pullRequest, each { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }, and no preflightPr
+ */
+export function splitPreflightPrChoice(choices: ModelChoices | undefined): void {
+  const saved = choices as SavedChoices | undefined;
+  if (!saved || saved.preflightPr === undefined) return;
+  const shared = saved.preflightPr;
+  delete saved.preflightPr;
+  saved.preflight ??= shared === "default" ? "default" : { ...shared };
+  saved.pullRequest ??= shared === "default" ? "default" : { ...shared };
 }
 
 /** A continuation's new settings drop a kept choice equal to Kiln's current default (KEEP-003). */
@@ -119,6 +141,7 @@ export function assertModelChoices(value: ModelChoices | undefined): void {
     for (const choice of Object.values(value.stages)) if (choice !== "default" && !validChoice(choice)) throw new Error("Malformed model choice for a stage.");
   }
   if (value.audits !== undefined && value.audits !== "default" && !validChoice(value.audits)) throw new Error("Malformed Audits model choice.");
-  if (value.preflightPr !== undefined && value.preflightPr !== "default" && !validChoice(value.preflightPr)) throw new Error("Malformed Preflight and pull request model choice.");
+  if (value.preflight !== undefined && value.preflight !== "default" && !validChoice(value.preflight)) throw new Error("Malformed Preflight model choice.");
+  if (value.pullRequest !== undefined && value.pullRequest !== "default" && !validChoice(value.pullRequest)) throw new Error("Malformed Pull request model choice.");
   if (value.kept !== undefined && !validChoice(value.kept)) throw new Error("Malformed kept model choice.");
 }

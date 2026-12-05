@@ -35,7 +35,7 @@ it("marks the First choice column as skipped and the Fallback column as in use w
   const { h, page } = await opened();
   // Before the setting: plain column headings, and each phase on its first choice.
   await page.evaluate(openModelDefaults);
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 7`);
+  await page.waitFor(`document.querySelectorAll("[data-row]").length === 8`);
   expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice", "Fallback 1", "Fallback 2"]);
   const fallbackSetting = () => page.evaluate<string>(`document.querySelector('input[name="fallback"]:checked').value`);
   expect(await fallbackSetting()).toBe("never");
@@ -45,8 +45,9 @@ it("marks the First choice column as skipped and the Fallback column as in use w
   await page.waitFor(`document.querySelector("[data-skipped]") !== null`);
   expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice Skipped for now", "Fallback 1 Used for everything", "Fallback 2"]);
   expect(await fallbackSetting()).toBe("everything");
-  // The fifth row is on the page with the others (AC-ROW-01).
-  expect(await page.evaluate<string>(`document.querySelector('[data-row="preflight_pr"]').innerText.replace(/\\s+/g, " ")`)).toContain("Preflight and pull request The check before the first phase, the pull request session at the end, and the merge and push sessions after it. Claude Code · Opus · medium Change Codex · GPT Sol · medium");
+  // The Preflight and Pull request rows are on the page with the others (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+  expect(await page.evaluate<string>(`document.querySelector('[data-row="preflight"]').innerText.replace(/\\s+/g, " ")`)).toContain("Preflight The check before the first phase. Claude Code · Opus · medium Change Codex · GPT Sol · medium");
+  expect(await page.evaluate<string>(`document.querySelector('[data-row="pull_request"]').innerText.replace(/\\s+/g, " ")`)).toContain("Pull request The pull request session at the end, and the merge and push sessions after it. Claude Code · Opus · high Change Codex · GPT Sol · high");
 
   // Back on the PRD's page, every row that hasn't started shows its fallback, tagged.
   await page.evaluate(`document.querySelector("a.back").click()`);
@@ -88,7 +89,7 @@ it("says one model runs everything, on the plan's rows, the model lines and the 
   expect(page.problems).toEqual([]);
 });
 
-it("changes this PRD's Preflight and pull request choice from the Preflight row's Change, and undoes it with Use the default (AC-ROW-01)", async () => {
+it("changes this PRD's Preflight choice from the Preflight row's Change, reaching only the preflight, and undoes it with Use the default (Kiln Preflight and Pull Request Models AC-SPLIT-01)", async () => {
   const { h, page } = await opened(true);
   const row = `li.preflight-row`;
   const words = () => page.evaluate<string>(`document.querySelector(${JSON.stringify(row)}).innerText.replace(/\\s+/g, " ")`);
@@ -101,16 +102,16 @@ it("changes this PRD's Preflight and pull request choice from the Preflight row'
   await pick(0, "sonnet");
   await pick(1, "low");
   await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${row} button`)})].find(b => b.textContent.trim() === "Done").click()`);
-  // The press reached the PRD's Preflight and pull request entry, not a phase's and not the Audits entry.
-  await waitFor(() => JSON.stringify(h.engine.record.settings.modelChoices.preflightPr) === JSON.stringify({ agentId: "claude_code", model: "sonnet", effort: "low" }));
-  expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, preflightPr: { agentId: "claude_code", model: "sonnet", effort: "low" } });
+  // The press reached the PRD's Preflight entry, not a phase's, the Audits entry or the Pull request entry.
+  await waitFor(() => JSON.stringify(h.engine.record.settings.modelChoices.preflight) === JSON.stringify({ agentId: "claude_code", model: "sonnet", effort: "low" }));
+  expect(h.engine.record.settings.modelChoices).toEqual({ phases: {}, preflight: { agentId: "claude_code", model: "sonnet", effort: "low" } });
   await page.waitFor(`document.querySelector(${JSON.stringify(row)}).textContent.includes("Changed by you")`);
   expect(await words()).toMatch(/Claude Code · Sonnet 5\.5 · low\s*Changed by you · Use the default/);
-  // It reaches the pull request session too, and never the audits.
-  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "sonnet", effort: "low", from: "changed" });
+  // It never reaches the pull request session, which keeps the Pull request row's choice, or the audits.
+  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
   expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
   await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${row} button`)})].find(b => b.textContent.trim() === "Use the default").click()`);
-  await waitFor(() => h.engine.record.settings.modelChoices.preflightPr === "default");
+  await waitFor(() => h.engine.record.settings.modelChoices.preflight === "default");
   await page.waitFor(`!document.querySelector(${JSON.stringify(row)}).textContent.includes("Changed by you")`);
   expect(await words()).toContain("Claude Code · Opus 5.5 · medium");
   expect(page.problems).toEqual([]);
@@ -123,7 +124,7 @@ it("saves Restore Kiln's defaults for every PRD from a PRD whose own settings ho
   const ownLink = `[...document.querySelectorAll("a")].find(link => link.textContent.trim() === "Models for this PRD")`;
   await page.waitFor(`${ownLink} !== undefined`);
   await page.evaluate(`${ownLink}.click()`);
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 7 && document.querySelector('input[name="scope"]:checked').value === "this_prd"`);
+  await page.waitFor(`document.querySelectorAll("[data-row]").length === 8 && document.querySelector('input[name="scope"]:checked').value === "this_prd"`);
   const button = (name: string) => `[...document.querySelectorAll("button")].find(b => b.textContent.trim() === ${JSON.stringify(name)})`;
   const saveDisabled = () => page.evaluate<boolean>(`${button("Save")}.disabled`);
   await page.evaluate(`${button("Restore Kiln's defaults")}.click()`);

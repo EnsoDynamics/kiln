@@ -80,7 +80,7 @@ export const changeFolderPanel = (config: PageConfig, change: { start: "base" | 
 export const startFolderSetup = (config: PageConfig, body: { commandId: string; factsId: string; previewId: string; start: "base" | "branch"; fields: Record<string, unknown> }) => folderSetup(config, "/api/folder-setup/start", body);
 export const refreshMetadata = (config: PageConfig) => send(config, "POST", "/api/metadata/refresh");
 /** One phase's model, or this PRD's Audits choice; "default" returns it to Model defaults (Kiln Phase Model Tiers AC-PICK-03, AC-OTHER-01). */
-export const changeModel = (config: PageConfig, target: { phase: string } | { stage: string } | "audits" | "preflight_pr", choice: { agentId: string; model: string; effort?: string } | "default", remember = false) => send(config, "POST", "/api/model", { target, choice, ...(remember ? { remember: true } : {}) });
+export const changeModel = (config: PageConfig, target: { phase: string } | { stage: string } | "audits" | "preflight" | "pull_request", choice: { agentId: string; model: string; effort?: string } | "default", remember = false) => send(config, "POST", "/api/model", { target, choice, ...(remember ? { remember: true } : {}) });
 /** Read again (Kiln Requirements Stages AC-PLAN-03). */
 export const readPlanAgain = (config: PageConfig) => send(config, "POST", "/api/requirements-plan/read");
 type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;

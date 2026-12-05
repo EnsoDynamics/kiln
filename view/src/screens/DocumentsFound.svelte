@@ -482,7 +482,7 @@
 {/snippet}
 
 {#snippet preflight()}
-  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span>{@render model(preflightModel, "preflight_pr", "Preflight")}</li>
+  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span>{@render model(preflightModel, "preflight", "Preflight")}</li>
 {/snippet}
 
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined })}
@@ -495,7 +495,7 @@
 {/snippet}
 
 {#snippet model(shown: ModelView | undefined, target?: ModelTarget, title?: string)}
-  <!-- Each phase shows the model it will run on, with Change for one that hasn't started (Kiln Phase Model Tiers AC-PICK-02, AC-PICK-03); the Preflight row's Change sets this PRD's Preflight and pull request choice (Kiln Model Modes AC-ROW-01). -->
+  <!-- Each phase shows the model it will run on, with Change for one that hasn't started (Kiln Phase Model Tiers AC-PICK-02, AC-PICK-03); the Preflight row's Change sets this PRD's Preflight choice (Kiln Preflight and Pull Request Models AC-SPLIT-01). -->
   {#if shown && (rowModelLine(shown, false) || shown.problem || shown.change)}<span class="phase-model"><RowModel model={shown} underway={false} {target} agents={snapshot.agents} {connected} label={`${title ?? "Preflight"} model`} /></span>{/if}
 {/snippet}
 

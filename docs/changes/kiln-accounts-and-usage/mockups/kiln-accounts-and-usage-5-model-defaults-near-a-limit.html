@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln Accounts and Usage mockup: Model defaults, near a limit</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px 24px;box-sizing:border-box;display:flex;flex-direction:column}
+.tag{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12px;color:#bdb6a8;white-space:nowrap}
+.tag.on{border-color:#ede8dd;background:#ede8dd;color:#12110e;font-weight:600}
+.tag.dash{border-style:dashed;color:#8c8577}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.dot{width:8px;height:8px;border-radius:999px;background:#9cc49a;flex:0 0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.primary{border-color:#ede8dd;background:#ede8dd;color:#12110e}
+.linkbtn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.back:hover{color:#ede8dd}
+.acct{display:flex;flex-direction:column;gap:10px;padding:18px 0;border-top:1px solid rgba(237,232,221,.12)}
+.acct-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.aname{font-size:16px;font-weight:600}
+.aemail{font-size:12.5px;color:#8c8577;overflow-wrap:anywhere}
+.limits{display:flex;flex-direction:column;gap:12px}
+.limit{display:flex;flex-direction:column;gap:6px}
+.lhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.llabel{font-size:13.5px;color:#ede8dd}
+.lreset{font-size:12.5px;color:#8c8577;margin-left:6px}
+.lpct{font-size:13.5px;font-weight:600;white-space:nowrap}
+.meter{position:relative;display:block;height:6px;border-radius:999px;background:rgba(237,232,221,.16)}
+.fill{display:block;height:100%;border-radius:999px}
+.tick{position:absolute;top:-3px;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.note{margin:0;font-size:12.5px;line-height:1.5;color:#e0b45c}
+.bill{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 14px;font-size:12.5px;color:#8c8577}
+.kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline}
+.kv .k{font-size:12.5px;color:#8c8577}
+.kv .v{display:flex;flex-direction:column;gap:2px;font-size:14.5px;line-height:1.45}
+.kv .sub{font-size:12.5px;color:#bdb6a8}
+.facts{display:grid;grid-template-columns:repeat(1,minmax(0,1fr));gap:8px;margin:0;padding:12px 14px;border-radius:12px;background:#12110e}
+.fact{display:flex;flex-direction:column;gap:1px;font-size:12px;color:#8c8577;overflow-wrap:anywhere}
+.fact .v{font-size:12.5px;color:#bdb6a8}
+.warn{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5)}
+.warn .w{color:#e0b45c;font-weight:600;font-size:13.5px}
+.warn p{margin:0;font-size:13px;color:#bdb6a8}
+.warn label{display:flex;align-items:center;gap:9px;min-height:36px;font-size:13.5px;color:#ede8dd;cursor:pointer}
+.key{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#8c8577}
+.keytick{display:inline-block;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.circle{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;box-sizing:border-box;border:1px dashed rgba(237,232,221,.24);color:#8c8577}
+.circle.done{border:1px solid rgba(156,196,154,.45);background:rgba(156,196,154,.09);color:#9cc49a;font-weight:600}
+.circle.now{border:1px solid #e2694f;background:#e2694f;color:#12110e;font-weight:600}
+.circle.next{border:1px solid rgba(237,232,221,.4);color:#ede8dd}
+.pill.done{background:rgba(156,196,154,.09);color:#9cc49a;border-color:rgba(156,196,154,.45)}
+.pill.now{background:#e2694f;color:#12110e;border-color:#e2694f}
+.pill.next{border-color:rgba(237,232,221,.4);color:#ede8dd}
+.pill.planned{border-style:dashed;border-color:rgba(237,232,221,.24);color:#8c8577}
+.tag.strong{border-color:rgba(237,232,221,.4);color:#ede8dd;font-weight:500}
+.info{display:inline-flex;align-items:center;justify-content:center;width:28px;height:22px;margin:-2px -8px -2px 0;padding:0;border:0;background:transparent;color:#8c8577;cursor:pointer}
+.info:hover{color:#ede8dd}
+.tip{position:absolute;left:50px;top:46px;z-index:5;width:360px;max-width:calc(100% - 50px);box-sizing:border-box;padding:12px 14px;border-radius:12px;background:#0d0c0a;border:1px solid rgba(237,232,221,.24);box-shadow:0 12px 32px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:6px}
+.prow{position:relative;display:flex;flex-direction:column;gap:8px;padding:16px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.prow-main{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.names{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-size:16px;font-weight:500}
+.ptitle.quiet{color:#8c8577}
+.plink{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.plink:hover{color:#e2694f;text-decoration:underline}
+.pfile{font-size:12.5px;color:#8c8577;overflow-wrap:anywhere}
+.mline{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-top:4px}
+.pmodel{font-size:13.5px;color:#bdb6a8}
+.pnote{font-size:12.5px;color:#8c8577}
+.pnote.full{flex-basis:100%}
+.ftag{font-size:11.5px;font-weight:600;letter-spacing:.02em;padding:1px 7px;border-radius:999px;border:1px solid #e0b45c;color:#e0b45c}
+.linkbtn.inl{min-height:0;font-size:13px;color:#ede8dd}
+.pstate{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}
+.pfacts{font-size:13px;color:#8c8577;white-space:nowrap}
+.dtoggle{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;min-height:28px;padding:0;border:0;background:none;color:#8c8577;font:inherit;font-size:13px;cursor:pointer}
+.dtoggle:hover{color:#ede8dd}
+.dtoggle[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.dtoggle.indent,.dlist.indent{margin-left:50px}
+.dlist{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;font-size:13px}
+.dlist .dt{color:#8c8577}
+.dlist .dd{color:#bdb6a8;overflow-wrap:anywhere}
+.dlist .dd.mono{font-size:12.5px}
+.nowcard{padding:24px 28px;border-radius:18px;background:#0d0c0a;border:1px solid rgba(226,105,79,.45);display:flex;flex-direction:column;gap:16px}
+.story{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.24)}
+.story strong{font-size:14px;font-weight:600}
+.story p{margin:0;font-size:13.5px;color:#bdb6a8;line-height:1.5}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st.finished{color:#bdb6a8}
+.st.current{font-weight:600;color:#e2694f}
+.st.unreached{color:#8c8577}
+.rule{width:14px;height:1px;background:rgba(237,232,221,.3)}
+.watch{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:#e2694f;cursor:pointer}
+.latest{font-size:12.5px;line-height:1.65;color:#bdb6a8;border-top:1px solid rgba(237,232,221,.12);padding-top:12px;overflow-wrap:anywhere}
+.totals{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding-top:12px;border-top:1px solid rgba(237,232,221,.12);max-width:640px;font-size:14px;color:#bdb6a8}
+.totals b{color:#ede8dd;font-weight:500}
+.thead,.trow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.thead{font-size:12.5px;color:#8c8577}
+.trow{align-items:center;padding:10px 0}
+.tgroup{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:18px 0 4px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#bdb6a8}
+.tgroup .help{font-weight:400;letter-spacing:0;text-transform:none}
+.cellbtn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% + 13px);min-height:54px;margin-left:-13px;padding:8px 12px;border-radius:12px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#ede8dd;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+.cellbtn:hover{border-color:rgba(237,232,221,.5)}
+.cellbtn:disabled{cursor:default;border-color:transparent}
+.cellbtn:disabled .caret{visibility:hidden}
+.cellbtn.on{border-color:#ede8dd;background:rgba(237,232,221,.09);box-shadow:inset 0 0 0 1px #ede8dd}
+.cellbtn.add{justify-content:flex-start;border-color:transparent;color:#8c8577;font-size:13.5px}
+.cellbtn.add:hover{border-style:dashed;border-color:rgba(237,232,221,.5);color:#ede8dd}
+.cellbtn.add:disabled:not(.on){visibility:hidden}
+.ctext{display:flex;flex-direction:column;gap:1px;min-width:0}
+.cagent{font-size:14px;font-weight:500}
+.cmodel{font-size:12.5px;color:#bdb6a8}
+.caret{flex:0 0 auto;color:#8c8577}
+.cell{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;overflow-wrap:anywhere}
+.cell strong{font-size:14px;font-weight:600}
+.help{font-size:12.5px;color:#8c8577;line-height:1.5}
+.choice{font-size:14px;color:#ede8dd}
+.links{display:flex;flex-wrap:wrap;gap:0 14px}
+.editor{display:flex;flex-direction:column;gap:14px;padding:18px;margin:12px 0;border-radius:14px;border:1px solid rgba(237,232,221,.3)}
+.group-name{font-size:13.5px;font-weight:600}
+.opt{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:44px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#ede8dd;font:inherit;text-align:left;cursor:pointer}
+.opt:hover{border-color:rgba(237,232,221,.5)}
+.opt.on{border-color:#ede8dd;background:rgba(237,232,221,.09);box-shadow:inset 0 0 0 1px #ede8dd}
+.otop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.omark{flex:0 0 auto;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:1.5px solid rgba(237,232,221,.35)}
+.opt.on .omark{border-color:#e2694f;background:radial-gradient(circle,#e2694f 0 4.5px,transparent 5px)}
+.opt:not(.on) .oname{color:#bdb6a8}
+.opt:disabled{opacity:.45;cursor:not-allowed}
+.oname{font-size:14.5px;font-weight:600}
+.ohead{font-size:12.5px}
+.otaken{font-size:12px;color:#8c8577}
+.chip{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#bdb6a8;font:inherit;font-size:13.5px;cursor:pointer}
+.chip:hover{border-color:rgba(237,232,221,.5)}
+.chip.on{border-color:#ede8dd;color:#ede8dd;font-weight:600}
+.radio{display:flex;align-items:center;gap:9px;min-height:36px;font-size:14px;cursor:pointer}
+input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
+.back{min-height:36px;padding:0 14px 0 10px;border:1px solid rgba(237,232,221,.3);border-radius:999px;color:#ede8dd}
+.segs{display:inline-flex;padding:3px;gap:3px;border:1px solid rgba(237,232,221,.3);border-radius:12px;background:#12110e}
+.seg{min-height:40px;padding:0 18px;border:0;border-radius:9px;background:transparent;color:#bdb6a8;font:inherit;font-size:15px;cursor:pointer}
+.seg.on{background:#ede8dd;color:#12110e;font-weight:600}
+.sel{height:36px;min-width:200px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+.mock-note{margin:0;padding:14px 32px;background:#0d0c0a;border-bottom:1px solid rgba(237,232,221,.18);font-size:14px;color:#bdb6a8;line-height:1.5}
+.mock-note strong{color:#ede8dd;font-weight:600}
+.state{margin:0;padding:10px 32px;background:#0d0c0a;border-top:1px solid rgba(237,232,221,.18);border-bottom:1px solid rgba(237,232,221,.18);font-size:13px;color:#bdb6a8}
+.state strong{color:#ede8dd;font-weight:600}
+.num{height:36px;width:72px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<p class="mock-note"><strong>5. Model defaults, near a limit.</strong> The Accounts card sits above the table and shows every account in full. The table has two groups, and each cell is one button. The threshold option holds one percentage for each agent, beside its plan and its reading. The 95, 95 and 80 drawn are an example of what a person might set; each agent's starts at 95. AC-DEFAULTS-01 to AC-DEFAULTS-03, AC-THRESH-01. Every PRD on this computer is in view, as the page opens for a PRD that follows the defaults, so the page shows the defaults and each change is saved to them as it is made (AC-VIEW-01, AC-VIEW-02, AC-VIEW-05, AC-VIEW-06). The page's title, the button back to the PRD at its top and the two ways to pick models are Kiln's own, with the first way renamed (AC-NAME-01). The button back to the PRD at the foot is new (AC-VIEW-03).</p>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<button type="button" class="back serif" aria-label="Kiln, back to the run" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</button>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span class="dot"></span>Connected</span>
+</header>
+
+
+
+
+<main style="max-width: 1080px; margin: 0 auto; padding: 28px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+
+<button type="button" class="back" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>Customer returns</button>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Kiln settings</span><h1 class="serif" style="margin: 0; font-size: 40px; line-height: 1.05">Model defaults</h1></div>
+<section id="scope-top" aria-label="Settings shown" style="position: sticky; top: 12px; z-index: 5; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; background: #1b1a16; border: 1px solid rgba(237,232,221,.3); border-radius: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
+<span id="show-l" style="font-size: 15px; font-weight: 600">Show and save settings for</span>
+<div class="segs" role="radiogroup" aria-labelledby="show-l">
+<button type="button" class="seg on" role="radio" aria-checked="true">Every PRD on this computer</button>
+<button type="button" class="seg " role="radio" aria-checked="false">This PRD only</button>
+</div>
+<span role="status" style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #8c8577">Changes are saved as you make them</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><span style="font-size: 14px; color: #bdb6a8">These are your defaults. This PRD (Customer returns) follows them.</span></div>
+</section>
+
+<section class="card" aria-labelledby="dacct-h" style="gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px">
+<h2 id="dacct-h" class="eyebrow">Accounts</h2>
+<span style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: #8c8577">
+
+<span style="display: inline-flex; align-items: center; gap: 12px"><span>Read 2 min ago</span><button type="button" class="linkbtn">Refresh</button></span>
+</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 24px 36px">
+
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<div style="display: flex; flex-direction: column; gap: 1px"><span class="aname">Claude Code</span><span class="aemail">sam@acme.example · Max plan</span></div>
+
+<div class="limits">
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">Weekly</span><span class="lreset">resets in 3d</span></span><span class="lpct" style="color: #e0b45c">84%</span></div>
+<span class="meter" role="meter" aria-label="Weekly used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="84"><span class="fill" style="width: 84%; background: #e0b45c"></span><span class="tick" style="left: calc(95% - 1px)"></span></span>
+</div>
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">Weekly · Fable</span><span class="lreset">resets in 3d</span></span><span class="lpct" style="color: #ede8dd">13%</span></div>
+<span class="meter" role="meter" aria-label="Weekly · Fable used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="13"><span class="fill" style="width: 13%; background: #bdb6a8"></span><span class="tick" style="left: calc(95% - 1px)"></span></span>
+</div>
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">5-hour</span><span class="lreset"></span></span><span class="lpct" style="color: #8c8577">Not reported</span></div>
+
+</div>
+
+</div>
+
+<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at 95%</span>
+
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<div style="display: flex; flex-direction: column; gap: 1px"><span class="aname">Codex</span><span class="aemail">sam@acme.example · Pro plan</span></div>
+
+<div class="limits">
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">5-hour</span><span class="lreset">resets in 2h 10m</span></span><span class="lpct" style="color: #ede8dd">12%</span></div>
+<span class="meter" role="meter" aria-label="5-hour used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12"><span class="fill" style="width: 12%; background: #bdb6a8"></span><span class="tick" style="left: calc(95% - 1px)"></span></span>
+</div>
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">Weekly</span><span class="lreset">resets in 5d</span></span><span class="lpct" style="color: #ede8dd">31%</span></div>
+<span class="meter" role="meter" aria-label="Weekly used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="31"><span class="fill" style="width: 31%; background: #bdb6a8"></span><span class="tick" style="left: calc(95% - 1px)"></span></span>
+</div>
+
+</div>
+
+<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at 95%</span>
+
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<div style="display: flex; flex-direction: column; gap: 1px"><span class="aname">Cursor CLI</span><span class="aemail">sam@acme.example · Pro plan</span></div>
+
+<div class="limits">
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">Other models</span><span class="lreset">resets Dec 14</span></span><span class="lpct" style="color: #ede8dd">64%</span></div>
+<span class="meter" role="meter" aria-label="Other models used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="64"><span class="fill" style="width: 64%; background: #bdb6a8"></span><span class="tick" style="left: calc(80% - 1px)"></span></span>
+</div>
+
+<div class="limit">
+<div class="lhead"><span><span class="llabel">Cursor models</span><span class="lreset">resets Dec 14</span></span><span class="lpct" style="color: #ede8dd">8%</span></div>
+<span class="meter" role="meter" aria-label="Cursor models used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8"><span class="fill" style="width: 8%; background: #bdb6a8"></span><span class="tick" style="left: calc(80% - 1px)"></span></span>
+</div>
+
+</div>
+
+<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at 80%</span>
+
+</div>
+
+</div>
+</section>
+
+<section class="card" aria-labelledby="pick-h" style="gap: 18px">
+<h2 id="pick-h" style="margin: 0; font-size: 15px; font-weight: 600">How Kiln picks a model</h2>
+<div role="radiogroup" aria-labelledby="pick-h" style="display: flex; flex-direction: column; gap: 2px">
+<label class="radio"><input type="radio" name="mode" checked=""><span>Model for each kind of work</span></label>
+<span class="help" style="padding: 0 0 6px 27px">Each phase document says how capable a model its build needs. Kiln fills in the model for that tier.</span>
+<label class="radio"><input type="radio" name="mode"><span>One model for everything</span></label>
+<span class="help" style="padding-left: 27px">Every requirements stage and phase, both audits, the preflight, and the pull request, merge and push sessions.</span>
+</div>
+
+
+
+<div style="overflow-x: auto">
+<div role="table" aria-label="Models for each kind of work" style="min-width: 700px">
+<div class="thead" role="row"><span role="columnheader">Work</span><span role="columnheader">First choice</span><span role="columnheader">Fallback 1</span><span role="columnheader">Fallback 2</span></div>
+
+<div>
+<div class="tgroup"><span>Phases</span><span class="help">Each phase document recommends one of these tiers.</span></div>
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Demanding</strong><span class="help">Hard to get right, and costly if wrong.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Demanding First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Fable · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Demanding Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Sol · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Standard</strong><span class="help">Most phases, and any phase with no tier.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Standard First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Opus 5.5 · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Standard Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Astra · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Mechanical</strong><span class="help">Repeats something already built, with nothing left to decide.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Mechanical First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Sonnet · medium</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Mechanical Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Astra · medium</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+<div class="tgroup"><span>Other work</span><span class="help"></span></div>
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Audits</strong><span class="help">The delivery audit and the test audit.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Audits First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Opus 5.5 · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Audits Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Sol · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Preflight</strong><span class="help">The check before the first phase.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Preflight First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Opus 5.5 · medium</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Preflight Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Sol · medium</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Pull request</strong><span class="help">The pull request session at the end, and the merge and push sessions after it.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Pull request First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Opus 5.5 · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Pull request Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Sol · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Requirements stages</strong><span class="help">Requirements sessions, including stakeholder reviews.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Requirements stages First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Fable · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Requirements stages Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Astra · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+<div>
+
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>Refining the design</strong><span class="help">From the stage expected to make the design ready until it is ready.</span></span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Refining the design First choice" aria-expanded="false"><span class="ctext"><span class="cagent">Claude Code</span><span class="cmodel">Opus 5.5 · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+<button type="button" class="cellbtn " aria-label="Change Refining the design Fallback 1" aria-expanded="false"><span class="ctext"><span class="cagent">Codex</span><span class="cmodel">GPT Sol · high</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button>
+
+
+</span>
+
+<span class="cell" role="cell">
+
+<button type="button" class="cellbtn add " aria-expanded="false">+ Add Fallback 2</button>
+
+</span>
+
+</div>
+
+</div>
+
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span class="group-name" id="use-l">Use the fallback</span>
+<div role="radiogroup" aria-labelledby="use-l" style="display: flex; flex-direction: column">
+<label class="radio"><input type="radio" name="use"><span>Never</span></label>
+<label class="radio"><input type="radio" name="use" checked=""><span>When an account reaches its threshold</span></label>
+
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px 27px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px">
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px"><span style="flex: 0 0 104px">Claude Code</span><input class="num" type="number" min="1" max="100" step="1" inputmode="numeric" value="95"><span style="color: #bdb6a8">% of a limit</span></label>
+<span style="font-size: 12.5px; color: #8c8577">Max plan · Weekly at 84% now</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px">
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px"><span style="flex: 0 0 104px">Codex</span><input class="num" type="number" min="1" max="100" step="1" inputmode="numeric" value="95"><span style="color: #bdb6a8">% of a limit</span></label>
+<span style="font-size: 12.5px; color: #8c8577">Pro plan · Weekly at 31% now</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px">
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px"><span style="flex: 0 0 104px">Cursor CLI</span><input class="num" type="number" min="1" max="100" step="1" inputmode="numeric" value="80"><span style="color: #bdb6a8">% of a limit</span></label>
+<span style="font-size: 12.5px; color: #8c8577">Pro plan · Other models at 64% now</span>
+</div>
+
+</div>
+
+<label class="radio"><input type="radio" name="use"><span>Always use configured fallbacks</span></label>
+</div>
+<span class="help" style="padding-top: 8px">Kiln uses the newest version of each model family each time it launches a step of a run, and a step that has started keeps its version.</span>
+</div>
+
+</section>
+
+
+<button type="button" class="btn primary" style="align-self: flex-start; min-height: 44px; padding: 0 20px">Back to Customer returns</button>
+<section aria-label="Restore defaults" style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
+<button type="button" class="linkbtn" aria-expanded="false">Restore Kiln's defaults</button>
+
+</section>
+
+</main>
+
+
+</div>
+</body>
+</html>

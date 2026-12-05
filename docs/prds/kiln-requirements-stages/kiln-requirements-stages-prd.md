@@ -101,7 +101,7 @@ A person sees every stage Kiln intends to run before pressing Start, as they see
 Each requirements stage runs like a build phase: one fresh session, in the feature's worktree, checked before Kiln moves on.
 
 - [ ] **AC-STAGE-01 — One fresh session for each stage.** Kiln starts a new agent session in the worktree for each requirements stage, and the session uses the installed method to run it.
-- [ ] **AC-STAGE-02 — A stage is finished only when its work is on the feature branch.** Kiln acts on the first row of the table that fits, and pushes the branch whenever it moves on.
+- [ ] **AC-STAGE-02 — A stage is finished only when its work is on the feature branch.** Kiln acts on the first row of the table that fits, and whenever it moves on the branch is pushed: by the session, or by Kiln when the session has not pushed it.
   - Superseded in part by: AC-EXIT-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while the home screen waits to exit, or a run started with `kiln run` waits on its own exit, a passing check pushes the stage's work and starts nothing more).
 
   | How the stage ends | What Kiln does |
@@ -196,6 +196,7 @@ The design refinement is the longest stage and can use up a subscription's allow
   | Refining the design | From the stage that the plan, or the latest stage's report, expects to make the design ready (AC-PLAN-08), until a report says it is | Claude Code · Opus · high | Codex · GPT Sol · extra high |
 
   - Replaces in part: AC-DEFAULT-01, AC-DEFAULT-02 and AC-OTHER-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (Model defaults gains two rows, so the page shows seven including Model Modes’ Preflight and pull request row; requirements stages and the sessions that read the plan or apply feedback run on those rows, not on the Audits choice; the rest remains).
+  - Superseded in part by: AC-SPLIT-01 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (Model defaults shows eight rows, the Preflight and Pull request rows in place of the Preflight and pull request row; the rest remains).
 - [ ] **AC-MODEL-03 — A changed stage can be remembered for every PRD.** When changing a stage, the person can tick **Use this for {skill} on every PRD**, naming the skill the method names for that stage. Kiln remembers the choice against that skill and applies it to each stage the plan or the latest report says runs it, on every PRD on the computer using Recommended model selection. **One model for this PRD** takes precedence over remembered skill choices. If design review is saved as Claude and the PRD selects Codex, an untouched design review runs on Codex. Returning to Recommended makes the saved Claude choice apply again.
 - [ ] **AC-MODEL-04 — A remembered choice that no longer matches falls back, and says so.** When no stage in the plan runs the skill a remembered choice was saved against, the choice is not applied. A stage that replaced it runs on its row's default (AC-MODEL-02), and its row says a saved choice no longer applies, with Change beside it.
 - [ ] **AC-MODEL-05 — Stage models can be changed from a terminal.** A stage's model, either requirements row of Model defaults and a remembered choice can each be set by a command.

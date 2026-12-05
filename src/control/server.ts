@@ -144,9 +144,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         }
         // `kiln model` is checked at admission as `POST /api/model` checks it (Kiln Phase Model Tiers, "Command line"): an id that
         // isn't a phase Kiln builds is target_not_found, a choice its agent doesn't offer invalid_input, a phase that can't change now control_unavailable.
-        if (command.action === "model" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
+        // The removed shared target is left to the instruction check, which refuses it as removed (AC-SPLIT-02).
+        if (command.action === "model" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs) && !("preflight_pr" in command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
-          const target: import("../engine/engine.js").ModelTarget = typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight_pr === true ? "preflight_pr" : "audits";
+          const target: import("../engine/engine.js").ModelTarget = typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight === true ? "preflight" : inputs.pull_request === true ? "pull_request" : "audits";
           const choice = inputs.use_default === true ? "default" as const : controlModelChoice(inputs);
           if (choice && typeof inputs.stage === "string") {
             // A requirements stage (Kiln Requirements Stages AC-MODEL-05): checked as `POST /api/model` checks `{ stage }`.
@@ -158,7 +159,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
             if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
             const checked = engine.checkModelChange(target, choice);
             if (!checked.ok) {
-              // The Preflight and pull request choice is refused once the run is complete, as a phase that can't change now is.
+              // The Preflight and Pull request choices are refused once the run is complete, as a phase that can't change now is.
               if (checked.status === 409) throw new ControlFailure("control_unavailable", checked.reason, 3);
               throw new ControlFailure(typeof target !== "string" && !engine.shownPlan.some(phase => phase.id === target.phase && phase.splitInto === undefined) ? "target_not_found" : "invalid_input", checked.reason, 2);
             }

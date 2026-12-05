@@ -1,5 +1,5 @@
 // The worktree reader and the Git reader apply one link rule (Kiln Linked Documents AC-LINK-01,
-// AC-LINK-02): the same documents, digest and unfollowed links for the same tree, against real Git.
+// AC-LINK-02, AC-LINK-06): the same documents, digest and unfollowed links for the same tree, against real Git.
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { findExecutable } from "../platform/helper-process.js";
 import { commitFiles, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { readGitPlan } from "./completed-plan-sources.js";
-import { observeActivePlan, readLinkedDocuments } from "./plan-reconciliation.js";
+import { PLAN_LIMIT, observeActivePlan, readLinkedDocuments } from "./plan-reconciliation.js";
 
 const directory = "docs/prds/customer-returns";
 let sandbox: Sandbox; let repository: string;
@@ -38,13 +38,41 @@ it("reads the same documents, digest and unfollowed links from the worktree and 
     { from: design, href: "../../../billing-service/docs/event-history.md#retention", target: "billing-service/docs/event-history.md", reason: "not in this repository" },
     { from: design, href: "notes.md", target: `${directory}/notes.md`, reason: "not a file" },
     { from: design, href: "linked-folder/rules.md", target: `${directory}/linked-folder/rules.md`, reason: "a symbolic link" },
-    // A later document's link to a target already judged is recorded too.
-    { from: `${directory}/earlier.md`, href: "../../../billing-service/docs/event-history.md", target: "billing-service/docs/event-history.md", reason: "not in this repository" },
+    // The same broken link inside earlier.md, which Kiln reached by a link, is not recorded (AC-LINK-06).
   ];
   expect(worktree.unfollowed).toEqual(expected);
   expect(fromGit.unfollowed).toEqual(expected);
   expect(Object.keys(fromGit.source.documents).sort()).toEqual(Object.keys(worktree.source.documents).sort());
   expect(fromGit.source.digest).toBe(worktree.source.digest);
+});
+
+it("reads one step from the PRD's own documents, however far the links lead on (AC-LINK-06)", async () => {
+  const files = prdDirectoryFiles();
+  const design = files["technical-design.md"] += "\n[Background](background.md)\n";
+  // Past the first document the chain is larger than the limit, and it holds a broken link and pointer.
+  const filler = "x".repeat(PLAN_LIMIT / 2);
+  files["background.md"] = "# Background\n\n[More](background-more.md)\n[Gone](gone.md)\n\nReplaces: AC-OLD-01 in `docs/prds/customer-returns/never-written.md`\n";
+  files["background-more.md"] = `# More\n\n[Last](background-last.md)\n\n${filler}\n`;
+  files["background-last.md"] = `# Last\n\n${filler}\n`;
+  // A pointer's target is read like a linked document: its own links are not followed either.
+  files["assumptions.md"] += "\nReplaces: AC-OLD-01 in `docs/prds/customer-returns/old-rules.md`\n";
+  files["old-rules.md"] = "# Old rules\n\n[Older](older-rules.md)\n";
+  files["older-rules.md"] = "# Older rules\n";
+  commitFiles(sandbox, repository, directory, files);
+
+  const worktree = observeActivePlan(repository, directory);
+  const fromGit = await readGitPlan(context(), repository, directory, head());
+  for (const read of [worktree, fromGit]) {
+    expect(Object.keys(read.source.documents).filter(file => file.includes("background"))).toEqual([`${directory}/background.md`]);
+    expect(Object.keys(read.source.documents).filter(file => file.includes("rules"))).toEqual([`${directory}/old-rules.md`]);
+    expect(read.unfollowed).toEqual([]);
+  }
+  expect(fromGit.source.digest).toBe(worktree.source.digest);
+
+  // The limit still bounds the documents the PRD's own documents link to.
+  commitFiles(sandbox, repository, directory, { "technical-design.md": `${design}[More](background-more.md)\n[Last](background-last.md)\n` });
+  expect(() => readLinkedDocuments(repository, directory)).toThrow(`plan_too_large: maximum ${PLAN_LIMIT} document bytes`);
+  await expect(readGitPlan(context(), repository, directory, head())).rejects.toThrow(`plan_too_large: maximum ${PLAN_LIMIT} document bytes`);
 });
 
 // File modes don't stop root, and Windows ignores them.

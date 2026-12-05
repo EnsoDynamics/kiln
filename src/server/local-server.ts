@@ -599,7 +599,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const result = await engine.readPlanAgain();
     return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
   });
-  // One phase's model, this PRD's Audits choice, or its Preflight and pull request choice (AC-PICK-03, AC-OTHER-01, AC-ROW-01): applied directly before Start, through the instruction journal in a run.
+  // One phase's model, or this PRD's Audits, Preflight or Pull request choice (AC-PICK-03, AC-OTHER-01, Kiln Preflight and Pull Request Models AC-SPLIT-01): applied directly before Start, through the instruction journal in a run.
   app.post("/api/model", async (c) => {
     const body = await jsonBody(c);
     const change = body === undefined ? undefined : modelChange(body);
@@ -627,7 +627,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     if (typeof change.target !== "string") { const refused = engine.modelChangeRefusal(checked.key, `Phase ${change.target.phase}`); if (refused) return c.json({ ok: false, reason: refused }, 409); }
     const choice = change.choice;
-    return legacyControl(c, "model", { ...(change.target === "audits" ? { audits: true } : change.target === "preflight_pr" ? { preflight_pr: true } : { phase: change.target.phase }), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
+    return legacyControl(c, "model", { ...(change.target === "audits" ? { audits: true } : change.target === "preflight" ? { preflight: true } : change.target === "pull_request" ? { pull_request: true } : { phase: change.target.phase }), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
   });
 
   app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); return c.json({ settings: snapshot().settings, agents: snapshot().agents }); });
@@ -1131,8 +1131,8 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
     return typeof choice === "string" ? choice : { stage: target.stage, remember, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
   }
   if (body.remember !== undefined) return "remember goes with a stage.";
-  const parsedTarget: ModelTarget | undefined = target === "audits" || target === "preflight_pr" ? target : target && typeof target === "object" && !Array.isArray(target) && Object.keys(target).join() === "phase" && typeof target.phase === "string" && target.phase !== "" ? { phase: target.phase } : undefined;
-  if (!parsedTarget) return "target is { phase: \"<id>\" }, \"audits\" or \"preflight_pr\".";
+  const parsedTarget: ModelTarget | undefined = target === "audits" || target === "preflight" || target === "pull_request" ? target : target && typeof target === "object" && !Array.isArray(target) && Object.keys(target).join() === "phase" && typeof target.phase === "string" && target.phase !== "" ? { phase: target.phase } : undefined;
+  if (!parsedTarget) return "target is { phase: \"<id>\" }, \"audits\", \"preflight\" or \"pull_request\".";
   if (body.choice === "default") return { target: parsedTarget, choice: "default" };
   if (isRecord(body.choice) && body.choice.agentId === "cursor") {
     const choice = cursorChoice(body.choice);
@@ -1207,7 +1207,7 @@ function settingsChangeOf(value: unknown): SettingsChange | string {
     if (!isRecord(value.rows) || !Object.keys(value.rows).length) return "rows names at least one row.";
     change.rows = {};
     for (const [row, given] of Object.entries(value.rows)) {
-      if (!DEFAULTS_ROWS.includes(row as DefaultsRow)) return "A row is demanding, standard, mechanical, audits, preflight_pr, requirements or refining_design.";
+      if (!DEFAULTS_ROWS.includes(row as DefaultsRow)) return "A row is demanding, standard, mechanical, audits, preflight, pull_request, requirements or refining_design.";
       if (!isRecord(given) || !Object.keys(given).length || Object.keys(given).some(key => !["first", "fallback", "fallbacks"].includes(key))) return "A row changes first, fallback or fallbacks.";
       const sides: { first?: FamilyChoice; fallback?: FamilyChoice; fallbacks?: FamilyChoice[] } = {};
       if (given.fallbacks !== undefined) {

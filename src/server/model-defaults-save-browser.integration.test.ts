@@ -59,7 +59,7 @@ it("offers the two ways to pick models, holds every change until Save, and saves
   // Two choices, the recommended one selected until the person saves the other, each showing its settings only while selected.
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="radiogroup"][aria-labelledby="pick-h"] .pick strong')].map(one => one.textContent.trim())`)).toEqual(["Recommended model for each phase", "One model for everything"]);
   expect(await chosen(page, "mode")).toBe("recommended");
-  expect(await page.evaluate<number[]>(`[document.querySelectorAll("[data-row]").length, document.querySelectorAll('input[name="fallback"]').length, document.querySelectorAll("[data-one-model]").length]`)).toEqual([7, 3, 0]);
+  expect(await page.evaluate<number[]>(`[document.querySelectorAll("[data-row]").length, document.querySelectorAll('input[name="fallback"]').length, document.querySelectorAll("[data-one-model]").length]`)).toEqual([8, 3, 0]);
   expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
   // The save bar always shows where a save would go, Every PRD on this computer first, and Save is unavailable until something changes.
   expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Save");
@@ -81,7 +81,7 @@ it("offers the two ways to pick models, holds every change until Save, and saves
 
   // The settings of the choice that isn't selected are kept on the page, and return when it is selected again.
   await choose(page, "mode", "recommended");
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 7`);
+  await page.waitFor(`document.querySelectorAll("[data-row]").length === 8`);
   // Selecting the saved choice again leaves only the one model changed, which is still a change.
   expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
   await choose(page, "mode", "one_model");
@@ -105,7 +105,7 @@ it("offers the two ways to pick models, holds every change until Save, and saves
   await choose(page, "scope", "this_prd");
   await press(page, "Save", "[data-save-bar]");
   await waitFor(() => existsSync(own));
-  expect(json(own)).toEqual({ schemaVersion: 3, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 4, fallback: { use: "everything" } });
   expect(existsSync(defaults)).toBe(false);
   // The page is now titled for the PRD, says it has its own settings, keeps This PRD only selected and says where the change was saved (mockup 4).
   await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
@@ -161,7 +161,7 @@ it("never loses unsaved changes silently: the button back, the Kiln mark and Use
   await press(page, "Use my defaults here");
   await page.waitFor(`document.querySelector('[data-save-bar] [role="alert"]') !== null`);
   expect(await alert()).toBe("Save or discard your changes before using your defaults here.");
-  expect(json(own)).toEqual({ schemaVersion: 3, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 4, fallback: { use: "everything" } });
   // Reloading, closing the tab or leaving Kiln's address brings up the browser's leave-page prompt.
   expect(await leavePrompt()).toBe(true);
 
@@ -239,8 +239,8 @@ it("saves for every PRD from a PRD with its own settings by putting only what ch
   const opus = { agentId: "claude_code" as const, family: "opus", effort: "xhigh" };
   await waitFor(() => (json(defaults) as { rows: Record<string, unknown> }).rows.demanding !== undefined);
   // Only the changed row went into each file; the rest of each stayed as it was (SAVE-004).
-  expect(json(defaults)).toEqual({ schemaVersion: 3, rows: { demanding: { first: opus }, standard: { first: standard.first, fallbacks: [standard.fallback] }, mechanical: { fallbacks: [sol("low")] } }, fallback: { use: "threshold", threshold: 90 } });
-  expect(json(own)).toEqual({ schemaVersion: 3, rows: { demanding: { first: opus }, audits: { fallbacks: [sol("low")] } }, fallback: { use: "everything" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus }, standard: { first: standard.first, fallbacks: [standard.fallback] }, mechanical: { fallbacks: [sol("low")] } }, fallback: { use: "threshold", threshold: 90 } });
+  expect(json(own)).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus }, audits: { fallbacks: [sol("low")] } }, fallback: { use: "everything" } });
   await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
   // The PRD still has its own settings, so the page still shows them and This PRD only is selected again.
   expect(await title(page)).toEqual(["Kiln settings · this PRD only", "Models for Customer returns"]);
@@ -264,14 +264,14 @@ it("saves for every PRD from a PRD with its own settings by putting only what ch
   expect(await sideOf(page, "audits", 1)).toBe("Codex · GPT Sol · extra high");
   expect(await chosen(page, "fallback")).toBe("never");
   expect(await page.evaluate<string>(`document.querySelector('input[aria-label="Percent of a usage limit"]').value`)).toBe("95");
-  expect(json(own)).toEqual({ schemaVersion: 3, rows: { demanding: { first: opus }, audits: { fallback: sol("medium") } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus }, audits: { fallback: sol("medium") } }, fallback: { use: "everything" } });
   expect((json(defaults) as { fallback: unknown }).fallback).toEqual({ use: "threshold", threshold: 90 });
 
   // Saved for every PRD, it restores all of the defaults, the mode and the fallback setting included, and the PRD follows them again.
   await choose(page, "scope", "every_prd");
   await press(page, "Save", "[data-save-bar]");
   await waitFor(() => !existsSync(own));
-  expect(json(defaults)).toEqual({ schemaVersion: 3 });
+  expect(json(defaults)).toEqual({ schemaVersion: 4 });
   await page.waitFor(`document.querySelector("[data-own-settings]") === null`);
   expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
   expect(await chosen(page, "scope")).toBe("every_prd");
@@ -315,8 +315,8 @@ it("shows why a settings file can't be read with the one write allowed over it: 
   await page.waitFor(`document.querySelector('section[aria-label="Model defaults can\\'t be read"]') !== null`);
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main button")].map(b => b.textContent.trim())`)).toEqual(["Restore Kiln's defaults"]);
   await press(page, "Restore Kiln's defaults");
-  await waitFor(() => { try { return (json(defaults) as { schemaVersion: number }).schemaVersion === 3; } catch { return false; } });
-  expect(json(defaults)).toEqual({ schemaVersion: 3 });
+  await waitFor(() => { try { return (json(defaults) as { schemaVersion: number }).schemaVersion === 4; } catch { return false; } });
+  expect(json(defaults)).toEqual({ schemaVersion: 4 });
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "never"`);
   expect(await page.evaluate<string>(`document.querySelector("main .notice").textContent`)).toBe("Kiln's defaults are restored, and the fallback is now off.");
 
@@ -332,7 +332,7 @@ it("shows why a settings file can't be read with the one write allowed over it: 
   await page.waitFor(`!${saveDisabled}`);
   await press(page, "Save", "[data-save-bar]");
   await waitFor(() => (json(defaults) as { oneModel?: { family: string } }).oneModel?.family === "sonnet");
-  expect(json(defaults)).toEqual({ schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "sonnet", effort: "high" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: { agentId: "claude_code", family: "sonnet", effort: "high" } });
   // The browser logs each read of an unreadable file, which the route answers 409; nothing else went wrong.
   expect(page.problems.filter(problem => !/status of 409 \(Conflict\) .*\/api\/model-defaults$/.test(problem))).toEqual([]);
   expect(page.problems.length).toBeGreaterThan(0);
@@ -474,7 +474,7 @@ it("saves a first named choice on a Cursor-only computer and restores the empty 
   await page.waitFor(`!${saveDisabled}`);
   await press(page, "Save", "[data-save-bar]");
   await waitFor(() => Object.keys(json(defaults) as object).length === 1);
-  expect(json(defaults)).toEqual({ schemaVersion: 3 });
+  expect(json(defaults)).toEqual({ schemaVersion: 4 });
   await page.waitFor(`${select}?.value === "" && ${saveDisabled}`);
   expect(page.problems).toEqual([]);
 });

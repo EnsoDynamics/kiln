@@ -17,7 +17,7 @@ import { boundPort } from "../test-support/os-ports.js";
 import { fixtureAgentPath } from "../test-support/git-repositories.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
-import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
+import { modelDefaultsPath, prdSettingsPath, REMOVED_PREFLIGHT_PR, REMOVED_PREFLIGHT_PR_ROW } from "../models/model-defaults.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 
@@ -58,7 +58,7 @@ async function token(): Promise<string> {
 it("changes a phase that hasn't started and the Audits choice from a terminal, refusing the started phase and one Kiln doesn't build", async () => {
   await stopped();
   const status = (await cli(["status", target(), "--json"])).json();
-  expect((status.controls as { name: string; available: boolean }[]).find(control => control.name === "model")).toMatchObject({ name: "model", available: true, required_inputs: ["PRD-path", "--phase | --stage | --audits | --preflight-pr", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] });
+  expect((status.controls as { name: string; available: boolean }[]).find(control => control.name === "model")).toMatchObject({ name: "model", available: true, required_inputs: ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] });
   // Each activity carries its tier and model as the snapshot does, so a bot can read whether its phase can change.
   const progress = (key: string) => (status.plan_models as { id: string; model: { state: string; change?: { available: boolean; reason?: string } } | null }[]).find(row => row.id === key);
   expect(progress("2b")?.model).toMatchObject({ state: "will_run_on", change: { available: true } });
@@ -101,21 +101,45 @@ it("changes a phase that hasn't started and the Audits choice from a terminal, r
   await h.engine.commands.settled();
   expect(h.engine.record.settings.modelChoices.audits).toBe("default");
 
-  // `--preflight-pr` follows `--audits` in every respect, for this PRD's Preflight and pull request choice (Kiln Model Modes AC-ROW-01).
-  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight_pr" });
-  const preflightPr = await cli(["model", target(), "--preflight-pr", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--only-if-status-matches", await token(), "--command-id", "preflight-pr-sonnet", "--json"]);
-  expect(preflightPr.code, preflightPr.stdout).toBe(0);
+  // `--preflight` and `--pull-request` follow `--audits` in every respect, each for its own row's choice for this PRD (Kiln Preflight and Pull Request Models AC-SPLIT-01, AC-SPLIT-02).
+  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
+  expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
+  const pullRequest = await cli(["model", target(), "--pull-request", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--only-if-status-matches", await token(), "--command-id", "pull-request-sonnet", "--json"]);
+  expect(pullRequest.code, pullRequest.stdout).toBe(0);
   await h.engine.commands.settled();
-  expect(h.engine.record.settings.modelChoices.preflightPr).toEqual({ agentId: "claude_code", model: "sonnet", effort: "low" });
-  // It reaches the pull request session, which hasn't started, and never the audits, which keep their own choice.
+  expect(h.engine.record.settings.modelChoices.pullRequest).toEqual({ agentId: "claude_code", model: "sonnet", effort: "low" });
+  expect(h.engine.record.settings.modelChoices.preflight).toBeUndefined();
+  // It reaches the pull request session, which hasn't started, and never the preflight or the audits, which keep their own choices.
   expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "sonnet", effort: "low", from: "changed" });
+  expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
   expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
-  expect((await cli(["model", target(), "--audits", "--preflight-pr", "--use-default", "--only-if-status-matches", "x", "--command-id", "two-targets", "--json"])).code).toBe(2);
-  const preflightPrBack = await cli(["model", target(), "--preflight-pr", "--use-default", "--only-if-status-matches", await token(), "--command-id", "preflight-pr-default", "--json"]);
-  expect(preflightPrBack.code, preflightPrBack.stdout).toBe(0);
+  const preflight = await cli(["model", target(), "--preflight", "--agent", "claude_code", "--model", "haiku", "--effort", "low", "--only-if-status-matches", await token(), "--command-id", "preflight-haiku", "--json"]);
+  expect(preflight.code, preflight.stdout).toBe(0);
   await h.engine.commands.settled();
-  expect(h.engine.record.settings.modelChoices.preflightPr).toBe("default");
-  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
+  expect(h.engine.record.settings.modelChoices.preflight).toEqual({ agentId: "claude_code", model: "haiku", effort: "low" });
+  // The Preflight choice reaches the preflight only; the pull request session keeps its own change.
+  expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", effort: "low", from: "changed" });
+  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "sonnet", effort: "low", from: "changed" });
+  expect((await cli(["model", target(), "--audits", "--pull-request", "--use-default", "--only-if-status-matches", "x", "--command-id", "two-targets", "--json"])).code).toBe(2);
+  expect((await cli(["model", target(), "--preflight", "--pull-request", "--use-default", "--only-if-status-matches", "x", "--command-id", "both-rows", "--json"])).code).toBe(2);
+  // The flag the two replaced is refused, naming them, and changes nothing (AC-SPLIT-02).
+  const removed = await cli(["model", target(), "--preflight-pr", "--agent", "claude_code", "--model", "opus", "--effort", "high", "--only-if-status-matches", await token(), "--command-id", "preflight-pr-opus", "--json"]);
+  expect(removed.code, removed.stdout).toBe(2);
+  expect(removed.json().errors).toEqual([expect.objectContaining({ code: "removed_command", message: REMOVED_PREFLIGHT_PR })]);
+  expect(REMOVED_PREFLIGHT_PR).toContain("--preflight"); expect(REMOVED_PREFLIGHT_PR).toContain("--pull-request");
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.modelChoices).toMatchObject({ preflight: { model: "haiku" }, pullRequest: { model: "sonnet" } });
+  const pullRequestBack = await cli(["model", target(), "--pull-request", "--use-default", "--only-if-status-matches", await token(), "--command-id", "pull-request-default", "--json"]);
+  expect(pullRequestBack.code, pullRequestBack.stdout).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.modelChoices.pullRequest).toBe("default");
+  expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+  expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "haiku", from: "changed" });
+  const preflightBack = await cli(["model", target(), "--preflight", "--use-default", "--only-if-status-matches", await token(), "--command-id", "preflight-default", "--json"]);
+  expect(preflightBack.code, preflightBack.stdout).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.modelChoices.preflight).toBe("default");
+  expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
 
   // kiln model-defaults reaches this run underway through its watch on the file, with nothing else told (AC-DEFAULT-03).
   const notRated = () => h.engine.notStartedChoice("3");
@@ -158,7 +182,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(set.code, set.stdout).toBe(0);
   expect(set.json()).toMatchObject({ path, source: "defaults" });
   expect(set.json().data).toMatchObject({ source: "defaults", rows: { mechanical: { first: { familyName: "Haiku", modelName: "Haiku 5.5", effort: "medium", set: true } } } });
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 3, rows: { mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 4, rows: { mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
 
   const sameAgent = await cli(["model-defaults", "set", "--row", "mechanical", "--fallback-agent", "claude_code", "--fallback-model", "sonnet", "--fallback-effort", "high", "--json"]);
   expect(sameAgent.code).toBe(2);
@@ -169,16 +193,32 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // Both sides in one command move a row to the other agent.
   const both = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--fallback-agent", "claude_code", "--fallback-model", "opus", "--fallback-effort", "medium", "--json"]);
   expect(both.code, both.stdout).toBe(0);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 3, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "medium" }] }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 4, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "medium" }] }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
 
-  // The fifth row is set like the others, spelled preflight-pr on the command line (Kiln Model Modes AC-ROW-01).
-  expect(read.stdout).toContain("Preflight and pull request: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · medium (GPT-6.2-SOL), Kiln's default");
-  const fifth = await cli(["model-defaults", "set", "--row", "preflight-pr", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", "low", "--json"]);
-  expect(fifth.code, fifth.stdout).toBe(0);
-  expect(fifth.json().data).toMatchObject({ rows: { preflight_pr: { first: { familyName: "Sonnet", effort: "low", set: true }, fallback: { familyName: "GPT Sol", effort: "medium", set: false } } } });
-  expect((JSON.parse(readFileSync(path, "utf8")) as { rows: Record<string, unknown> }).rows.preflight_pr).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" } });
+  // The Preflight and Pull request rows are set like the others, spelled preflight and pull-request on the command line, and each set reaches only its own row (Kiln Preflight and Pull Request Models AC-SPLIT-01, AC-SPLIT-02).
+  expect(read.stdout).toContain("\nPreflight: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · medium (GPT-6.2-SOL), Kiln's default\n");
+  expect(read.stdout).toContain("\nPull request: Claude Code · Opus · high (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · high (GPT-6.2-SOL), Kiln's default\n");
+  expect(read.stdout).not.toContain("Preflight and pull request");
+  const pullRequest = await cli(["model-defaults", "set", "--row", "pull-request", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", "low", "--json"]);
+  expect(pullRequest.code, pullRequest.stdout).toBe(0);
+  expect(pullRequest.json().data).toMatchObject({ rows: { pull_request: { first: { familyName: "Sonnet", effort: "low", set: true }, fallback: { familyName: "GPT Sol", effort: "high", set: false } }, preflight: { first: { familyName: "Opus", effort: "medium", set: false } } } });
+  expect((JSON.parse(readFileSync(path, "utf8")) as { rows: Record<string, unknown> }).rows.pull_request).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" } });
+  const preflight = await cli(["model-defaults", "set", "--row", "preflight", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "low", "--json"]);
+  expect(preflight.code, preflight.stdout).toBe(0);
+  expect(preflight.json().data).toMatchObject({ rows: { preflight: { first: { familyName: "Haiku", effort: "low", set: true } }, pull_request: { first: { familyName: "Sonnet", effort: "low", set: true } } } });
+  expect((JSON.parse(readFileSync(path, "utf8")) as { rows: Record<string, unknown> }).rows).toMatchObject({ preflight: { first: { agentId: "claude_code", family: "haiku", effort: "low" } }, pull_request: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } });
+  const printed = await cli(["model-defaults"]);
+  expect(printed.stdout).toContain("\nPreflight: Claude Code · Haiku · low (Haiku 5.5); fallback Codex · GPT Sol · medium (GPT-6.2-SOL), Kiln's default\n");
+  expect(printed.stdout).toContain("\nPull request: Claude Code · Sonnet · low (Sonnet 5.5); fallback Codex · GPT Sol · high (GPT-6.2-SOL), Kiln's default\n");
+  // The row name the two replaced is refused, naming them, and the file is untouched.
+  const before = readFileSync(path, "utf8");
+  const removedRow = await cli(["model-defaults", "set", "--row", "preflight-pr", "--first-agent", "claude_code", "--first-model", "opus", "--first-effort", "high", "--json"]);
+  expect(removedRow.code).toBe(2);
+  expect(removedRow.json().errors).toEqual([expect.objectContaining({ code: "removed_command", message: REMOVED_PREFLIGHT_PR_ROW })]);
+  expect(REMOVED_PREFLIGHT_PR_ROW).toContain("by preflight, for the preflight"); expect(REMOVED_PREFLIGHT_PR_ROW).toContain("pull-request");
+  expect(readFileSync(path, "utf8")).toBe(before);
   const noRow = await cli(["model-defaults", "set", "--row", "tiny", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", "low", "--json"]);
-  expect(noRow.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "--row takes demanding, standard, mechanical, audits, preflight-pr, requirements or refining-design." })]);
+  expect(noRow.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "--row takes demanding, standard, mechanical, audits, preflight, pull-request, requirements or refining-design." })]);
   const rows = (JSON.parse(readFileSync(path, "utf8")) as { rows: unknown }).rows;
   const saved = () => JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 
@@ -202,26 +242,26 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const everything = await cli(["model-defaults", "fallback", "--for-everything"]);
   expect(everything.code, everything.stdout).toBe(0);
   expect(everything.stdout).toContain("\nUse the fallback: for everything, until you change this (threshold 90%)\n");
-  expect(saved()).toEqual({ schemaVersion: 3, rows, fallback: { use: "everything", threshold: 90 } });
+  expect(saved()).toEqual({ schemaVersion: 4, rows, fallback: { use: "everything", threshold: 90 } });
   const atThreshold = await cli(["model-defaults", "fallback", "--at-threshold", "--threshold", "85"]);
   expect(atThreshold.stdout).toContain("\nUse the fallback: when the first choice's usage reaches 85% of a limit\n");
-  expect(saved()).toEqual({ schemaVersion: 3, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 4, rows, fallback: { use: "threshold", threshold: 85 } });
 
   // One model for everything: without an agent and model it saves the one model the command would print, decided when read.
   const oneModel = await cli(["model-defaults", "mode", "--one-model"]);
   expect(oneModel.code, oneModel.stdout).toBe(0);
   expect(oneModel.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: One model for everything\nOne model: Claude Code · Opus · high \(Opus 5\.5\)\nKept for Recommended model for each phase, and not used while one model runs everything:\nDemanding: /);
-  expect(saved()).toEqual({ schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows, fallback: { use: "threshold", threshold: 85 } });
   const picked = await cli(["model-defaults", "mode", "--one-model", "--agent", "codex", "--model", "sol", "--effort", "low", "--json"]);
   expect(picked.json().data).toMatchObject({ mode: "one_model", oneModel: { agent: "Codex", familyName: "GPT Sol", modelName: "GPT-6.2-SOL", effort: "low", set: true } });
   // Each way of picking models keeps its settings while the other is selected (AC-MODE-01).
   expect((await cli(["model-defaults", "mode", "--recommended", "--json"])).json().data).toMatchObject({ mode: "recommended", oneModel: { agent: "Codex", effort: "low", set: true } });
-  expect(saved()).toEqual({ schemaVersion: 3, mode: "recommended", oneModel: { agentId: "codex", family: "sol", effort: "low" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: { agentId: "codex", family: "sol", effort: "low" }, rows, fallback: { use: "threshold", threshold: 85 } });
   // The one model alone, leaving how Kiln picks a model as it is, as the page saves a one model edited under Recommended (AC-CLI-01).
   const kept = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "medium", "--json"]);
   expect(kept.code, kept.stdout).toBe(0);
   expect(kept.json().data).toMatchObject({ mode: "recommended", oneModel: { agent: "Claude Code", familyName: "Sonnet", effort: "medium", set: true } });
-  expect(saved()).toEqual({ schemaVersion: 3, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", threshold: 85 } });
   // Under One model it changes what runs, and the mode stays One model.
   expect((await cli(["model-defaults", "mode", "--one-model", "--json"])).code).toBe(0);
   const swapped = await cli(["model-defaults", "one-model", "--agent", "codex", "--model", "sol", "--effort", "high", "--json"]);
@@ -231,13 +271,13 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // It needs both the agent and the model, and refuses what the page refuses, changing nothing.
   const oneModelRefused = await Promise.all([["one-model"], ["one-model", "--agent", "codex"], ["one-model", "--agent", "codex", "--model", "nonesuch"], ["one-model", "--agent", "codex", "--model", "sol", "--effort", "enormous"]].map(args => cli(["model-defaults", ...args, "--json"])));
   expect(oneModelRefused.map(one => [one.code, (one.json().errors as { code: string }[])[0]!.code])).toEqual([[2, "invalid_input"], [2, "invalid_input"], [2, "invalid_input"], [2, "invalid_input"]]);
-  expect(saved()).toEqual({ schemaVersion: 3, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", threshold: 85 } });
 
   // Restore does what the page's Restore does: the mode, the rows, the one model and the fallback setting go back to Kiln's choices (SAVE-008).
   const restored = await cli(["model-defaults", "restore", "--json"]);
   expect(restored.code, restored.stdout).toBe(0);
   expect(restored.json().data).toMatchObject({ mode: "recommended", oneModel: { agent: "Claude Code", familyName: "Opus", effort: "high", set: false }, rows: { standard: { first: { agent: "Claude Code", set: false } } }, fallback: { use: "never", enabled: false, threshold: 95 }, holdsSettings: false });
-  expect(saved()).toEqual({ schemaVersion: 3 });
+  expect(saved()).toEqual({ schemaVersion: 4 });
   expect((await cli(["model-defaults", "restore", "--help"])).stdout).toContain("Turns the fallback off");
 
   writeFileSync(path, "{ broken");
@@ -248,7 +288,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const repaired = await cli(["model-defaults", "restore"]);
   expect(repaired.code).toBe(0);
   expect(repaired.stdout).toMatch(/^Kiln's defaults are restored, and the fallback is now off\.\nModel defaults/);
-  expect(saved()).toEqual({ schemaVersion: 3 });
+  expect(saved()).toEqual({ schemaVersion: 4 });
 
   // The help groups both commands under Choose models, after Message, pause or take over.
   installCursorPicker(join(h.sandbox.root, "bin"));
@@ -304,8 +344,8 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(everything.code, everything.stdout).toBe(0);
   expect(everything.json()).toMatchObject({ path: own, source: "prd", prd_path: target() });
   expect(everything.json().data).toMatchObject({ source: "prd", prd: "Customer returns", fallback: { use: "everything", enabled: true, threshold: 95 }, rows: { standard: { first: { familyName: "Sonnet", set: true } } } });
-  expect(json(own)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
-  expect(json(defaults)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } } });
+  expect(json(own)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } } });
   // The running Kiln reads the PRD's own settings within a second: its phases that haven't started move to their fallbacks.
   await waitFor(() => h.engine.notStartedChoice("3").agentId === "codex");
   expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "codex", ownSettings: true });
@@ -315,16 +355,16 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // Without --prd the command still reads and changes Model defaults and no PRD's own settings.
   // The threshold setting named alone is saved with the threshold the command would print, as the page saves it with the one it shows.
   expect((await cli(["model-defaults", "fallback", "--at-threshold", "--json"])).json().data).toMatchObject({ source: "defaults", fallback: { use: "threshold", threshold: 95 } });
-  expect(json(defaults)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
-  expect(json(own)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
+  expect(json(own)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
 
   // Every saving command takes --prd, and each changes only this PRD's settings.
   expect((await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--prd", target(), "--json"])).code).toBe(0);
   const one = await cli(["model-defaults", "mode", "--one-model", "--prd", target(), "--json"]);
   expect(one.code, one.stdout).toBe(0);
-  expect(json(own)).toEqual({ schemaVersion: 3, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { standard: { first: sonnet }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { standard: { first: sonnet }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } }, fallback: { use: "everything" } });
   await waitFor(() => h.engine.notStartedChoice("3").from === "one_model");
-  expect(json(defaults)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
+  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
   // A save the PRD's own settings refuse names that file, and changes nothing.
   const sameAgent = await cli(["model-defaults", "set", "--row", "standard", "--fallback-agent", "claude_code", "--fallback-model", "opus", "--fallback-effort", "high", "--prd", target(), "--json"]);
   expect(sameAgent.code).toBe(2);
@@ -333,13 +373,13 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   const restored = await cli(["model-defaults", "restore", "--prd", target(), "--json"]);
   expect(restored.code, restored.stdout).toBe(0);
   expect(restored.json().data).toMatchObject({ source: "prd", mode: "recommended", fallback: { use: "never", threshold: 95 }, rows: { standard: { first: { familyName: "Opus", set: false } } } });
-  expect(json(own)).toEqual({ schemaVersion: 3 });
+  expect(json(own)).toEqual({ schemaVersion: 4 });
   // The one model for this PRD alone, leaving it on the recommended model for each phase (AC-CLI-01).
   const ownOneModel = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--prd", target(), "--json"]);
   expect(ownOneModel.code, ownOneModel.stdout).toBe(0);
   expect(ownOneModel.json().data).toMatchObject({ source: "prd", mode: "recommended", oneModel: { familyName: "Sonnet", effort: "low", set: true } });
-  expect(json(own)).toEqual({ schemaVersion: 3, oneModel: sonnet });
-  expect(json(defaults)).toEqual({ schemaVersion: 3, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
+  expect(json(own)).toEqual({ schemaVersion: 4, oneModel: sonnet });
+  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
   // Phase 3 keeps its Standard row's choice from the PRD's own copy, Kiln's Opus at medium, not the one model.
   expect(h.engine.notStartedChoice("3")).toMatchObject({ ownSettings: true, model: "opus", effort: "medium" });
   expect(h.engine.notStartedChoice("3").from).not.toBe("one_model");

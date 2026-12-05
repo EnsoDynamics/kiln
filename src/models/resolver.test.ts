@@ -57,10 +57,13 @@ describe("an activity that hasn't started", () => {
   it("runs on its Model defaults row's first choice: its tier's, Not rated as Standard, Audits for the rest", () => {
     expect(defaultsRowFor(undefined)).toBe("standard");
     expect(defaultsRowFor("audits")).toBe("audits");
-    expect(defaultsRowFor("preflight_pr")).toBe("preflight_pr");
-    // The preflight and the pull request session run on a lighter row than the audits (AC-ROW-01's table).
-    expect(resolveNotStarted({ ...base, row: "preflight_pr" })).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium", from: "model_defaults", row: "preflight_pr" });
-    expect(fallbackFor({ defaults, row: "preflight_pr", lists }, { agentId: "claude_code" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "medium" });
+    expect(defaultsRowFor("preflight")).toBe("preflight");
+    expect(defaultsRowFor("pull_request")).toBe("pull_request");
+    // The preflight runs on a lighter row than the pull request session (AC-SPLIT-01's table).
+    expect(resolveNotStarted({ ...base, row: "preflight" })).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
+    expect(fallbackFor({ defaults, row: "preflight", lists }, { agentId: "claude_code" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "medium" });
+    expect(resolveNotStarted({ ...base, row: "pull_request" })).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
+    expect(fallbackFor({ defaults, row: "pull_request", lists }, { agentId: "claude_code" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high" });
     expect(resolveNotStarted({ ...base, row: "demanding" })).toMatchObject({ agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high", from: "model_defaults", row: "demanding" });
     expect(resolveNotStarted(base)).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
     expect(resolveNotStarted({ ...base, row: "mechanical" })).toMatchObject({ model: "sonnet", effort: "high" });
@@ -98,7 +101,7 @@ describe("one model for everything (Kiln Model Modes AC-MODE-02, AC-MODE-03)", (
   const base = { row: "demanding" as const, claudeCodeInstalled: true, lists };
 
   it("runs every row on the one model, whatever its tier: Opus high until the person picks, the family's newest version", () => {
-    for (const row of ["demanding", "standard", "mechanical", "audits", "preflight_pr"] as const) {
+    for (const row of ["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"] as const) {
       const choice = resolveNotStarted({ ...base, row, defaults: settings() });
       expect(choice, row).toEqual({ agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "high", from: "one_model" });
     }
@@ -145,7 +148,8 @@ describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolve
     // Each tier keeps the fallback that fits it: the stronger one for a demanding phase, the lighter for the rest.
     expect(resolveNotStarted({ ...base, row: "standard" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high", row: "standard" });
     expect(resolveNotStarted({ ...base, row: "audits" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "xhigh", row: "audits" });
-    expect(resolveNotStarted({ ...base, row: "preflight_pr" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "medium", row: "preflight_pr" });
+    expect(resolveNotStarted({ ...base, row: "preflight" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "medium", row: "preflight" });
+    expect(resolveNotStarted({ ...base, row: "pull_request" })).toMatchObject({ agentId: "codex", model: "gpt-6.2-sol", effort: "high", row: "pull_request" });
   });
 
   it("wins over a choice the person changed or the PRD kept on the first choice's agent, which stays as its first choice and its source", () => {

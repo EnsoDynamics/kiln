@@ -29,7 +29,7 @@ type NeedsYou = NonNullable<Snapshot["needsYou"]>;
 export function withPlannedPreflight(rows: PhaseView[], snapshot: Snapshot): PhaseView[] {
   const planned = snapshot.preflight?.planned;
   if (!planned) return rows;
-  // It shows the Preflight and pull request choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"; Kiln Model Modes AC-ROW-01).
+  // It shows the Preflight choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"; Kiln Preflight and Pull Request Models AC-SPLIT-01).
   const row: PhaseView = { id: "preflight-planned", kind: "preflight", title: "Preflight", file: "", state: "planned", finishedByPerson: false, ...(planned.model ? { model: planned.model } : {}) };
   const named = planned.before === "end" ? -1 : rows.findIndex(one => one.id === planned.before);
   // One that would sit last sits above the first batch of test fixes not yet started (Kiln Planned Test Fix Batches, "Where the rows sit").
