@@ -444,4 +444,4 @@ export function phaseFinished(record: PrdRecord, phase: RecordedPlanPhase, key: 
   return !!(key && record.phases[key]?.doneAt) || effectiveRecordedClosed(record, phase);
 }
 
-export { countedFor } from "../models/launch-decision.js";
+export { countedFor } from "../models/counted-limits.js";

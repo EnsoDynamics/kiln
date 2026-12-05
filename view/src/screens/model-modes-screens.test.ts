@@ -29,7 +29,7 @@ const ASTRA = choice("Codex", "GPT Astra", "high");
 const FOR_EVERYTHING: FallbackView = { used: true, forEverything: true, first: FABLE, from: "model_defaults" };
 type Models = Snapshot["settings"]["models"];
 const settings = (snapshot: Snapshot, over: Partial<Models>): Snapshot => { snapshot.settings.models = { ...snapshot.settings.models, ...over }; return snapshot; };
-const EVERYTHING: Partial<Models> = { fallback: { use: "everything", threshold: 95, enabled: true } };
+const EVERYTHING: Partial<Models> = { fallback: { use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: true } };
 const ONE_MODEL: Partial<Models> = { mode: "one_model", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" } };
 
 describe("an activity that started on its fallback because the fallback is used for everything (AC-WHEN-03; mockup 7, state E)", () => {
@@ -116,11 +116,13 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   });
 
   it("say one model has no fallback, whatever the fallback setting says, and mark no limit as above a threshold", () => {
-    expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", threshold: 90, enabled: true } })).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", threshold: 90, enabled: true } })).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "never", threshold: 90, enabled: false } })).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", threshold: 90, enabled: true } })).toBe(90);
-    const snapshot = settings(documentsFoundSnapshot(), { ...ONE_MODEL, fallback: { use: "threshold", threshold: 10, enabled: true } });
+    expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: false } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBe(90);
+    // Each agent's own threshold (Kiln Accounts and Usage AC-THRESH-04).
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 }, enabled: true } }, "cursor")).toBe(80);
+    const snapshot = settings(documentsFoundSnapshot(), { ...ONE_MODEL, fallback: { use: "threshold", thresholds: { claude_code: 10, codex: 10, cursor: 10 }, enabled: true } });
     const account = snapshot.agents[0]!.account!;
     snapshot.agents[0]!.account = { ...account, limits: account.limits.map(limit => ({ ...limit, overThreshold: true as const })) };
     const words = text(documentsFound(snapshot));
@@ -192,10 +194,11 @@ describe("the line under One model for everything on Model defaults (AC-MODE-03;
 
 describe("the Models block (Kiln Model Modes AC-PRD-01; mockups 5 and 6, mockup 7 states C and D)", () => {
   it("offers the two choices where the PRD starts, the one in force selected, and while the PRD has its own settings says so and offers Use my defaults here", () => {
-    expect(recommendedLine({ use: "threshold", threshold: 90 })).toBe("Each phase moves to its fallback when usage reaches 90%.");
-    expect(recommendedLine({ use: "everything", threshold: 90 })).toBe("Every phase runs on its fallback for now.");
-    expect(recommendedLine({ use: "never", threshold: 90 })).toBe("Wait for the limit. No fallback is switched on.");
-    const recommended = documentsFound(settings(documentsFoundSnapshot(), { fallback: { use: "threshold", threshold: 95, enabled: true } }));
+    expect(recommendedLine({ use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 } })).toBe("Each phase moves to its fallback when usage reaches 90%.");
+    expect(recommendedLine({ use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90 } })).toBe("Every phase runs on its fallback for now.");
+    expect(recommendedLine({ use: "never", thresholds: { claude_code: 90, codex: 90, cursor: 90 } })).toBe("Wait for the limit. No fallback is switched on.");
+    expect(recommendedLine({ use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } })).toBe("Each phase moves to its fallback when usage reaches its agent's threshold: Claude Code 95% · Codex 95% · Cursor CLI 80%.");
+    const recommended = documentsFound(settings(documentsFoundSnapshot(), { fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: true } }));
     expect(recommended).toMatch(/<input type="radio" name="prd-mode" value="recommended" checked/);
     expect(recommended).not.toMatch(/value="one_model" checked/);
     expect(text(recommended)).toContain("Models Recommended model for each phase Each phase moves to its fallback when usage reaches 95%. Model defaults One model for this PRD");

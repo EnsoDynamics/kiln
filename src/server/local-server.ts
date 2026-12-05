@@ -1,4 +1,6 @@
 import { reviewFile } from "../requirements/git.js";
+import { THRESHOLD_AGENTS, type HeldThresholds } from "../models/thresholds.js";
+import type { AgentId } from "../state/records.js";
 import { feedbackProblem, FEEDBACK_LIMIT_BYTES } from "../requirements/stages.js";
 import { type AuditLoopSettings } from "../state/audit-loops.js";
 import { validLiveTarget, sameLiveTarget, canonicalLiveTarget, messageInputProblem } from "../live/target.js";
@@ -1230,10 +1232,12 @@ function settingsChangeOf(value: unknown): SettingsChange | string {
   }
   if (value.fallback !== undefined) {
     const fallback = value.fallback;
-    if (!isRecord(fallback) || !Object.keys(fallback).length || Object.keys(fallback).some(key => key !== "use" && key !== "threshold")) return "fallback takes use and threshold.";
+    if (!isRecord(fallback) || !Object.keys(fallback).length || Object.keys(fallback).some(key => key !== "use" && key !== "threshold" && key !== "thresholds")) return "fallback takes use, threshold and thresholds.";
     if (fallback.use !== undefined && fallback.use !== "never" && fallback.use !== "threshold" && fallback.use !== "everything") return "use is never, threshold or everything.";
     if (fallback.threshold !== undefined && typeof fallback.threshold !== "number") return "threshold is a number.";
-    change.fallback = { ...(fallback.use === undefined ? {} : { use: fallback.use }), ...(fallback.threshold === undefined ? {} : { threshold: fallback.threshold as number }) };
+    // `thresholds` sets the agents it names (Kiln Accounts and Usage, "HTTP"); whether each is a whole-number percent is the save's check.
+    if (fallback.thresholds !== undefined && (!isRecord(fallback.thresholds) || Object.entries(fallback.thresholds).some(([agentId, percent]) => !THRESHOLD_AGENTS.includes(agentId as AgentId) || typeof percent !== "number"))) return `thresholds maps ${THRESHOLD_AGENTS.join(", ")} to a number.`;
+    change.fallback = { ...(fallback.use === undefined ? {} : { use: fallback.use }), ...(fallback.threshold === undefined ? {} : { threshold: fallback.threshold as number }), ...(fallback.thresholds === undefined ? {} : { thresholds: { ...fallback.thresholds } as HeldThresholds }) };
   }
   return change;
 }

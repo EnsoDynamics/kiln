@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import type { Snapshot } from "../engine/snapshot.js";
 import { waitFor } from "./engine-harness.js";
 import type { Engine } from "../engine/engine.js";
+import type { AgentId } from "../state/records.js";
 import { MODEL_DEFAULTS_SCHEMA, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelMode } from "../models/model-defaults.js";
 
 /** The Codex choice the Codex fixtures offer: the latest GPT Sol at high. */
@@ -38,7 +39,15 @@ export interface SavedSettings {
   mode?: ModelMode;
   oneModel?: FamilyChoice;
   rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallback?: FamilyChoice }>>;
-  fallback?: { use?: FallbackUse; threshold?: number };
+  /** `threshold` is written as every agent's, as a save of it does; `thresholds` as given. */
+  fallback?: { use?: FallbackUse; threshold?: number; thresholds?: Partial<Record<AgentId, number>> };
+}
+
+/** The settings as schema 5 holds them: one `threshold` becomes every agent's. */
+function asWritten(settings: SavedSettings): object {
+  if (settings.fallback?.threshold === undefined) return settings;
+  const { threshold, ...fallback } = settings.fallback;
+  return { ...settings, fallback: { ...fallback, thresholds: { claude_code: threshold, codex: threshold, cursor: threshold, ...fallback.thresholds } } };
 }
 
 /**
@@ -50,7 +59,7 @@ export interface SavedSettings {
 export function writeSettings(env: NodeJS.ProcessEnv, settings: SavedSettings): string {
   const path = modelDefaultsPath(env);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...settings }));
+  writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...asWritten(settings) }));
   return path;
 }
 
@@ -61,7 +70,7 @@ export function writeSettings(env: NodeJS.ProcessEnv, settings: SavedSettings): 
  */
 export function writePrdSettings(stateDirectory: string, settings: SavedSettings): string {
   const path = prdSettingsPath(stateDirectory);
-  writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...settings }));
+  writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, ...asWritten(settings) }));
   return path;
 }
 

@@ -6,6 +6,7 @@
 
 import { cursorKey } from "./cursor-choice.js";
 import type { DefaultsRow, FallbackUse, FamilyChoice, ModelMode } from "./model-defaults.js";
+import { sharedThreshold, THRESHOLD_AGENTS, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 /** The changes a save carries; `restore` clears the file before the rest is applied (SAVE-008). */
 export interface RowChange { first?: FamilyChoice; fallback?: FamilyChoice; fallback2?: FamilyChoice; removeFallback?: 1 | 2; fallbacks?: FamilyChoice[] }
@@ -14,7 +15,11 @@ export interface SettingsChange {
   mode?: ModelMode;
   oneModel?: FamilyChoice;
   rows?: Partial<Record<DefaultsRow, RowChange>>;
-  fallback?: { use?: FallbackUse; threshold?: number };
+  /**
+   * `threshold` sets every agent's threshold; `thresholds` sets only the agents it names and leaves
+   * the rest as the file holds them (Kiln Accounts and Usage, "HTTP" `SettingsChange.fallback`).
+   */
+  fallback?: { use?: FallbackUse; threshold?: number; thresholds?: HeldThresholds };
 }
 /** A person's edits to the page: every change but Restore, which the draft holds beside them. */
 export type SettingsEdits = Omit<SettingsChange, "restore">;
@@ -24,7 +29,7 @@ export interface SettingsValues {
   mode: ModelMode;
   oneModel: FamilyChoice;
   rows: Record<DefaultsRow, { first: FamilyChoice; fallbacks: FamilyChoice[] }>;
-  fallback: { use: FallbackUse; threshold: number };
+  fallback: { use: FallbackUse; thresholds: Thresholds };
 }
 
 /** Where a save goes: Model defaults, for every PRD on this computer, or one PRD's own settings (AC-SAVE-01). */
@@ -49,7 +54,7 @@ const copy = (choice: FamilyChoice): FamilyChoice => choice.agentId === "cursor"
 /**
  * What the page shows: the base with the person's edits over it.
  *
- *   withEdits(base, { fallback: { use: "everything" } }).fallback  // { use: "everything", threshold: 95 }
+ *   withEdits(base, { fallback: { use: "everything" } }).fallback  // { use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95 } }
  */
 export function withEdits(base: SettingsValues, edits: SettingsEdits): SettingsValues {
   const rows = Object.fromEntries((Object.keys(base.rows) as DefaultsRow[]).map(row => {
@@ -58,7 +63,18 @@ export function withEdits(base: SettingsValues, edits: SettingsEdits): SettingsV
     const fallbacks = edit?.fallbacks ?? (edit?.fallback ? [edit.fallback, ...held.fallbacks.slice(1)] : held.fallbacks);
     return [row, { first: copy(edit?.first ?? held.first), fallbacks: fallbacks.map(copy) }];
   })) as SettingsValues["rows"];
-  return { mode: edits.mode ?? base.mode, oneModel: copy(edits.oneModel ?? base.oneModel), rows, fallback: { use: edits.fallback?.use ?? base.fallback.use, threshold: edits.fallback?.threshold ?? base.fallback.threshold } };
+  return { mode: edits.mode ?? base.mode, oneModel: copy(edits.oneModel ?? base.oneModel), rows, fallback: { use: edits.fallback?.use ?? base.fallback.use, thresholds: thresholdsWith(base.fallback.thresholds, edits.fallback) } };
+}
+
+/**
+ * Every agent's threshold once a change's `threshold` (every agent's) and then its `thresholds`
+ * (the agents it names) are applied.
+ *
+ *   thresholdsWith({ claude_code: 95, codex: 95, cursor: 95 }, { thresholds: { cursor: 80 } })  // { claude_code: 95, codex: 95, cursor: 80 }
+ */
+export function thresholdsWith(base: Thresholds, change: Pick<NonNullable<SettingsChange["fallback"]>, "threshold" | "thresholds"> | undefined): Thresholds {
+  const every = change?.threshold;
+  return Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, change?.thresholds?.[agentId] ?? every ?? base[agentId]])) as Thresholds;
 }
 
 /**
@@ -78,7 +94,10 @@ export function differing(base: SettingsValues, edits: SettingsEdits): SettingsE
     if (Object.keys(sides).length) rows[row] = sides;
   }
   const use = edits.fallback?.use; const threshold = edits.fallback?.threshold;
-  const fallback = { ...(use !== undefined && use !== base.fallback.use ? { use } : {}), ...(threshold !== undefined && threshold !== base.fallback.threshold ? { threshold } : {}) };
+  // A threshold for every agent is a change while any agent's differs; one for an agent, while that agent's does.
+  const every = threshold !== undefined && THRESHOLD_AGENTS.some(agentId => base.fallback.thresholds[agentId] !== threshold);
+  const named = Object.fromEntries(Object.entries(edits.fallback?.thresholds ?? {}).filter(([agentId, value]) => value !== (every ? threshold : base.fallback.thresholds[agentId as keyof Thresholds])));
+  const fallback = { ...(use !== undefined && use !== base.fallback.use ? { use } : {}), ...(every ? { threshold } : {}), ...(Object.keys(named).length ? { thresholds: named } : {}) };
   return {
     ...(edits.mode !== undefined && edits.mode !== base.mode ? { mode: edits.mode } : {}),
     ...(edits.oneModel && !sameChoice(edits.oneModel, base.oneModel) ? { oneModel: copy(edits.oneModel) } : {}),
@@ -90,7 +109,7 @@ export function differing(base: SettingsValues, edits: SettingsEdits): SettingsE
 /**
  * A change with what the page shows under a choice it changes (AC-SAVE-03): a mode changed to one
  * model goes with the one model shown, and a fallback setting changed to the threshold goes with
- * the threshold shown. So the one model Kiln decides is saved with the mode, never by itself.
+ * the thresholds shown, each agent's. So the one model Kiln decides is saved with the mode, never by itself.
  *
  *   carried({ mode: "one_model" }, shown)  // { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" } }
  */
@@ -98,8 +117,15 @@ export function carried<Change extends SettingsEdits>(change: Change, shown: Pic
   return {
     ...change,
     ...(change.mode === "one_model" && !change.oneModel ? { oneModel: copy(shown.oneModel) } : {}),
-    ...(change.fallback?.use === "threshold" && change.fallback.threshold === undefined ? { fallback: { ...change.fallback, threshold: shown.fallback.threshold } } : {}),
+    ...(change.fallback?.use === "threshold" && change.fallback.threshold === undefined ? { fallback: { ...change.fallback, ...shownThresholds(shown.fallback.thresholds, change.fallback.thresholds) } } : {}),
   };
+}
+
+/** The thresholds shown, as a change carries them: the one every agent shares as `threshold`, else each agent's, the change's own kept. */
+function shownThresholds(shown: Thresholds, named: HeldThresholds | undefined): Pick<NonNullable<SettingsChange["fallback"]>, "threshold" | "thresholds"> {
+  const every = { ...shown, ...named };
+  const shared = sharedThreshold(every);
+  return shared === undefined ? { thresholds: every } : { threshold: shared };
 }
 
 /** The page's draft: the person's edits, and whether Restore Kiln's defaults is pending. */
@@ -127,7 +153,7 @@ export interface DraftBase { loaded: SettingsValues; kilnChoices: SettingsValues
  * edit is one that differs from them. Restore is itself a change only while a file holds a field.
  *
  *   draftState({ restore: false, edits: { fallback: { use: "threshold" } } }, base)
- *   // { shown: { …, fallback: { use: "threshold", threshold: 95 } }, changes: { fallback: { use: "threshold", threshold: 95 } }, dirty: true }
+ *   // { shown: { …, fallback: { use: "threshold", thresholds: { claude_code: 95, … } } }, changes: { fallback: { use: "threshold", thresholds: { claude_code: 95, … } } }, dirty: true }
  */
 export function draftState(draft: SettingsDraft, base: DraftBase): { shown: SettingsValues; changes: SettingsChange; dirty: boolean } {
   const from = draft.restore ? base.kilnChoices : base.loaded;

@@ -41,9 +41,9 @@ describe("the setup panel's model line (AC-SETUP-01; Kiln Phase Model Tiers AC-K
     const snapshot = withPanel({});
     const account = claude(snapshot).account!;
     claude(snapshot).account = { ...account, limits: account.limits.map((limit, index) => index === 0 ? { ...limit, overThreshold: true as const } : limit) };
-    snapshot.settings.models.fallback = { use: "threshold", enabled: true, threshold: 10 };
+    snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 10, codex: 10, cursor: 10 } };
     expect(text(html(snapshot))).toMatch(/Used: 5-hour \d+% \(above your 10% threshold\)/);
-    snapshot.settings.models.fallback = { use: "never", enabled: false, threshold: 10 };
+    snapshot.settings.models.fallback = { use: "never", enabled: false, thresholds: { claude_code: 10, codex: 10, cursor: 10 } };
     expect(text(html(snapshot))).not.toContain("above your");
   });
 

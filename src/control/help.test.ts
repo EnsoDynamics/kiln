@@ -163,7 +163,7 @@ describe("the Model defaults commands (Kiln Model Modes AC-CLI-01)", () => {
   });
 
   it("say in restore's help that it turns the fallback off (SAVE-008)", () => {
-    expect(commandHelp(["model-defaults", "restore"], false)).toContain("Turns the fallback off: it returns the way models are picked, the eight rows, the one model, and the fallback setting with its threshold to Kiln's choices");
+    expect(commandHelp(["model-defaults", "restore"], false)).toContain("Turns the fallback off: it returns the way models are picked, the eight rows, the one model, and the fallback setting with every agent's threshold to Kiln's choices");
   });
 });
 

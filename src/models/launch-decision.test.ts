@@ -5,6 +5,9 @@
 import { describe, expect, it } from "vitest";
 import type { AgentAccount } from "../agents/metadata.js";
 import { countedFor, decideLaunch, readUsage, type DecisionChoice, type UsageSide } from "./launch-decision.js";
+import { everyThreshold } from "./thresholds.js";
+
+const ALL_95 = everyThreshold({});
 
 const FABLE: DecisionChoice = { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" };
 const ASTRA: DecisionChoice = { agentId: "codex", model: "gpt-6.2-astra", modelName: "GPT-6.2-Astra", effort: "high" };
@@ -15,7 +18,7 @@ const claude = (limits: AgentAccount["limits"], extra: Partial<AgentAccount> = {
 const codex = (limits: AgentAccount["limits"], extra: Partial<AgentAccount> = {}): AgentAccount => ({ agentId: "codex", accountId: "acct", email: "alex@acme-shop.dev", plan: "pro", startedAt: "2026-11-24T10:00:00Z", updatedAt: "2026-11-24T10:00:01Z", codexUsage: { state: "allowed", reason: "allowed" }, limits, ...extra });
 const side = (choice: DecisionChoice, account: AgentAccount | undefined, extra: Partial<UsageSide> = {}): UsageSide => ({ agentId: choice.agentId, model: choice.model, account, ...extra });
 const decide = (first: AgentAccount | undefined, fallback: AgentAccount | undefined, extra: { fallbackProblem?: string; firstSide?: Partial<UsageSide>; fallbackSide?: Partial<UsageSide> } = {}) =>
-  decideLaunch({ threshold: 95, first: FABLE, fallback: ASTRA, firstUsage: side(FABLE, first, extra.firstSide), fallbackUsage: side(ASTRA, fallback, extra.fallbackSide), fallbackProblem: extra.fallbackProblem });
+  decideLaunch({ thresholds: ALL_95, first: FABLE, fallback: ASTRA, firstUsage: side(FABLE, first, extra.firstSide), fallbackUsage: side(ASTRA, fallback, extra.fallbackSide), fallbackProblem: extra.fallbackProblem });
 
 describe("counted limits (AC-FALLBACK-02's definition)", () => {
   it("counts every window except one scoped to another model", () => {
@@ -81,7 +84,7 @@ describe("the decision's table (AC-FALLBACK-02)", () => {
   });
 
   it("treats Codex's usage block as a limit at or above the threshold, never an administrative block, for the first choice", () => {
-    const firstCodex = (account: AgentAccount) => decideLaunch({ threshold: 95, first: ASTRA, fallback: FABLE, firstUsage: side(ASTRA, account), fallbackUsage: side(FABLE, claude([window("Weekly", 10)])) });
+    const firstCodex = (account: AgentAccount) => decideLaunch({ thresholds: ALL_95, first: ASTRA, fallback: FABLE, firstUsage: side(ASTRA, account), fallbackUsage: side(FABLE, claude([window("Weekly", 10)])) });
     expect(firstCodex(codex([window("codex · primary", 10)], { codexUsage: { state: "blocked", reason: "blocked" } }))).toEqual({ on: "fallback", fallback: { used: true, limit: { agentId: "codex", label: "ordinary usage blocked" }, threshold: 95, first: ASTRA } });
     expect(firstCodex(codex([window("codex · primary", 10)], { codexUsage: { state: "blocked", administrative: true, reason: "admin" } }))).toEqual({ on: "first" });
     // A window without a percent can't be read, and only that window: another one decides.
@@ -90,7 +93,7 @@ describe("the decision's table (AC-FALLBACK-02)", () => {
   });
 
   it("counts a used-up automatic attempt in a wait as blocked for usage, in both tests", () => {
-    const firstCodex = decideLaunch({ threshold: 95, first: ASTRA, fallback: FABLE, firstUsage: side(ASTRA, codex([window("codex · primary", 10)]), { attemptUsed: true }), fallbackUsage: side(FABLE, claude([window("Weekly", 10)])) });
+    const firstCodex = decideLaunch({ thresholds: ALL_95, first: ASTRA, fallback: FABLE, firstUsage: side(ASTRA, codex([window("codex · primary", 10)]), { attemptUsed: true }), fallbackUsage: side(FABLE, claude([window("Weekly", 10)])) });
     expect(firstCodex).toMatchObject({ on: "fallback", fallback: { limit: { agentId: "codex", label: "one automatic attempt used" } } });
     expect(firstCodex.fallback?.limit?.percent).toBeUndefined();
     expect(decide(claude([window("Weekly", 97)]), codex([window("codex · primary", 10)]), { fallbackSide: { attemptUsed: true } }).fallback?.reason).toBe("Codex: one automatic attempt used.");
@@ -101,7 +104,7 @@ describe("the decision's table (AC-FALLBACK-02)", () => {
     void _plan; void _email;
     const noPlan: AgentAccount = rest;
     expect(readUsage(side(FABLE, noPlan), 95, "fallback")).toEqual({ readable: true });
-    const firstCodex = decideLaunch({ threshold: 95, first: ASTRA, fallback: FABLE, firstUsage: side(ASTRA, codex([window("codex · primary", 99)])), fallbackUsage: side(FABLE, noPlan) });
+    const firstCodex = decideLaunch({ thresholds: ALL_95, first: ASTRA, fallback: FABLE, firstUsage: side(ASTRA, codex([window("codex · primary", 99)])), fallbackUsage: side(FABLE, noPlan) });
     expect(firstCodex.on).toBe("fallback");
     // A plan account's reading with no windows can't be read.
     expect(readUsage(side(FABLE, claude([], { limitsError: "Claude Code didn't report this plan's usage limits." })), 95, "first")).toEqual({ readable: false });

@@ -25,7 +25,10 @@ const lists = { claude_code: { models: claude }, codex: { models: codex } };
 const json = (at: string) => JSON.parse(readFileSync(at, "utf8")) as unknown;
 const file = () => json(path);
 const ownFile = () => json(own);
+/** A settings file as the version before each agent had its own threshold wrote it (schema 4). */
 const write = (at: string, settings: object) => writeFileSync(at, JSON.stringify({ schemaVersion: 4, ...settings }));
+/** Every agent's threshold at one percent, as schema 5 holds a threshold saved for every agent. */
+const every = (percent: number) => ({ claude_code: percent, codex: percent, cursor: percent });
 /** A save for every PRD with no PRD in hand, as a command without --prd makes it. */
 const forEveryPrd = (change: SettingsChange, withLists: Parameters<typeof saveSettings>[3] = lists) => saveSettings({ defaultsPath: path }, "every_prd", change, withLists);
 /** A save from the page of the PRD whose own settings would be at `own`. */
@@ -47,38 +50,60 @@ describe("the omitted-effort rule", () => {
 describe("saving for every PRD (AC-SAVE-03)", () => {
   it("saves only what the person set, the family's newest model deciding the default effort", () => {
     expect(forEveryPrd({ rows: { standard: { fallback: { agentId: "codex", family: "sol" } } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { standard: { fallbacks: [sol("medium")] } } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { fallbacks: [sol("medium")] } } });
   });
 
   it("refuses a row on one agent unless both sides move in one save", () => {
     expect(forEveryPrd({ rows: { audits: { first: sol("high") } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("would both be on Codex") });
     expect(existsSync(path)).toBe(false);
     expect(forEveryPrd({ rows: { audits: { first: sol("high"), fallback: opus("high") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { audits: { first: sol("high"), fallbacks: [opus("high")] } } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { audits: { first: sol("high"), fallbacks: [opus("high")] } } });
   });
 
   it("saves each of the three fallback settings and a threshold from 1 to 100 (AC-WHEN-01)", () => {
     for (const threshold of [101, 0, 1.5]) expect(forEveryPrd({ fallback: { threshold } })).toEqual({ ok: false, status: 422, reason: "The threshold is a whole-number percent from 1 to 100." });
     expect(existsSync(path)).toBe(false);
-    for (const threshold of [1, 100]) { expect(forEveryPrd({ fallback: { threshold } })).toEqual({ ok: true }); expect(file()).toEqual({ schemaVersion: 4, fallback: { threshold } }); }
-    for (const use of ["threshold", "everything", "never"] as const) { expect(forEveryPrd({ fallback: { use } })).toEqual({ ok: true }); expect(file()).toEqual({ schemaVersion: 4, fallback: { use, threshold: 100 } }); }
+    for (const threshold of [1, 100]) { expect(forEveryPrd({ fallback: { threshold } })).toEqual({ ok: true }); expect(file()).toEqual({ schemaVersion: 5, fallback: { thresholds: every(threshold) } }); }
+    for (const use of ["threshold", "everything", "never"] as const) { expect(forEveryPrd({ fallback: { use } })).toEqual({ ok: true }); expect(file()).toEqual({ schemaVersion: 5, fallback: { use, thresholds: every(100) } }); }
+  });
+
+  it("sets every agent's threshold with threshold and only the named agents' with thresholds, storing schema 5 by agent on the first write over a schema 4 file (Kiln Accounts and Usage AC-THRESH-01, AC-THRESH-03)", () => {
+    write(path, { rows: { standard: { first: opus("high") } }, fallback: { use: "threshold", threshold: 90 } });
+    expect(forEveryPrd({ fallback: { thresholds: { cursor: 80 } } })).toEqual({ ok: true });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { first: opus("high") } }, fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 80 } } });
+    expect(forEveryPrd({ fallback: { thresholds: { codex: 70 } } })).toEqual({ ok: true });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { first: opus("high") } }, fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 70, cursor: 80 } } });
+    expect(forEveryPrd({ fallback: { threshold: 85 } })).toEqual({ ok: true });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { first: opus("high") } }, fallback: { use: "threshold", thresholds: every(85) } });
+    // A value that isn't a whole percent, or an agent Kiln doesn't know, is refused and nothing is written.
+    for (const thresholds of [{ cursor: 0 }, { cursor: 101 }, { codex: 50.5 }]) expect(forEveryPrd({ fallback: { thresholds } }), JSON.stringify(thresholds)).toEqual({ ok: false, status: 422, reason: "The threshold is a whole-number percent from 1 to 100." });
+    expect(forEveryPrd({ fallback: { thresholds: { gemini: 80 } as never } })).toMatchObject({ ok: false, status: 400 });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { first: opus("high") } }, fallback: { use: "threshold", thresholds: every(85) } });
+    // An agent the file doesn't hold reads 95 and says so; one it holds says it is set.
+    writeFileSync(path, JSON.stringify({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { cursor: 80 } } }));
+    expect(settingsView({ defaultsPath: path }, { lists, agents: [] })).toMatchObject({ ok: true, view: { fallback: { use: "threshold", enabled: true,
+      thresholds: { claude_code: { percent: 95, set: false }, codex: { percent: 95, set: false }, cursor: { percent: 80, set: true } } } } });
+    expect((settingsView({ defaultsPath: path }, { lists, agents: [] }) as { view: { fallback: object } }).view.fallback).not.toHaveProperty("threshold");
+    // Restore clears every threshold.
+    expect(forEveryPrd({ restore: true })).toEqual({ ok: true });
+    expect(file()).toEqual({ schemaVersion: 5 });
   });
 
   it("saves the mode with its one model, checked as a row's side is, and keeps each mode's settings while the other is selected (AC-MODE-01)", () => {
     write(path, { rows: { standard: { first: opus("high") } }, fallback: { use: "everything" } });
     expect(forEveryPrd({ mode: "one_model", oneModel: { agentId: "codex", family: "sol" } })).toEqual({ ok: true });
     // The rows and the fallback setting stay in the file under one model, and return when Recommended is selected again.
-    expect(file()).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: sol("medium"), rows: { standard: { first: opus("high") } }, fallback: { use: "everything" } });
+    expect(file()).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: sol("medium"), rows: { standard: { first: opus("high") } }, fallback: { use: "everything" } });
     expect(forEveryPrd({ mode: "recommended" })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: sol("medium"), rows: { standard: { first: opus("high") } }, fallback: { use: "everything" } });
+    expect(file()).toEqual({ schemaVersion: 5, mode: "recommended", oneModel: sol("medium"), rows: { standard: { first: opus("high") } }, fallback: { use: "everything" } });
     expect(forEveryPrd({ oneModel: { agentId: "claude_code", family: "opus" } })).toEqual({ ok: false, status: 422, reason: "Choose an effort for Opus 5.5; no supported default was reported." });
   });
 
   it("changes the Preflight and Pull request rows like the others, each on its own, and refuses both of a row's sides on one agent (AC-SPLIT-01)", () => {
     expect(forEveryPrd({ rows: { preflight: { first: opus("low") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { preflight: { first: opus("low") } } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { preflight: { first: opus("low") } } });
     expect(forEveryPrd({ rows: { pull_request: { first: opus("medium") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { preflight: { first: opus("low") }, pull_request: { first: opus("medium") } } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { preflight: { first: opus("low") }, pull_request: { first: opus("medium") } } });
     expect(forEveryPrd({ rows: { preflight: { fallback: opus("high") } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("The Preflight row's first choice and fallback would both be on Claude Code") });
     expect(forEveryPrd({ rows: { pull_request: { fallback: opus("high") } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("The Pull request row's first choice and fallback would both be on Claude Code") });
   });
@@ -86,7 +111,7 @@ describe("saving for every PRD (AC-SAVE-03)", () => {
   it("writes a schema 3 file's Preflight and pull request row as the two rows on the first save over it (AC-SPLIT-03)", () => {
     writeFileSync(path, JSON.stringify({ schemaVersion: 3, rows: { preflight_pr: { first: opus("low") } }, fallback: { use: "never" } }));
     expect(forEveryPrd({ rows: { standard: { fallback: sol("high") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { standard: { fallbacks: [sol("high")] }, preflight: { first: opus("low") }, pull_request: { first: opus("low") } }, fallback: { use: "never" } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { fallbacks: [sol("high")] }, preflight: { first: opus("low") }, pull_request: { first: opus("low") } }, fallback: { use: "never" } });
   });
 
   it("stores schema 4 on the first write over a schema 1 file, keeping the carried rows and the switch as they read (AC-CARRY-01; AC-SPLIT-03)", () => {
@@ -94,7 +119,7 @@ describe("saving for every PRD (AC-SAVE-03)", () => {
     writeFileSync(path, JSON.stringify({ schemaVersion: 1, rows: { audits }, fallback: { enabled: true, threshold: 90 } }));
     expect(forEveryPrd({ rows: { standard: { fallback: sol("high") } } })).toEqual({ ok: true });
     const carried = { first: audits.first, fallbacks: [sol("xhigh")] };
-    expect(file()).toEqual({ schemaVersion: 4, rows: { standard: { fallbacks: [sol("high")] }, audits, preflight: carried, pull_request: carried }, fallback: { use: "threshold", threshold: 90 } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { standard: { fallbacks: [sol("high")] }, audits, preflight: carried, pull_request: carried }, fallback: { use: "threshold", thresholds: every(90) } });
     // A later change to the Audits row no longer reaches the rows it was carried into.
     forEveryPrd({ rows: { audits: { first: opus("high") } } });
     expect((file() as { rows: Record<string, unknown> }).rows).toMatchObject({ preflight: carried, pull_request: carried });
@@ -104,10 +129,10 @@ describe("saving for every PRD (AC-SAVE-03)", () => {
     write(path, { mode: "one_model", oneModel: sol("low"), rows: { demanding: { first: opus("high") } }, fallback: { use: "everything", threshold: 80 } });
     expect(forEveryPrd({ restore: true })).toEqual({ ok: true });
     // Clearing the fields, not writing Kiln's values, keeps the file holding only what the person set.
-    expect(file()).toEqual({ schemaVersion: 4 });
+    expect(file()).toEqual({ schemaVersion: 5 });
     write(path, { mode: "one_model", rows: { demanding: { first: opus("high") } }, fallback: { use: "everything", threshold: 80 } });
     expect(forEveryPrd({ restore: true, fallback: { use: "threshold", threshold: 90 } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, fallback: { use: "threshold", threshold: 90 } });
+    expect(file()).toEqual({ schemaVersion: 5, fallback: { use: "threshold", thresholds: every(90) } });
     // After Restore a row is checked against Kiln's sides, not the ones the file held.
     write(path, { rows: { standard: { first: sol("high"), fallback: opus("high") } } });
     expect(forEveryPrd({ restore: true, rows: { standard: { fallback: opus("high") } } })).toMatchObject({ ok: false, status: 422, reason: expect.stringContaining("would both be on Claude Code") });
@@ -122,7 +147,7 @@ describe("saving for every PRD (AC-SAVE-03)", () => {
     expect(forEveryPrd({ fallback: { use: "everything" } })).toMatchObject({ ok: false, status: 409, source: "defaults", path, canRestore: true, reason: expect.stringContaining("isn't valid JSON") });
     expect(readFileSync(path, "utf8")).toBe("{ broken");
     expect(forEveryPrd({ restore: true })).toEqual({ ok: true, notice: "Kiln's defaults are restored, and the fallback is now off." });
-    expect(file()).toEqual({ schemaVersion: 4 });
+    expect(file()).toEqual({ schemaVersion: 5 });
     // A file a newer Kiln wrote isn't Kiln's to rewrite.
     writeFileSync(path, JSON.stringify({ schemaVersion: 99 }));
     expect(forEveryPrd({ restore: true })).toMatchObject({ ok: false, status: 409, source: "defaults", canRestore: false });
@@ -140,7 +165,7 @@ describe("saving for this PRD only (AC-SAVE-04)", () => {
     write(path, { rows: { standard: { first: opus("high") } }, fallback: { threshold: 90 } });
     expect(fromPrd("this_prd", { fallback: { use: "everything" } })).toEqual({ ok: true });
     // The copy holds only what the person set, so a row nobody set still follows Kiln's current choice (SAVE-006).
-    expect(ownFile()).toEqual({ schemaVersion: 4, rows: { standard: { first: opus("high") } }, fallback: { use: "everything", threshold: 90 } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, rows: { standard: { first: opus("high") } }, fallback: { use: "everything", thresholds: every(90) } });
     // The defaults and every other PRD are unchanged.
     expect(file()).toEqual({ schemaVersion: 4, rows: { standard: { first: opus("high") } }, fallback: { threshold: 90 } });
   });
@@ -148,7 +173,7 @@ describe("saving for this PRD only (AC-SAVE-04)", () => {
   it("copies a schema 1 file as it reads: the switch as the threshold setting and the row carried from a changed Audits row", () => {
     writeFileSync(path, JSON.stringify({ schemaVersion: 1, rows: { audits: { first: opus("low") } }, fallback: { enabled: true, threshold: 90 } }));
     expect(fromPrd("this_prd", { mode: "one_model", oneModel: sol("high") })).toEqual({ ok: true });
-    expect(ownFile()).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: sol("high"), rows: { audits: { first: opus("low") }, preflight: { first: opus("low"), fallbacks: [sol("xhigh")] }, pull_request: { first: opus("low"), fallbacks: [sol("xhigh")] } }, fallback: { use: "threshold", threshold: 90 } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: sol("high"), rows: { audits: { first: opus("low") }, preflight: { first: opus("low"), fallbacks: [sol("xhigh")] }, pull_request: { first: opus("low"), fallbacks: [sol("xhigh")] } }, fallback: { use: "threshold", thresholds: every(90) } });
     // The schema 1 file is read, never rewritten, by a save that doesn't go to it.
     expect(file()).toEqual({ schemaVersion: 1, rows: { audits: { first: opus("low") } }, fallback: { enabled: true, threshold: 90 } });
   });
@@ -156,17 +181,17 @@ describe("saving for this PRD only (AC-SAVE-04)", () => {
   it("changes only its own settings once it has them, and a later save for every PRD from elsewhere doesn't reach them", () => {
     write(own, { fallback: { use: "everything" } });
     expect(fromPrd("this_prd", { rows: { mechanical: { first: opus("low") } } })).toEqual({ ok: true });
-    expect(ownFile()).toEqual({ schemaVersion: 4, rows: { mechanical: { first: opus("low") } }, fallback: { use: "everything" } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, rows: { mechanical: { first: opus("low") } }, fallback: { use: "everything" } });
     expect(existsSync(path)).toBe(false);
     expect(forEveryPrd({ fallback: { use: "threshold", threshold: 70 } })).toEqual({ ok: true });
-    expect(ownFile()).toEqual({ schemaVersion: 4, rows: { mechanical: { first: opus("low") } }, fallback: { use: "everything" } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, rows: { mechanical: { first: opus("low") } }, fallback: { use: "everything" } });
   });
 
   it("empties the PRD's own settings on Restore, which remain its own", () => {
     write(path, { fallback: { use: "threshold" } });
     write(own, { mode: "one_model", fallback: { use: "everything" } });
     expect(fromPrd("this_prd", { restore: true })).toEqual({ ok: true });
-    expect(ownFile()).toEqual({ schemaVersion: 4 });
+    expect(ownFile()).toEqual({ schemaVersion: 5 });
     expect(file()).toEqual({ schemaVersion: 4, fallback: { use: "threshold" } });
     expect(settingsView({ defaultsPath: path, settingsPath: own }, { lists, agents: [] })).toMatchObject({ ok: true, view: { source: "prd", mode: "recommended", fallback: { use: "never", threshold: 95 } } });
   });
@@ -187,7 +212,7 @@ describe("saving for this PRD only (AC-SAVE-04)", () => {
     writeFileSync(path, "{ broken");
     write(own, { mode: "one_model" });
     expect(fromPrd("this_prd", { mode: "recommended" })).toEqual({ ok: true });
-    expect(ownFile()).toEqual({ schemaVersion: 4, mode: "recommended" });
+    expect(ownFile()).toEqual({ schemaVersion: 5, mode: "recommended" });
     expect(settingsView({ defaultsPath: path, settingsPath: own }, { lists, agents: [] })).toMatchObject({ ok: true, view: { source: "prd", holdsSettings: true } });
   });
 });
@@ -197,12 +222,12 @@ describe("saving for every PRD from a PRD with its own settings (AC-SAVE-03, SAV
     write(path, { rows: { mechanical: { first: opus("low") } }, fallback: { use: "threshold", threshold: 90 } });
     write(own, { rows: { audits: { first: opus("medium") } }, fallback: { use: "everything" } });
     expect(fromPrd("every_prd", { rows: { demanding: { first: opus("xhigh") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") }, mechanical: { first: opus("low") } }, fallback: { use: "threshold", threshold: 90 } });
-    expect(ownFile()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") }, audits: { first: opus("medium") } }, fallback: { use: "everything" } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") }, mechanical: { first: opus("low") } }, fallback: { use: "threshold", thresholds: every(90) } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") }, audits: { first: opus("medium") } }, fallback: { use: "everything" } });
     // Saving the same changes again changes nothing: a repeat after a failed second write is safe.
     expect(fromPrd("every_prd", { rows: { demanding: { first: opus("xhigh") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") }, mechanical: { first: opus("low") } }, fallback: { use: "threshold", threshold: 90 } });
-    expect(ownFile()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") }, audits: { first: opus("medium") } }, fallback: { use: "everything" } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") }, mechanical: { first: opus("low") } }, fallback: { use: "threshold", thresholds: every(90) } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") }, audits: { first: opus("medium") } }, fallback: { use: "everything" } });
   });
 
   it("checks both files before writing either, and says which refused", () => {
@@ -222,20 +247,20 @@ describe("saving for every PRD from a PRD with its own settings (AC-SAVE-03, SAV
     const failed = fromPrd("every_prd", { rows: { demanding: { first: opus("xhigh") } } });
     expect(failed).toMatchObject({ ok: false, status: 500, committed: true, transactionId: expect.any(String), reason: expect.stringContaining("Recovery is pending") });
     expect(useDefaults({ defaultsPath: path, settingsPath: own })).toMatchObject({ ok: false, committed: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") } } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") } } });
     expect(ownFile()).toEqual({ schemaVersion: 4, fallback: { use: "everything" } });
     chmodSync(join(dir, "prd"), 0o700);
     const recovered = settingsView({ defaultsPath: path, settingsPath: own }, { lists, agents: [] });
     expect(recovered.ok).toBe(true);
-    expect(file()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") } } });
-    expect(ownFile()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") } }, fallback: { use: "everything" } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") } } });
+    expect(ownFile()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") } }, fallback: { use: "everything" } });
   });
 
   it("restores all of the defaults and ends the PRD's own settings, so it follows the restored defaults (SAVE-008)", () => {
     write(path, { mode: "one_model", rows: { mechanical: { first: opus("low") } }, fallback: { use: "threshold", threshold: 90 } });
     write(own, { fallback: { use: "everything" } });
     expect(fromPrd("every_prd", { restore: true, rows: { demanding: { first: opus("xhigh") } } })).toEqual({ ok: true });
-    expect(file()).toEqual({ schemaVersion: 4, rows: { demanding: { first: opus("xhigh") } } });
+    expect(file()).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus("xhigh") } } });
     expect(existsSync(own)).toBe(false);
     expect(settingsView({ defaultsPath: path, settingsPath: own }, { lists, agents: [] })).toMatchObject({ ok: true, view: { source: "defaults", mode: "recommended", fallback: { use: "never", threshold: 95 } } });
   });
@@ -247,7 +272,7 @@ describe("saving for every PRD from a PRD with its own settings (AC-SAVE-03, SAV
     expect(readFileSync(path, "utf8")).toBe("{ broken");
     expect(ownFile()).toEqual({ schemaVersion: 4, fallback: { use: "everything" } });
     expect(fromPrd("every_prd", { restore: true })).toEqual({ ok: true, notice: "Kiln's defaults are restored, and the fallback is now off." });
-    expect(file()).toEqual({ schemaVersion: 4 });
+    expect(file()).toEqual({ schemaVersion: 5 });
     expect(existsSync(own)).toBe(false);
   });
 });

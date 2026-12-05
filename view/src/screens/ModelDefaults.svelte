@@ -64,7 +64,7 @@
   const valuesOf = (settings: SettingsValuesView): SettingsValues => ({
     mode: settings.mode, oneModel: choiceOf(settings.oneModel),
     rows: Object.fromEntries(ROWS.map(one => [one.row, { first: choiceOf(settings.rows[one.row].first), fallbacks: settings.rows[one.row].fallbacks.map(choiceOf) }])) as SettingsValues["rows"],
-    fallback: { use: settings.fallback.use, threshold: settings.fallback.threshold },
+    fallback: { use: settings.fallback.use, thresholds: { claude_code: settings.fallback.thresholds.claude_code.percent, codex: settings.fallback.thresholds.codex.percent, cursor: settings.fallback.thresholds.cursor.percent } },
   });
   const base = $derived(view ? { loaded: valuesOf(view), kilnChoices: valuesOf(view.kilnChoices), holdsSettings: restoreChanges(view, draft.target) } : undefined);
   const drafted = $derived(base ? draftState({ restore: draft.restore, edits: draft.edits }, base) : undefined);
@@ -107,7 +107,8 @@
   const problemOf = (choice: FamilyChoice, read: DefaultsSideView | undefined) => read && sameChoice(choice, choiceOf(read)) ? read.problem : undefined;
   // The page shows the fallback used for everything: the columns say which side each row will launch on (AC-WHEN-03).
   const forEverything = $derived(shown?.mode === "recommended" && shown.fallback.use === "everything");
-  const threshold = $derived(thresholdText ?? String(shown?.fallback.threshold ?? ""));
+  // Until this page has a percentage for each agent, its one field shows Claude Code's and saves every agent's (Kiln Accounts and Usage, Phase 1).
+  const threshold = $derived(thresholdText ?? String(shown?.fallback.thresholds.claude_code ?? ""));
   const oneModelAccount = $derived(shown ? oneModelAccountLine(named.agents.get(shown.oneModel.agentId) ?? shown.oneModel.agentId, agents.find(agent => agent.agentId === shown.oneModel.agentId)?.account) : "");
 
   /** The person changed something: the page no longer says where the last save went, or what it refused. */

@@ -4,6 +4,7 @@
 import type { AgentId } from "../state/records.js";
 import type { BillingSummary } from "./inspection.js";
 import type { ReviewedCharge } from "./spending.js";
+import { CURSOR_POOL_LABELS, cursorPoolOf } from "../models/counted-limits.js";
 
 /** Whether a reading's reason is about the selected model or about the account (BILL-002). Held in memory only. */
 export type ReasonAbout = "model" | "account";
@@ -81,6 +82,6 @@ export function slotName(slot: number): string {
 
 /** The pool a Cursor model's usage is read from, where Kiln knows it. */
 export function cursorPoolLabel(model: string): string | undefined {
-  const name = model.replace(/\[.*$/, "");
-  return /^composer-2\.5(?:-fast)?$/.test(name) ? "Cursor Models" : /^claude-opus-4[-.]8(?:-thinking)?$/.test(name) ? "Other Models" : undefined;
+  const pool = cursorPoolOf(model);
+  return pool && CURSOR_POOL_LABELS[pool];
 }

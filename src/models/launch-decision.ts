@@ -6,6 +6,10 @@
 import type { AgentAccount } from "../agents/metadata.js";
 import type { ModelEntry } from "../account/model-list.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { countedFor, recordedLimit } from "./counted-limits.js";
+import type { Thresholds } from "./thresholds.js";
+
+export { countedFor } from "./counted-limits.js";
 
 /** The one limit a decision records: a window with its percent, or a usage block or used-up attempt with none. */
 export interface DecidedLimit { agentId: AgentId; label: string; percent?: number }
@@ -43,25 +47,6 @@ export interface UsageSide {
 export const USAGE_BLOCKED = "ordinary usage blocked";
 export const ATTEMPT_USED = "one automatic attempt used";
 
-type Limit = AgentAccount["limits"][number];
-
-/**
- * Whether a usage window counts for the model about to run: every window except one the agent
- * scopes to another model. Claude Code scopes a window by model name, which belongs to the model
- * when it is one of the hyphen-separated parts of its ID. Codex scopes a bucket to its
- * `normalModelSlug`, or, without one, to the listed model whose display name or ID equals its
- * `limitName`, ignoring case; a bucket naming no listed model counts. `limitId` never names a model.
- *
- *   countedFor({ scope: { by: "model", name: "Opus" } }, "claude-sonnet-5-5")  // false
- *   countedFor({ limitName: "GPT Astra" }, "gpt-6.2-sol", [{ value: "gpt-6.2-astra", displayName: "GPT Astra" }])  // false
- */
-export function countedFor(limit: Pick<Limit, "scope" | "modelSlug" | "limitName">, model: string, models?: Pick<ModelEntry, "value" | "displayName">[]): boolean {
-  const running = model.toLowerCase();
-  if (limit.scope?.by === "model") return running.split("-").includes(limit.scope.name.toLowerCase());
-  const scoped = limit.modelSlug ?? (limit.limitName ? models?.find(entry => [entry.value, entry.displayName].some(name => name.toLowerCase() === limit.limitName!.toLowerCase()))?.value : undefined);
-  return scoped === undefined || scoped.toLowerCase() === running;
-}
-
 /** What one account's reading says for the decision: whether it reads, and the limit at or above the threshold. */
 export interface UsageVerdict { readable: boolean; over?: DecidedLimit }
 
@@ -89,19 +74,6 @@ export function readUsage(side: UsageSide, threshold: number, role: "first" | "f
   return over ? { readable: true, over: { agentId: side.agentId, label: over.label, percent: over.percent! } } : { readable: true };
 }
 
-/** The counted limit with the highest percent; on a tie, the one that resets latest (unknown latest), then the first in reading order. */
-function recordedLimit(limits: Limit[]): Limit | undefined {
-  let best: Limit | undefined;
-  for (const limit of limits) {
-    if (!best || limit.percent! > best.percent! || limit.percent === best.percent && resetsLater(limit, best)) best = limit;
-  }
-  return best;
-}
-function resetsLater(a: Limit, b: Limit): boolean {
-  if (b.resetsAt === undefined) return false;
-  return a.resetsAt === undefined || Date.parse(a.resetsAt) > Date.parse(b.resetsAt);
-}
-
 /** "Codex · GPT Astra 1 · high". */
 export function choiceWords(choice: Pick<DecisionChoice, "agentId" | "modelName" | "effort">): string {
   return [AGENT_NAMES[choice.agentId], choice.modelName, choice.effort].filter(Boolean).join(" · ");
@@ -113,7 +85,8 @@ export function limitWords(limit: DecidedLimit): string {
 }
 
 export interface DecideInputs {
-  threshold: number;
+  /** Each agent's threshold: each side is read against its own agent's (Kiln Accounts and Usage AC-THRESH-02). */
+  thresholds: Thresholds;
   first: DecisionChoice;
   fallback: DecisionChoice;
   firstUsage: UsageSide;
@@ -124,18 +97,20 @@ export interface DecideInputs {
 
 /**
  * The decision once the switch is on and the activity has a fallback (AC-FALLBACK-02's table):
- * the first choice while its usage is unreadable or every counted limit reads below the
+ * the first choice while its usage is unreadable or every counted limit reads below its agent's
  * threshold; the fallback when its launch checks pass and its usage reads with no counted limit
- * at or above the threshold; otherwise the first choice, recording why the fallback wasn't used.
+ * at or above its own agent's threshold; otherwise the first choice, recording why the fallback
+ * wasn't used. The decision records the first choice's limit with that agent's threshold.
  *
- *   decideLaunch({ threshold: 95, first, fallback, firstUsage, fallbackUsage })
+ *   decideLaunch({ thresholds: { claude_code: 95, codex: 95, cursor: 80 }, first, fallback, firstUsage, fallbackUsage })
  *   // { on: "fallback", fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95, first } }
  */
 export function decideLaunch(inputs: DecideInputs): { on: "first" | "fallback"; fallback?: LaunchFallback } {
-  const first = readUsage(inputs.firstUsage, inputs.threshold, "first");
+  const threshold = inputs.thresholds[inputs.firstUsage.agentId];
+  const first = readUsage(inputs.firstUsage, threshold, "first");
   if (!first.readable || !first.over) return { on: "first" };
-  const recorded = { limit: first.over, threshold: inputs.threshold };
-  const reason = fallbackReason(inputs);
+  const recorded = { limit: first.over, threshold };
+  const reason = fallbackReason({ ...inputs, threshold: inputs.thresholds[inputs.fallbackUsage.agentId] });
   if (reason !== undefined) return { on: "first", fallback: { used: false, ...recorded, reason } };
   return { on: "fallback", fallback: { used: true, ...recorded, first: inputs.first } };
 }
@@ -146,7 +121,13 @@ export function firstOverThreshold(firstUsage: UsageSide, threshold: number): bo
   return first.readable && first.over !== undefined;
 }
 
-export function fallbackReason(inputs: Pick<DecideInputs, "fallbackProblem" | "fallbackUsage" | "threshold">): string | undefined {
+/**
+ * Why a fallback can't be used, read against the threshold of the fallback's own agent
+ * (Kiln Accounts and Usage AC-THRESH-04), or undefined when it can.
+ *
+ *   fallbackReason({ threshold: 80, fallbackUsage })  // "Cursor CLI's Other Models read 82%, at or above the 80% threshold."
+ */
+export function fallbackReason(inputs: Pick<DecideInputs, "fallbackProblem" | "fallbackUsage"> & { threshold: number }): string | undefined {
   if (inputs.fallbackProblem !== undefined) return inputs.fallbackProblem;
   const permission = inputs.fallbackUsage.account?.codexUsage;
   if (inputs.fallbackUsage.agentId === "codex" && permission?.state === "blocked" && permission.administrative) return permission.reason;

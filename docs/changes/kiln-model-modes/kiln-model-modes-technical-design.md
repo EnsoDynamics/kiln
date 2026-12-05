@@ -176,6 +176,8 @@ Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-orde
 
 ### Settings files
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Settings files (schema 5 and a threshold for each agent only).
+
 `<state root>/model-defaults.json` and `<PRD state directory>/model-settings.json`:
 
 ```json
@@ -206,6 +208,8 @@ The Models block is one component wherever the model lines are today. Documents 
 
 ### Snapshot
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Snapshot (each agent's threshold, `settings.models.fallback.thresholds`, only).
+
 ```
 phases[], activities[]  model:
   from?:        "model_defaults" | "changed" | "one_model"
@@ -235,6 +239,8 @@ A row that hasn't started under For everything carries `model.choice` as its fal
 The planned Preflight row, the preflight's own row, and the planned and allocated pull request rows gain `change` and `useDefault`, each following its own row's state as a Delivery audit row's does; once the run is complete, none of them carries `change` (the finished page's planned Preflight row for the next run included), and neither do the merge and plan push rows.
 
 ### Command line
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Command line (each agent's threshold, `--threshold` with `--agent`, only).
 
 ```
 kiln model-defaults [--prd <PRD-path>]                        print what the page shows

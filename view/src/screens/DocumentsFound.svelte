@@ -388,7 +388,7 @@
       <div class="field models">
         <ModelsBlock {snapshot} {connected} controls />
         {#each agents as agent (agent.agentId)}
-          {@const account = accountLines(agent.account, thresholdInForce(settings.models))}
+          {@const account = accountLines(agent.account, thresholdInForce(settings.models, agent.agentId))}
           <span class="agent">{#if agents.length > 1}<span class="sub">{accountHeading(agent)}</span>{/if}{#if account.error}<span class="message"><CodeText text={account.error} /></span>{:else}{#if account.line}<span class="sub">{account.line}</span>{/if}{#if account.usageError}<span class="message">{account.usageError}</span>{:else if account.usage}<span class="sub">{account.usage}</span>{/if}{/if}</span>
           {#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}
         {/each}
@@ -398,7 +398,7 @@
       </div>
       {#each readiness as agent (agent.agentId)}<p class="message">{agent.readinessErrors!.join(" ")}</p>{/each}
       <button type="button" class="button" disabled={!connected || agents.some((agent) => agent.pending || agent.billing?.pending)} onclick={() => fetch("/api/metadata/refresh", { method: "POST", headers: { "X-Kiln-Token": config.token } })}>Refresh agent information</button>
-      {#each agents as agent (agent.agentId)}{#if agent.account && agent.agentId === "codex"}<AccountPanel account={agent.account} agent={agent.agent} paused={false} notStarted={true} markInUse={agents.length > 1} threshold={thresholdInForce(settings.models)} {now} />{/if}{/each}
+      {#each agents as agent (agent.agentId)}{#if agent.account && agent.agentId === "codex"}<AccountPanel account={agent.account} agent={agent.agent} paused={false} notStarted={true} markInUse={agents.length > 1} threshold={thresholdInForce(settings.models, agent.agentId)} {now} />{/if}{/each}
 
 
       <label for="awake" class="awake">

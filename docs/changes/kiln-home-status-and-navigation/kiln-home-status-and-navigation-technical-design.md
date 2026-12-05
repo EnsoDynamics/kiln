@@ -243,6 +243,8 @@ The `exited` event carries what exited and its name. A page shows that, and its 
 
 ## Billing Cards (AC-BILL-01 to 06)
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Account Readings and §The Accounts Card (a card shows as its account's entry in the Accounts card; Cursor CLI's usage is its two pools; a failed reading shows Unknown and not the last reading).
+
 **The spending card goes.** The card and its Recheck spending button are removed, and the page no longer reads `agents[].spendingRoutes`. What it showed moves to two places.
 
 **One card per account.** The snapshot gains `billingCards[]`, grouping the readings Kiln takes for an agent's choices. A card's key is the agent and the account its reading's base charge names: that charge's payer and route, the reading's first charge (`SpendingEvidence.charges[0]`). Further charges in the same reading, such as Claude's first-use model credits, are more charges on the same card. The key must not change with the model: a Cursor reading's summary route starts at `settings` and becomes `subscription` only for a qualifying model, and one Cursor account is one card. Two readings of one agent that name different payers get two cards.
@@ -355,6 +357,8 @@ billing_cards[], and choices[] on each activity's model facts, as the snapshot h
 It does not cover a Needs you stop, a billing hold, a ready review, a paused run (for Pause now, only once released), including a run that a restart left waiting for the person, or a complete run. Working has to stay true while a merge or plan push runs after the run's feature state reads `complete`, and between sessions while Kiln checks and pushes, when no session's process is running; otherwise a line would drop to Idle during Kiln's own checks, and Exit after the current step would stop a run in the middle of its push. `held` is true from the moment the hold arrives. `working` turns false only when the run reaches a boundary where it would start a new activity (§Exit after the current step), or when its step ends at one of the stops above; until then its current session, that session's usage-limit wait and Kiln's own work count as working. `controlRunState()` and its values don't change. A run without the `home` feature has no `line`: it is placed from the feature state its status answer gives, which the probe returns as `feature`, working when that reads `implementing` or `waiting`. It is not placed from `runStateOf`, which reads not started and complete as waiting for the person.
 
 ### A run's snapshot
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Snapshot (`accounts`).
 
 ```
 home?:               { address, name, needsYou, working, startedHere: boolean, exiting?: true, held?: true }

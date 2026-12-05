@@ -2566,7 +2566,7 @@
         "model-defaults"
       ],
       "group": "models",
-      "purpose": "Print Model defaults, or with --prd the settings in force for one PRD: how Kiln picks a model (the recommended model for each phase, or one model for everything), the one model, each tier's, the Audits row's, the Preflight row's and the Pull request row's first choice and fallback, and the fallback setting with its threshold.",
+      "purpose": "Print Model defaults, or with --prd the settings in force for one PRD: how Kiln picks a model (the recommended model for each phase, or one model for everything), the one model, each tier's, the Audits row's, the Preflight row's and the Pull request row's first choice and fallback, and the fallback setting with each agent's threshold.",
       "side_effect": "read",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
@@ -2599,7 +2599,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -2730,7 +2730,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -2835,7 +2835,7 @@
         "ok": "Whether the read or change completed.",
         "observed_at": "Collection time in ISO 8601 UTC.",
         "path": "The Model defaults file: <state root>/model-defaults.json.",
-        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled, threshold), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
+        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
         "notice": "Present after Restore over a file that didn't parse: the fallback is now off.",
         "errors": "Stable code, message, retryable, next_command and next_argv."
       },
@@ -2914,7 +2914,7 @@
         "ok": "Whether the read or change completed.",
         "observed_at": "Collection time in ISO 8601 UTC.",
         "path": "The Model defaults file: <state root>/model-defaults.json.",
-        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled, threshold), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
+        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
         "notice": "Present after Restore over a file that didn't parse: the fallback is now off.",
         "errors": "Stable code, message, retryable, next_command and next_argv."
       },
@@ -2951,7 +2951,7 @@
         "restore"
       ],
       "group": "models",
-      "purpose": "Restore Kiln's defaults, in Model defaults or with --prd for one PRD: the recommended model for each phase, Kiln's eight rows and one model, and the fallback off (Never, with its threshold at 95).",
+      "purpose": "Restore Kiln's defaults, in Model defaults or with --prd for one PRD: the recommended model for each phase, Kiln's eight rows and one model, and the fallback off (Never, with every agent's threshold at 95).",
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
@@ -2973,7 +2973,7 @@
       },
       "required_exclusive_groups": [],
       "limits": [
-        "Turns the fallback off: it returns the way models are picked, the eight rows, the one model, and the fallback setting with its threshold to Kiln's choices, as Restore Kiln's defaults does on the page.",
+        "Turns the fallback off: it returns the way models are picked, the eight rows, the one model, and the fallback setting with every agent's threshold to Kiln's choices, as Restore Kiln's defaults does on the page.",
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
         "With --prd, restores that PRD's own settings to Kiln's choices; the PRD keeps settings of its own, holding nothing, until kiln model-defaults use-defaults --prd.",
         "Takes neither --command-id nor --only-if-status-matches.",
@@ -2986,7 +2986,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3024,11 +3024,11 @@
         "fallback"
       ],
       "group": "models",
-      "purpose": "Choose when the fallback is used, never, when usage is nearly out or for everything, or set its threshold, in Model defaults or with --prd for one PRD.",
+      "purpose": "Choose when the fallback is used, never, when usage is nearly out or for everything, or set each agent's threshold or one agent's, in Model defaults or with --prd for one PRD.",
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults fallback [--never | --at-threshold | --for-everything | --on | --off] [--threshold <1..100>] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults fallback [--never | --at-threshold | --for-everything | --on | --off] [--threshold <1..100> [--agent <claude_code|codex|cursor>]] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -3045,7 +3045,7 @@
         },
         "at-threshold": {
           "value": null,
-          "source": "Use the fallback when the first choice's usage reaches the threshold: an activity about to launch starts on its row's fallback when a limit on its first choice's account reads at or above it. Saved with the threshold given, or the one in force."
+          "source": "Use the fallback when the first choice's usage reaches its agent's threshold: an activity about to launch starts on its row's fallback when a limit on its first choice's account reads at or above that agent's threshold, and a fallback whose own agent's limit reads at or above that agent's threshold is skipped. Saved with the threshold given, or each agent's in force."
         },
         "for-everything": {
           "value": null,
@@ -3061,7 +3061,11 @@
         },
         "threshold": {
           "value": "1..100",
-          "source": "A whole-number percent; 95 until changed."
+          "source": "A whole-number percent; 95 until changed. Sets every agent's threshold, or with --agent that agent's alone."
+        },
+        "agent": {
+          "value": "claude_code|codex|cursor",
+          "source": "The agent whose threshold --threshold sets; the other agents keep theirs. Any of the three, installed on this computer or not: an agent that isn't installed keeps its threshold for when it is. Goes only with --threshold."
         },
         "prd": {
           "value": "PRD-path",
@@ -3083,7 +3087,7 @@
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
         "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds, and keeps them until kiln model-defaults use-defaults --prd, even when they end up the same as Model defaults. To save one change for every PRD and for a PRD that has its own settings, run the command twice, once without --prd and once with it.",
         "Takes neither --command-id nor --only-if-status-matches.",
-        "Give one setting, --threshold, or both. The setting has no effect while one model runs everything, which has no fallback."
+        "Give one setting, --threshold, or both. --agent goes only with --threshold; without --agent, --threshold sets every agent's. The setting has no effect while one model runs everything, which has no fallback."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -3092,7 +3096,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3121,6 +3125,19 @@
           ]
         },
         {
+          "request": "Hand Cursor CLI's work over when its usage reaches 80%, leaving the other agents' thresholds as they are.",
+          "argv": [
+            "kiln",
+            "model-defaults",
+            "fallback",
+            "--threshold",
+            "80",
+            "--agent",
+            "cursor",
+            "--json"
+          ]
+        },
+        {
           "request": "Keep the orders PRD off my Claude Code account for now.",
           "argv": [
             "kiln",
@@ -3134,7 +3151,7 @@
         }
       ],
       "error_meanings": {
-        "invalid_input": "Exit 2: a flag is missing or malformed, or the save is refused: a family or effort its agent doesn't offer, an effort that can't be filled in, a model that can't run in auto mode, a model list that can't be read, a row's first choice and fallback on the same agent, or a threshold outside 1 to 100. Nothing changed.",
+        "invalid_input": "Exit 2: a flag is missing or malformed, or the save is refused: a family or effort its agent doesn't offer, an effort that can't be filled in, a model that can't run in auto mode, a model list that can't be read, a row's first choice and fallback on the same agent, a threshold outside 1 to 100, or --agent without --threshold. Nothing changed.",
         "target_not_found": "Exit 2: Kiln has no record of the PRD --prd names. Open it once with kiln run <PRD-path>.",
         "state_unavailable": "Exit 4: the settings in force don't parse or were written by a newer Kiln. Every save over them is refused. Over Model defaults, kiln model-defaults restore rewrites a file that doesn't parse. Over a PRD's own settings, kiln model-defaults use-defaults --prd <PRD-path> removes them, and is the only command with --prd that works. Both are refused over a file a newer Kiln wrote. While Model defaults can't be read, a --prd command on a PRD with no settings of its own is refused too."
       }
@@ -3207,7 +3224,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3315,7 +3332,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3398,7 +3415,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; threshold; enabled, true unless use is never), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "source (defaults, or prd when the PRD has its own settings), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), agents (each installed agent's families with their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."

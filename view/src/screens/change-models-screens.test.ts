@@ -92,7 +92,7 @@ describe("the waiting page's Models card (AC-PICK-03, AC-OTHER-01)", () => {
 
 describe("the run's settings (AC-OTHER-01; Kiln Model Modes AC-PRD-01, mockup 7 state D)", () => {
   it("offer the two choices, the recommended one saying when the fallback is used, with a Model defaults link, and show the Audits choice with Change", () => {
-    const page = running(withModels({}, { audits: { choice: choice("Sonnet 5.5", "low"), changedByYou: true, change: { available: true }, useDefault: true }, fallback: { use: "threshold", enabled: true, threshold: 90 } }));
+    const page = running(withModels({}, { audits: { choice: choice("Sonnet 5.5", "low"), changedByYou: true, change: { available: true }, useDefault: true }, fallback: { use: "threshold", enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90 } } }));
     const words = text(page);
     expect(words).toContain("Models Recommended model for each phase Each phase moves to its fallback when usage reaches 90%. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions.");
     expect(page).toMatch(/<input type="radio" name="prd-mode" value="recommended" checked/);
@@ -119,7 +119,7 @@ describe("the editor and the page's route", () => {
     expect(startingEffort({ efforts: ["low", "medium"], defaultEffort: "medium" }, undefined)).toBe("medium");
     expect(startingEffort({ efforts: [] }, "high")).toBeUndefined();
     expect(effortWord("xhigh")).toBe("extra high");
-    expect(recommendedLine({ use: "never", threshold: 95 })).toBe("Wait for the limit. No fallback is switched on.");
+    expect(recommendedLine({ use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95 } })).toBe("Wait for the limit. No fallback is switched on.");
   });
 
   it("offers no choices on an agent whose model list can't be read", () => {

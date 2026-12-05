@@ -1,4 +1,5 @@
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
+import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
@@ -212,9 +213,22 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
     original_attempt: observed(lastSession?.codex?.originalAccount ? publicProvenance(lastSession.codex.originalAccount) : null, lastSession?.codex?.originalAccount?.at ?? null, lastSession?.codex?.originalAccount ? null : "Original account provenance unavailable."),
     ...facts(reported),
     other_agents: needed.filter(entry => entry !== reported).map(entry => ({ agent: entry.agentId, ...facts(entry) })),
-    ...(inForce ? { fallback: { enabled: true, ...(fallback.use === undefined ? {} : { use: fallback.use }), threshold: fallback.threshold } } : {}),
+    ...(inForce ? { fallback: { enabled: true, ...(fallback.use === undefined ? {} : { use: fallback.use }), ...publicThresholds(fallback) } } : {}),
     resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit,
   };
+}
+/**
+ * Each agent's threshold as a status reports it, and the one threshold only while every agent's is
+ * the same (Kiln Accounts and Usage, "`threshold` in command output"). A snapshot saved before each
+ * agent had its own threshold held one, which was every agent's.
+ *
+ *   publicThresholds({ thresholds: { claude_code: 95, codex: 95, cursor: 80 } })  // { thresholds: { claude_code: 95, codex: 95, cursor: 80 } }
+ *   publicThresholds({ threshold: 90 })                                          // { thresholds: { claude_code: 90, codex: 90, cursor: 90 }, threshold: 90 }
+ */
+export function publicThresholds(fallback: { thresholds?: Thresholds; threshold?: number }): { thresholds: Thresholds; threshold?: number } {
+  const thresholds = fallback.thresholds ?? everyThreshold(fallback.threshold === undefined ? {} : Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])));
+  const shared = sharedThreshold(thresholds);
+  return { thresholds, ...(shared === undefined ? {} : { threshold: shared }) };
 }
 function publicBilling(b: import("../billing/inspection.js").BillingSummary | undefined, stale = false): unknown {
   if (!b) return null;

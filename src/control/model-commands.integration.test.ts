@@ -176,13 +176,13 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   expect(read.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: Recommended model for each phase\nDemanding: Claude Code · Fable · high \(Fable 5\.1\), Kiln's default; fallback Codex · GPT Astra · high \(GPT-6\.2-ASTRA\), Kiln's default\n/);
   // What the page shows: how models are picked, each row, the fallback setting, and the one model kept for the other choice.
   expect(read.stdout).toContain("\nHow Kiln picks a model: Recommended model for each phase\n");
-  expect(read.stdout).toContain("\nUse the fallback: never (threshold 95%)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
+  expect(read.stdout).toContain("\nUse the fallback: never (threshold 95%)\nFallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
 
   const set = await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--json"]);
   expect(set.code, set.stdout).toBe(0);
   expect(set.json()).toMatchObject({ path, source: "defaults" });
   expect(set.json().data).toMatchObject({ source: "defaults", rows: { mechanical: { first: { familyName: "Haiku", modelName: "Haiku 5.5", effort: "medium", set: true } } } });
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 4, rows: { mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 5, rows: { mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
 
   const sameAgent = await cli(["model-defaults", "set", "--row", "mechanical", "--fallback-agent", "claude_code", "--fallback-model", "sonnet", "--fallback-effort", "high", "--json"]);
   expect(sameAgent.code).toBe(2);
@@ -193,7 +193,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // Both sides in one command move a row to the other agent.
   const both = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--fallback-agent", "claude_code", "--fallback-model", "opus", "--fallback-effort", "medium", "--json"]);
   expect(both.code, both.stdout).toBe(0);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 4, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "medium" }] }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 5, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "medium" }] }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } } });
 
   // The Preflight and Pull request rows are set like the others, spelled preflight and pull-request on the command line, and each set reaches only its own row (Kiln Preflight and Pull Request Models AC-SPLIT-01, AC-SPLIT-02).
   expect(read.stdout).toContain("\nPreflight: Claude Code · Opus · medium (Opus 5.5), Kiln's default; fallback Codex · GPT Sol · medium (GPT-6.2-SOL), Kiln's default\n");
@@ -242,26 +242,47 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const everything = await cli(["model-defaults", "fallback", "--for-everything"]);
   expect(everything.code, everything.stdout).toBe(0);
   expect(everything.stdout).toContain("\nUse the fallback: for everything, until you change this (threshold 90%)\n");
-  expect(saved()).toEqual({ schemaVersion: 4, rows, fallback: { use: "everything", threshold: 90 } });
+  expect(saved()).toEqual({ schemaVersion: 5, rows, fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90 } } });
   const atThreshold = await cli(["model-defaults", "fallback", "--at-threshold", "--threshold", "85"]);
   expect(atThreshold.stdout).toContain("\nUse the fallback: when the first choice's usage reaches 85% of a limit\n");
-  expect(saved()).toEqual({ schemaVersion: 4, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 5, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
+
+  // Each agent's threshold (Kiln Accounts and Usage AC-CLI-01): --agent sets that agent's alone, installed or not, and the
+  // commands print each agent's. The one threshold stays in the data only while every agent's is the same.
+  const cursorAt80 = await cli(["model-defaults", "fallback", "--threshold", "80", "--agent", "cursor", "--json"]);
+  expect(cursorAt80.code, cursorAt80.stdout).toBe(0);
+  expect(saved()).toEqual({ schemaVersion: 5, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 80 } } });
+  const cursorData = cursorAt80.json().data as { fallback: Record<string, unknown> };
+  expect(cursorData.fallback).toEqual({ use: "threshold", enabled: true, thresholds: { claude_code: { percent: 85, set: true }, codex: { percent: 85, set: true }, cursor: { percent: 80, set: true } } });
+  const apart = await cli(["model-defaults"]);
+  expect(apart.stdout).toContain("\nUse the fallback: when a choice's usage reaches its agent's threshold\nFallback threshold for each agent: Claude Code 85% · Codex 85% · Cursor CLI 80%\n");
+  // --agent without --threshold, or naming an agent Kiln doesn't have, is malformed and changes nothing.
+  const agentAlone = await cli(["model-defaults", "fallback", "--agent", "codex", "--json"]);
+  expect([agentAlone.code, agentAlone.json().errors]).toEqual([2, [expect.objectContaining({ code: "invalid_input", message: "--agent goes with --threshold: give the percent to set for that agent." })]]);
+  const unknownAgent = await cli(["model-defaults", "fallback", "--threshold", "70", "--agent", "gemini", "--json"]);
+  expect([unknownAgent.code, unknownAgent.json().errors]).toEqual([2, [expect.objectContaining({ code: "invalid_input", message: "--agent takes claude_code, codex or cursor." })]]);
+  expect(saved()).toEqual({ schemaVersion: 5, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 80 } } });
+  // Without --agent, --threshold sets every agent's, as it always has.
+  const every85 = await cli(["model-defaults", "fallback", "--threshold", "85", "--json"]);
+  expect(every85.json().data).toMatchObject({ fallback: { threshold: 85, thresholds: { claude_code: { percent: 85 }, codex: { percent: 85 }, cursor: { percent: 85 } } } });
+  expect(saved()).toEqual({ schemaVersion: 5, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
+  expect((await cli(["model-defaults", "fallback", "--help"])).stdout).toContain("--agent <claude_code|codex|cursor>");
 
   // One model for everything: without an agent and model it saves the one model the command would print, decided when read.
   const oneModel = await cli(["model-defaults", "mode", "--one-model"]);
   expect(oneModel.code, oneModel.stdout).toBe(0);
   expect(oneModel.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: One model for everything\nOne model: Claude Code · Opus · high \(Opus 5\.5\)\nKept for Recommended model for each phase, and not used while one model runs everything:\nDemanding: /);
-  expect(saved()).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
   const picked = await cli(["model-defaults", "mode", "--one-model", "--agent", "codex", "--model", "sol", "--effort", "low", "--json"]);
   expect(picked.json().data).toMatchObject({ mode: "one_model", oneModel: { agent: "Codex", familyName: "GPT Sol", modelName: "GPT-6.2-SOL", effort: "low", set: true } });
   // Each way of picking models keeps its settings while the other is selected (AC-MODE-01).
   expect((await cli(["model-defaults", "mode", "--recommended", "--json"])).json().data).toMatchObject({ mode: "recommended", oneModel: { agent: "Codex", effort: "low", set: true } });
-  expect(saved()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: { agentId: "codex", family: "sol", effort: "low" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 5, mode: "recommended", oneModel: { agentId: "codex", family: "sol", effort: "low" }, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
   // The one model alone, leaving how Kiln picks a model as it is, as the page saves a one model edited under Recommended (AC-CLI-01).
   const kept = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "medium", "--json"]);
   expect(kept.code, kept.stdout).toBe(0);
   expect(kept.json().data).toMatchObject({ mode: "recommended", oneModel: { agent: "Claude Code", familyName: "Sonnet", effort: "medium", set: true } });
-  expect(saved()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 5, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
   // Under One model it changes what runs, and the mode stays One model.
   expect((await cli(["model-defaults", "mode", "--one-model", "--json"])).code).toBe(0);
   const swapped = await cli(["model-defaults", "one-model", "--agent", "codex", "--model", "sol", "--effort", "high", "--json"]);
@@ -271,13 +292,13 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // It needs both the agent and the model, and refuses what the page refuses, changing nothing.
   const oneModelRefused = await Promise.all([["one-model"], ["one-model", "--agent", "codex"], ["one-model", "--agent", "codex", "--model", "nonesuch"], ["one-model", "--agent", "codex", "--model", "sol", "--effort", "enormous"]].map(args => cli(["model-defaults", ...args, "--json"])));
   expect(oneModelRefused.map(one => [one.code, (one.json().errors as { code: string }[])[0]!.code])).toEqual([[2, "invalid_input"], [2, "invalid_input"], [2, "invalid_input"], [2, "invalid_input"]]);
-  expect(saved()).toEqual({ schemaVersion: 4, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", threshold: 85 } });
+  expect(saved()).toEqual({ schemaVersion: 5, mode: "recommended", oneModel: { agentId: "claude_code", family: "sonnet", effort: "medium" }, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
 
   // Restore does what the page's Restore does: the mode, the rows, the one model and the fallback setting go back to Kiln's choices (SAVE-008).
   const restored = await cli(["model-defaults", "restore", "--json"]);
   expect(restored.code, restored.stdout).toBe(0);
   expect(restored.json().data).toMatchObject({ mode: "recommended", oneModel: { agent: "Claude Code", familyName: "Opus", effort: "high", set: false }, rows: { standard: { first: { agent: "Claude Code", set: false } } }, fallback: { use: "never", enabled: false, threshold: 95 }, holdsSettings: false });
-  expect(saved()).toEqual({ schemaVersion: 4 });
+  expect(saved()).toEqual({ schemaVersion: 5 });
   expect((await cli(["model-defaults", "restore", "--help"])).stdout).toContain("Turns the fallback off");
 
   writeFileSync(path, "{ broken");
@@ -288,7 +309,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const repaired = await cli(["model-defaults", "restore"]);
   expect(repaired.code).toBe(0);
   expect(repaired.stdout).toMatch(/^Kiln's defaults are restored, and the fallback is now off\.\nModel defaults/);
-  expect(saved()).toEqual({ schemaVersion: 4 });
+  expect(saved()).toEqual({ schemaVersion: 5 });
 
   // The help groups both commands under Choose models, after Message, pause or take over.
   installCursorPicker(join(h.sandbox.root, "bin"));
@@ -344,8 +365,8 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(everything.code, everything.stdout).toBe(0);
   expect(everything.json()).toMatchObject({ path: own, source: "prd", prd_path: target() });
   expect(everything.json().data).toMatchObject({ source: "prd", prd: "Customer returns", fallback: { use: "everything", enabled: true, threshold: 95 }, rows: { standard: { first: { familyName: "Sonnet", set: true } } } });
-  expect(json(own)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
-  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } } });
+  expect(json(own)).toEqual({ schemaVersion: 5, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 5, rows: { standard: { first: sonnet } } });
   // The running Kiln reads the PRD's own settings within a second: its phases that haven't started move to their fallbacks.
   await waitFor(() => h.engine.notStartedChoice("3").agentId === "codex");
   expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "codex", ownSettings: true });
@@ -355,16 +376,16 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // Without --prd the command still reads and changes Model defaults and no PRD's own settings.
   // The threshold setting named alone is saved with the threshold the command would print, as the page saves it with the one it shows.
   expect((await cli(["model-defaults", "fallback", "--at-threshold", "--json"])).json().data).toMatchObject({ source: "defaults", fallback: { use: "threshold", threshold: 95 } });
-  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
-  expect(json(own)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 5, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
+  expect(json(own)).toEqual({ schemaVersion: 5, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
 
   // Every saving command takes --prd, and each changes only this PRD's settings.
   expect((await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--prd", target(), "--json"])).code).toBe(0);
   const one = await cli(["model-defaults", "mode", "--one-model", "--prd", target(), "--json"]);
   expect(one.code, one.stdout).toBe(0);
-  expect(json(own)).toEqual({ schemaVersion: 4, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { standard: { first: sonnet }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { standard: { first: sonnet }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } }, fallback: { use: "everything" } });
   await waitFor(() => h.engine.notStartedChoice("3").from === "one_model");
-  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
+  expect(json(defaults)).toEqual({ schemaVersion: 5, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
   // A save the PRD's own settings refuse names that file, and changes nothing.
   const sameAgent = await cli(["model-defaults", "set", "--row", "standard", "--fallback-agent", "claude_code", "--fallback-model", "opus", "--fallback-effort", "high", "--prd", target(), "--json"]);
   expect(sameAgent.code).toBe(2);
@@ -373,13 +394,13 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   const restored = await cli(["model-defaults", "restore", "--prd", target(), "--json"]);
   expect(restored.code, restored.stdout).toBe(0);
   expect(restored.json().data).toMatchObject({ source: "prd", mode: "recommended", fallback: { use: "never", threshold: 95 }, rows: { standard: { first: { familyName: "Opus", set: false } } } });
-  expect(json(own)).toEqual({ schemaVersion: 4 });
+  expect(json(own)).toEqual({ schemaVersion: 5 });
   // The one model for this PRD alone, leaving it on the recommended model for each phase (AC-CLI-01).
   const ownOneModel = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--prd", target(), "--json"]);
   expect(ownOneModel.code, ownOneModel.stdout).toBe(0);
   expect(ownOneModel.json().data).toMatchObject({ source: "prd", mode: "recommended", oneModel: { familyName: "Sonnet", effort: "low", set: true } });
-  expect(json(own)).toEqual({ schemaVersion: 4, oneModel: sonnet });
-  expect(json(defaults)).toEqual({ schemaVersion: 4, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", threshold: 95 } });
+  expect(json(own)).toEqual({ schemaVersion: 5, oneModel: sonnet });
+  expect(json(defaults)).toEqual({ schemaVersion: 5, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
   // Phase 3 keeps its Standard row's choice from the PRD's own copy, Kiln's Opus at medium, not the one model.
   expect(h.engine.notStartedChoice("3")).toMatchObject({ ownSettings: true, model: "opus", effort: "medium" });
   expect(h.engine.notStartedChoice("3").from).not.toBe("one_model");

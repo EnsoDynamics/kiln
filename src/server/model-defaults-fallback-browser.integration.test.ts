@@ -51,13 +51,14 @@ it("offers Never, the threshold setting and Always under the tier table, with Ne
   await page.waitFor(`!${save}.disabled`);
   expect(existsSync(modelDefaultsPath(h.env))).toBe(false);
   await page.evaluate(`${save}.click()`);
-  await waitFor(() => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")).fallback?.threshold === 90; } catch { return false; } });
-  expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8"))).toEqual({ schemaVersion: 4, fallback: { use: "threshold", threshold: 90 } });
+  await waitFor(() => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")).fallback?.thresholds?.cursor === 90; } catch { return false; } });
+  expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8"))).toEqual({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 } } });
   await page.waitFor(`${save}.disabled`);
   expect(await selected()).toBe("threshold");
   expect(await page.evaluate<string>(`${threshold}.value`)).toBe("90");
-  // It behaves as the switch's on does: the launch decision reads usage against it.
-  expect(h.engine.fallbackThreshold).toBe(90);
+  // It behaves as the switch's on does: the launch decision reads usage against it, as every agent's
+  // threshold, until the page has one for each (Kiln Accounts and Usage, Phase 1).
+  expect(h.engine.fallbackThresholds).toEqual({ claude_code: 90, codex: 90, cursor: 90 });
   expect(page.problems).toEqual([]);
 
   // On a phone each setting's radio stays on the first line of its own words, so the selected one can't be read as its neighbour's.

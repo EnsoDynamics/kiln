@@ -4,6 +4,7 @@
 import type { ChoiceStandingView, ChoiceView, FallbackView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { slotName, type BillingCard } from "../../../src/billing/cards.js";
+import { sharedThreshold, thresholdWords } from "../../../src/models/thresholds.js";
 
 /** A tag's words. */
 export const TIER_LABELS: Record<TierView["value"], string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", not_rated: "Not rated" };
@@ -115,13 +116,14 @@ export function rowModelTarget(row: { id: string; kind?: string | undefined; pla
 type ModelSettings = Snapshot["settings"]["models"];
 
 /**
- * The threshold limits are marked against, only while the threshold setting is in force: not under
- * one model, Never or For everything (Kiln Model Modes, "Launching").
+ * The threshold an agent's limits are marked against, its own (Kiln Accounts and Usage
+ * AC-THRESH-04), only while the threshold setting is in force: not under one model, Never or For
+ * everything (Kiln Model Modes, "Launching").
  *
- *   thresholdInForce({ mode: "recommended", fallback: { use: "threshold", threshold: 95, … } })  // 95
+ *   thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 }, … } }, "cursor")  // 80
  */
-export function thresholdInForce(models: Pick<ModelSettings, "mode" | "fallback">): number | undefined {
-  return models.mode === "recommended" && models.fallback.use === "threshold" ? models.fallback.threshold : undefined;
+export function thresholdInForce(models: Pick<ModelSettings, "mode" | "fallback">, agentId: AgentId): number | undefined {
+  return models.mode === "recommended" && models.fallback.use === "threshold" ? models.fallback.thresholds[agentId] : undefined;
 }
 
 /** Where the settings in force are set, as an explanation names it. */
@@ -208,13 +210,18 @@ export function startingEffort(option: Pick<EditorOption, "efforts" | "defaultEf
  * The line under Recommended model for each phase in the Models block (Kiln Model Modes AC-PRD-01;
  * mockups 5 and 7, state C): when the fallback is used, with its threshold when it has one.
  *
- *   recommendedLine({ use: "threshold", threshold: 95 })   // "Each phase moves to its fallback when usage reaches 95%."
- *   recommendedLine({ use: "everything", threshold: 95 })  // "Every phase runs on its fallback for now."
- *   recommendedLine({ use: "never", threshold: 95 })       // "Wait for the limit. No fallback is switched on."
+ * With agents set apart, each agent's threshold is named (Kiln Accounts and Usage AC-THRESH-04).
+ *
+ *   recommendedLine({ use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } })  // "Each phase moves to its fallback when usage reaches 95%."
+ *   recommendedLine({ use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } })  // "Each phase moves to its fallback when usage reaches its agent's threshold: Claude Code 95% · Codex 95% · Cursor CLI 80%."
+ *   recommendedLine({ use: "everything", thresholds })  // "Every phase runs on its fallback for now."
+ *   recommendedLine({ use: "never", thresholds })       // "Wait for the limit. No fallback is switched on."
  */
-export function recommendedLine(fallback: Pick<ModelSettings["fallback"], "use" | "threshold">): string {
+export function recommendedLine(fallback: Pick<ModelSettings["fallback"], "use" | "thresholds">): string {
   if (fallback.use === "everything") return "Every phase runs on its fallback for now.";
-  return fallback.use === "threshold" ? `Each phase moves to its fallback when usage reaches ${fallback.threshold}%.` : "Wait for the limit. No fallback is switched on.";
+  if (fallback.use !== "threshold") return "Wait for the limit. No fallback is switched on.";
+  const shared = sharedThreshold(fallback.thresholds);
+  return shared === undefined ? `Each phase moves to its fallback when usage reaches its agent's threshold: ${thresholdWords(fallback.thresholds)}.` : `Each phase moves to its fallback when usage reaches ${shared}%.`;
 }
 
 /**

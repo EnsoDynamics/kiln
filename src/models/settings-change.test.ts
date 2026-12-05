@@ -3,17 +3,19 @@
 // read, or over Kiln's choices while Restore is pending.
 
 import { describe, expect, it } from "vitest";
-import { carried, differing, draftState, restoreChanges, withEdits, type DraftBase, type SettingsValues } from "./settings-change.js";
+import { carried, differing, draftState, restoreChanges, thresholdsWith, withEdits, type DraftBase, type SettingsValues } from "./settings-change.js";
+
+const every = (percent: number) => ({ claude_code: percent, codex: percent, cursor: percent });
 
 const opus = (effort: string) => ({ agentId: "claude_code" as const, family: "opus", effort });
 const sol = (effort: string) => ({ agentId: "codex" as const, family: "sol", effort });
 const kiln = (): SettingsValues => ({
   mode: "recommended", oneModel: opus("high"),
   rows: { demanding: { first: opus("high"), fallbacks: [sol("high")] }, standard: { first: opus("medium"), fallbacks: [sol("high")] }, mechanical: { first: opus("low"), fallbacks: [sol("high")] }, audits: { first: opus("high"), fallbacks: [sol("xhigh")] }, requirements: { first: opus("high"), fallbacks: [sol("high")] }, refining_design: { first: opus("high"), fallbacks: [sol("xhigh")] }, preflight: { first: opus("medium"), fallbacks: [sol("medium")] }, pull_request: { first: opus("high"), fallbacks: [sol("high")] } },
-  fallback: { use: "never", threshold: 95 },
+  fallback: { use: "never", thresholds: every(95) },
 });
 /** A person who chose the threshold at 90 and their own Standard first choice. */
-const loaded = (): SettingsValues => ({ ...kiln(), rows: { ...kiln().rows, standard: { first: opus("xhigh"), fallbacks: [sol("high")] } }, fallback: { use: "threshold", threshold: 90 } });
+const loaded = (): SettingsValues => ({ ...kiln(), rows: { ...kiln().rows, standard: { first: opus("xhigh"), fallbacks: [sol("high")] } }, fallback: { use: "threshold", thresholds: every(90) } });
 const base = (holdsSettings = true): DraftBase => ({ loaded: loaded(), kilnChoices: kiln(), holdsSettings });
 
 describe("the page's draft", () => {
@@ -28,14 +30,14 @@ describe("the page's draft", () => {
     expect(state.changes).toEqual({ rows: { demanding: { first: opus("xhigh") } }, fallback: { use: "everything" } });
     expect(state.dirty).toBe(true);
     expect(state.shown.rows.demanding).toEqual({ first: opus("xhigh"), fallbacks: [sol("high")] });
-    expect(state.shown.fallback).toEqual({ use: "everything", threshold: 90 });
+    expect(state.shown.fallback).toEqual({ use: "everything", thresholds: every(90) });
   });
 
   it("sends a choice with what the page shows under it: one model with its one model, the threshold setting with its threshold (AC-SAVE-03)", () => {
     // The one model nobody picked is saved with the mode, never by itself.
     expect(draftState({ restore: false, edits: { mode: "one_model" } }, base()).changes).toEqual({ mode: "one_model", oneModel: opus("high") });
     expect(draftState({ restore: false, edits: { mode: "one_model", oneModel: sol("low") } }, base()).changes).toEqual({ mode: "one_model", oneModel: sol("low") });
-    const never = { ...base(), loaded: { ...loaded(), fallback: { use: "never" as const, threshold: 90 } } };
+    const never = { ...base(), loaded: { ...loaded(), fallback: { use: "never" as const, thresholds: every(90) } } };
     expect(draftState({ restore: false, edits: { fallback: { use: "threshold" } } }, never).changes).toEqual({ fallback: { use: "threshold", threshold: 90 } });
     expect(draftState({ restore: false, edits: { fallback: { use: "threshold", threshold: 80 } } }, never).changes).toEqual({ fallback: { use: "threshold", threshold: 80 } });
     // Never and For everything go alone, and so does a threshold changed under a setting left as it was.
@@ -77,11 +79,30 @@ describe("the draft's parts", () => {
   });
 
   it("adds the one model or the threshold only to a change that selects their choice and names none", () => {
-    const shown = { oneModel: sol("high"), fallback: { use: "never" as const, threshold: 70 } };
+    const shown = { oneModel: sol("high"), fallback: { use: "never" as const, thresholds: every(70) } };
     expect(carried({ mode: "recommended" }, shown)).toEqual({ mode: "recommended" });
     expect(carried({ mode: "one_model" }, shown)).toEqual({ mode: "one_model", oneModel: sol("high") });
     expect(carried({ fallback: { use: "threshold" } }, shown)).toEqual({ fallback: { use: "threshold", threshold: 70 } });
     expect(carried({ fallback: { use: "threshold", threshold: 50 } }, shown)).toEqual({ fallback: { use: "threshold", threshold: 50 } });
     expect(carried({ fallback: { use: "never" } }, shown)).toEqual({ fallback: { use: "never" } });
+    // With agents set apart, the threshold setting goes with each agent's shown (Kiln Accounts and Usage AC-THRESH-01).
+    const apart = { ...shown, fallback: { use: "never" as const, thresholds: { ...every(95), cursor: 80 } } };
+    expect(carried({ fallback: { use: "threshold" } }, apart)).toEqual({ fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } } });
+  });
+});
+
+describe("a threshold for each agent (Kiln Accounts and Usage, \"HTTP\" SettingsChange.fallback)", () => {
+  it("sets every agent's with threshold, and only the named agents' with thresholds", () => {
+    expect(thresholdsWith(every(95), { threshold: 80 })).toEqual(every(80));
+    expect(thresholdsWith(every(95), { thresholds: { cursor: 80 } })).toEqual({ claude_code: 95, codex: 95, cursor: 80 });
+    expect(thresholdsWith(every(95), { threshold: 90, thresholds: { cursor: 80 } })).toEqual({ claude_code: 90, codex: 90, cursor: 80 });
+    expect(thresholdsWith({ ...every(95), cursor: 80 }, undefined)).toEqual({ ...every(95), cursor: 80 });
+  });
+
+  it("counts a threshold for every agent as a change while any agent's differs, and one agent's while that agent's does", () => {
+    const apart: SettingsValues = { ...loaded(), fallback: { use: "threshold", thresholds: { ...every(90), cursor: 80 } } };
+    expect(differing(apart, { fallback: { threshold: 90 } })).toEqual({ fallback: { threshold: 90 } });
+    expect(differing(loaded(), { fallback: { threshold: 90 } })).toEqual({});
+    expect(differing(apart, { fallback: { thresholds: { cursor: 80, codex: 70 } } })).toEqual({ fallback: { thresholds: { codex: 70 } } });
   });
 });

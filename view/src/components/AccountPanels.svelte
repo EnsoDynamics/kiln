@@ -11,5 +11,5 @@
 </script>
 
 {#each shown as { agent, account } (agent.agentId)}
-  <AccountPanel {account} agent={agent.agent} {paused} {notStarted} {pullRequest} markInUse={accountsShown(snapshot).length > 1} threshold={thresholdInForce(snapshot.settings.models)} {now} />
+  <AccountPanel {account} agent={agent.agent} {paused} {notStarted} {pullRequest} markInUse={accountsShown(snapshot).length > 1} threshold={thresholdInForce(snapshot.settings.models, agent.agentId)} {now} />
 {/each}

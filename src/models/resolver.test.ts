@@ -125,7 +125,7 @@ describe("one model for everything (Kiln Model Modes AC-MODE-02, AC-MODE-03)", (
 
   it("has no fallback, whatever step gave the choice and whatever the fallback setting says", () => {
     for (const use of ["never", "threshold", "everything"] as const) {
-      const defaults = settings({ fallback: { use, threshold: 95, useSet: true, thresholdSet: false } });
+      const defaults = settings({ fallback: { use, useSet: true, thresholds: {} } });
       expect(fallbackFor({ defaults, row: "demanding", lists }, { agentId: "claude_code" }), use).toBeUndefined();
       // The fallback setting isn't in force: nothing moves to a fallback, and nothing is marked as having none.
       const own = resolveNotStarted({ ...base, defaults });
@@ -138,7 +138,7 @@ describe("one model for everything (Kiln Model Modes AC-MODE-02, AC-MODE-03)", (
 });
 
 describe("the fallback used for everything (Kiln Model Modes AC-WHEN-02, resolver step 5)", () => {
-  const everything: ModelDefaults = { ...shippedDefaults(), fallback: { use: "everything", threshold: 95, useSet: true, thresholdSet: false } };
+  const everything: ModelDefaults = { ...shippedDefaults(), fallback: { use: "everything", useSet: true, thresholds: {} } };
   const base = { defaults: everything, row: "demanding" as const, claudeCodeInstalled: true, lists };
 
   it("makes each row's fallback its choice, keeps what it would have run on as its first choice, and leaves it no fallback", () => {
@@ -199,7 +199,7 @@ describe("an inherited Claude Code choice with Claude Code absent, under ordered
   const codexChoice = { agentId: "codex" as const, family: "sol", effort: "high" };
   const settings = (use: "never" | "threshold" | "everything"): ModelDefaults => {
     const defaults = shippedDefaults();
-    return { ...defaults, fallback: { use, threshold: 95, useSet: true, thresholdSet: true },
+    return { ...defaults, fallback: { use, useSet: true, thresholds: { claude_code: 95, codex: 95, cursor: 95 } },
       rows: { ...defaults.rows, standard: { ...defaults.rows.standard, fallbacks: [cursor, codexChoice], fallbackSet: true } } };
   };
 

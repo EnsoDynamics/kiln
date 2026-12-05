@@ -45,6 +45,7 @@ Most people keep the recommended model for each phase. A person who wants one mo
 
 - [ ] **AC-MODE-03 — One model has no fallback.** While One model for everything is in force, the fallback setting has no effect, whatever it says: Kiln launches no activity on a fallback, and checks, bills and shows only the agents the activities will run on (AC-AGENTS-01 to AC-AGENTS-03). At a usage limit the run waits and picks up again, as it does with the fallback set to Never.
   - Replaces in part: AC-FALLBACK-01, AC-FALLBACK-02, AC-AGENTS-01 and AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (while one model is in force, the fallback setting doesn't apply, no launch goes to a fallback, no agent is checked because a fallback names it, and no limit is marked as above the threshold; the rest remains).
+  - Superseded in part by: AC-ACCT-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (while one model is in force the card still lists every signed-in account; what Kiln checks and bills is unchanged).
 
 ### Use the fallback never, when usage is nearly out, or for everything
 
@@ -125,6 +126,7 @@ Whatever a person can save on Model defaults, a person or a bot can save with a 
 - [ ] **AC-CLI-01 — Everything the page saves has a command.** Whatever Model defaults can save, for every PRD or for one PRD, Restore Kiln's defaults and Use my defaults here included, the Model defaults commands can save too, with the same effect and limits as the page. One PRD is an option on those commands, not a second set of them, so a save for every PRD made from a PRD with its own settings (AC-SAVE-03) is one command for every PRD and one for that PRD. The command that prints Model defaults shows what the page shows, for the defaults or for one PRD. The change AC-ROW-01 allows for one PRD has a command as AC-PICK-05 says. The commands that exist today keep their meaning: turning the fallback on selects the threshold setting, turning it off selects Never, and restoring Kiln's defaults does what Restore Kiln's defaults does on the page (SAVE-008).
   - Replaces in part: AC-DEFAULT-05 and AC-PICK-05 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the commands also cover the mode, the third fallback setting, the fifth row, one PRD's own settings, saved with an option on the same commands, and Use my defaults here, and the restore command also resets the mode and the fallback setting, as the page's Restore does; the rest remains).
   - Superseded in part by: AC-SPLIT-02 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (the change AC-ROW-01 allows for one PRD is two changes, one for each row, and the commands name the two rows; the rest remains).
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the commands also cover each agent's threshold; the rest remains).
 
 ### Keep what people already set
 

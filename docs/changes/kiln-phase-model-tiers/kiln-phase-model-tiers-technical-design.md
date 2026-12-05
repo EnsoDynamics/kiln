@@ -224,6 +224,8 @@ Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallb
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Launching, "Agents" (an agent is needed for a fallback only while the threshold setting is in force).
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Account Readings and §The Accounts Card (the account and usage of every installed agent are read; limits are marked against their own agent's threshold).
+
 Kiln keeps one reader per installed agent, each holding what the single reader holds today: readiness problems, the model list, the account and usage reading. Whether an agent is installed is read when Kiln starts and at each refresh.
 
 An agent is **needed** when the resolver names it for an activity not yet finished, or when the fallback switch is on and an unfinished activity's fallback names it. Activities Kiln hasn't allocated yet count too: every leaf phase not finished, the preflight while `preflight.planned` is present or an allocated preflight hasn't finished, and the audits and the pull request session until the pull request session finishes, all on the Audits choice. Start's reason names the activities by their plan rows: the preflight when planned, the phases, then the audit kinds and pull request session that "Planned rows" lists. Before Start both audit kinds are open, so it names the delivery audit, the test audit and the pull request session.
@@ -273,6 +275,8 @@ Every write re-reads the file, applies one change and replaces it atomically. A 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, the two additional default rows; Interfaces, `{ stage }` targets with `remember`, and `skills` with remember and forget).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §HTTP (`POST /api/model` also takes the `"preflight_pr"` target; `GET /api/model-defaults` answers the settings in force for the PRD, its own or Model defaults, with their source; `POST /api/model-defaults` takes a save of the page's changes for every PRD or for this PRD only, or `useDefaults`, in place of `set`, `restore` and `fallback`, because the page saves on Save, not on Done; the Models block's `choose` body is built with its own phase).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, HTTP (`POST /api/metadata/refresh` rereads every installed agent in full).
 
 | Route | Contract |
 |---|---|

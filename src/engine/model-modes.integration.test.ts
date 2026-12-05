@@ -184,21 +184,21 @@ describe("one model has no fallback (AC-MODE-03)", () => {
     await h.engine.refreshBilling();
     expect(h.engine.headsUp()).toMatchObject({ key: "1", forecast: { choice: { agentId: "codex" } } });
     expect(h.engine.neededBy().codex).toEqual({ activities: [], fallbackOnly: true });
-    expect(h.engine.fallbackThreshold).toBe(95);
+    expect(h.engine.fallbackThresholds).toEqual({ claude_code: 95, codex: 95, cursor: 95 });
 
     for (const use of ["threshold", "everything"] as const) {
       saved(h, { mode: "one_model", fallback: { use, threshold: 95 } });
       expect(h.engine.fallbackOf("1"), use).toBeUndefined();
-      expect(h.engine.fallbackThreshold, use).toBeUndefined();
+      expect(h.engine.fallbackThresholds, use).toBeUndefined();
       expect(h.engine.headsUp(), use).toBeUndefined();
       // Only the agent the activities will run on is checked, billed and shown.
       expect(Object.keys(h.engine.neededBy()), use).toEqual(["claude_code"]);
       const snapshot = buildSnapshot(h.engine);
       expect(snapshot.agents.filter(agent => agent.neededBy.activities.length > 0 || agent.neededBy.fallbackOnly).map(agent => agent.agentId), use).toEqual(["claude_code"]);
-      // No limit is read against a threshold (`fallbackThreshold` is what marks one as above it), and no row is tagged or forecast.
+      // No limit is read against a threshold (`fallbackThresholds` is what marks one as above it), and no row is tagged or forecast.
       expect(row(h.engine, "1").model?.fallback ?? row(h.engine, "1").model?.forecast ?? row(h.engine, "1").model?.noFallback, use).toBeUndefined();
       // The setting is still reported as saved, for when models are picked for each phase again.
-      expect(snapshot.settings.models.fallback, use).toEqual({ use, threshold: 95, enabled: true });
+      expect(snapshot.settings.models.fallback, use).toEqual({ use, thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: true });
     }
 
     await h.engine.start({ refinementConfirmed: true });
@@ -268,7 +268,7 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
       expect(row(h.engine, id).model?.fallback, id).not.toHaveProperty("threshold");
     }
     const before = buildSnapshot(h.engine);
-    expect(before.settings.models.fallback).toEqual({ use: "everything", threshold: 95, enabled: true });
+    expect(before.settings.models.fallback).toEqual({ use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: true });
     expect(before.settings.models.audits).toMatchObject({ choice: { agent: "Codex", modelName: "GPT-6.1-Sol", effort: "high" }, changedByYou: false, fallback: { used: true, forEverything: true, first: { agent: "Claude Code", modelName: "Opus 5.5", effort: "high" } } });
     // The agent an activity will run on is its fallback's: Codex is needed by every row, and Claude Code by none.
     expect(h.engine.neededBy()).toEqual({ codex: { activities: ["Phase 1", "Phase 2b", "Phase 3", "the delivery audit", "the test audit", "the pull request session"], fallbackOnly: false } });
@@ -631,7 +631,7 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     expect(upgraded.settingsInForce.source).toBe("prd");
     expect(buildSnapshot(upgraded).settings.models).toMatchObject({ source: "prd", mode: "one_model", fallback: { use: "never" }, oneModel: { familyName: "Haiku", effort: "low" } });
     for (const key of ["1", "3", "audit-planned", "pr"]) expect(upgraded.notStartedChoice(key), key).toMatchObject({ model: "haiku", effort: "low", from: "one_model", ownSettings: true });
-    expect(upgraded.fallbackThreshold).toBeUndefined();
+    expect(upgraded.fallbackThresholds).toBeUndefined();
     // Reading them changed nothing in the file.
     expect(readFileSync(own, "utf8")).toBe(before);
   });
@@ -735,9 +735,10 @@ describe("settings and records saved before the upgrade keep their meaning (AC-C
 
     const models = buildSnapshot(upgraded).settings.models;
     // The mode is the recommended model for each phase, no PRD has its own settings, and the switch reads as the threshold setting.
-    expect(models).toMatchObject({ source: "defaults", mode: "recommended", fallback: { use: "threshold", threshold: 88, enabled: true } });
+    expect(models).toMatchObject({ source: "defaults", mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 88, codex: 88, cursor: 88 }, enabled: true } });
     expect(existsSync(prdSettingsPath(h.stateDirectory))).toBe(false);
-    expect(upgraded.fallbackThreshold).toBe(88);
+    // The one threshold saved before each agent had its own is every agent's (Kiln Accounts and Usage AC-THRESH-03).
+    expect(upgraded.fallbackThresholds).toEqual({ claude_code: 88, codex: 88, cursor: 88 });
     // A row's first choice is kept, for what hasn't started; the activity that started is untouched (AC-PICK-04).
     expect(upgraded.notStartedChoice("3")).toMatchObject({ model: "sonnet", effort: "low", from: "model_defaults" });
     expect(upgraded.startedSessionOf("1")).toBeDefined();

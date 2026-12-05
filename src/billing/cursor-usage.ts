@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { findExecutable, runHelper } from "../platform/helper-process.js";
+import { CURSOR_POOL_LABELS, cursorPoolOf } from "../models/counted-limits.js";
 
 /** Current Pro plans separate first-party and third-party pools. Legacy Auto/API labels
  * do not positively identify either percentage for a named model. */
 export function cursorModelMeter(panel: string, model: string) {
-  const label = /^composer-2\.5(?:-fast)?$/.test(model) ? "Cursor Models"
-    : /^claude-opus-4[-.]8(?:-thinking)?$/.test(model) ? "Other Models" : undefined;
-  if (!label) return;
+  const pool = cursorPoolOf(model);
+  if (!pool) return;
+  const label = CURSOR_POOL_LABELS[pool];
   const rows = [...panel.matchAll(new RegExp("^\\s*" + label + "[ \\t]+(\\d+(?:\\.\\d+)?)% used\\b", "gmi"))];
   if (rows.length !== 1) return;
   const percent = Number(rows[0]![1]);

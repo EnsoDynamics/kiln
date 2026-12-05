@@ -92,13 +92,14 @@ import { sleepInterruption } from "../session/run-verdict.js";
 import { ensurePrivateDirectory } from "../state/state-files.js";
 import { AgentInfo } from "../agents/metadata.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
-import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
+import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
 import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
+import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
 import { executableAvailable } from "../platform/helper-process.js";
@@ -1848,12 +1849,12 @@ export class Engine {
         continue;
       }
       const { plan, primary, alternatives } = route;
-      const choice = chooseRoute(plan.policy, plan.threshold, primary, alternatives);
+      const choice = chooseRoute(plan.policy, plan.thresholds, primary, alternatives);
       const always = plan.policy === "everything" && alternatives.length > 0;
       for (const candidate of always ? alternatives : [primary, ...alternatives]) {
         const required = always ? alternatives.length === 1 : candidate === primary && !choice.fallback?.used;
         const skipped = candidate.problem ?? (candidate !== primary && plan.policy === "threshold"
-          ? fallbackReason({ threshold: plan.threshold, fallbackUsage: candidate.usage }) : undefined);
+          ? fallbackReason({ threshold: plan.thresholds[candidate.agentId], fallbackUsage: candidate.usage }) : undefined);
         targets.push({ agentId: candidate.agentId, model: candidate.launchSpec ?? candidate.model, activity: row, slot: candidate.slot, required,
           ...(skipped ? { skipped } : {}) });
       }
@@ -1897,7 +1898,7 @@ export class Engine {
       return undefined;
     });
     const [first, ...rest] = candidates.map((c, i): RouteCandidate => ({ ...c, problem: blocked[i] }));
-    const result = chooseRoute(plan.policy, plan.threshold, first!, rest);
+    const result = chooseRoute(plan.policy, plan.thresholds, first!, rest);
     const everything = plan.policy === "everything" && rest.length > 0;
     return candidates.map((c, i) => {
       let standing: ChoiceStandingView["standing"] = "used";
@@ -1908,14 +1909,14 @@ export class Engine {
           const limit = result.fallback.limit;
           standing = "skipped";
           // A reason the choice can't be used at all outlasts its usage limit, so it is the one given (AC-BILL-06).
-          why = blocked[0] ?? (limit === undefined ? undefined : limit.percent === undefined ? `${AGENT_NAMES[limit.agentId]}: ${limit.label}.` : `${limitWords(limit)}, at or above the ${plan.threshold}% threshold.`);
+          why = blocked[0] ?? (limit === undefined ? undefined : limit.percent === undefined ? `${AGENT_NAMES[limit.agentId]}: ${limit.label}.` : `${limitWords(limit)}, at or above the ${plan.thresholds[limit.agentId]}% threshold.`);
         } else if (blocked[0]) { standing = "skipped"; why = blocked[0]; }
       } else if (!(result.fallback?.used && result.choice.slot === c.slot)) {
-        const reason = blocked[i] ?? (plan.policy === "threshold" ? fallbackReason({ threshold: plan.threshold, fallbackUsage: c.usage }) : undefined);
+        const reason = blocked[i] ?? (plan.policy === "threshold" ? fallbackReason({ threshold: plan.thresholds[c.agentId], fallbackUsage: c.usage }) : undefined);
         if (reason) { standing = "skipped"; why = reason; }
         else {
           standing = "alternative";
-          why = plan.policy === "threshold" && !result.fallback?.used ? `used if ${AGENT_NAMES[first!.agentId]} reaches ${plan.threshold}% of its limit` : "used if the choices before it can't be used";
+          why = plan.policy === "threshold" && !result.fallback?.used ? `used if ${AGENT_NAMES[first!.agentId]} reaches ${plan.thresholds[first!.agentId]}% of its limit` : "used if the choices before it can't be used";
         }
       }
       const read = billing[i]!;
@@ -2094,13 +2095,16 @@ export class Engine {
   get settingsPaths(): { defaultsPath: string; settingsPath: string } { return { defaultsPath: this.defaultsPath, settingsPath: this.settingsPath }; }
 
   /**
-   * The threshold the launch decision reads usage against, only while the fallback setting is in
-   * force as the threshold setting: not under one model, Never or For everything, and not while
-   * the settings in force can't be read (Kiln Model Modes, "Launching").
+   * Each agent's threshold the launch decision reads usage against, only while the fallback setting
+   * is in force as the threshold setting: not under one model, Never or For everything, and not
+   * while the settings in force can't be read (Kiln Model Modes, "Launching"; Kiln Accounts and
+   * Usage, "Thresholds").
+   *
+   *   engine.fallbackThresholds  // { claude_code: 95, codex: 95, cursor: 80 }
    */
-  get fallbackThreshold(): number | undefined {
+  get fallbackThresholds(): Thresholds | undefined {
     const read = this.settingsInForce.read;
-    return read.ok && fallbackInForce(read.defaults) === "threshold" ? read.defaults.fallback.threshold : undefined;
+    return read.ok ? thresholdsInForce(read.defaults) : undefined;
   }
 
   /** The row of the settings in force an activity uses (AC-ROW-01). */
@@ -2253,10 +2257,11 @@ export class Engine {
     const resolved = notStartedChoice(context, key, settings);
     const first = resolved.everything?.first ?? resolved;
     const policy = "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
-    const threshold = "defaults" in settings ? settings.defaults.fallback.threshold : 95;
+    // The route reads each choice against its own agent's threshold (AC-THRESH-02); only the threshold setting reads them.
+    const thresholds = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
     const alternatives = policy !== "never" && "defaults" in settings
       ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key) }, first) : [];
-    return { resolved, policy, threshold, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
+    return { resolved, policy, thresholds, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
   }
 
   cursorUsage(model: string) {
@@ -2301,7 +2306,7 @@ export class Engine {
   private previewRoute(key: string, endsWait = false, kind?: AuditKind) {
     const plan = this.routesFor(key);
     const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, this.latestUsage(choice), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
-    return chooseRoute(plan.policy, plan.threshold, candidate(plan.first), plan.alternatives.map(candidate));
+    return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate));
   }
 
   /** Re-read the candidate catalogs, applicable metering and payer terms before authorizing a position.
@@ -2349,13 +2354,13 @@ export class Engine {
       if (slot !== first!.slot) for (const alternative of alternatives.filter(c => c.slot < slot)) refused.set(alternative.slot, prior.fallback?.skipped?.find(reason => reason.startsWith(`Fallback ${alternative.slot} (`)) ?? "Passed over before the previous attempt.");
       if (plan.policy === "threshold" && !refused.has(first!.slot)) refused.set(first!.slot, prior.fallback?.limit ? limitWords(prior.fallback.limit) : "The first choice gave way before this attempt.");
     }
-    let result = chooseRoute(plan.policy, plan.threshold, first!, alternatives, refused);
+    let result = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
     while (result.fallback?.used) {
       const picked = result.choice;
       const checks = await this.fallbackLaunchChecks(key, picked, picked.usage.account, endsWait, kind);
       if (!checks.problem) { skill = checks.skill; break; }
       picked.problem = checks.problem;
-      result = chooseRoute(plan.policy, plan.threshold, first!, alternatives, refused);
+      result = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
     }
     const choice = toDecisionChoice(result.choice);
     const reviewed = this.billing.forTarget(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model)).next?.spending;
@@ -2498,7 +2503,7 @@ export class Engine {
    *   engine.headsUp()  // { key: "2", forecast: { choice: { agent: "Codex", modelName: "GPT Astra 1", … }, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 } }
    */
   headsUp(): { key: string; forecast: NonNullable<ModelView["forecast"]> } | undefined {
-    if (this.fallbackThreshold === undefined || this.record.completedAt) return undefined;
+    if (this.fallbackThresholds === undefined || this.record.completedAt) return undefined;
     const keys = [...new Set(this.unfinishedActivityKeys().map(row => row.key))].filter(key => this.choiceActivity(key));
     const currentKey = this.current?.phaseKey ?? this.waitingPhaseKey() ?? this.stoppedPhaseKey();
     const from = currentKey === undefined ? 0 : Math.max(0, keys.indexOf(currentKey));

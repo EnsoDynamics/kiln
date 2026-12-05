@@ -14,8 +14,9 @@ import type { ModelList } from "../models/resolver.js";
 import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { featureNameFor } from "../prd-location.js";
-import { AGENT_IDS, type AgentId } from "../state/records.js";
+import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
+import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
@@ -41,10 +42,21 @@ function sideLine(side: DefaultsSideView): string {
   return `${[side.agent, side.familyName, side.effort].filter(Boolean).join(" · ")}${side.modelName ? ` (${side.modelName})` : ""}${side.set ? "" : ", Kiln's default"}${side.problem ? `. ${side.problem}` : ""}`;
 }
 
-/** The fallback setting in the page's words (AC-WHEN-01). */
+/**
+ * The fallback setting in the page's words (AC-WHEN-01): the one threshold while every agent has
+ * the same, otherwise each agent's, which the next line lists (Kiln Accounts and Usage AC-CLI-01).
+ *
+ *   fallbackWords({ use: "threshold", threshold: 95, … })  // "when the first choice's usage reaches 95% of a limit"
+ *   fallbackWords({ use: "threshold", thresholds: { … cursor: { percent: 80 } } … })  // "when a choice's usage reaches its agent's threshold"
+ */
 function fallbackWords(fallback: ModelDefaultsView["fallback"]): string {
-  if (fallback.use === "threshold") return `when the first choice's usage reaches ${fallback.threshold}% of a limit`;
-  return `${fallback.use === "everything" ? "for everything, until you change this" : "never"} (threshold ${fallback.threshold}%)`;
+  if (fallback.use === "threshold") return fallback.threshold === undefined ? "when a choice's usage reaches its agent's threshold" : `when the first choice's usage reaches ${fallback.threshold}% of a limit`;
+  return `${fallback.use === "everything" ? "for everything, until you change this" : "never"}${fallback.threshold === undefined ? "" : ` (threshold ${fallback.threshold}%)`}`;
+}
+
+/** "Claude Code 95% · Codex 95% · Cursor CLI 80%", with each one the file doesn't hold marked as Kiln's. */
+function thresholdsLine(fallback: ModelDefaultsView["fallback"]): string {
+  return THRESHOLD_AGENTS.map(agentId => `${AGENT_NAMES[agentId]} ${fallback.thresholds[agentId].percent}%${fallback.thresholds[agentId].set ? "" : " (Kiln's default)"}`).join(" · ");
 }
 
 /**
@@ -57,6 +69,7 @@ function fallbackWords(fallback: ModelDefaultsView["fallback"]): string {
  *   Demanding: Claude Code · Fable · high (Fable 5.2), Kiln's default; fallback Codex · GPT Astra · high (GPT-6-Astra), Kiln's default
  *   …
  *   Use the fallback: never (threshold 95%)
+ *   Fallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default)
  *   One model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default
  */
 export function modelDefaultsText(view: ModelDefaultsView): string {
@@ -70,6 +83,7 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
     ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Recommended model for each phase, and not used while one model runs everything:"] : []),
     ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
     `Use the fallback: ${fallbackWords(view.fallback)}`,
+    `Fallback threshold for each agent: ${thresholdsLine(view.fallback)}`,
     ...(oneModel ? [] : [`One model for everything, not selected: ${sideLine(view.oneModel)}`])].join("\n");
 }
 
@@ -99,6 +113,7 @@ const USE_FLAGS = { never: "never", "at-threshold": "threshold", "for-everything
  * so the commands that existed before the third setting keep their meaning (AC-CLI-01).
  *
  *   kiln model-defaults fallback --for-everything   // { fallback: { use: "everything" } }
+ *   kiln model-defaults fallback --threshold 80 --agent cursor   // { fallback: { thresholds: { cursor: 80 } } }
  *   kiln model-defaults mode --one-model            // { mode: "one_model" }
  *   kiln model-defaults one-model --agent codex --model sol   // { oneModel: { agentId: "codex", family: "sol" } }
  */
@@ -128,10 +143,14 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
   if (sub === "fallback") {
     const given = (Object.keys(USE_FLAGS) as (keyof typeof USE_FLAGS)[]).filter(flag => flags[flag]);
     if (given.length > 1) throw new ControlFailure("invalid_input", "Give one of --never, --at-threshold, --for-everything, --on and --off.", 2);
-    const threshold = flags.threshold;
+    const threshold = flags.threshold; const agent = flags.agent;
     if (threshold !== undefined && !/^\d+$/.test(String(threshold))) throw new ControlFailure("invalid_input", "--threshold takes a whole-number percent from 1 to 100.", 2);
+    // `--agent` names whose threshold `--threshold` sets, installed or not (Kiln Accounts and Usage, "Command line").
+    if (agent !== undefined && threshold === undefined) throw new ControlFailure("invalid_input", "--agent goes with --threshold: give the percent to set for that agent.", 2);
+    if (agent !== undefined && !THRESHOLD_AGENTS.includes(agent as AgentId)) throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
     if (!given.length && threshold === undefined) throw new ControlFailure("invalid_input", "Give --never, --at-threshold, --for-everything or --threshold.", 2);
-    return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...(threshold === undefined ? {} : { threshold: Number(threshold) }) } };
+    const percent = threshold === undefined ? {} : agent === undefined ? { threshold: Number(threshold) } : { thresholds: { [agent as AgentId]: Number(threshold) } };
+    return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...percent } };
   }
   const row = flags.row;
   // The row the Preflight and Pull request rows replaced (Kiln Preflight and Pull Request Models AC-SPLIT-02).
@@ -165,7 +184,7 @@ async function recordedPrd(path: string, cwd: string, env: NodeJS.ProcessEnv): P
  * when it has none. So a save for every PRD from a PRD with its own settings is two commands.
  *
  *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd)
- *   // { answer: { ok: true, source: "prd", data: { rows: …, fallback: { use: "everything", enabled: true, threshold: 95 }, … } }, lead: "Models for Returns: this PRD has its own settings. …" }
+ *   // { answer: { ok: true, source: "prd", data: { rows: …, fallback: { use: "everything", thresholds: { claude_code: { percent: 95, set: false }, … }, threshold: 95, enabled: true }, … } }, lead: "Models for Returns: this PRD has its own settings. …" }
  */
 export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.ProcessEnv, cwd: string): Promise<{ answer: Result; lead?: string }> {
   const [, sub] = parsed.contract.path;

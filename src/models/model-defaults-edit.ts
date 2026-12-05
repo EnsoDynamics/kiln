@@ -14,6 +14,7 @@ import { writeJsonAtomically } from "../state/state-files.js";
 import { DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
 import { cursorOnlyInstallation, codexFamilyOf, familyName, newestOfFamily, type ModelList } from "./resolver.js";
 import { carried, sameChoice, sameFallbacks, type SaveTarget, type SettingsChange } from "./settings-change.js";
+import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 /**
  * A refusal: 400 malformed, 409 the settings in force can't be read (`source` says which file,
@@ -110,8 +111,8 @@ export function rememberedForm(choice: ModelChoice): FamilyChoice | ModelChoice 
   return family ? { agentId: "claude_code", family, ...effort } : choice;
 }
 
-/** A settings file as written: schema 3, holding only what the person set. */
-type RawFile = { schemaVersion: number; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; threshold?: number } };
+/** A settings file as written: schema 5, holding only what the person set. */
+type RawFile = { schemaVersion: number; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; thresholds?: HeldThresholds } };
 
 type Lists = Partial<Record<AgentId, ModelList>>;
 
@@ -124,7 +125,7 @@ const FILE_NAMES = { defaults: "Model defaults", prd: "This PRD's own settings" 
  * choice passes anywhere, and a row's two sides can't end on one agent. Nothing is written here,
  * so a save to two files checks both before it writes either.
  *
- *   withChange(shippedDefaults(), { fallback: { use: "everything" } }, lists)  // { ok: true, raw: { schemaVersion: 4, fallback: { use: "everything" } } }
+ *   withChange(shippedDefaults(), { fallback: { use: "everything" } }, lists)  // { ok: true, raw: { schemaVersion: 5, fallback: { use: "everything" } } }
  */
 function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): { ok: true; raw: RawFile } | Refusal {
   const settings = change.restore ? shippedDefaults() : held;
@@ -176,9 +177,12 @@ function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): 
     raw.rows = { ...raw.rows, [row]: { ...raw.rows?.[row], ...(given.first ? { first } : {}), ...(effective !== current.fallbacks ? { fallbacks: effective } : {}) } };
   }
   if (change.fallback) {
-    const { use, threshold } = change.fallback;
-    if (threshold !== undefined && !(Number.isInteger(threshold) && threshold >= 1 && threshold <= 100)) return { ok: false, status: 422, reason: "The threshold is a whole-number percent from 1 to 100." };
-    raw.fallback = { ...raw.fallback, ...(use === undefined ? {} : { use }), ...(threshold === undefined ? {} : { threshold }) };
+    // `threshold` sets every agent's; `thresholds` sets the agents it names (Kiln Accounts and Usage, "HTTP").
+    const { use, threshold, thresholds } = change.fallback;
+    if (threshold !== undefined && !validThreshold(threshold) || Object.values(thresholds ?? {}).some(value => !validThreshold(value))) return { ok: false, status: 422, reason: "The threshold is a whole-number percent from 1 to 100." };
+    if (Object.keys(thresholds ?? {}).some(agentId => !THRESHOLD_AGENTS.includes(agentId as AgentId))) return { ok: false, status: 400, reason: `A threshold is set for ${THRESHOLD_AGENTS.join(", ")}.` };
+    const held = { ...raw.fallback?.thresholds, ...(threshold === undefined ? {} : Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, threshold]))), ...thresholds };
+    raw.fallback = { ...raw.fallback, ...(use === undefined ? {} : { use }), ...(Object.keys(held).length ? { thresholds: held } : {}) };
   }
   return { ok: true, raw };
 }
@@ -258,7 +262,7 @@ export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: S
 function saveSettingsLocked(paths: SettingsPaths, target: SaveTarget, change: SettingsChange, lists: Lists, includeShown: boolean): { ok: true; notice?: string } | Refusal {
   const inForce = settingsInForce(paths);
   const own = inForce.source === "prd";
-  if (includeShown && inForce.read.ok) change = carried(change, { oneModel: oneModelOf(inForce.read.defaults, lists.claude_code !== undefined && lists.claude_code.installed !== false, cursorOnlyInstallation(lists)), fallback: inForce.read.defaults.fallback });
+  if (includeShown && inForce.read.ok) change = carried(change, { oneModel: oneModelOf(inForce.read.defaults, lists.claude_code !== undefined && lists.claude_code.installed !== false, cursorOnlyInstallation(lists)), fallback: { use: inForce.read.defaults.fallback.use, thresholds: everyThreshold(inForce.read.defaults.fallback.thresholds) } });
   if (target === "this_prd" && paths.settingsPath === undefined) throw new Error("A save for one PRD needs that PRD's state directory.");
   // The settings in force can't be read: only Restore for every PRD, over Model defaults that don't parse, is allowed.
   if (!inForce.read.ok && (own || !(target === "every_prd" && change.restore && inForce.read.canRestore))) return unreadable(inForce.source, inForce.read);
@@ -337,7 +341,7 @@ export function chooseForPrd(paths: SettingsPaths, choice: ModelsBlockChoice, li
 function chooseForPrdLocked(paths: SettingsPaths, choice: ModelsBlockChoice, lists: Lists, claudeCodeInstalled: boolean): { ok: true } | Refusal {
   if (paths.settingsPath === undefined) throw new Error("A choice for one PRD needs that PRD's state directory.");
   const inForce = settingsInForce(paths);
-  const shown = inForce.read.ok ? { oneModel: oneModelOf(inForce.read.defaults, claudeCodeInstalled, cursorOnlyInstallation(lists)), fallback: inForce.read.defaults.fallback } : undefined;
+  const shown = inForce.read.ok ? { oneModel: oneModelOf(inForce.read.defaults, claudeCodeInstalled, cursorOnlyInstallation(lists)), fallback: { use: inForce.read.defaults.fallback.use, thresholds: everyThreshold(inForce.read.defaults.fallback.thresholds) } } : undefined;
   const saved = saveSettings(paths, "this_prd", shown ? carried(choice, shown) : choice, lists);
   if (!saved.ok) return saved;
   const own = settingsInForce(paths).read;
@@ -355,17 +359,20 @@ function chooseForPrdLocked(paths: SettingsPaths, choice: ModelsBlockChoice, lis
 function sameSettings(one: ModelDefaults, other: ModelDefaults, claudeCodeInstalled: boolean, cursorOnly: boolean): boolean {
   const mode = modelModeOf(one, cursorOnly);
   if (mode !== modelModeOf(other, cursorOnly)) return false;
-  if (one.fallback.use !== other.fallback.use || one.fallback.threshold !== other.fallback.threshold) return false;
+  const mine = everyThreshold(one.fallback.thresholds); const theirs = everyThreshold(other.fallback.thresholds);
+  if (one.fallback.use !== other.fallback.use || THRESHOLD_AGENTS.some(agentId => mine[agentId] !== theirs[agentId])) return false;
   if (DEFAULTS_ROWS.some(row => !sameChoice(one.rows[row].first, other.rows[row].first) || !sameFallbacks(one.rows[row].fallbacks, other.rows[row].fallbacks))) return false;
   return mode === "recommended" || sameChoice(oneModelOf(one, claudeCodeInstalled, cursorOnly), oneModelOf(other, claudeCodeInstalled, cursorOnly));
 }
 
 /**
- * The fields a settings file holds, as schema 4 writes them, from how it read: only what the
+ * The fields a settings file holds, as schema 5 writes them, from how it read: only what the
  * person set, with a schema 1 file's switch, its carried Preflight and Pull request rows, and an
  * older file's Preflight and pull request row as the two rows that replace it, included.
  *
- *   heldFields(shippedDefaults())  // { schemaVersion: 4 }
+ * An older file's one threshold is written as every agent's (Kiln Accounts and Usage AC-THRESH-03).
+ *
+ *   heldFields(shippedDefaults())  // { schemaVersion: 5 }
  */
 export function heldFields(settings: ModelDefaults): RawFile {
   const rows: NonNullable<RawFile["rows"]> = {};
@@ -373,13 +380,14 @@ export function heldFields(settings: ModelDefaults): RawFile {
     const one = settings.rows[row];
     if (one.firstSet || one.fallbackSet) rows[row] = { ...(one.firstSet ? { first: one.first } : {}), ...(one.fallbackSet ? { fallbacks: one.fallbacks } : {}) };
   }
-  const { use, threshold, useSet, thresholdSet } = settings.fallback;
+  const { use, useSet, thresholds } = settings.fallback;
+  const thresholdSet = Object.keys(thresholds).length > 0;
   return {
     schemaVersion: MODEL_DEFAULTS_SCHEMA,
     ...(settings.modeSet ? { mode: settings.mode } : {}),
     ...(settings.oneModel ? { oneModel: settings.oneModel } : {}),
     ...(Object.keys(rows).length ? { rows } : {}),
-    ...(useSet || thresholdSet ? { fallback: { ...(useSet ? { use } : {}), ...(thresholdSet ? { threshold } : {}) } } : {}),
+    ...(useSet || thresholdSet ? { fallback: { ...(useSet ? { use } : {}), ...(thresholdSet ? { thresholds: { ...thresholds } } : {}) } } : {}),
   };
 }
 
@@ -395,8 +403,12 @@ export interface SettingsValuesView {
   /** The one model: the one the person picked, else Kiln's for this computer. */
   oneModel: DefaultsSideView;
   rows: Record<DefaultsRow, { first: DefaultsSideView; fallback?: DefaultsSideView; fallbacks: DefaultsSideView[] }>;
-  /** `enabled` is true unless the setting is Never, so a reader of the switch keeps its meaning. */
-  fallback: { use: FallbackUse; threshold: number; enabled: boolean };
+  /**
+   * `enabled` is true unless the setting is Never, so a reader of the switch keeps its meaning.
+   * `thresholds` holds every agent's, with whether the file holds it; `threshold` is there only
+   * while every agent's is the same (Kiln Accounts and Usage, "`threshold` in command output").
+   */
+  fallback: { use: FallbackUse; thresholds: Record<AgentId, { percent: number; set: boolean }>; threshold?: number; enabled: boolean };
 }
 
 /**
@@ -431,6 +443,20 @@ export function familyOptions(agentId: AgentId, models: ModelEntry[]): FamilyOpt
   });
 }
 
+/**
+ * The fallback setting as the page and the commands show it: each agent's threshold with whether
+ * the file holds it, and the one threshold while every agent's is the same.
+ *
+ *   fallbackView({ use: "threshold", useSet: true, thresholds: { cursor: 80 } })
+ *   // { use: "threshold", thresholds: { claude_code: { percent: 95, set: false }, codex: { percent: 95, set: false }, cursor: { percent: 80, set: true } }, enabled: true }
+ */
+export function fallbackView(fallback: ModelDefaults["fallback"]): SettingsValuesView["fallback"] {
+  const every: Thresholds = everyThreshold(fallback.thresholds);
+  const shared = sharedThreshold(every);
+  const thresholds = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, { percent: every[agentId], set: fallback.thresholds[agentId] !== undefined }])) as SettingsValuesView["fallback"]["thresholds"];
+  return { use: fallback.use, thresholds, ...(shared === undefined ? {} : { threshold: shared }), enabled: fallback.use !== "never" };
+}
+
 /** Whether a settings file holds any field. */
 function holdsAny(settings: ModelDefaults): boolean {
   return Object.keys(heldFields(settings)).length > 1;
@@ -460,8 +486,7 @@ function settingsViewLocked(paths: SettingsPaths, context: { prd?: string; lists
   };
   const values = (settings: ModelDefaults): SettingsValuesView => {
     const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; const fallbacks = one.fallbacks.map(item => side(item, one.fallbackSet)); return [row, { first: side(one.first, one.firstSet), fallback: fallbacks[0], fallbacks }]; })) as SettingsValuesView["rows"];
-    const { use, threshold } = settings.fallback;
-    return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: { use, threshold, enabled: use !== "never" } };
+    return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback) };
   };
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
   const skills = Object.entries(defaults.ok ? defaults.defaults.skills : {}).map(([skill, choice]) => ({ skill, agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], name: "family" in choice ? familyName(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}), ...("family" in choice ? { family: choice.family } : { model: choice.model }) }));
