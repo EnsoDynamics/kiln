@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln Optional Implementation Steps mockup: Other states</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px 24px;box-sizing:border-box;display:flex;flex-direction:column;gap:18px}
+.mock-note{margin:0;padding:14px 32px;background:#0d0c0a;border-bottom:1px solid rgba(237,232,221,.18);font-size:14px;color:#bdb6a8;line-height:1.5}
+.mock-note strong{color:#ede8dd;font-weight:600}
+main{max-width:860px;margin:0 auto;padding:40px 32px 96px;box-sizing:border-box;display:flex;flex-direction:column;gap:44px}
+.state{display:flex;flex-direction:column;gap:14px}
+.state>h2{margin:0;font-size:17px;font-weight:600}
+.state>p{margin:0;font-size:14px;color:#bdb6a8;max-width:720px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px 16px}
+.source{font-size:13px;color:#8c8577;white-space:nowrap}
+ol.progress{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+ol.progress li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 14px;align-items:stretch}
+.rail{display:flex;flex-direction:column;align-items:center}
+.dot{width:28px;height:28px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.finished .dot{background:#0d0c0a;border:1px solid rgba(237,232,221,.3);color:#bdb6a8}
+.current .dot{background:#e2694f;color:#12110e}
+.unreached .dot,.skipped .dot{border:1px dashed rgba(237,232,221,.3)}
+.rule{flex:1 1 auto;width:1px;background:rgba(237,232,221,.3);margin-top:4px}
+.words{display:flex;flex-direction:column;gap:3px;padding:3px 0 22px}
+.name{font-size:15px;font-weight:500;color:#ede8dd}
+.current .name{font-weight:600;color:#e2694f}
+.unreached .name,.skipped .name{color:#8c8577}
+.skipped .name s{text-decoration:line-through}
+.line{font-size:13.5px;color:#bdb6a8}
+.unreached .line,.skipped .line{color:#8c8577}
+.sk{font-size:12px;font-weight:400;color:#e0b45c;margin-left:8px}
+.amber{color:#e0b45c}
+.when{display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding-top:4px;font-size:12px;color:#8c8577;white-space:nowrap}
+.foot{margin:0;font-size:12.5px;color:#8c8577;line-height:1.6}
+.nowcard{padding:24px 28px;border-radius:18px;background:#0d0c0a;border:1px solid rgba(226,105,79,.45);display:flex;flex-direction:column;gap:16px}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.st{display:inline-flex;align-items:center;gap:6px;color:#8c8577}
+.st.finished{color:#bdb6a8}
+.st.current{font-weight:600;color:#e2694f}
+.st.skipped .n{text-decoration:line-through}
+.st .tagsk{font-size:12px;font-weight:400;color:#e0b45c}
+.hr{width:14px;height:1px;background:rgba(237,232,221,.3)}
+.circle{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;box-sizing:border-box;border:1px solid #e2694f;background:#e2694f;color:#12110e;font-weight:600}
+.prow{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:16px 0;border-top:1px solid rgba(237,232,221,.12);border-bottom:1px solid rgba(237,232,221,.12)}
+.names{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-size:16px;font-weight:500}
+.pfile{font-size:12.5px;color:#8c8577}
+.pmodel{font-size:13.5px;color:#bdb6a8;margin-top:4px}
+.pskip{font-size:12.5px;color:#8c8577}
+.tag{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.4);font-size:12px;color:#ede8dd;font-weight:600;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;background:#e2694f;color:#12110e;border:1px solid #e2694f}
+.ask{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5);max-width:420px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;white-space:nowrap;box-sizing:border-box}
+.btn.amberb{border-color:#e0b45c;color:#e0b45c}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<p class="mock-note"><strong>6. Other states.</strong> A: a phase's details page lists a skipped step as skipped (AC-SHOW-01). B: a step that runs though the phase was asked to skip it says so, on the step line, in the phase's details and on its row in the plan (AC-SHOW-02). C: the question before deliverable review is skipped, when the delivery audit is skipped too (AC-STEPS-04). D: the loops a run used, when an audit was skipped (AC-ZERO-03). Each panel is drawn alone; the page around it is unchanged.</p>
+<main>
+
+<section class="state">
+<h2>A. Progress on a phase's details page, with two steps skipped</h2>
+<p>Phase 3 started with Test hardening and Refactor pass off. Each says it was skipped, in place of what would start it.</p>
+<div class="card">
+<div class="head"><span class="eyebrow">Progress</span><span class="source">Read from the session’s tool calls and Git</span></div>
+<ol class="progress">
+<li class="finished"><span class="rail"><span class="dot"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" style="stroke-width:2.1"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></span><span class="rule"></span></span><span class="words"><span class="name">Build</span><span class="line">implement-from-requirements skill started</span></span><span class="when mono">9:00:14 AM<span>skill call</span></span></li>
+<li class="current"><span class="rail"><span class="dot"><svg class="ic spin" width="14" height="14" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></span><span class="rule"></span></span><span class="words"><span class="name">Deliverable review</span><span class="line">deliverable-review skill started; its reviewer subagent is working</span></span><span class="when mono">9:33:02 AM<span>skill call</span></span></li>
+<li class="skipped"><span class="rail"><span class="dot"></span><span class="rule"></span></span><span class="words"><span class="name"><s>Test hardening</s><span class="sk">skipped</span></span><span class="line">Turned off in this PRD’s settings when the phase started</span></span><span class="when mono"></span></li>
+<li class="unreached"><span class="rail"><span class="dot"></span><span class="rule"></span></span><span class="words"><span class="name">Commit</span><span class="line">Kiln sees the session’s first git commit</span></span><span class="when mono"></span></li>
+<li class="skipped"><span class="rail"><span class="dot"></span><span class="rule"></span></span><span class="words"><span class="name"><s>Refactor pass</s><span class="sk">skipped</span></span><span class="line">Turned off in this PRD’s settings when the phase started</span></span><span class="when mono"></span></li>
+<li class="unreached"><span class="rail"><span class="dot"></span></span><span class="words"><span class="name">Push</span><span class="line">Kiln sees the session’s git push, which sends the feature commit</span></span><span class="when mono"></span></li>
+</ol>
+<p class="foot">Kiln can see a skill start but not when it ends, so a step counts as finished once the next one starts. No skill writes status for Kiln.</p>
+</div>
+</section>
+
+<section class="state">
+<h2>B. A step that runs though the phase was asked to skip it</h2>
+<p>Phase 3 started with Deliverable review and Refactor pass off, and the session started deliverable review anyway. Kiln shows what it saw and goes on.</p>
+<div class="nowcard">
+<div style="display:flex;align-items:center;gap:14px"><span class="circle mono">3</span><div style="display:flex;flex-direction:column;gap:1px"><span class="eyebrow">Now implementing · Phase 3 of 5</span><span style="font-size:20px;font-weight:600">Carrier label purchase</span></div></div>
+<div class="steps">
+<span class="st finished"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width:2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg><span class="n">Build</span></span>
+<span class="hr" aria-hidden="true"></span>
+<span class="st current"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg><span class="n">Deliverable review</span><span class="tagsk">asked to skip</span></span>
+<span class="hr" aria-hidden="true"></span>
+<span class="st"><span class="n">Test hardening</span></span>
+<span class="hr" aria-hidden="true"></span>
+<span class="st"><span class="n">Commit</span></span>
+<span class="hr" aria-hidden="true"></span>
+<span class="st skipped"><span class="n">Refactor pass</span><span class="tagsk">skipped</span></span>
+<span class="hr" aria-hidden="true"></span>
+<span class="st"><span class="n">Push</span></span>
+</div>
+</div>
+<div class="card">
+<div class="head"><span class="eyebrow">Progress</span><span class="source">Read from the session’s tool calls and Git</span></div>
+<ol class="progress">
+<li class="finished"><span class="rail"><span class="dot"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" style="stroke-width:2.1"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></span><span class="rule"></span></span><span class="words"><span class="name">Build</span><span class="line">implement-from-requirements skill started</span></span><span class="when mono">9:00:14 AM<span>skill call</span></span></li>
+<li class="current"><span class="rail"><span class="dot"><svg class="ic spin" width="14" height="14" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></span></span><span class="words"><span class="name">Deliverable review<span class="sk">asked to skip</span></span><span class="line">deliverable-review skill started. <span class="amber">This phase was asked to skip it.</span></span></span><span class="when mono">9:33:02 AM<span>skill call</span></span></li>
+</ol>
+</div>
+<div class="prow">
+<span class="circle mono">3</span>
+<span class="names">
+<span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px"><span class="ptitle">Carrier label purchase</span><span class="tag">Demanding</span></span>
+<span class="pfile mono">phase-3-carrier-label-purchase.md</span>
+<span class="pmodel">Running on Claude Code · Fable · high</span>
+<span class="pskip">Skipping the refactor pass. Deliverable review ran, though this phase was asked to skip it.</span>
+</span>
+<span class="pill"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Implementing</span>
+</div>
+</section>
+
+<section class="state">
+<h2>C. The question before deliverable review is skipped, with the delivery audit skipped too</h2>
+<p>Max delivery audit loops is 0, so the question says nothing in the run would catch a missed criterion.</p>
+<div class="ask" role="alertdialog" aria-label="Skip deliverable review?">
+<span style="font-size:13.5px;font-weight:600;color:#e0b45c">Skip deliverable review?</span>
+<span style="font-size:13px;line-height:1.5;color:#bdb6a8">It is the only check inside a phase that the build does what the requirements ask. The delivery audit is skipped for this PRD too, so nothing in this run would check for a missed or misbuilt criterion.</span>
+<div style="display:flex;flex-wrap:wrap;gap:10px;padding-top:2px"><span class="btn amberb">Skip it</span><span class="btn">Keep it on</span></div>
+</div>
+</section>
+
+<section class="state">
+<h2>D. The loops a run used, when an audit was skipped</h2>
+<p>The finished page's line for a run with Max delivery audit loops at 0. Each pull request's description and <span class="mono">kiln status</span> say the same.</p>
+<div class="card" style="gap:6px"><span class="eyebrow">Audit loops</span><span style="font-size:14.5px">Delivery audit: skipped (max 0). Test audit: 1 loop (max 4).</span></div>
+</section>
+
+</main>
+</body>
+</html>
