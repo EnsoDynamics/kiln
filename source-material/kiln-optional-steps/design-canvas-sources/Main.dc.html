@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln optional steps</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px 24px;box-sizing:border-box;display:flex;flex-direction:column}
+.blk{display:flex;flex-direction:column;gap:10px;padding:18px 0;border-top:1px solid rgba(237,232,221,.12)}
+.sub{margin:0;font-size:14px;font-weight:600;color:#ede8dd}
+.tag{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12px;color:#bdb6a8;white-space:nowrap}
+.tag.on{border-color:#ede8dd;background:#ede8dd;color:#12110e;font-weight:600}
+.tag.dash{border-style:dashed;color:#8c8577}
+.tag.strong{border-color:rgba(237,232,221,.4);color:#ede8dd;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.pill.done{background:rgba(156,196,154,.09);color:#9cc49a;border-color:rgba(156,196,154,.45)}
+.pill.now{background:#e2694f;color:#12110e;border-color:#e2694f}
+.pill.next{border-color:rgba(237,232,221,.4)}
+.pill.planned{border-style:dashed;border-color:rgba(237,232,221,.24);color:#8c8577}
+.circle{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;box-sizing:border-box;border:1px dashed rgba(237,232,221,.24);color:#8c8577}
+.circle.done{border:1px solid rgba(156,196,154,.45);background:rgba(156,196,154,.09);color:#9cc49a;font-weight:600}
+.circle.now{border:1px solid #e2694f;background:#e2694f;color:#12110e;font-weight:600}
+.circle.next{border:1px solid rgba(237,232,221,.4);color:#ede8dd}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.start{border-color:#e2694f;background:#e2694f;color:#12110e;font-size:15px;padding:0 30px;min-height:48px}
+.btn.amber{border-color:#e0b45c;color:#e0b45c}
+.linkbtn{display:inline-flex;align-items:center;min-height:36px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.back{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:transparent;font:inherit;cursor:pointer}
+.kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline}
+.kv .k{font-size:12.5px;color:#8c8577}
+.kv .v{display:flex;flex-direction:column;gap:2px;font-size:14.5px;line-height:1.45}
+.help{font-size:12.5px;color:#8c8577;line-height:1.5}
+.note{margin:0;font-size:12.5px;line-height:1.5;color:#e0b45c}
+.shead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.lead{font-size:15px;line-height:1.45;color:#ede8dd}
+.rstep{position:relative;display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 12px;padding-bottom:14px}
+.rstep.end{padding-bottom:0}
+.rstep.line::before{content:"";position:absolute;left:8.5px;top:24px;bottom:2px;width:1px;background:rgba(237,232,221,.18)}
+.rstep input{margin-top:2px}
+.rdot{width:18px;height:18px;margin-top:2px;border-radius:999px;border:1px solid rgba(237,232,221,.3);background:rgba(237,232,221,.07);color:#bdb6a8;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center}
+.rbody{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rfixed{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px;color:#ede8dd}
+.rfixed .help{font-weight:400}
+.rname{font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer}
+.arow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.aname{display:flex;flex-direction:column;gap:1px;font-size:14.5px;font-weight:600}
+.upto{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#bdb6a8}
+.chk{display:flex;align-items:center;gap:10px;min-height:36px;font-size:14.5px;font-weight:600;cursor:pointer}
+.swhat{font-size:13px;line-height:1.5;color:#bdb6a8}
+.ask{display:flex;flex-direction:column;gap:8px;margin:6px 0 4px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5)}
+input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
+.num{height:40px;width:76px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+.num:disabled{opacity:.4}
+.prow{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:16px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.names{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-size:16px;font-weight:500}
+.ptitle.quiet{color:#8c8577}
+.pfile{font-size:12.5px;color:#8c8577;overflow-wrap:anywhere}
+.pmodel{font-size:13.5px;color:#bdb6a8}
+.pskip{font-size:12.5px;color:#8c8577}
+.pfacts{font-size:13px;color:#8c8577;white-space:nowrap}
+.nowcard{padding:24px 28px;border-radius:18px;background:#0d0c0a;border:1px solid rgba(226,105,79,.45);display:flex;flex-direction:column;gap:16px}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.st{display:inline-flex;align-items:center;gap:6px;color:#8c8577}
+.st.finished{color:#bdb6a8}
+.st.current{font-weight:600;color:#e2694f}
+.st.skipped .n{text-decoration:line-through}
+.st .sk{font-size:12px;color:#e0b45c}
+.rule{width:14px;height:1px;background:rgba(237,232,221,.3)}
+.meter{position:relative;display:block;height:6px;border-radius:999px;background:rgba(237,232,221,.16)}
+.fill{display:block;height:100%;border-radius:999px}
+.tick{position:absolute;top:-3px;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.acct{display:flex;flex-direction:column;gap:8px;padding:14px 0;border-top:1px solid rgba(237,232,221,.12)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+</style>
+</helmet>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<button type="button" class="back serif" onClick="{{ goFound }}" aria-label="Kiln" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</button>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Customer returns</h1>
+<sc-if value="{{ isFound }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill" style="padding: 8px 16px; font-size: 14px">Not started</span><span style="font-size: 14px; color: #bdb6a8">Review what Kiln found and how it will deliver it, then start.</span></div>
+</sc-if>
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill now" style="padding: 8px 16px; font-size: 14px"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Implementing phase 3</span><span style="font-size: 14px; color: #bdb6a8">2 of 5 phases done</span></div>
+<p style="margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding-top: 12px; border-top: 1px solid rgba(237,232,221,.12); max-width: 640px; font-size: 14px; color: #bdb6a8"><span class="eyebrow" style="font-size: 11px">PRD total</span><span><b style="color: #ede8dd; font-weight: 500">2h 35m</b> running</span><span style="color: #8c8577" aria-hidden="true">·</span><span><b style="color: #ede8dd; font-weight: 500">0m</b> waiting</span><span style="color: #8c8577" aria-hidden="true">·</span><span style="color: #8c8577">since 7:04 AM</span></p>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}">
+<section class="nowcard" aria-labelledby="now-h">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0"><span class="circle now mono">3</span><div style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span class="eyebrow">Now implementing · Phase 3 of 5</span><h2 id="now-h" style="margin: 0; font-size: 20px; font-weight: 600">Carrier label purchase</h2></div></div>
+<span style="display: flex; flex-direction: column; align-items: flex-end; font-size: 13.5px; color: #8c8577; text-align: right"><span>Claude Code · Fable · high effort</span><span>Demanding phase · started 9:00 AM · 42m</span></span>
+</div>
+<div class="steps">
+<sc-for list="{{ track }}" as="st" hint-placeholder-count="6"><sc-if value="{{ st.rule }}" hint-placeholder-val="{{ true }}"><span class="rule" aria-hidden="true"></span></sc-if><span class="st {{ st.cls }}"><sc-if value="{{ st.finished }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ st.current }}" hint-placeholder-val="{{ false }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if><span class="n">{{ st.name }}</span><sc-if value="{{ st.skipped }}" hint-placeholder-val="{{ false }}"><span class="sk">skipped</span></sc-if></span></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px">
+<span style="font-size: 14px; color: #bdb6a8">Seen in the session: <strong style="color: #ede8dd; font-weight: 600">{{ seen }}</strong> · 1 min ago</span>
+<button type="button" style="display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: #e2694f; cursor: pointer">Control live session<svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M3 8h10M9 4l4 4-4 4"></path></svg></button>
+</div>
+<div class="mono" style="font-size: 12.5px; line-height: 1.65; color: #bdb6a8; border-top: 1px solid rgba(237,232,221,.12); padding-top: 12px; overflow-wrap: anywhere">{{ latest }}</div>
+</section>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+
+<section aria-labelledby="plan-h" style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 id="plan-h" class="eyebrow">{{ planTitle }}</h2><span style="font-size: 13px; color: #8c8577">{{ planCount }}</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ phases }}" as="p" hint-placeholder-count="9">
+<div class="prow">
+<span class="circle mono {{ p.circleCls }}">{{ p.mark }}</span>
+<span class="names">
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span class="ptitle {{ p.titleCls }}">{{ p.name }}</span><sc-if value="{{ p.hasTier }}" hint-placeholder-val="{{ true }}"><span class="tag {{ p.tierCls }}">{{ p.tier }}</span></sc-if></span>
+<sc-if value="{{ p.hasFile }}" hint-placeholder-val="{{ true }}"><span class="pfile mono">{{ p.file }}</span></sc-if>
+<span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-top: 4px"><span class="pmodel">{{ p.model }}</span><sc-if value="{{ p.canChange }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" style="min-height: 0; color: #ede8dd">Change</button></sc-if></span>
+<sc-if value="{{ p.hasSkip }}" hint-placeholder-val="{{ false }}"><span class="pskip">{{ p.skip }}</span></sc-if>
+</span>
+<span style="flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px"><sc-if value="{{ p.hasFacts }}" hint-placeholder-val="{{ false }}"><span class="pfacts">{{ p.facts }}</span></sc-if><sc-if value="{{ p.hasPill }}" hint-placeholder-val="{{ false }}"><span class="pill {{ p.pillCls }}"><sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ p.running }}" hint-placeholder-val="{{ false }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ p.word }}</span></sc-if></span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<div style="flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section class="card" aria-labelledby="set-h">
+<h2 id="set-h" class="eyebrow" style="padding-bottom: 16px">{{ settingsTitle }}</h2>
+
+<div class="blk">
+<h3 class="sub">Models</h3>
+<div class="kv"><span class="k">Using</span><span class="v"><span>Model for each kind of work</span></span></div>
+<div class="kv"><span class="k">Fallbacks</span><span class="v"><span>At each account's threshold</span><span class="help" style="color: #bdb6a8">Claude Code 95% · Codex 95%</span></span></div>
+<button type="button" class="linkbtn" style="align-self: flex-start">Change in Model defaults</button>
+</div>
+
+<div class="blk">
+<h3 class="sub" id="steps-h" style="padding-bottom: 6px">Each implementation phase runs</h3>
+<div role="group" aria-labelledby="steps-h" style="display: flex; flex-direction: column">
+<sc-for list="{{ rail }}" as="r" hint-placeholder-count="6">
+<div class="rstep {{ r.cls }}">
+<sc-if value="{{ r.fixed }}" hint-placeholder-val="{{ true }}"><span class="rdot" aria-hidden="true"><svg class="ic" width="10" height="10" viewBox="0 0 16 16" style="stroke-width: 2.4"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></span></sc-if>
+<sc-if value="{{ r.fixed }}" hint-placeholder-val="{{ true }}"><span class="rfixed"><span>{{ r.name }}</span><span class="help">Always runs</span></span></sc-if>
+<sc-if value="{{ r.optional }}" hint-placeholder-val="{{ false }}"><input type="checkbox" id="st-{{ r.id }}" checked="{{ r.on }}" onChange="{{ r.toggle }}"></sc-if>
+<sc-if value="{{ r.optional }}" hint-placeholder-val="{{ false }}">
+<div class="rbody">
+<label class="rname" for="st-{{ r.id }}" style="color: {{ r.nameColor }}">{{ r.name }}</label>
+<span class="swhat">{{ r.what }}</span>
+<sc-if value="{{ r.asking }}" hint-placeholder-val="{{ false }}">
+<div class="ask" role="alertdialog" aria-label="Skip deliverable review?">
+<span style="font-size: 13.5px; font-weight: 600; color: #e0b45c">Skip deliverable review?</span>
+<span style="font-size: 13px; line-height: 1.5; color: #bdb6a8">It is the only check inside a phase that the build does what the requirements ask. Without it, a missed or misbuilt criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase.</span>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; padding-top: 2px"><button type="button" class="btn amber" onClick="{{ skipReview }}" style="min-height: 40px">Skip it</button><button type="button" class="btn" onClick="{{ keepReview }}" style="min-height: 40px">Keep it on</button></div>
+</div>
+</sc-if>
+<sc-if value="{{ r.hasOff }}" hint-placeholder-val="{{ false }}"><span class="note">{{ r.off }}</span></sc-if>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}"><span class="help" style="padding-top: 6px">A change applies from the next phase to start. Phase 3 keeps the steps it started with.</span></sc-if>
+</div>
+
+<div class="blk">
+<h3 class="sub">Audit loops</h3>
+<label style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: 13.5px; color: #bdb6a8">Max delivery audit loops<input id="loops-d" class="num" type="number" min="0" step="1" inputmode="numeric" value="{{ dLoops }}" onChange="{{ typeD }}"></label>
+<sc-if value="{{ dOff }}" hint-placeholder-val="{{ false }}"><span class="note">0 skips the delivery audit. Nothing checks afterwards that every criterion was built.</span></sc-if>
+<label style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: 13.5px; color: #bdb6a8">Max test audit loops<input id="loops-t" class="num" type="number" min="0" step="1" inputmode="numeric" value="{{ tLoops }}" onChange="{{ typeT }}"></label>
+<sc-if value="{{ tOff }}" hint-placeholder-val="{{ false }}"><span class="note">0 skips the test audit. Nothing checks afterwards that the tests would notice a broken criterion.</span></sc-if>
+</div>
+
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}">
+<div class="blk" style="gap: 4px">
+<label class="chk" style="font-weight: 500; justify-content: space-between">Keep this computer awake<input type="checkbox" checked="{{ awake }}" onChange="{{ toggleAwake }}"></label>
+<label class="chk" style="font-weight: 500; justify-content: space-between">Resume after a usage limit<input type="checkbox" checked="{{ resume }}" onChange="{{ toggleResume }}"></label>
+</div>
+</sc-if>
+
+<sc-if value="{{ isFound }}" hint-placeholder-val="{{ true }}">
+<div class="blk" style="align-items: flex-end; padding-bottom: 0"><button type="button" class="btn start" onClick="{{ start }}">Start</button></div>
+</sc-if>
+</section>
+
+<section class="card" aria-labelledby="acct-h">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding-bottom: 8px"><h2 id="acct-h" class="eyebrow">Accounts</h2><span style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: #8c8577">Read 2 min ago<button type="button" class="linkbtn">Refresh</button></span></div>
+<div class="acct">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="font-size: 16px; font-weight: 600">Claude Code</span><span class="tag {{ firstCls }}">{{ firstRole }}</span></div>
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13.5px"><span>Weekly<span class="help" style="margin-left: 6px">resets in 3d</span></span><span style="font-weight: 600; color: #e0b45c">84%</span></div>
+<span class="meter" role="meter" aria-label="Weekly used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="84"><span class="fill" style="width: 84%; background: #e0b45c"></span><span class="tick" style="left: calc(95% - 1px)"></span></span>
+</div>
+<div class="acct">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="font-size: 16px; font-weight: 600">Codex</span><span class="tag">Fallback 1</span></div>
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13.5px"><span>Weekly<span class="help" style="margin-left: 6px">resets in 5d</span></span><span style="font-weight: 600">31%</span></div>
+<span class="meter" role="meter" aria-label="Weekly used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="31"><span class="fill" style="width: 31%; background: #bdb6a8"></span><span class="tick" style="left: calc(95% - 1px)"></span></span>
+</div>
+<div class="acct" style="padding-bottom: 0">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="font-size: 16px; font-weight: 600">Cursor CLI</span><span class="tag dash">Not used by this run</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px"><span style="font-size: 13px; color: #8c8577">Other models 64% used, resets Dec 14</span><button type="button" class="linkbtn">Show usage</button></div>
+</div>
+</section>
+
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}">
+<section class="card" aria-labelledby="pause-h" style="gap: 12px">
+<h2 id="pause-h" class="eyebrow">Pause</h2>
+<button type="button" class="btn" style="align-self: flex-start">Pause after this phase</button>
+</section>
+</sc-if>
+
+</div>
+</div>
+</main>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","default":"Before Start","options":["Before Start","Running"]},"$preview":{"width":1280,"height":1560}}'>
+class Component extends DCLogic {
+state = { view: null, steps: { review: true, harden: true, refactor: true }, started: null, asking: false, dLoops: '4', tLoops: '4', awake: true, resume: true };
+
+componentDidUpdate(prev) {
+if ((prev.screen ?? 'Before Start') !== (this.props.screen ?? 'Before Start')) {
+this.setState({ view: null, started: Object.assign({}, this.state.steps), asking: false });
+}
+}
+
+join(list) {
+if (list.length < 2) return list.join('');
+return list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+}
+
+phaseSkips(o) {
+const out = [];
+if (!o.review) out.push('deliverable review');
+if (!o.harden) out.push('test hardening');
+if (!o.refactor) out.push('the refactor pass');
+return out;
+}
+
+renderVals() {
+const s = this.state;
+const view = s.view || ((this.props.screen ?? 'Before Start') === 'Running' ? 'run' : 'found');
+const isRun = view === 'run';
+const steps = s.steps;
+const started = s.started || { review: true, harden: true, refactor: true };
+const dOff = parseInt(s.dLoops, 10) === 0;
+const tOff = parseInt(s.tLoops, 10) === 0;
+
+const set = (id, on) => this.setState({ steps: Object.assign({}, steps, { [id]: on }), asking: false });
+const opt = {
+review: { what: 'A fresh reviewer checks the phase against its acceptance criteria, and the phase fixes what it finds.', off: 'Skipped. A missed criterion is first caught by the delivery audit after the last phase.' },
+harden: { what: 'A second pass over the phase’s tests that adds missing proof and replaces weak or mocked tests. Usually the longest step.', off: tOff ? 'Skipped. Each phase still writes its tests, and the full suite must pass before it commits. Nothing strengthens them later.' : 'Skipped. The test audit after the last phase finds the gaps and fixes them then, so this saves little unless its loops are set to 0.' },
+refactor: { what: 'Tidies the code the phase touched where its structure got in the way. Most phases need none.', off: 'Skipped. Nothing tidies this code later.' }
+};
+const seq = [['', 'Build'], ['review', 'Deliverable review'], ['harden', 'Test hardening'], ['', 'Commit'], ['refactor', 'Refactor pass'], ['', 'Push']];
+const rail = seq.map((one, i) => {
+const id = one[0];
+const o = opt[id];
+return {
+id: id || 'fixed' + i, name: one[1], fixed: !id, optional: !!id,
+cls: i === seq.length - 1 ? 'end' : 'line',
+on: !!id && steps[id], nameColor: !id || steps[id] ? '#ede8dd' : '#bdb6a8',
+what: o ? o.what : '', hasOff: !!id && !steps[id], off: o ? o.off : '',
+asking: id === 'review' && s.asking,
+toggle: () => {
+if (id === 'review' && steps.review) this.setState({ asking: true });
+else set(id, !steps[id]);
+}
+};
+});
+
+const curSkips = this.phaseSkips(steps);
+const startSkips = this.phaseSkips(started);
+const will = curSkips.length ? 'Will skip ' + this.join(curSkips) : '';
+const did = startSkips.length ? 'Skipped ' + this.join(startSkips) : '';
+const doing = startSkips.length ? 'Skipping ' + this.join(startSkips) : '';
+
+const base = [
+{ mark: 'PF', name: 'Preflight', model: 'Claude Code · Opus 5.5 · medium', kind: 'other', run: 'done', facts: '3m', word: 'Ready', ran: 'Ran on Claude Code · Opus 5.5 · medium' },
+{ mark: '1', name: 'Returns request form', tier: 'Standard', file: 'phase-1-returns-request-form.md', model: 'Claude Code · Opus 5.5 · high', kind: 'phase', run: 'done', facts: '38m · pushed a1c4e09' },
+{ mark: '2', name: 'Refund calculation rules', tier: 'Demanding', file: 'phase-2-refund-calculation-rules.md', model: 'Claude Code · Fable · high', kind: 'phase', run: 'done', facts: '1h 12m · pushed 5d81b37' },
+{ mark: '3', name: 'Carrier label purchase', tier: 'Demanding', file: 'phase-3-carrier-label-purchase.md', model: 'Claude Code · Fable · high', kind: 'phase', run: 'now', facts: '42m' },
+{ mark: '4', name: 'Admin returns queue', tier: 'Standard', file: 'phase-4-admin-returns-queue.md', model: 'Claude Code · Opus 5.5 · high', kind: 'phase', run: 'next' },
+{ mark: '5', name: 'Customer emails and return status page', tier: 'Mechanical', file: 'phase-5-customer-emails-and-return-status-page.md', model: 'Claude Code · Sonnet · medium', kind: 'phase', run: 'planned' },
+{ mark: 'DA', name: 'Delivery audit', model: 'Claude Code · Opus 5.5 · high', kind: 'daudit', run: 'planned' },
+{ mark: 'TA', name: 'Test audit', model: 'Claude Code · Opus 5.5 · high', kind: 'audit', run: 'planned' },
+{ mark: 'PR', name: 'Pull request', model: 'Claude Code · Opus 5.5 · high', kind: 'other', run: 'planned' }
+];
+const phases = base.map((b) => {
+const run = isRun ? b.run : 'planned';
+const off = (b.kind === 'audit' && tOff) || (b.kind === 'daudit' && dOff);
+const done = run === 'done';
+const now = run === 'now';
+let skip = '';
+if (b.kind === 'phase') skip = done ? did : now ? doing : will;
+const prefix = done ? 'Ran on ' : now ? 'Running on ' : 'Will run on ';
+return {
+mark: b.mark, name: b.name,
+circleCls: off ? '' : done ? 'done' : now ? 'now' : (isRun && run === 'next') || !isRun ? 'next' : '',
+titleCls: off || (isRun && run === 'planned') ? 'quiet' : '',
+hasTier: !!b.tier, tier: b.tier || '', tierCls: b.tier === 'Standard' ? '' : 'strong',
+hasFile: !!b.file, file: b.file || '',
+model: off ? 'Skipped for this PRD' : prefix + b.model,
+canChange: !off && !done && !now,
+hasSkip: !!skip, skip: skip,
+hasFacts: isRun && !!b.facts, facts: b.facts || '',
+hasPill: isRun, done: done, running: now,
+pillCls: off ? 'planned' : done ? 'done' : now ? 'now' : run === 'next' ? 'next' : 'planned',
+word: off ? 'Skipped' : done ? (b.word || 'Done') : now ? 'Implementing' : run === 'next' ? 'Next' : 'Planned'
+};
+});
+
+const current = started.review ? 'Deliverable review' : started.harden ? 'Test hardening' : 'Commit';
+const order = ['Build', 'Deliverable review', 'Test hardening', 'Commit', 'Refactor pass', 'Push'];
+const skippedSteps = { 'Deliverable review': !started.review, 'Test hardening': !started.harden, 'Refactor pass': !started.refactor };
+const curAt = order.indexOf(current);
+const track = order.map((name, i) => {
+const skipped = !!skippedSteps[name];
+const finished = !skipped && i < curAt;
+const cur = i === curAt;
+return { name: name, rule: i > 0, skipped: skipped, finished: finished, current: cur, cls: skipped ? 'skipped' : finished ? 'finished' : cur ? 'current' : '' };
+});
+const seen = current === 'Deliverable review' ? 'Reviewing the label purchase against its acceptance criteria' : current === 'Test hardening' ? 'Strengthening the tests for refused labels' : 'Running the full test suite before the commit';
+const latest = current === 'Deliverable review' ? '9:41:52 AM The reviewer is tracing the refused-label case through src/labels/purchase.ts' : current === 'Test hardening' ? '9:41:52 AM Replacing the mocked carrier in purchase.test.ts with the sandbox carrier' : '9:41:52 AM 412 of 530 tests passed so far';
+
+return {
+isFound: !isRun, isRun: isRun,
+planTitle: isRun ? 'Phase plan' : 'What Kiln found',
+planCount: isRun ? '2 of 5 done' : '5 phase docs',
+settingsTitle: isRun ? 'Settings for this PRD' : 'How Kiln will deliver it',
+phases: phases, track: track, seen: seen, latest: latest,
+rail: rail,
+skipReview: () => set('review', false),
+keepReview: () => this.setState({ asking: false }),
+dOff: dOff, tOff: tOff,
+dLoops: s.dLoops, tLoops: s.tLoops,
+typeD: (e) => this.setState({ dLoops: e.target.value }),
+typeT: (e) => this.setState({ tLoops: e.target.value }),
+awake: s.awake, resume: s.resume,
+toggleAwake: () => this.setState({ awake: !s.awake }),
+toggleResume: () => this.setState({ resume: !s.resume }),
+firstRole: isRun ? 'In use now' : 'First choice', firstCls: isRun ? 'on' : '',
+start: () => this.setState({ view: 'run', started: Object.assign({}, steps), asking: false }),
+goFound: () => this.setState({ view: 'found', started: null, asking: false })
+};
+}
+}
+</script>
+</body>
+</html>
