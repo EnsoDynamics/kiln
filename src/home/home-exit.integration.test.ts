@@ -26,8 +26,14 @@ interface KilnProcess { child: ChildProcess; out: () => string; exited: Promise<
 let processes: KilnProcess[] = [];
 beforeEach(() => { processes = []; pids.length = 0; });
 afterEach(async () => {
-  for (const one of processes) if (one.child.exitCode === null && one.child.signalCode === null) one.child.kill("SIGKILL");
-  for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* Already ended. */ }
+  // SIGTERM is Kiln's ordinary stop: each Kiln ends its sessions and Git helpers before it exits, so none is
+  // left writing into the sandbox as it is removed (SIGKILL would orphan them). SIGKILL only what outlives 20 seconds.
+  const live = [...processes.filter(one => one.child.exitCode === null && one.child.signalCode === null).map(one => one.child.pid!), ...pids];
+  const signal = (pid: number, name: NodeJS.Signals) => { try { process.kill(pid, name); } catch { /* Already ended. */ } };
+  for (const pid of live) signal(pid, "SIGTERM");
+  const deadline = Date.now() + 20_000;
+  while (live.some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  for (const pid of live) signal(pid, "SIGKILL");
   await Promise.all(processes.map(one => one.exited));
   await sandbox?.cleanup(); sandbox = undefined;
 });
