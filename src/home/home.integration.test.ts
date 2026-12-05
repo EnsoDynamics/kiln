@@ -249,8 +249,8 @@ it("lists each item in one place by file names and Git, keeps the list current, 
       chrome ??= await launchChrome();
       const browser = await chrome.open(page.address);
       const line = `li[data-item=${JSON.stringify(gift.id)}]`;
-      await browser.waitFor(`document.querySelector(${JSON.stringify(`${line} button`)})?.disabled === false`);
-      await browser.click(`${line} button`);
+      await browser.waitFor(`document.querySelector(${JSON.stringify(`${line} button[data-open]`)})?.disabled === false`);
+      await browser.click(`${line} button[data-open]`);
       const alert = `document.querySelector(${JSON.stringify(`${line} [role=alert]`)})?.textContent`;
       await browser.waitFor(alert);
       expect(await browser.evaluate(alert)).toContain("uncommitted changes");
