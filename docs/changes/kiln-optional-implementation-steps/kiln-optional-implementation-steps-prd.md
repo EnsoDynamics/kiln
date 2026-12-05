@@ -2,7 +2,7 @@
 
 **Source:** The product owner's requests and decisions on 2026-12-04, and the prototype the owner approved that day.
 
-**Changes:** the settings on Documents found and on a run's pages, the progress steps and the prompt a phase gets from [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md), the progress steps on Codex from [Kiln Codex Support](../../prds/kiln-codex-support/kiln-codex-support-prd.md), the loop limits of [Kiln Deliver When Audit Loops Run Out](../kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md), the wording of a loop count from [Kiln Planned Test Fix Batches](../kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-prd.md), the audits' rows in the plan from [Kiln Accounts and Usage](../kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md), and the settings command of [Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md).
+**Changes:** the settings on Documents found and on a run's pages, the progress steps and the prompt a phase gets from [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md), the progress steps and the fresh-session prompt on Codex from [Kiln Codex Support](../../prds/kiln-codex-support/kiln-codex-support-prd.md), the loop limits of [Kiln Deliver When Audit Loops Run Out](../kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md), the wording of a loop count from [Kiln Planned Test Fix Batches](../kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-prd.md), the audits' rows in the plan from [Kiln Accounts and Usage](../kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md), whether the closing audits of [Kiln Completion Audits](../kiln-completion-audits/kiln-completion-audits-prd.md) run, an audit's row in the plan during and after a run from [Kiln Phase Model Tiers](../kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md), the screens' layout from [Kiln Multi-Repo Delivery](../kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md), and the settings command of [Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md).
 
 **Assumptions:** [Kiln Optional Implementation Steps assumptions](kiln-optional-implementation-steps-assumptions.md)
 
@@ -40,6 +40,7 @@ The person sees what a phase does, in order, and can turn off the three steps th
 
 - [ ] **AC-STEPS-01 — A PRD's settings list a phase's six steps.** A section headed **Each implementation phase runs** shows directly above the **Audit loops** settings wherever a run's pages show them: on Documents found before Start, and in the PRD's settings afterwards. It lists Build, Deliverable review, Test hardening, Commit, Refactor pass and Push, in that order. Build, Commit and Push each carry a tick and **Always runs**, and cannot be changed. Each optional step has a checkbox and one sentence saying what the step does. No step shows an estimate of the time it takes.
   - Replaces in part: AC-START-06 and AC-WATCH-07 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Documents found and the PRD's settings on a run's pages gain this section; the rest remains)
+  - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-SHOW-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (Documents found, the PRD's settings, the current phase's step line and the plan's phase rows gain this change's section, skipped marks and row lines, as its mockups draw them; the rest of each layout remains)
 
 - [ ] **AC-STEPS-02 — Every step is on until the person turns it off for this PRD.** All three checkboxes are ticked for a PRD until the person unticks one, including a PRD whose run began before this change. The choice belongs to one PRD: Kiln has no setting that turns a step off for every PRD, and none for a single phase. It is kept with the PRD's other settings, so it survives a pause, Kiln exiting and an upgrade, carries into a continuation as the audit loop limits do (STEPS-003), and goes back to all three ticked when the run is reset.
 
@@ -67,7 +68,8 @@ A checkbox does nothing by itself. It becomes a sentence in what Kiln asks of ea
 
 - [ ] **AC-PASS-02 — With every step on, Kiln says nothing about skipping.** A phase started while all three steps are on gets exactly what it gets today, with no mention of skipping or of running every step.
 
-- [ ] **AC-PASS-03 — A phase keeps the steps it started with.** A phase takes the checkboxes as they stand when Kiln first starts it. Every later session Kiln starts for that phase, after a stop, a reply, a pause, a usage limit or a move to another account, carries the same request, whatever the checkboxes say by then.
+- [ ] **AC-PASS-03 — A phase keeps the steps it started with.** A phase takes the checkboxes as they stand when Kiln first starts it. Every later session Kiln starts for that phase, after a stop, a reply, a pause, a usage limit or a move to another account, carries the same request, whatever the checkboxes say by then. The fresh-session prompt Kiln offers for the phase, for a person who takes it over in a terminal, carries the same request.
+  - Replaces in part: AC-STOP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-RECOVER-02 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (the fresh-session prompt offered for a phase carries its skip request; the rest remains)
 
 ### Show What Was Skipped
 
@@ -80,6 +82,7 @@ The owner's test for this change is on the screen: a step that was turned off ne
 - [ ] **AC-SHOW-02 — A step that runs anyway shows that it ran.** On an agent where Kiln records a phase's progress steps, Claude Code and Codex, if a session runs any of the three steps in a phase asked to skip it, that step shows as started, with the time, like any other, marked **asked to skip**, and the phase no longer skips it. On Cursor, where Kiln records none, a skipped step stays shown as skipped (STEPS-005). Kiln does not stop the run, message the session or change whether the phase counts as done because the step ran.
 
 - [ ] **AC-SHOW-05 — Opening a skipped step's skill for other work is not running that step.** While a phase skips deliverable review or test hardening, a session may still open that step's skill for other work. Kiln shows such a step as run anyway (AC-SHOW-02) only on a sign that tells the full step from that other work, never on its skill opening alone; finding that sign is for the technical design (STEPS-004). A skipped refactor pass, whose skill opens for nothing else, shows as run anyway once its skill opens.
+  - Replaces in part: AC-WATCH-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-VIEW-03 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (in a phase asked to skip deliverable review or test hardening, that step's skill opening alone does not start the step; the rest remains)
   - Added in refinement.
 
 - [ ] **AC-SHOW-03 — Each phase's row in the plan says what it skips.** Wherever a run's pages show the plan, before Start, while the run goes on and once it has finished, each implementation phase's row has one line naming the optional steps it skips and any it ran though asked to skip, as the table says. A phase not yet started names the steps that are off now. A row with nothing to name has no such line.
@@ -92,6 +95,7 @@ The owner's test for this change is on the screen: a step that was turned off ne
   | Ran a step it was asked to skip | Deliverable review ran, though this phase was asked to skip it |
 
 - [ ] **AC-SHOW-04 — The pull request says which steps were skipped.** When any phase of the run skipped a step, each pull request's description names each skipped step and how many of the run's phases skipped it, beside the loops the run used. When no phase skipped a step, the description is as it is today.
+  - Replaces in part: AC-LEFT-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (the description also names each skipped step and how many phases skipped it, beside the loop counts; the rest remains)
 
 ### Skip an Audit by Setting Its Loops to 0
 
@@ -109,6 +113,7 @@ The loop limits already say how much auditing a run gets. Zero is now an answer:
   | 0 | 0 | Opens the pull request |
 
   - Replaces in part: AC-LAST-03 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (a kind whose limit is 0 has no audit at all, and Kiln goes on as after its last loop; the rest remains)
+  - Replaces in part: AC-AUDIT-01 and AC-TEST-01 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (an audit whose limit is 0 never runs, so a completed plan goes on without it; the rest remains)
 
 - [ ] **AC-ZERO-03 — The run's pages say an audit is skipped.** Kiln asks nothing when a limit is set to 0. Each place in the table says the audit is skipped, and the explanation beside the settings says that 0 skips an audit.
 
@@ -120,6 +125,7 @@ The loop limits already say how much auditing a run gets. Zero is now an answer:
 
   - Replaces in part: AC-MAX-01 and AC-MAX-02 in `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-prd.md` (the loops a run used say an audit with a limit of 0 was skipped, and the settings' explanation says 0 skips an audit; the rest remains)
   - Replaces in part: AC-MODELS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the row of an audit whose limit is 0 says it is skipped in place of its choices; the rest remains)
+  - Replaces in part: AC-PICK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (in a run under way and once it has finished, an audit whose limit is 0 keeps its planned row, which says skipped in place of a model choice; the rest remains)
 
 ### A Bot Can Do the Same
 
