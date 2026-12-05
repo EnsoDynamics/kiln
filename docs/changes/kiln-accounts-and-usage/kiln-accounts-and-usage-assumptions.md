@@ -23,7 +23,7 @@
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Accounts and Usage. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
-**Technical details** will be documented in the technical design, which is not written yet.
+**Technical details** are documented in the [technical design](kiln-accounts-and-usage-technical-design.md).
 
 ---
 
@@ -123,6 +123,28 @@ The home screen already says when a run is waiting on a usage limit and when it 
 
 ---
 
+## Technical Assumptions
+
+> Facts the build relies on that research could not reach. Answered by the build team, not business stakeholders; the stakeholder review package leaves this section out.
+
+### READ-001. Does Cursor CLI's usage panel list the two pools, each with a percent used, and one reset day for the billing cycle?
+
+**Assumption**: Yes: on the current plan layout the panel has one row for **Cursor models** and one for **Other models**, each with a **percent used**, and names **one reset day** for the cycle, a month and day with no time, which both pools share.
+
+**Evidence**: Kiln's panel reader already matches a "Cursor Models" and an "Other Models" row with a percent used, and Cursor's plan documentation describes two monthly pools. The panel read during Kiln Cursor CLI and Ordered Fallbacks showed a month and day reset with no time.
+
+**Blocked by**: The one real account read, on 2026-12-03, reported the older layout (Included, Auto and API), whose rows name no pool for a model. A passive panel read tried while this design was drafted, on 2026-12-04, drew nothing in the session it ran from.
+
+**Would settle it**: The passive usage read Kiln already makes, run on a signed-in Cursor account whose panel is on the two-pool layout, and its text compared with the reading's shape in the technical design.
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — the fact is: _______________
+
+**Confidence**: 70% | **Impact**: 🟢 LOW
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
@@ -132,7 +154,7 @@ The home screen already says when a run is waiting on a usage limit and when it 
 | VIEW-003 | Unsaved changes carry over when the view is switched | Written up 2026-12-04 | No longer a question: changes are saved as they are made, so there are none to carry over. In the PRD as AC-VIEW-03. |
 | VIEW-004 | Changes on Model defaults are saved as they are made. The page has no Save or Discard, and Restore Kiln's defaults asks once before it applies. | 2026-12-04 | The owner proposed it ("Do we even need a Save button at this point? ... as soon as you make a change, they're basically immediately saved?"), reviewed the mockups drawn that way and approved them: "I think it looks good now, so we can lock in the changes to the mockups" (2026-12-04). In the PRD as AC-VIEW-02 to AC-VIEW-04 and AC-VIEW-08. |
 | NAME-001 | "Recommended model for each phase" is named "Model for each kind of work" everywhere Kiln names the choice: Model defaults, a PRD's page and its settings (the Models card), what the commands print, their help and the guide. | Answered 2026-12-04 | The owner questioned the old name on 2026-12-03 ("Is it even the right thing to say 'recommended model for each phase'?") and said the wording on a PRD's page "has to be rethought". Shown the new name and that it reached a PRD's settings and the Models card, he replied "Okay, that looks good" (2026-12-04), then used it himself twice that day: "It should default to using the model for each kind of work". In the PRD as AC-NAME-01. |
-| NAME-001 (option) | Whether the `kiln model-defaults mode` command gets an option named for "Model for each kind of work" | Left to the design 2026-12-04 | A build choice the owner never spoke to. The PRD requires only that scripts and bots using `--recommended`, and the value Kiln stores and prints, keep working (AC-NAME-01). Choice: add a matching option and keep `--recommended` as a second spelling of it, as `--on` and `--off` are of `--at-threshold` and `--never`. Alternative: keep only `--recommended`. |
+| NAME-001 (option) | Whether the `kiln model-defaults mode` command gets an option named for "Model for each kind of work" | Moved to design 2026-12-04 | Technical design §Design Decisions, "The mode's command option". A build choice the owner never spoke to. The PRD requires only that scripts and bots using `--recommended`, and the value Kiln stores and prints, keep working (AC-NAME-01). Choice: add a matching option and keep `--recommended` as a second spelling of it, as `--on` and `--off` are of `--at-threshold` and `--never`. Alternative: keep only `--recommended`. |
 | MODELS-002 | The Models card on a run's pages is Using, Fallbacks, the own-settings line and Change in Model defaults; the Audits line and Use my defaults here come off it | Answered 2026-12-04 | In the mockup review (2026-12-04) the owner was told both came off the card, that the audits' model is still changed from the audit rows in the plan, and that Use my defaults here stays on Model defaults. He raised no objection and locked in the mockups drawn that way: "I think it looks good now, so we can lock in the changes to the mockups". Before Start, where the plan has no audit rows: MODELS-003. In the PRD as AC-MODELS-01 and AC-MODELS-03. |
 | VIEW-002 | With Every PRD on this computer in view, a change and Restore Kiln's defaults reach the defaults only; a PRD with its own settings keeps them | Answered 2026-12-04 | In the mockup review (2026-12-04) the owner was told a save for every PRD does nothing to a PRD with its own settings. He raised no objection and locked in the mockups ("I think it looks good now, so we can lock in the changes to the mockups"), whose panel 10 I and Restore confirmation 10 J say it. In the PRD as AC-VIEW-02 and AC-VIEW-04. |
 | ROLE-001 | An account's tag is its place for the activity running now, or the next to start; an account only a later activity can use is tagged Used later, and one no remaining activity can use is Not used by this run | Written up 2026-12-04 | The team's call, one sensible answer. Which tag an account carries is a designer's call the owner delegated ("think about it how a senior designer would", 2026-12-03; "Use your own UI/UX thinking head", 2026-12-04). The ordering he approved, "the one in use first, then the fallbacks in order, then accounts the run doesn't use", already implies one activity; a tag listing every place the account holds would clutter the narrow column and repeat the plan and Model defaults. In the PRD as AC-ACCT-02. |
