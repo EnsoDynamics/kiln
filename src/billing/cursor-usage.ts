@@ -28,17 +28,23 @@ export const CURSOR_USAGE_ACCOUNT_CHANGED = "The signed-in Cursor account change
 /** The outcome of one panel read: the usage, or why there is none. `failed` is a read that didn't finish, as opposed to a panel with no pools. */
 export type CursorPanelRead = { usage: CursorUsage } | { problem: string; failed: boolean };
 
+/** Box-drawing characters and the blanks beside them, at the start or the end of a captured line. */
+const BORDERS_AT_START = /^[\s\u2500-\u257F]+/;
+const BORDERS_AT_END = /[\s\u2500-\u257F]+$/;
+
 const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?";
 
 /**
- * Parses the panel whole. Undefined when the text isn't the usage report. A report whose rows name
+ * Parses the panel whole, from the captured screen around it. Undefined when the text isn't the usage report. A report whose rows name
  * no pool (the older Included, Auto and API layout) has no pools; a pool row with no percent, such
  * as a dollar figure, is left out.
  *
  *   parseCursorPanel("Monthly plan and on-demand usage\nCursor Models 4% used\nOther Models 97% used\nResets Dec 15\nOn-Demand Disabled", at)
  *   // { pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], resetsOn: "Dec 15", onDemand: { state: "off" }, observedAt: at }
  */
-export function parseCursorPanel(panel: string, observedAt: string): CursorUsage | undefined {
+export function parseCursorPanel(screen: string, observedAt: string): CursorUsage | undefined {
+  // A captured screen draws the panel inside a box: each row's borders are dropped, so a row reads as the panel's text alone.
+  const panel = screen.split(/\r?\n/).map(line => line.replace(BORDERS_AT_START, "").replace(BORDERS_AT_END, "")).join("\n");
   if (!/Monthly plan and on-demand usage/i.test(panel)) return undefined;
   const legacy = ["Included", "Auto", "API"].every(label => new RegExp("^\\s*" + label + "\\s+\\d+(?:\\.\\d+)?% used", "mi").test(panel));
   const pools: CursorUsage["pools"] = [];
@@ -75,8 +81,9 @@ export function onDemandSpending(onDemand: CursorUsage["onDemand"]): { status: "
 /**
  * One panel read, bracketed by `sameAccount`, which reads the account before and after the panel:
  * a sign-in that changed during the read gives no usage. Without `tmux` nothing is read.
+ * `onCapture` sees each screen captured, as captured, for a person checking a real panel.
  */
-export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: (env: NodeJS.ProcessEnv) => Promise<boolean>): Promise<CursorPanelRead> {
+export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: (env: NodeJS.ProcessEnv) => Promise<boolean>, onCapture?: (screen: string) => void): Promise<CursorPanelRead> {
   const tmux = findExecutable("tmux", env);
   if (!tmux) return { problem: CURSOR_USAGE_NEEDS_TMUX, failed: false };
   const directory = await mkdtemp(join(tmpdir(), "kiln-cursor-usage-"));
@@ -91,6 +98,7 @@ export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv
     do {
       const capture = await call(["capture-pane", "-p", "-J", "-t", "usage"]);
       if (capture.exitCode !== 0) return;
+      onCapture?.(capture.stdout);
       if (matches(capture.stdout)) return capture.stdout;
       await delay(100, undefined, { signal });
     } while (Date.now() < until);

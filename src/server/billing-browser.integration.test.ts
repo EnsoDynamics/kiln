@@ -155,6 +155,14 @@ describe("Claude billing browser controls", () => {
     expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBeGreaterThan(0);
     expect(await page.evaluate(`${panel}.innerText.includes('Fable')`)).toBe(true);
     expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
+    // The card's Refresh reads the account again, and the entry shows the new reading (AC-ACCT-06).
+    expect(await page.evaluate(`${panel}.innerText.includes('42%')`)).toBe(true);
+    const raised = lines.map(line => line.replace('"kind":"weekly_all","group":"weekly","percent":42', '"kind":"weekly_all","group":"weekly","percent":73'));
+    expect(raised).not.toEqual(lines);
+    writeFileSync(usage, raised.join("\n"));
+    await page.evaluate(`${recheck}.click()`);
+    await page.waitFor(`${panel}.innerText.includes('73%') && !${recheck}.disabled`);
+    expect(await page.evaluate(`${panel}.innerText.includes('42%')`)).toBe(false);
     h.env.KILN_STANDIN_API_ORG = "fixture-api-payer"; h.env.ANTHROPIC_API_KEY = "private-browser-canary"; await h.engine.refreshBilling();
     await page.waitFor(`${review}.querySelector('input') && !${review}.querySelector('input').checked`);
     await page.waitFor(`${panel}.innerText.includes("Anthropic API")`);

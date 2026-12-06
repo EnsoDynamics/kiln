@@ -122,7 +122,8 @@ export interface CursorAccountReading {
   failed?: true;
 }
 
-export async function readCursorAccount(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<CursorAccountReading> {
+/** `onCapture` sees each screen the panel read captures (`readCursorUsage`). */
+export async function readCursorAccount(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, onCapture?: (screen: string) => void): Promise<CursorAccountReading> {
   const startedAt = new Date().toISOString();
   const done = (reading: Omit<CursorAccountReading, "startedAt" | "at">): CursorAccountReading => ({ startedAt, at: new Date().toISOString(), ...reading });
   const account = cursorAccountReader(executable, cwd, env, signal);
@@ -133,7 +134,7 @@ export async function readCursorAccount(executable: string, cwd: string, env: No
   try {
     const problem = await cursorAccountProblem(first, executable, cwd, env, signal);
     if (problem) return done({ account: identity, problem });
-    const panel = await readCursorUsage(executable, env, signal, async isolated => JSON.stringify(await account(isolated)) === JSON.stringify(first));
+    const panel = await readCursorUsage(executable, env, signal, async isolated => JSON.stringify(await account(isolated)) === JSON.stringify(first), onCapture);
     const final = await account();
     if (final.id !== first.id || !await routeStillQualified(final, executable, cwd, env, signal)) return done({ account: identity, usageProblem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true });
     if ("problem" in panel) return done({ account: identity, usageProblem: panel.problem, ...(panel.failed ? { failed: true as const } : {}) });

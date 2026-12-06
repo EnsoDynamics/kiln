@@ -273,6 +273,16 @@ it("keeps Claude usage dated and account-bound through auth-only readiness, fail
   expect(failed.body.data.next_attempt).toMatchObject({ value: { email: "second@example.invalid" }, state: "current" });
   expect(failed.body.data.usage).toMatchObject({ value: second.usage.value, observed_at: second.usage.observed_at, state: "stale", reason: expect.any(String) });
   expect(failed.body.data.next_attempt.observed_at).not.toBe(second.next_attempt.observed_at);
+  // The Accounts entry never keeps the old percentage: each limit is Unknown, with when the read failed and when the last good one was (AC-READ-02).
+  type Entry = { agent: string; read_at: string; limits: Record<string, unknown>[]; failed: { at: string; last_good_at: string | null } | null };
+  const good = (second.accounts as Entry[]).find(one => one.agent === "claude_code")!;
+  const unread = (failed.body.data.accounts as Entry[]).find(one => one.agent === "claude_code")!;
+  expect(good.limits.length).toBeGreaterThan(0);
+  expect(good.limits.every(limit => limit.state === "read" && typeof limit.percent === "number")).toBe(true);
+  expect(unread.limits).toHaveLength(good.limits.length);
+  for (const limit of unread.limits) { expect(limit.state).toBe("unknown"); expect(limit.percent ?? null).toBeNull(); }
+  expect(unread.failed).toEqual({ at: expect.any(String), last_good_at: good.read_at });
+  expect(Date.parse(unread.failed!.at)).toBeGreaterThan(Date.parse(good.read_at));
   writeFileSync(auth, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" }));
   await h.engine.refreshBilling();
   const unknown = await account(expected);

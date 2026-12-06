@@ -5,6 +5,8 @@
 // reading through Kiln's own code (`readCursorAccount`: the status checks, the panel read in a
 // private tmux server, the final account check) and prints what the account reading would show.
 // No prompt is sent and no model turn is used. Identity is reported only as present or absent.
+// It also prints the last screen the panel read captured, raw but with any email address masked,
+// so a real screen can be checked in as a fixture for `parseCursorPanel`.
 //
 //   npm run build && node scripts/exploration/cursor-usage-panel-read.mjs [agent-executable]
 import { readCursorAccount } from "../../dist/billing/cursor.js";
@@ -12,7 +14,11 @@ import { cursorAccountOf } from "../../dist/agents/metadata.js";
 import { accountReadingOf } from "../../dist/engine/account-readings.js";
 
 const executable = process.argv[2] ?? "agent";
-const reading = await readCursorAccount(executable, process.cwd(), process.env, AbortSignal.timeout(180_000));
+let screen = "";
+const reading = await readCursorAccount(executable, process.cwd(), process.env, AbortSignal.timeout(180_000), capture => { screen = capture; });
+console.log("--- last captured screen (raw, emails masked) ---");
+console.log(screen ? screen.replace(/[^\s@│┃║]+@[^\s@│┃║]+\.[^\s@│┃║]+/g, "<email>") : "(no panel was read)");
+console.log("--- end of screen ---");
 const account = cursorAccountOf(reading);
 const shown = accountReadingOf("cursor", reading.failed ? { account, at: reading.at, outcome: "failed" } : { account, at: reading.at, outcome: reading.signedOut ? "signed_out" : "read" }, { needed: false, reading: false });
 console.log(JSON.stringify({

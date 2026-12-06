@@ -199,6 +199,22 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
     expect(entry(h, "claude_code").threshold).toBeUndefined();
   });
 
+  it("past: says the next activity stays when a recovering attempt holds its pick, whatever the route preview would pick", async () => {
+    const claude = new SetClaude(weekly(40));
+    // Phase 1's session reported init, then exited before any response: a recovering attempt that keeps Claude Code.
+    const h = await fixture([{ noTranscript: true, actions: [{ exit: 1 }] }, landingSession("src/three.txt")], claude);
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applied(h);
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.stoppedPhaseKey()).toBe("1");
+    expect(h.engine.startedSessionOf("1")).toBeUndefined();
+    // Claude Code now reads past its threshold with Codex well under its own: a new launch decision would start phase 1 on Codex.
+    await applied(h, claude, weekly(97));
+    expect(h.engine.headsUp()).toBeUndefined();
+    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "phase 1", stays: true });
+  });
+
   it("says only close or past, naming nothing next, when the next activity would start on another account anyway (NEXT-001), and nothing below 80%", async () => {
     const claude = new SetClaude(weekly(97));
     const h = await fixture([landingSession("src/three.txt")], claude, 85);
@@ -221,7 +237,8 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
 
 describe("the first choice's entry says when an activity will start on a fallback (AC-NEXT-03, NEXT-002)", () => {
   it("in the future tense before the activity starts, with the limit past its threshold and its reset", async () => {
-    const claude = new SetClaude(signedIn([usageRow("session", 20), usageRow("weekly_all", 96, new Date(Date.now() + 3 * 86_400_000).toISOString())]));
+    const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const claude = new SetClaude(signedIn([usageRow("session", 20), usageRow("weekly_all", 96, resetsAt)]));
     const h = await fixture([landingSession("src/three.txt")], claude);
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     await applied(h);
@@ -230,7 +247,7 @@ describe("the first choice's entry says when an activity will start on a fallbac
     // The card leads with Codex, Fallback 1, where the activity will start; the first choice follows with the line.
     expect(view.entries.map(one => one.agentId)).toEqual(["codex", "claude_code"]);
     expect(view.entries[0]).toMatchObject({ tag: "fallback", slot: 1 });
-    expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: expect.any(String), to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: expect.any(String) });
+    expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: expect.any(String), to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt });
     expect(view.entries[0]!.handedOver).toBeUndefined();
   });
 });
@@ -267,8 +284,11 @@ describe("the account routes answer with the entries (AC-CLI-01)", () => {
     expect(answer.data.accounts.map(one => [one.agent, one.tag, one.slot])).toEqual([["claude_code", "first_choice", null], ["codex", "fallback", 1]]);
     expect(answer.data.accounts[0]).toMatchObject({ agent_name: "Claude Code", identity: expect.any(String), threshold: 95, billing: "Claude subscription.", read_at: expect.any(String), failed: null,
       limits: [{ label: "5-hour", state: "read", percent: 20, resets_at: null }, { label: "Weekly", state: "read", percent: 84, resets_at: null }] });
-    const refreshed = await (await app.request("http://localhost/api/control/v1/account/refresh", { method: "POST" })).json() as { data: { accounts: unknown[] } };
-    expect(refreshed.data.accounts).toHaveLength(2);
+    // The refresh option reads every account again: the answer holds the reading it took.
+    claude.reading = weekly(88);
+    const refreshed = await (await app.request("http://localhost/api/control/v1/account/refresh", { method: "POST" })).json() as { data: { accounts: { agent: string; limits: Record<string, unknown>[] }[] } };
+    expect(refreshed.data.accounts.map(one => one.agent)).toEqual(["claude_code", "codex"]);
+    expect(refreshed.data.accounts[0]!.limits).toContainEqual(expect.objectContaining({ label: "Weekly", state: "read", percent: 88 }));
   });
 });
 

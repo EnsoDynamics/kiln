@@ -28,6 +28,35 @@ describe("the panel's pools and reset day", () => {
     expect(parseCursorPanel(head + "Cursor Models 0% used\nOther Models 98% used\nCursor Models 78% used\nOn-Demand Disabled", at)?.pools).toEqual([{ pool: "other_models", percent: 98 }]);
   });
 
+  it("reads the rows from a whole terminal screen, inside the box Cursor's TUI draws around them", () => {
+    const screen = [
+      "  Cursor Agent",
+      "  ~/kiln-cursor-usage-abc123",
+      "",
+      " → /usage",
+      "   /usage    Monthly plan and on-demand usage",
+      "",
+      " ╭──────────────────────────────────────────────────────────────╮",
+      " │ Monthly plan and on-demand usage                             │",
+      " │                                                              │",
+      " │ Cursor Models 4% used                                        │",
+      " │ Other Models 97% used                                        │",
+      " │ Resets Dec 15                                                │",
+      " │                                                              │",
+      " │ On-Demand Disabled                                           │",
+      " ╰──────────────────────────────────────────────────────────────╯",
+      "",
+      " ┃ Plan, search, build anything",
+      "   / for commands · @ for files",
+    ].join("\n");
+    expect(parseCursorPanel(screen, at)).toEqual({
+      pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], resetsOn: "Dec 15", onDemand: { state: "off" }, observedAt: at });
+    // On-demand spending with its limit, read through the border, and the older layout still has no pools there.
+    expect(parseCursorPanel(screen.replace("On-Demand Disabled         ", "On-Demand $12 / $50        "), at)?.onDemand).toEqual({ state: "on", limit: "USD 50 per month" });
+    const older = screen.replace("Cursor Models 4% used ", "Included 99% used     ").replace("Other Models 97% used ", "Auto 20% used         ").replace("Resets Dec 15", "API 0% used  ");
+    expect(parseCursorPanel(older, at)).toMatchObject({ pools: [], onDemand: { state: "off" } });
+  });
+
   it("isn't a reading until the report has drawn: not the menu, and not only one pool row", () => {
     expect(parseCursorPanel("/usage    Monthly plan and on-demand usage", at)).toBeUndefined();
     expect(parseCursorPanel(head + "Cursor Models 0% used", at)).toBeUndefined();
