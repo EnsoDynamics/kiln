@@ -56,6 +56,26 @@ async function request(work: SavedWork, owner: Controller, route: string, timeou
     return answer;
   } catch { throw new ControlFailure("controller_unreachable", "Controller response was unavailable or did not match the selected execution."); }
 }
+/**
+ * `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds
+ * a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the save goes to
+ * the PRD's live controller, which runs the page's save and sets the record's entry. Like
+ * `kiln check-for-new-phases` it sends no command ID or status token.
+ */
+async function saveThroughController(work: SavedWork, changes: unknown): Promise<Result> {
+  const facts = { prd_path: work.canonical, execution_id: work.record.executionId };
+  const owner = await controller(work);
+  // Only a running Kiln changes a PRD's record, so the next step is to start it.
+  if (owner.state !== "reachable") return result(facts, [errorFact("controller_unreachable", "This PRD has its own choice for the audits, and returning them to the Audits row changes its record, which only its running Kiln does. Start Kiln for it, then run the command again. Nothing changed.", ["kiln", "run", work.canonical])]);
+  if (!owner.features?.includes("model_defaults")) throw new ControlFailure("instance_incompatible", "This controller does not support saving the Audits row for one PRD. Restart it with updated Kiln.");
+  let answer: Result;
+  try {
+    const response = await fetch(`${owner.address}/api/control/v1/model-defaults`, { method: "POST", headers: { "X-Kiln-Token": work.record.token, Origin: owner.address, "Content-Type": "application/json" }, body: JSON.stringify({ save: { target: "this_prd", changes } }), redirect: "error", signal: AbortSignal.timeout(35000) });
+    answer = await response.json() as Result;
+    if (answer.schema_version !== "1" || answer.prd_path !== work.canonical || answer.execution_id !== work.record.executionId || !Array.isArray(answer.errors)) throw new Error("Invalid execution response");
+  } catch { throw new ControlFailure("controller_unreachable", "Controller response was unavailable or did not match the selected execution."); }
+  return answer;
+}
 async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
   const started = new Date().toISOString(); const deadline = Date.now() + 15000;
   const saved = enumerateWork(env, Math.min(deadline, Date.now() + 5000)); const runs: Result[] = []; const errors = [...saved.errors]; let index = 0;
@@ -160,7 +180,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     }
     const loopInputs = name === "settings" ? loopSettingInputs(flags) : {};
     // Model defaults are a setting for this computer, not a run: no PRD path, controller or safety flags (Kiln Phase Model Tiers, "Command line").
-    if (name === "model-defaults") { const { answer, lead } = await modelDefaultsCommand(parsed, context.env, context.cwd); return write(answer, answer.ok ? lead : undefined); }
+    if (name === "model-defaults") { const { answer, lead } = await modelDefaultsCommand(parsed, context.env, context.cwd, saveThroughController); return write(answer, answer.ok ? lead : undefined); }
     // The home screen's commands act on the home screen of the folder they are run in, not a run (Kiln Home Status and Navigation, "Command line").
     if (name === "home") { const { homeCommand } = await import("../home/home-commands.js"); return write(await homeCommand(parsed, context)); }
     if (name === "model" && (flags.agent === undefined) !== (flags.model === undefined)) throw new ControlFailure("invalid_input", "--agent and --model go together.", 2);

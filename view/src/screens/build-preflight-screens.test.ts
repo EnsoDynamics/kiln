@@ -149,16 +149,20 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     expect(headerState(preflightStop(), true, new Date(RUNNING_NOW)).facts[0]).toBe("Preflight · Preflight");
   });
 
-  it("offers Change for each phase that hasn't started and the Audits line, as kiln model does there (Kiln Phase Model Tiers AC-PICK-03)", () => {
+  it("offers Change for each phase that hasn't started and on an audit's row, as kiln model does there (Kiln Phase Model Tiers AC-PICK-03; Kiln Accounts and Usage AC-MODELS-03)", () => {
     const snapshot = preflightStop();
     const phase = snapshot.phases.find(row => row.state === "planned" && !row.splitInto)!;
-    phase.model = { state: "will_run_on", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, from: "model_defaults", change: { available: true } };
+    const opus = { agentId: "claude_code" as const, agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" };
+    phase.model = { state: "will_run_on", choice: opus, from: "model_defaults", change: { available: true } };
+    // The audits' choice is changed with Change on an audit's row, not on an Audits line in the Models card.
+    snapshot.activities!.push({ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: opus, from: "model_defaults", change: { available: true } } });
     const page = strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
     const from = page.indexOf('aria-labelledby="model-changes-h"');
     const card = page.slice(from, page.indexOf("</section>", from));
     expect(card).toContain(`data-phase="${phase.id}"`);
-    expect(text(card)).toContain("Audits");
-    expect(text(card)).toContain("Change");
+    const audit = card.indexOf('data-phase="planned-delivery-audit"');
+    expect(text(card.slice(audit, card.indexOf("</li>", audit)))).toContain("DA Delivery audit Will run on Claude Code · Opus 5.5 · high Change");
+    expect(text(card)).not.toMatch(/Audits Claude Code|Not a tier: they check the whole PRD\./);
     // The pull request row offers the Pull request choice's Change at the preflight stop (Kiln Preflight and Pull Request Models AC-SPLIT-01).
     const from2 = card.indexOf('data-phase="planned-pull-request"');
     expect(from2).toBeGreaterThan(-1);

@@ -20,8 +20,14 @@ import type { Engine } from "../engine/engine.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 
-/** `accountRefreshWaitMs`: how long the account refresh waits for the one Refresh; 30 seconds unless a test shortens it. */
-export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined, followsHome: () => boolean = () => false, accountRefreshWaitMs = ACCOUNT_REFRESH_WAIT_MS): Promise<void> {
+/** The page's save of Model defaults, as `POST /api/model-defaults` runs it: its HTTP status and body. */
+export type ModelDefaultsSave = (body: Record<string, unknown>) => Promise<{ status: number; body: Record<string, unknown> }>;
+
+/**
+ * `accountRefreshWaitMs`: how long the account refresh waits for the one Refresh; 30 seconds unless a test shortens it.
+ * `saveModelDefaults`: the page's save, which `POST /api/control/v1/model-defaults` runs for this PRD only; without it the route and its `model_defaults` feature are absent.
+ */
+export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined, followsHome: () => boolean = () => false, accountRefreshWaitMs = ACCOUNT_REFRESH_WAIT_MS, saveModelDefaults?: ModelDefaultsSave): Promise<void> {
   const epoch = instanceEpoch(); const processTime = await processStartTime(process.pid, { timeoutMs: 2000 });
   const work = () => ({ ...readWork(dirname(dirname(current().stateDirectory)), current().stateDirectory), record: structuredClone(current().record) });
   const send = (c: Context, answer: Result) => {
@@ -42,7 +48,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home"] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -109,6 +115,21 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       const errors = check.status === "failed" ? [errorFact("check_unavailable", check.errors.join(" ") || "The check for new phases could not read the plan.")] : [];
       return send(c, result({ prd_path: canonical, execution_id: engine.record.executionId!, data: continuationFacts(check, startPath(engine.record)) }, errors));
     } catch (e) { return send(c, { ...failed(e), prd_path: canonical, execution_id: engine.record.executionId! }); }
+  });
+  // `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
+  if (saveModelDefaults) app.post("/api/control/v1/model-defaults", async c => {
+    const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
+    try {
+      let body: unknown; try { body = strictJson(await c.req.text()); } catch { throw new ControlFailure("invalid_input", "A valid JSON save is required.", 2); }
+      const save = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).save : undefined;
+      if (!save || typeof save !== "object" || Object.keys(body as object).length !== 1 || (save as Record<string, unknown>).target !== "this_prd") throw new ControlFailure("invalid_input", "Send save with target this_prd.", 2);
+      const answer = await saveModelDefaults(body as Record<string, unknown>);
+      if (answer.status === 200) return send(c, result({ ...facts, data: answer.body }));
+      const { reason, code, source, path, canRestore } = answer.body;
+      // A refused record write is the control's refusal (exit 3); a file that can't be read, or a record write that didn't succeed after the file was written, is state (exit 4); anything else is the save's own check.
+      const error = answer.status === 409 ? code === "control_unavailable" ? "control_unavailable" : "state_unavailable" : answer.status === 500 ? "state_unavailable" : "invalid_input";
+      return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }) }, [errorFact(error, String(reason ?? "The save was refused."))]));
+    } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
   app.post("/api/control/v1/commands", async c => {
     let commandId: string | null = null;

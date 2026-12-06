@@ -11,7 +11,7 @@ import AccountEntry from "./AccountEntry.svelte";
 import type { AccountEntry as Entry, AccountsView } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { accountsSample, API_CARD, documentsFoundSnapshot, pausedSnapshot, runningSnapshot, RUNNING_NOW, type AccountsState } from "../../../src/test-support/sample-snapshots.js";
-import { differentThresholdsLine, failedLine, handedOverLine, headlineLine, nextLine, resetDay, tagText } from "../lib/accounts.js";
+import { defaultsEntries, failedLine, handedOverLine, headlineLine, nextLine, pickerHeadline, resetDay, tagText, thresholdLine } from "../lib/accounts.js";
 
 const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?: boolean } = {}) => {
   const snapshot = options.snapshot ?? runningSnapshot();
@@ -145,10 +145,89 @@ describe("why a pool reads Unknown (AC-READ-01)", () => {
   });
 });
 
-describe("Model defaults' one threshold field beside different thresholds (AC-THRESH-01)", () => {
-  it("notes that the agents' thresholds differ, naming each, and says nothing while they are all the same", () => {
-    expect(differentThresholdsLine({ claude_code: 95, codex: 95, cursor: 80 })).toBe("Agents have different thresholds (Claude Code 95% · Codex 95% · Cursor CLI 80%). A value saved here sets every agent's.");
-    expect(differentThresholdsLine({ claude_code: 90, codex: 90, cursor: 90 })).toBeUndefined();
+describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
+  const onDefaults = (accounts: AccountsView, thresholds?: Record<string, number>, disabled = false) => {
+    const snapshot = runningSnapshot();
+    snapshot.accounts = accounts;
+    return render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds, disabled } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+  };
+
+  it("lists every agent in a fixed order, Claude Code then Codex then Cursor CLI, whatever the run's order", () => {
+    // The run's card leads with the account in use; Model defaults' never reorders.
+    expect(order(onDefaults(accountsSample("fallback_in_use"), { claude_code: 95, codex: 95, cursor: 80 }))).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
+  });
+
+  it("draws every entry in full with no tag, no next-step line, no billing line and no Details", () => {
+    const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
+    expect(body).not.toContain("data-tag");
+    expect(words(body)).not.toMatch(/In use now|Fallback 1|Not used by this run|Show usage|Details|Claude subscription|ChatGPT plan|Cursor plan|close to|next phase/);
+    expect(words(entry(body, "Claude Code"))).toMatch(/^Claude Code sam@acme\.example · Max plan Weekly resets in 3d 84%/);
+    expect(body).toMatch(/<div class="grid[ "]/);
+  });
+
+  it("marks each read limit at the thresholds in view and names each agent's, past at or above it", () => {
+    const body = onDefaults(accountsSample("near_limit"), { claude_code: 80, codex: 95, cursor: 80 });
+    expect(words(entry(body, "Claude Code"))).toContain("Falls back at 80%");
+    expect(words(entry(body, "Cursor CLI"))).toContain("Falls back at 80%");
+    expect(entry(body, "Claude Code")).toMatch(/class="tick[^"]* past" data-threshold="80"/);
+    expect(entry(body, "Codex")).toMatch(/data-threshold="95"/);
+    expect(entry(body, "Codex")).not.toMatch(/class="tick[^"]* past"/);
+  });
+
+  it("carries no mark under Never, Always or one model, when no thresholds are in view", () => {
+    const body = onDefaults(accountsSample("near_limit"), undefined);
+    expect(body).not.toMatch(/class="tick/);
+    expect(words(body)).not.toContain("Falls back at");
+  });
+
+  it("says an account charged separately has no limit to read, without the separate-charges warning", () => {
+    const body = onDefaults(accountsSample("separate_charges"), { claude_code: 95, codex: 95, cursor: 80 });
+    expect(words(entry(body, "Claude Code"))).toBe("Claude Code Organization acme-engineering · Anthropic API key Charged separately from a subscription, so there is no usage limit to read.");
+  });
+
+  it("says when a failed reading failed and when the last one was", () => {
+    expect(words(entry(onDefaults(accountsSample("reading_failed"), { claude_code: 95, codex: 95, cursor: 80 }), "Cursor CLI"))).toMatch(/Usage could not be read at .*The last reading was/);
+  });
+
+  it("disables its Refresh while a save is in flight", () => {
+    expect(onDefaults(accountsSample("near_limit"), undefined, true)).toMatch(/data-refresh[^>]*disabled/);
+  });
+
+  it("takes each entry's threshold from the view, never from the run, and strips the run's lines", () => {
+    const [claude, codex, cursor] = defaultsEntries(accountsSample("near_limit").entries, { codex: 30 });
+    expect(claude).not.toHaveProperty("threshold");
+    expect(claude).not.toHaveProperty("next");
+    expect(codex!.threshold).toBe(30);
+    expect(codex!.limits.map(limit => limit.past)).toEqual([undefined, true]);
+    expect(cursor).not.toHaveProperty("threshold");
+  });
+});
+
+describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRESH-05)", () => {
+  const [claude, codex, cursor] = accountsSample("near_limit").entries;
+  it("is the account's highest reading for an agent not chosen", () => {
+    expect(pickerHeadline(claude)).toEqual({ text: "Weekly 84% used", percent: 84, near: true });
+    expect(pickerHeadline(codex)).toEqual({ text: "Weekly 31% used", percent: 31, near: false });
+    expect(pickerHeadline(undefined)).toEqual({ text: "Usage is unknown" });
+    expect(pickerHeadline({ usage: "separate", limits: [] })).toEqual({ text: "Charged separately" });
+  });
+
+  it("follows the chosen model: a Codex limit for one model counts only for it, and a Cursor model draws on its own pool", () => {
+    const scoped = { ...codex!, limits: [...codex!.limits, { label: "Weekly · Astra", state: "read" as const, percent: 77, near: false, modelSlug: "gpt-6.2-astra" }] };
+    expect(pickerHeadline(scoped, "gpt-6.2-astra").text).toBe("Weekly · Astra 77% used");
+    expect(pickerHeadline(scoped, "gpt-6.2-sol").text).toBe("Weekly 31% used");
+    expect(pickerHeadline(cursor, "composer-2.5").text).toBe("Cursor models 21% used");
+    expect(pickerHeadline(cursor, "claude-opus-4-8").text).toBe("Other models 64% used");
+    // The Claude Code limit for one model counts only for that model.
+    expect(pickerHeadline(claude, "claude-fable-5").text).toBe("Weekly 84% used");
+  });
+
+  it("gives the plan and reading beside a threshold, and says the next launch may go to a fallback once the threshold is at or below it", () => {
+    expect(thresholdLine(claude, 95)).toBe("Max plan · Weekly at 84% now");
+    expect(thresholdLine(claude, 84)).toBe("Max plan · Weekly at 84% now, so its next launch may go to a fallback");
+    expect(thresholdLine(claude, 50)).toBe("Max plan · Weekly at 84% now, so its next launch may go to a fallback");
+    expect(thresholdLine({ usage: "separate", plan: "Anthropic API key" }, 95)).toBe("Anthropic API key · no usage limit to read");
+    expect(thresholdLine({ usage: "unknown", plan: "Pro plan" }, 80)).toBe("Pro plan · usage unknown");
   });
 });
 

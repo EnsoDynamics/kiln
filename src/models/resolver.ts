@@ -49,9 +49,18 @@ export interface ActivityChoice extends ResolvedChoice {
 /** What the agent's model list reads now. `pending` while the first read hasn't finished. */
 export interface ModelList { installed?: boolean; models?: ModelEntry[] | undefined; error?: string | undefined; pending?: boolean }
 
+/**
+ * Whether an agent is installed, as the model lists say: it has a list, and the list doesn't say
+ * it isn't.
+ *
+ *   installedIn({ codex: { models: [] } }, "cursor")  // false
+ */
+export function installedIn(lists: Partial<Record<AgentId, ModelList>>, agentId: AgentId): boolean {
+  return lists[agentId] !== undefined && lists[agentId]!.installed !== false;
+}
+
 export function cursorOnlyInstallation(lists: Partial<Record<AgentId, ModelList>>): boolean {
-  const installed = (id: AgentId) => lists[id] !== undefined && lists[id]!.installed !== false;
-  return installed("cursor") && !installed("claude_code") && !installed("codex");
+  return installedIn(lists, "cursor") && !installedIn(lists, "claude_code") && !installedIn(lists, "codex");
 }
 
 /** A family's name as a person reads it: Claude Code's alias capitalised, Codex's after "GPT". */
@@ -82,17 +91,14 @@ function compareVersions(a: number[], b: number[]): number {
  * Claude Code resolves to its newest version itself, or Codex's `gpt-<version>-<family>` with the
  * greatest numeric version. A family with two models at the newest version has no single newest.
  *
- * `refresh` names the control the page it is shown on has for rereading the models: Model defaults
- * passes its own "Refresh models".
- *
  *   newestOfFamily({ agentId: "codex", family: "sol" }, codexModels)  // the gpt-6.2-sol entry
  */
-export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[], refresh = "Press Refresh in the Accounts card"): { entry?: ModelEntry; problem?: string } {
+export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { entry?: ModelEntry; problem?: string } {
   const name = familyName(choice);
   if (choice.agentId === "cursor") {
     if (!choice.model) return { problem: "Choose a named Cursor model to finish setup." };
     const entry = namedCursorModel(choice.model) ? models.find(one => one.cursor && cursorKey(one.cursor) === name) : undefined;
-    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. ${refresh} or choose a replacement.` };
+    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. Press Refresh in the Accounts card or choose a replacement.` };
   }
   if (choice.agentId === "claude_code") {
     const entry = models.find(one => one.value === choice.family);

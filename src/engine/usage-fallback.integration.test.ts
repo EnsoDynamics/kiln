@@ -519,7 +519,7 @@ describe("an audit whose skill doesn't resolve on the agent the decision named (
     engine.decisions.set(key, decided);
     expect(await engine.skillForDecision(key, decided)).toBe(false);
     const facts = h.engine.record.phases[key]!.stop!.checks.flatMap(check => check.facts.map(fact => typeof fact === "string" ? fact : (fact as { text: string }).text));
-    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings\.$/)]);
+    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started\.$/)]);
   });
 });
 

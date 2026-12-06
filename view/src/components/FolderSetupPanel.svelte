@@ -4,7 +4,7 @@
   // with recovery's extra help lines and fixed fields, and Before you start with the Starting lets
   // Kiln list and Start. Edits go to the engine's draft and nothing is saved before Start (AC-SAFE-01).
   import BusyStatus from "./BusyStatus.svelte";
-  import ModelsBlock from "./ModelsBlock.svelte";
+  import ModelsCard from "./ModelsCard.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Part, PanelFields, SetupPanel, StartKind } from "../../../src/engine/folder-setup.js";
   import AccountsCard from "./AccountsCard.svelte";
@@ -170,9 +170,9 @@
         <span class="help">{SESSIONS_ADD}</span>
       {/if}
 
-      <!-- The Models block's choice in force, without its controls, in place of Agent, Model and Effort (Kiln Phase Model Tiers AC-KEEP-01; Kiln Model Modes AC-PRD-01). -->
+      <!-- The Models card in place of Agent, Model and Effort (Kiln Phase Model Tiers AC-KEEP-01; Kiln Accounts and Usage AC-MODELS-01). -->
       <div class="field">
-        <ModelsBlock {snapshot} {connected} readOnly />
+        <ModelsCard {snapshot} />
         {#each agents as agent (agent.agentId)}{#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}{/each}
         {#if snapshot.settings.models.problem}<span class="message">{snapshot.settings.models.problem}</span>{/if}
         {#if fallbackWarning}<span class="help"><strong>The fallback’s agent, {fallbackWarning.agent}, isn’t ready</strong><br /><span class="message">{fallbackWarning.problem} {fallbackWarning.remedy} Until then, this run waits at a usage limit as if the fallback were off.</span></span>{/if}

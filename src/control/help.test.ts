@@ -149,12 +149,16 @@ describe("the Model defaults commands (Kiln Model Modes AC-CLI-01)", () => {
   });
 
   it("offer the two ways to pick models and the three fallback settings, keeping --on and --off", () => {
-    expect(contract("model-defaults mode").required_exclusive_groups).toEqual([{ exactly_one: ["recommended", "one-model"] }]);
-    expect(() => parseCommand(["model-defaults", "mode"])).toThrow(/Exactly one of --recommended, --one-model/);
+    // Model for each kind of work is --each-kind-of-work, with --recommended kept as its second spelling (Kiln Accounts and Usage AC-NAME-01).
+    expect(contract("model-defaults mode").required_exclusive_groups).toEqual([{ exactly_one: ["each-kind-of-work", "recommended", "one-model"] }]);
+    expect(() => parseCommand(["model-defaults", "mode"])).toThrow(/Exactly one of --each-kind-of-work, --recommended, --one-model/);
+    expect(parseCommand(["model-defaults", "mode", "--each-kind-of-work"]).flags["each-kind-of-work"]).toBe(true);
+    expect(parseCommand(["model-defaults", "mode", "--recommended"]).flags.recommended).toBe(true);
+    expect(() => parseCommand(["model-defaults", "mode", "--each-kind-of-work", "--recommended"])).toThrow(/Exactly one of/);
     // The one model has a command of its own that leaves the mode as it is, so it needs the agent and the model.
     expect(contract("model-defaults one-model").required_exclusive_groups).toEqual([{ required: ["agent", "model"] }]);
     expect(() => parseCommand(["model-defaults", "one-model", "--agent", "codex"])).toThrow(/Required flags: --agent, --model/);
-    expect(Object.keys(contract("model-defaults one-model").flags)).not.toEqual(expect.arrayContaining(["recommended", "one-model"]));
+    expect(Object.keys(contract("model-defaults one-model").flags)).not.toEqual(expect.arrayContaining(["each-kind-of-work", "recommended", "one-model"]));
     expect(parseCommand(["model-defaults", "mode", "--one-model", "--agent", "codex", "--model", "sol", "--effort", "high"]).flags).toEqual({ "one-model": true, agent: "codex", model: "sol", effort: "high" });
     expect(contract("model-defaults fallback").required_exclusive_groups).toEqual([{ at_most_one: ["never", "at-threshold", "for-everything", "on", "off"] }]);
     expect(() => parseCommand(["model-defaults", "fallback", "--on", "--for-everything"])).toThrow(/At most one of --never, --at-threshold, --for-everything, --on, --off/);

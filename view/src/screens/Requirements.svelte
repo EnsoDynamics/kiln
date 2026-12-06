@@ -11,7 +11,7 @@
   import CopyButton from "../components/CopyButton.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
-  import ModelsBlock from "../components/ModelsBlock.svelte";
+  import ModelsCard from "../components/ModelsCard.svelte";
   import PhaseCircle from "../components/PhaseCircle.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import RequirementsPlan from "../components/RequirementsPlan.svelte";
@@ -160,7 +160,7 @@
         </section>
         <section class="panel settings" aria-labelledby="how-h">
           <h2 id="how-h" class="eyebrow">How Kiln will deliver it</h2>
-          <ModelsBlock {snapshot} {connected} controls />
+          <ModelsCard {snapshot} />
           <div class="set"><span class="lab">Feature branch</span><span class="mono value">{settings.featureBranch}</span><span class="help">Already holds the requirements. The build carries on from it and opens one PR into <span class="mono">{settings.baseBranch}</span>.</span></div>
           <div class="set"><span class="lab">Refined</span>
             {#if requirements.build?.refinementConfirmation === "needed"}
@@ -208,7 +208,7 @@
 
       <section class="panel settings" aria-labelledby="how-h">
         <h2 id="how-h" class="eyebrow">How Kiln will run it</h2>
-        <ModelsBlock {snapshot} {connected} controls />
+        <ModelsCard {snapshot} />
 
         {#if settings.waitAtEarlyReview}
           <div class="field">

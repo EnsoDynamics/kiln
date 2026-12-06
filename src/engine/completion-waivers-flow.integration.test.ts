@@ -419,7 +419,7 @@ describe("a readiness stop on an audit skill that doesn't resolve on the Audits 
     // The audits' own choice, apart from the pull request session's since Kiln Model Modes AC-ROW-01.
     const audits = h.engine.notStartedChoice("audit-planned");
     expect(audits).toMatchObject({ agentId: "claude_code", from: "model_defaults", row: "audits" });
-    const where = "Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.";
+    const where = "Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.";
     expect(audits.modelName).toMatch(/^Opus/);
     expect(facts()).toEqual([`The audits run on Claude Code · ${audits.modelName} · ${audits.effort} from Model defaults (Audits row): Enable exactly one delivery-audit skill in ${h.engine.sessionFolder}. ${where}`]);
     expect(h.engine.record.completionAudits?.activities ?? []).toEqual([]);

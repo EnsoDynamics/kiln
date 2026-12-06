@@ -1,10 +1,14 @@
 // Saving on Model defaults in real Chrome against a real engine and real settings files (Kiln
-// Model Modes AC-MODE-01, AC-SAVE-01 to AC-SAVE-05; mockups 1 to 4 and 7 state A), from the built
-// view under Kiln's Content Security Policy. The page holds every change, Restore included, until
-// Save; saves it for every PRD or for this PRD only; says when the PRD has its own settings and
-// offers Use my defaults here; and its button back, the Kiln mark and Use my defaults here never
-// drop unsaved changes silently. The page loads its settings after it mounts and keeps its draft in
-// page memory, so only a real browser shows any of it.
+// Accounts and Usage AC-VIEW-01 to AC-VIEW-08, AC-NAME-01; mockups 5 to 8, 10 H to J and 12), from
+// the built view under Kiln's Content Security Policy. A panel switches between the settings for
+// every PRD and this PRD's, and the page opens on the ones the PRD runs on. Every change is saved
+// at once to the view's file, one save at a time in order, with the page's controls disabled while
+// one is in flight, and the status line says where it went. Restore asks first, and a file that
+// can't be read gives way to a notice with the one write its view allows. The page reads its
+// settings after it mounts, so only a real browser shows any of it.
+//
+// To hold a save in flight, or to see a refusal no real file produces, a test wraps the page's
+// fetch: a held save still goes to the real server once released.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
@@ -22,7 +26,7 @@ let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
 afterEach(async () => { await chrome?.close(); await server?.close(); await h?.cleanup(); chrome = undefined; server = undefined; h = undefined; });
 
-/** Model defaults, opened from Customer returns' page by its link, with the files as `before` wrote them. */
+/** Model defaults, opened from Customer returns' page by the Models card's link, with the files as `before` wrote them. */
 async function opened(before: (h: Harness) => void = () => {}) {
   h = await createHarness({ sessions: [] });
   const read = readPlanAt(h.repository, "docs/prds/customer-returns");
@@ -33,11 +37,10 @@ async function opened(before: (h: Harness) => void = () => {}) {
   server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
-  // The Models block's link is named Models for this PRD while the PRD has its own settings (Kiln Model Modes mockup 7, state C).
-  const link = `[...document.querySelectorAll("a")].find(a => ["Model defaults", "Models for this PRD"].includes(a.textContent.trim()))`;
+  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")`;
   await page.waitFor(`${link} !== undefined`);
   await page.evaluate(`${link}.click()`);
-  await page.waitFor(`document.querySelector('input[name="mode"]') !== null`);
+  await page.waitFor(`document.querySelector('input[name="mode"]') !== null || document.querySelector("[data-unreadable]") !== null`);
   const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as unknown;
   return { h, page, defaults: modelDefaultsPath(h.env), own: prdSettingsPath(h.stateDirectory), json };
 }
@@ -47,298 +50,339 @@ const press = (page: BrowserPage, label: string, scope?: string) => page.evaluat
 const choose = (page: BrowserPage, name: string, value: string) => page.evaluate(`(() => { document.querySelector('input[name="${name}"][value="${value}"]').click(); return true; })()`);
 const chosen = (page: BrowserPage, name: string) => page.evaluate<string>(`document.querySelector('input[name="${name}"]:checked').value`);
 const pick = (page: BrowserPage, scope: string, index: number, value: string) => page.evaluate(`(() => { const select = document.querySelectorAll(${JSON.stringify(`${scope} select`)})[${index}]; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-const saveDisabled = `${button("Save", "[data-save-bar]")}.disabled`;
-const bar = (page: BrowserPage) => page.evaluate<string>(`document.querySelector("[data-save-bar]").innerText.replace(/\\s+/g, " ").trim()`);
-const headers = `[...document.querySelectorAll('.head [role="columnheader"]')].map(header => header.innerText.replace(/\\s+/g, " ").trim())`;
-const title = (page: BrowserPage) => page.evaluate<string[]>(`[document.querySelector("main .eyebrow").textContent.trim(), document.querySelector("h1").textContent.trim()]`);
-const sideOf = (page: BrowserPage, row: string, side: 0 | 1) => page.evaluate<string>(`document.querySelectorAll('[data-row="${row}"] .side .choice')[${side}].textContent.trim()`);
+const words = (page: BrowserPage, selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+const status = (page: BrowserPage) => words(page, "[data-status]");
+const inView = (page: BrowserPage) => page.evaluate<string>(`document.querySelector('[data-view][aria-checked="true"]').dataset.view`);
+const switchTo = (page: BrowserPage, view: "every_prd" | "this_prd") => page.evaluate(`(() => { document.querySelector('[data-view="${view}"]').click(); return true; })()`);
+const statusIs = (text: string) => `document.querySelector("[data-status]")?.innerText.replace(/\\s+/g, " ").trim() === ${JSON.stringify(text)}`;
+const cell = (row: string, position: string) => `document.querySelector('button[aria-label="Change ${row} ${position}"]')`;
+const sides = (page: BrowserPage, row: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${row}"] .side .cellbtn:not(.add)')].map(cell => cell.querySelector(".cagent").textContent.trim() + " · " + cell.querySelector(".cmodel").textContent.trim())`);
+const refresh = (page: BrowserPage) => page.evaluate(`(() => { document.querySelector("[data-accounts] button[data-refresh]").click(); return true; })()`);
+const refreshable = `document.querySelector("[data-accounts] button[data-refresh]")?.disabled === false`;
+/** Wraps the page's fetch of a save: `hold` keeps each one until `release`, and `refuse` answers in the server's place. */
+const GATE = `(() => { if (window.__gate) return true; const real = window.fetch.bind(window); const gate = window.__gate = { hold: false, refuse: undefined, held: [], sent: [] };
+  window.fetch = (url, init) => {
+    if (!init || init.method !== "POST" || !String(url).endsWith("/api/model-defaults")) return real(url, init);
+    gate.sent.push(JSON.parse(init.body));
+    if (gate.refuse) return Promise.resolve(new Response(JSON.stringify({ ok: false, reason: gate.refuse }), { status: 500, headers: { "Content-Type": "application/json" } }));
+    return gate.hold ? new Promise(resolve => gate.held.push(() => resolve(real(url, init)))) : real(url, init);
+  }; return true; })()`;
+const release = (page: BrowserPage) => page.evaluate(`(() => { window.__gate.held.shift()(); return true; })()`);
+/** Types into an agent's threshold field as a person does, leaving it only when `leave` is given. */
+const typeThreshold = (page: BrowserPage, agentId: string, value: string, leave = false) => page.evaluate(`(() => { const input = document.querySelector('[data-threshold-agent="${agentId}"] input'); input.focus(); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event("input", { bubbles: true })); ${leave ? "input.blur();" : ""} return true; })()`);
 
-it("offers the two ways to pick models, holds every change until Save, and saves for this PRD only, which then says it has its own settings (AC-MODE-01, AC-SAVE-01, AC-SAVE-04, AC-SAVE-05)", async () => {
-  const { h, page, defaults, own, json } = await opened();
+it("opens on the settings the PRD runs on, saves each change at once to the view's file, and says where it went (AC-VIEW-01, AC-VIEW-02, AC-VIEW-06, AC-VIEW-07, AC-VIEW-08, AC-NAME-01)", async () => {
+  const { page, defaults, own, json } = await opened();
+  // The title, then the panel: Every PRD on this computer in view, as the PRD follows the defaults (mockup 5).
+  expect(await page.evaluate<string[]>(`[document.querySelector("main .eyebrow").textContent.trim(), document.querySelector("h1").textContent.trim()]`)).toEqual(["Kiln settings", "Model defaults"]);
+  expect(await words(page, "[data-scope] .scope-top")).toBe("Show and save settings for Every PRD on this computer This PRD only Changes are saved as you make them");
+  expect(await inView(page)).toBe("every_prd");
+  expect(await words(page, "[data-scope-line]")).toBe("These are your defaults. This PRD (Customer returns) follows them.");
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-scope]").classList.contains("marked")`)).toBe(false);
+  // The mode is named for what it does (AC-NAME-01).
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".pick")].map(label => label.textContent.trim())`)).toEqual(["Model for each kind of work", "One model for everything"]);
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.head [role="columnheader"]')].map(header => header.textContent.trim())`)).toEqual(["Work", "First choice", "Fallback 1", "Fallback 2"]);
 
-  // Two choices, the recommended one selected until the person saves the other, each showing its settings only while selected.
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="radiogroup"][aria-labelledby="pick-h"] .pick strong')].map(one => one.textContent.trim())`)).toEqual(["Recommended model for each phase", "One model for everything"]);
-  expect(await chosen(page, "mode")).toBe("recommended");
-  expect(await page.evaluate<number[]>(`[document.querySelectorAll("[data-row]").length, document.querySelectorAll('input[name="fallback"]').length, document.querySelectorAll("[data-one-model]").length]`)).toEqual([8, 3, 0]);
-  expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
-  // The save bar always shows where a save would go, Every PRD on this computer first, and Save is unavailable until something changes.
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Save");
-  expect(await chosen(page, "scope")).toBe("every_prd");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
+  // The panel stays in view as the page scrolls.
+  const scrolled = await page.evaluate<{ y: number; top: number; bottom: number; height: number }>(`(() => { window.scrollTo(0, document.documentElement.scrollHeight); const box = document.querySelector("[data-scope]").getBoundingClientRect(); return { y: window.scrollY, top: box.top, bottom: box.bottom, height: window.innerHeight }; })()`);
+  expect(scrolled.y).toBeGreaterThan(200);
+  expect(scrolled.top).toBeGreaterThanOrEqual(0);
+  expect(scrolled.bottom).toBeLessThanOrEqual(scrolled.height);
+  await page.evaluate(`window.scrollTo(0, 0)`);
 
-  // One model for everything: its agent, model and effort show in place of the table and the fallback setting.
-  await choose(page, "mode", "one_model");
-  await page.waitFor(`document.querySelector("[data-one-model]") !== null`);
-  expect(await page.evaluate<number>(`document.querySelectorAll('[data-row], input[name="fallback"]').length`)).toBe(0);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-one-model] select")].map(select => select.selectedOptions[0].textContent.trim())`)).toEqual(["Opus, latest (Opus 5.5)", "High"]);
-  await pick(page, "[data-one-model]", 0, "sonnet");
-  await pick(page, "[data-one-model]", 1, "low");
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Discard Save");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  // Nothing has taken effect: no file is written and the run still resolves from Kiln's rows.
-  expect(existsSync(defaults) || existsSync(own)).toBe(false);
-  expect(h.engine.notStartedChoice("3")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults" });
-
-  // The settings of the choice that isn't selected are kept on the page, and return when it is selected again.
-  await choose(page, "mode", "recommended");
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 8`);
-  // Selecting the saved choice again leaves only the one model changed, which is still a change.
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  await choose(page, "mode", "one_model");
-  await page.waitFor(`document.querySelector("[data-one-model]") !== null`);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-one-model] select")].map(select => select.value)`)).toEqual(["sonnet", "low"]);
-
-  // Discard returns the page to what was last saved.
-  await press(page, "Discard", "[data-save-bar]");
-  await page.waitFor(saveDisabled);
-  expect(await chosen(page, "mode")).toBe("recommended");
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Save");
-
-  // For everything marks the columns from the draft, before any save (AC-WHEN-03; mockup 3).
-  expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice", "Fallback 1", "Fallback 2"]);
+  // A change in Every PRD on this computer is saved to Model defaults at once.
   await choose(page, "fallback", "everything");
-  await page.waitFor(`document.querySelector("[data-skipped]") !== null`);
-  expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice Skipped for now", "Fallback 1 Used for everything", "Fallback 2"]);
-  expect(existsSync(defaults) || existsSync(own)).toBe(false);
+  await waitFor(() => existsSync(defaults));
+  expect(json(defaults)).toEqual({ schemaVersion: 5, fallback: { use: "everything" } });
+  expect(existsSync(own)).toBe(false);
+  await page.waitFor(statusIs("Saved for every PRD on this computer"));
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-status] svg") !== null`)).toBe(true);
 
-  // Saved for this PRD only: the PRD gets its own settings, and the defaults are untouched.
-  await choose(page, "scope", "this_prd");
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => existsSync(own));
-  expect(json(own)).toEqual({ schemaVersion: 5, fallback: { use: "everything" } });
-  expect(existsSync(defaults)).toBe(false);
-  // The page is now titled for the PRD, says it has its own settings, keeps This PRD only selected and says where the change was saved (mockup 4).
-  await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
-  expect(await title(page)).toEqual(["Kiln settings · this PRD only", "Models for Customer returns"]);
-  expect(await page.evaluate<string>(`document.querySelector("[data-own-settings]").innerText.replace(/\\s+/g, " ").trim()`)).toBe("This PRD has its own settings. Every other PRD keeps your defaults. Use my defaults here");
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Saved for this PRD only. Save");
-  expect(await chosen(page, "scope")).toBe("this_prd");
-  expect(await chosen(page, "fallback")).toBe("everything");
-  // Its activities that haven't started take their choices from the copy: each moves to its fallback.
-  expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "codex", ownSettings: true });
+  // This PRD only: the panel is marked, says the PRD follows the defaults, and the status line starts again.
+  await switchTo(page, "this_prd");
+  await page.waitFor(`document.querySelector("[data-scope]").classList.contains("marked") && document.querySelector('input[name="fallback"]') !== null`);
+  expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("[data-scope]")).borderTopColor`)).toBe("rgb(226, 105, 79)");
+  expect(await words(page, "[data-scope-line]")).toBe("This PRD (Customer returns) follows your defaults. A change made here gives it its own settings, and every other PRD keeps your defaults.");
+  expect(await status(page)).toBe("Changes are saved as you make them");
 
-  // The line saying where the last save went stays until the next change.
+  // A change here gives the PRD its own settings, and Model defaults keep theirs.
   await choose(page, "fallback", "never");
-  await page.waitFor(`!${saveDisabled}`);
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Discard Save");
-  await press(page, "Discard", "[data-save-bar]");
+  await waitFor(() => existsSync(own));
+  expect(json(own)).toMatchObject({ schemaVersion: 5, fallback: { use: "never" } });
+  expect(json(defaults)).toEqual({ schemaVersion: 5, fallback: { use: "everything" } });
+  await page.waitFor(statusIs("Saved for this PRD only (Customer returns)"));
+  expect(await words(page, "[data-scope] .scope-line")).toBe("This PRD (Customer returns) has its own settings. Every other PRD keeps your defaults. Use my defaults here");
 
-  // Use my defaults here removes the PRD's own settings at once, and the PRD follows the defaults again.
+  // A change that leaves its own settings the same as the defaults removes them (mockup 8).
+  await choose(page, "fallback", "everything");
+  await waitFor(() => !existsSync(own));
+  await page.waitFor(statusIs("Saved. This PRD (Customer returns) follows your defaults again"));
+  expect(await words(page, "[data-scope-line]")).toMatch(/^This PRD \(Customer returns\) follows your defaults\./);
+
+  // Done always sends its position: unchanged, the PRD still follows the defaults.
+  await page.evaluate(`${cell("Standard", "First choice")}.click()`);
+  await page.waitFor(`document.querySelector('[data-editor="standard:first"]') !== null`);
+  await press(page, "Done", '[data-editor="standard:first"]');
+  await page.waitFor(statusIs("Saved. This PRD (Customer returns) still follows your defaults"));
+  expect(existsSync(own)).toBe(false);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-editor]") === null`)).toBe(true);
+
+  // Every PRD in view says the PRD keeps its own settings, once it has them.
+  await choose(page, "fallback", "never");
+  await waitFor(() => existsSync(own));
+  await page.waitFor(statusIs("Saved for this PRD only (Customer returns)"));
+  await switchTo(page, "every_prd");
+  await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "everything"`);
+  expect(await words(page, "[data-scope-line]")).toBe("These are your defaults. This PRD (Customer returns) has its own settings and keeps them.");
+  expect(await status(page)).toBe("Changes are saved as you make them");
+
+  // The page opens on the settings the PRD runs on: its own (AC-VIEW-06).
+  const reopened = await chrome!.open(`${server!.address}/model-defaults`, { width: 1200 });
+  await reopened.waitFor(`document.querySelector('input[name="fallback"]') !== null`);
+  expect(await inView(reopened)).toBe("this_prd");
+  expect(await chosen(reopened, "fallback")).toBe("never");
+
+  // Use my defaults here removes them at once, and says the PRD follows the defaults again.
+  await switchTo(page, "this_prd");
+  await page.waitFor(`${button("Use my defaults here")} !== undefined`);
   await press(page, "Use my defaults here");
   await waitFor(() => !existsSync(own));
-  await page.waitFor(`document.querySelector("[data-own-settings]") === null`);
-  expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
-  expect(await chosen(page, "scope")).toBe("every_prd");
+  await page.waitFor(statusIs("Saved. This PRD (Customer returns) follows your defaults again"));
+  expect(await chosen(page, "fallback")).toBe("everything");
+  // The other tab redraws from the files too, still showing This PRD only.
+  await reopened.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "everything"`);
+  expect(await inView(reopened)).toBe("this_prd");
+  expect(page.problems).toEqual([]);
+  expect(reopened.problems).toEqual([]);
+});
+
+it("disables the page's controls while a save is in flight, and sends changes made meanwhile in order, after it (AC-VIEW-02)", async () => {
+  const { page, defaults, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
+  await page.evaluate(GATE);
+  await page.evaluate(`window.__gate.hold = true`);
+  const disabled = () => page.evaluate<boolean[]>(`[
+    document.querySelector('input[name="mode"]').disabled, document.querySelector('input[name="fallback"][value="everything"]').disabled,
+    document.querySelector('[data-view="this_prd"]').disabled, ${cell("Standard", "First choice")}.disabled,
+    document.querySelector("[data-accounts] button[data-refresh]").disabled, ${button("Restore Kiln's defaults")}.disabled]`);
+  expect(await disabled()).toEqual([false, false, false, false, false, false]);
+  await choose(page, "fallback", "never");
+  await page.waitFor(`window.__gate.held.length === 1`);
+  expect(await disabled()).toEqual([true, true, true, true, true, true]);
+  // Shown as picked while it is saved, and nothing written yet.
   expect(await chosen(page, "fallback")).toBe("never");
-  expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "claude_code", from: "model_defaults" });
+  expect((json(defaults) as { fallback: { use: string } }).fallback.use).toBe("threshold");
+  await release(page);
+  await page.waitFor(`document.querySelector('input[name="mode"]').disabled === false`);
+  expect((json(defaults) as { fallback: { use: string } }).fallback.use).toBe("never");
+  await page.waitFor(statusIs("Saved for every PRD on this computer"));
+
+  // A threshold's save disables nothing, and a change made while it is in flight waits for its answer.
+  await page.evaluate(`window.__gate.hold = false`);
+  await choose(page, "fallback", "threshold");
+  await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input') !== null && document.querySelector('input[name="mode"]').disabled === false`);
+  await page.evaluate(`window.__gate.hold = true; window.__gate.sent = []`);
+  await typeThreshold(page, "claude_code", "90", true);
+  await page.waitFor(`window.__gate.held.length === 1`);
+  expect(await page.evaluate<boolean>(`document.querySelector('input[name="fallback"][value="everything"]').disabled`)).toBe(false);
+  await choose(page, "fallback", "everything");
+  // The second change isn't sent until the first has answered.
+  expect(await page.evaluate<number>(`window.__gate.sent.length`)).toBe(1);
+  await release(page);
+  await page.waitFor(`window.__gate.held.length === 1`);
+  await release(page);
+  await waitFor(() => (json(defaults) as { fallback: { use: string } }).fallback.use === "everything");
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([
+    { save: { target: "every_prd", changes: { fallback: { thresholds: { claude_code: 90 } } } } },
+    { save: { target: "every_prd", changes: { fallback: { use: "everything" } } } },
+  ]);
+  expect(json(defaults)).toEqual({ schemaVersion: 5, fallback: { use: "everything", thresholds: { claude_code: 90, codex: 95, cursor: 95 } } });
+
+  // A refused change leaves its control showing the settings as last read, with the reason in the status line.
+  await page.evaluate(`window.__gate.hold = false; window.__gate.refuse = "Kiln could not write Model defaults."`);
+  await choose(page, "fallback", "never");
+  await page.waitFor(statusIs("Kiln could not write Model defaults."));
+  await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "everything"`);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-status] svg") === null`)).toBe(true);
   expect(page.problems).toEqual([]);
 });
 
-it("never loses unsaved changes silently: the button back, the Kiln mark and Use my defaults here stay on the page, and browser Back keeps the draft (AC-SAVE-02)", async () => {
-  const { page, own, json } = await opened(h => writePrdSettings(h.stateDirectory, { fallback: { use: "everything" } }));
-  await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
-  // The button at the top is named for the PRD the page was opened from.
-  expect(await page.evaluate<string>(`document.querySelector("main a.back").textContent.trim()`)).toBe("Customer returns");
-  const alert = () => page.evaluate<string | null>(`document.querySelector('[data-save-bar] [role="alert"]')?.textContent ?? null`);
-  const leavePrompt = () => page.evaluate<boolean>(`(() => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })()`);
-  expect(await leavePrompt()).toBe(false);
+it("settles the page when it is left: the Kiln mark and the buttons back wait for a threshold's save, and browser Back sends it without waiting (AC-VIEW-03)", async () => {
+  const { page, defaults, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
+  const threshold = () => (json(defaults) as { fallback: { thresholds?: Record<string, number> } }).fallback.thresholds?.claude_code;
+  await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input') !== null`);
 
-  await choose(page, "mode", "one_model");
-  await page.waitFor(`!${saveDisabled}`);
-  // The way back and the Kiln mark both stay on the page, and the save bar says what to do (mockup 7, state A).
-  for (const link of ["main a.back", "header a.kiln"]) {
-    expect(await alert(), link).toBeNull();
-    await page.evaluate(`document.querySelector(${JSON.stringify(link)}).click()`);
-    await page.waitFor(`document.querySelector('[data-save-bar] [role="alert"]') !== null`);
-    expect(await alert(), link).toBe("Save or discard your changes before going back.");
-    expect(await page.evaluate<string>("location.pathname"), link).toBe("/customer-returns/model-defaults");
-    // The message goes with the next change, so the second way out is seen to refuse too.
-    await choose(page, "mode", "recommended");
-    await choose(page, "mode", "one_model");
-    await page.waitFor(`document.querySelector('[data-save-bar] [role="alert"]') === null`);
-  }
-  // Use my defaults here is refused the same way, and the PRD keeps its own settings.
-  await press(page, "Use my defaults here");
-  await page.waitFor(`document.querySelector('[data-save-bar] [role="alert"]') !== null`);
-  expect(await alert()).toBe("Save or discard your changes before using your defaults here.");
-  expect(json(own)).toEqual({ schemaVersion: 5, fallback: { use: "everything" } });
-  // Reloading, closing the tab or leaving Kiln's address brings up the browser's leave-page prompt.
-  expect(await leavePrompt()).toBe(true);
-
-  // Browser Back can't be refused, so the draft is kept in page memory and shows again when Model defaults reopens.
+  // Browser Back: a cell's editor left open is dropped, and a threshold typed and never left is sent.
+  await page.evaluate(`${cell("Standard", "First choice")}.click()`);
+  await page.waitFor(`document.querySelector('[data-editor="standard:first"]') !== null`);
+  await typeThreshold(page, "claude_code", "70");
   await page.evaluate(`history.back()`);
-  await page.waitFor(`location.pathname === "/customer-returns" && document.querySelector("[data-save-bar]") === null`);
-  expect(await leavePrompt()).toBe(true);
+  await page.waitFor(`location.pathname === "/customer-returns"`);
+  await waitFor(() => threshold() === 70);
   await page.evaluate(`history.forward()`);
-  await page.waitFor(`document.querySelector("[data-one-model]") !== null`);
-  expect(await chosen(page, "mode")).toBe("one_model");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Discard Save");
-  expect(await chosen(page, "scope")).toBe("this_prd");
+  await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input')?.value === "70"`);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-editor]") === null`)).toBe(true);
 
-  // Discard drops the draft, the save target the person picked with it, and both ways out work again.
-  await choose(page, "scope", "every_prd");
-  await press(page, "Discard", "[data-save-bar]");
-  await page.waitFor(saveDisabled);
-  expect(await chosen(page, "scope")).toBe("this_prd");
-  expect(await leavePrompt()).toBe(false);
+  // The Kiln mark saves a threshold being typed first, then goes.
+  await typeThreshold(page, "claude_code", "85");
+  // Closing or reloading the tab doesn't ask first: the page holds no draft.
+  expect(await page.evaluate<boolean>(`(() => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })()`)).toBe(false);
   await page.evaluate(`document.querySelector("header a.kiln").click()`);
   await page.waitFor(`location.pathname === "/customer-returns"`);
-  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Models for this PRD" || a.textContent.trim() === "Model defaults")).click()`);
-  await page.waitFor(`document.querySelector("main a.back") !== null`);
+  expect(threshold()).toBe(85);
+
+  // A threshold that fails the page's check is dropped, and the button back goes at once.
+  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`);
+  await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input')?.value === "85"`);
+  await typeThreshold(page, "claude_code", "0");
   await page.evaluate(`document.querySelector("main a.back").click()`);
+  await page.waitFor(`location.pathname === "/customer-returns"`);
+  expect(threshold()).toBe(85);
+
+  // The button at the foot is named for the PRD and goes back to it.
+  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`);
+  await page.waitFor(`${button("Back to Customer returns")} !== undefined`);
+  await press(page, "Back to Customer returns");
   await page.waitFor(`location.pathname === "/customer-returns"`);
   expect(page.problems).toEqual([]);
 });
 
-it("saves for every PRD from a PRD with its own settings by putting only what changed into both, and Restore saved for every PRD ends the PRD's own settings (AC-SAVE-03)", async () => {
-  const sol = (effort: string) => ({ agentId: "codex" as const, family: "sol", effort });
-  const standard = { first: sol("high"), fallback: { agentId: "claude_code" as const, family: "opus", effort: "high" } };
-  const { h, page, defaults, own, json } = await opened(h => {
-    // The defaults' Standard row is on the other agents, so a change this PRD's own settings take can be one Model defaults refuse.
-    writeSettings(h.env, { rows: { standard, mechanical: { fallback: sol("low") } }, fallback: { use: "threshold", threshold: 90 } });
-    writePrdSettings(h.stateDirectory, { rows: { audits: { fallback: sol("low") } }, fallback: { use: "everything" } });
-  });
-  await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
-  const before = { defaults: json(defaults), own: json(own) };
-
-  // A save Kiln refuses changes neither file, says why in the save bar, and keeps the person's change on the page.
-  await press(page, "Change", '[data-row="standard"] .side:nth-child(2)');
-  await page.waitFor(`document.querySelectorAll('[data-row="standard"] select').length === 2`);
-  await pick(page, '[data-row="standard"]', 1, "low");
-  await press(page, "Done", ".table");
-  await page.waitFor(`!${saveDisabled}`);
-  await choose(page, "scope", "every_prd");
-  await press(page, "Save", "[data-save-bar]");
-  await page.waitFor(`document.querySelector('[data-save-bar] [role="alert"]') !== null`);
-  expect(await page.evaluate<string>(`document.querySelector('[data-save-bar] [role="alert"]').textContent`)).toBe("Model defaults: The Standard row's first choice and fallback would both be on Claude Code. To move the row to Claude Code, change both sides in one save. Nothing was saved.");
-  expect({ defaults: json(defaults), own: json(own) }).toEqual(before);
-  expect(await sideOf(page, "standard", 0)).toBe("Claude Code · Opus · low");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  await press(page, "Discard", "[data-save-bar]");
-  await page.waitFor(saveDisabled);
-  expect(await sideOf(page, "standard", 0)).toBe("Claude Code · Opus · medium");
-  // The page shows the PRD's own settings, not the defaults: its Audits fallback, Kiln's Mechanical fallback, For everything.
-  expect(await sideOf(page, "audits", 1)).toBe("Codex · GPT Sol · low");
-  expect(await sideOf(page, "mechanical", 1)).toBe("Codex · GPT Sol · high");
-  expect(await chosen(page, "fallback")).toBe("everything");
-  expect(await chosen(page, "scope")).toBe("this_prd");
-
-  // A row changed on the page, with Done, then saved for every PRD.
-  await press(page, "Change", '[data-row="demanding"] .side:nth-child(2)');
-  await page.waitFor(`document.querySelectorAll('[data-row="demanding"] select').length === 2`);
-  await pick(page, '[data-row="demanding"]', 0, "opus");
-  await pick(page, '[data-row="demanding"]', 1, "xhigh");
-  await press(page, "Done", ".table");
-  await page.waitFor(`!${saveDisabled}`);
-  expect(await sideOf(page, "demanding", 0)).toBe("Claude Code · Opus · extra high");
-  // The target stays as the person last saw it once there is a draft; they select every PRD themselves.
-  expect(await chosen(page, "scope")).toBe("this_prd");
-  await choose(page, "scope", "every_prd");
-  await press(page, "Save", "[data-save-bar]");
-  const opus = { agentId: "claude_code" as const, family: "opus", effort: "xhigh" };
-  await waitFor(() => (json(defaults) as { rows: Record<string, unknown> }).rows.demanding !== undefined);
-  // Only the changed row went into each file; the rest of each stayed as it was (SAVE-004).
-  expect(json(defaults)).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus }, standard: { first: standard.first, fallbacks: [standard.fallback] }, mechanical: { fallbacks: [sol("low")] } }, fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 } } });
-  expect(json(own)).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus }, audits: { fallbacks: [sol("low")] } }, fallback: { use: "everything" } });
-  await page.waitFor(`document.querySelector('[data-save-bar] [role="status"]')?.textContent === "Saved for every PRD on this computer."`);
-  // The PRD still has its own settings, so the page still shows them and This PRD only is selected again.
-  expect(await title(page)).toEqual(["Kiln settings · this PRD only", "Models for Customer returns"]);
-  expect(await chosen(page, "scope")).toBe("this_prd");
-
-  // A setting saved from elsewhere while the page is open is read again, and the person's pending change stays over it.
-  await choose(page, "fallback", "never");
-  await page.waitFor(`!${saveDisabled}`);
-  writePrdSettings(h.stateDirectory, { rows: { demanding: { first: opus }, audits: { fallback: sol("medium") } }, fallback: { use: "everything" } });
-  await page.waitFor(`document.querySelectorAll('[data-row="audits"] .side .choice')[1].textContent.trim() === "Codex · GPT Sol · medium"`);
-  expect(await chosen(page, "fallback")).toBe("never");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  await press(page, "Discard", "[data-save-bar]");
-  await page.waitFor(saveDisabled);
-  expect(await chosen(page, "fallback")).toBe("everything");
-
-  // Restore Kiln's defaults is held like any change: the page shows Kiln's choices, and both files stay as they are.
-  await press(page, "Restore Kiln's defaults");
-  await page.waitFor(`!${saveDisabled}`);
-  expect(await sideOf(page, "demanding", 0)).toBe("Claude Code · Fable · high");
-  expect(await sideOf(page, "audits", 1)).toBe("Codex · GPT Sol · extra high");
-  expect(await chosen(page, "fallback")).toBe("never");
-  expect(await page.evaluate<string>(`document.querySelector('input[aria-label="Percent of a usage limit"]').value`)).toBe("95");
-  expect(json(own)).toEqual({ schemaVersion: 5, rows: { demanding: { first: opus }, audits: { fallback: sol("medium") } }, fallback: { use: "everything" } });
-  expect((json(defaults) as { fallback: unknown }).fallback).toEqual({ use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 } });
-
-  // Saved for every PRD, it restores all of the defaults, the mode and the fallback setting included, and the PRD follows them again.
-  await choose(page, "scope", "every_prd");
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => !existsSync(own));
+it("asks before Restore Kiln's defaults, which is offered only while Every PRD on this computer is in view (AC-VIEW-04)", async () => {
+  const sol = { agentId: "codex" as const, family: "sol", effort: "low" };
+  const { page, defaults, json } = await opened(h => writeSettings(h.env, { rows: { mechanical: { fallback: sol } }, fallback: { use: "threshold", thresholds: { cursor: 80 } } }));
+  const before = json(defaults);
+  const restore = `section[aria-label="Restore defaults"]`;
+  expect(await page.evaluate<string>(`${button("Restore Kiln's defaults", restore)}.getAttribute("aria-expanded")`)).toBe("false");
+  await press(page, "Restore Kiln's defaults", restore);
+  await page.waitFor(`document.querySelector("[data-restore-confirm]") !== null`);
+  expect(await words(page, "[data-restore-confirm]")).toBe("Restore Kiln's defaults? Every row, how models are picked, the fallback setting and each agent's threshold go back to Kiln's choices, for every PRD that follows your defaults. A PRD with its own settings keeps them. Cancel Restore Kiln's defaults");
+  // Cancel closes it and nothing changes.
+  await press(page, "Cancel", "[data-restore-confirm]");
+  await page.waitFor(`document.querySelector("[data-restore-confirm]") === null`);
+  expect(json(defaults)).toEqual(before);
+  await press(page, "Restore Kiln's defaults", restore);
+  await press(page, "Restore Kiln's defaults", "[data-restore-confirm]");
+  await waitFor(() => (json(defaults) as { rows?: unknown }).rows === undefined);
   expect(json(defaults)).toEqual({ schemaVersion: 5 });
-  await page.waitFor(`document.querySelector("[data-own-settings]") === null`);
-  expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
-  expect(await chosen(page, "scope")).toBe("every_prd");
-  expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "claude_code", model: "opus", effort: "medium", from: "model_defaults" });
-  // With no file holding a field, Restore alone is no longer a change.
-  await press(page, "Restore Kiln's defaults");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
-  // The browser logs the one refused save, which the route answers 422; nothing else went wrong.
-  expect(page.problems).toEqual([expect.stringMatching(/status of 422 \(Unprocessable Entity\) .*\/api\/model-defaults$/)]);
+  await page.waitFor(statusIs("Saved for every PRD on this computer"));
+  expect(await sides(page, "mechanical")).toEqual(["Claude Code · Sonnet · high", "Codex · GPT Sol · high"]);
+  expect(await chosen(page, "fallback")).toBe("never");
+  // This PRD only offers no Restore.
+  await switchTo(page, "this_prd");
+  await page.waitFor(`document.querySelector('[data-view="this_prd"]').getAttribute("aria-checked") === "true" && document.querySelector('input[name="fallback"]') !== null`);
+  expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(restore)}) === null && !document.body.innerText.includes("Restore Kiln's defaults")`)).toBe(true);
+  expect(page.problems).toEqual([]);
 });
 
-it("shows why a settings file can't be read with the one write allowed over it: Use my defaults here over the PRD's own, Restore over Model defaults", async () => {
+it("gives way to a notice with the one write its view allows when a settings file can't be read, for each row of the table", async () => {
   const { page, defaults, own, json } = await opened(h => {
     writeSettings(h.env, { fallback: { use: "threshold" } });
-    writePrdSettings(h.stateDirectory, {});
+    writePrdSettings(h.stateDirectory, { fallback: { use: "everything" } });
   });
-  await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
-  // The PRD's own settings stop parsing under a pending change: Save is refused with the file's reason, and the page offers only Use my defaults here.
-  await choose(page, "fallback", "everything");
-  await page.waitFor(`!${saveDisabled}`);
-  writeFileSync(own, "{ broken");
-  await press(page, "Save", "[data-save-bar]");
-  await page.waitFor(`document.querySelector('section[aria-label="This PRD\\'s own settings can\\'t be read"]') !== null`);
-  expect(readFileSync(own, "utf8")).toBe("{ broken");
-  expect(await title(page)).toEqual(["Kiln settings · this PRD only", "Models for Customer returns"]);
-  expect(await page.evaluate<string>(`document.querySelector("main .card .message").textContent`)).toContain(`This PRD's own settings at ${own} isn't valid JSON.`);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main button")].map(b => b.textContent.trim())`)).toEqual(["Use my defaults here"]);
-  await press(page, "Use my defaults here");
-  await waitFor(() => !existsSync(own));
-  await page.waitFor(`document.querySelector('input[name="fallback"]') !== null`);
-  expect(await title(page)).toEqual(["Kiln settings · every PRD on this computer", "Model defaults"]);
-  // The refused save lost nothing: the person's change is still pending, now over the defaults the PRD follows.
-  expect(await chosen(page, "fallback")).toBe("everything");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  await press(page, "Discard", "[data-save-bar]");
-  await page.waitFor(saveDisabled);
-  expect(await chosen(page, "fallback")).toBe("threshold");
+  // The page opens on the PRD's own settings.
+  expect(await inView(page)).toBe("this_prd");
+  const notice = (label: string) => `document.querySelector(${JSON.stringify(`[data-unreadable][aria-label="${label}"]`)}) !== null`;
+  const writes = () => page.evaluate<string[]>(`[...document.querySelectorAll("[data-unreadable] button")].map(b => b.textContent.trim())`);
 
-  // Model defaults stop parsing: Restore writes at once, leaves every setting at Kiln's choice, and says the fallback is now off.
+  // This PRD only, its own settings unreadable: Use my defaults here, at once. The panel stays.
+  writeFileSync(own, "{ broken");
+  await page.waitFor(notice("This PRD's own settings can't be read"));
+  expect(await words(page, "[data-unreadable]")).toContain(`This PRD's own settings at ${own} isn't valid JSON.`);
+  expect(await writes()).toEqual(["Use my defaults here"]);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-scope]") !== null && document.querySelector('input[name="fallback"]') === null`)).toBe(true);
+  await press(page, "Use my defaults here", "[data-unreadable]");
+  await waitFor(() => !existsSync(own));
+  await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "threshold"`);
+  expect(await inView(page)).toBe("this_prd");
+
+  // This PRD only, following the defaults, which are unreadable: no write, and where to restore them.
   writeFileSync(defaults, "{ broken");
-  await page.waitFor(`document.querySelector('section[aria-label="Model defaults can\\'t be read"]') !== null`);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main button")].map(b => b.textContent.trim())`)).toEqual(["Restore Kiln's defaults"]);
-  await press(page, "Restore Kiln's defaults");
+  await page.waitFor(notice("Model defaults can't be read"));
+  expect(await writes()).toEqual([]);
+  expect(await words(page, "[data-switch-to-restore]")).toBe("To restore them, switch to Every PRD on this computer.");
+
+  // Every PRD on this computer: the switch works at once over a notice, and Restore asks first.
+  await switchTo(page, "every_prd");
+  await page.waitFor(`document.querySelector('[data-view="every_prd"]').getAttribute("aria-checked") === "true" && ${notice("Model defaults can't be read")}`);
+  expect(await writes()).toEqual(["Restore Kiln's defaults"]);
+  await press(page, "Restore Kiln's defaults", "[data-unreadable]");
+  await page.waitFor(`document.querySelector("[data-restore-confirm]") !== null`);
+  expect(readFileSync(defaults, "utf8")).toBe("{ broken");
+  await press(page, "Restore Kiln's defaults", "[data-restore-confirm]");
   await waitFor(() => { try { return (json(defaults) as { schemaVersion: number }).schemaVersion === 5; } catch { return false; } });
   expect(json(defaults)).toEqual({ schemaVersion: 5 });
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "never"`);
-  expect(await page.evaluate<string>(`document.querySelector("main .notice").textContent`)).toBe("Kiln's defaults are restored, and the fallback is now off.");
+  expect(await words(page, "main .notice")).toBe("Kiln's defaults are restored, and the fallback is now off.");
 
-  // A saved one model its agent no longer offers: the editor shows the first model it can, which is its own adjustment and not a
-  // change the person made, so nothing is waiting to be saved and the way back isn't refused.
-  writeSettings(h!.env, { mode: "one_model", oneModel: { agentId: "claude_code", family: "retired", effort: "high" } });
-  await page.waitFor(`document.querySelector("[data-one-model]") !== null`);
-  expect(await page.evaluate<string>(`document.querySelector("[data-one-model] .message").textContent`)).toMatch(/^Claude Code doesn.t offer Retired/);
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
-  expect(await bar(page)).toBe("Save changes for Every PRD on this computer This PRD only Save");
-  // Picking a model is the person's change.
-  await pick(page, "[data-one-model]", 0, "sonnet");
-  await page.waitFor(`!${saveDisabled}`);
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => (json(defaults) as { oneModel?: { family: string } }).oneModel?.family === "sonnet");
-  expect(json(defaults)).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: { agentId: "claude_code", family: "sonnet", effort: "high" } });
+  // A file a newer Kiln wrote offers no write in either view.
+  writeFileSync(defaults, JSON.stringify({ schemaVersion: 99 }));
+  await page.waitFor(notice("Model defaults can't be read"));
+  expect(await words(page, "[data-unreadable]")).toMatch(/update Kiln/i);
+  expect(await writes()).toEqual([]);
+  await switchTo(page, "this_prd");
+  await page.waitFor(`document.querySelector('[data-view="this_prd"]').getAttribute("aria-checked") === "true" && ${notice("Model defaults can't be read")}`);
+  expect(await writes()).toEqual([]);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-switch-to-restore]") === null`)).toBe(true);
   // The browser logs each read of an unreadable file, which the route answers 409; nothing else went wrong.
-  expect(page.problems.filter(problem => !/status of 409 \(Conflict\) .*\/api\/model-defaults$/.test(problem))).toEqual([]);
-  expect(page.problems.length).toBeGreaterThan(0);
+  expect(page.problems.filter(problem => !/status of 409 \(Conflict\) .*\/api\/model-defaults(\?view=\w+)?$/.test(problem))).toEqual([]);
 });
 
-it("requires a named Cursor selection and preserves the complete second preset through Cancel, promotion, Discard and Save", async () => {
+it("holds Cursor with no named model on the page, saving nothing, until a named model is picked, which saves the mode with it", async () => {
+  const preset = "claude-opus-4-8[context=300k,fast=false]";
+  const { h, page, defaults, json } = await opened(h => Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) }));
+  await choose(page, "mode", "one_model");
+  await waitFor(() => existsSync(defaults) && (json(defaults) as { mode?: string }).mode === "one_model");
+  const saved = readFileSync(defaults, "utf8");
+  await page.waitFor(`document.querySelector('[data-one-model] .opt[data-agent="cursor"]:enabled') !== null`);
+  // Picking Cursor CLI holds it on the page and says how to finish.
+  await page.evaluate(`document.querySelector('[data-one-model] .opt[data-agent="cursor"]').click()`);
+  await page.waitFor(`document.querySelector("[data-cursor-hold]") !== null`);
+  expect(await words(page, "[data-cursor-hold]")).toBe("Choose a named Cursor model to finish setup.");
+  expect(readFileSync(defaults, "utf8")).toBe(saved);
+  // The one model's options carry no threshold mark, and the run waits at a limit.
+  expect(await page.evaluate<number>(`document.querySelectorAll("[data-one-model] .tick").length`)).toBe(0);
+  expect(await words(page, "[data-one-model] .help")).toBe("At a usage limit a run waits and picks up again.");
+  // The switch drops the held pick, as Cancel does.
+  await switchTo(page, "this_prd");
+  await page.waitFor(`document.querySelector('[data-view="this_prd"]').getAttribute("aria-checked") === "true" && document.querySelector("[data-one-model]") !== null`);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-cursor-hold]") === null`)).toBe(true);
+  expect(await page.evaluate<string>(`document.querySelector('[data-one-model] .opt[aria-pressed="true"]').dataset.agent`)).toBe("claude_code");
+  await switchTo(page, "every_prd");
+  await page.waitFor(`document.querySelector('[data-view="every_prd"]').getAttribute("aria-checked") === "true" && document.querySelector('[data-one-model] .opt[data-agent="cursor"]') !== null`);
+  await page.evaluate(`document.querySelector('[data-one-model] .opt[data-agent="cursor"]').click()`);
+  await page.waitFor(`document.querySelector('[data-one-model] input[type="search"]') !== null`);
+  await page.evaluate(`(() => { const input = document.querySelector('[data-one-model] input[type="search"]'); input.value = "claude-opus-4-8"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await page.waitFor(`[...document.querySelector("[data-one-model] select").options].some(o => o.value === ${JSON.stringify(preset)})`);
+  await pick(page, "[data-one-model]", 0, preset);
+  await waitFor(() => (json(defaults) as { oneModel?: { agentId: string } }).oneModel?.agentId === "cursor");
+  expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } } });
+  await page.waitFor(`document.querySelector("[data-cursor-hold]") === null`);
+  expect(h.engine).toBeDefined();
+  expect(page.problems).toEqual([]);
+});
+
+it("saves the mode and a first named choice together on a Cursor-only computer, and Restore returns the empty picker", async () => {
+  const { page, json, defaults } = await opened(h => {
+    const missing = h.sandbox.root + "/missing-agent";
+    Object.assign(h.tools, { claude: missing, codex: missing, cursor: installCursorPicker(h.sandbox.root) });
+  });
+  const select = 'document.querySelector("[data-one-model] select")';
+  await page.waitFor(`${select}?.value === ""`);
+  expect(await chosen(page, "mode")).toBe("one_model");
+  expect(await words(page, "[data-cursor-hold]")).toBe("Choose a named Cursor model to finish setup.");
+  expect(existsSync(defaults)).toBe(false);
+  await pick(page, "[data-one-model]", 0, "claude-opus-4-8[context=300k,fast=false]");
+  await waitFor(() => existsSync(defaults));
+  expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } } });
+  await page.waitFor(statusIs("Saved for every PRD on this computer"));
+  await press(page, "Restore Kiln's defaults", 'section[aria-label="Restore defaults"]');
+  await press(page, "Restore Kiln's defaults", "[data-restore-confirm]");
+  await waitFor(() => Object.keys(json(defaults) as object).length === 1);
+  expect(json(defaults)).toEqual({ schemaVersion: 5 });
+  await page.waitFor(`${select}?.value === "" && document.querySelector("[data-cursor-hold]") !== null`);
+  expect(page.problems).toEqual([]);
+});
+
+it("keeps a complete second Cursor preset through Cancel, a fallback's removal and the Accounts card's Refresh, each change saved at once", async () => {
   const { h, page, json, defaults } = await opened(h => {
     const cmd = installCursorPicker(h.sandbox.root);
     const codex = installCodexMetadataFixture(h.sandbox);
@@ -347,139 +391,68 @@ it("requires a named Cursor selection and preserves the complete second preset t
     Object.assign(h.tools, { cursor: cmd, codex: codex.executable });
   });
   const row = '[data-row="standard"]';
-  const selector = `${row} select`;
+  const editor = '[data-editor="standard:fallback2"]';
+  const fallbacks = () => (json(defaults) as { rows: { standard: { fallbacks: unknown[] } } }).rows.standard.fallbacks;
   const add = async () => {
-    await press(page, "Add Fallback 2", row);
-    await page.waitFor(`document.querySelector('${row} input[type="search"]') !== null`);
-    expect(await page.evaluate<string>(`document.querySelector('${selector}').value`)).toBe("");
-    await page.evaluate(`(() => { const input = document.querySelector('${row} input[type="search"]'); input.value = "claude-opus-4-8"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-    await page.waitFor(`[...document.querySelector('${selector}').options].some(o => o.value.includes("context=1m"))`);
-    const options = await page.evaluate<string[]>(`[...document.querySelector('${selector}').options].map(o => o.value).filter(Boolean)`);
+    await press(page, "+ Add Fallback 2", row);
+    await page.waitFor(`document.querySelector('${editor} input[type="search"]') !== null`);
+    expect(await page.evaluate<string>(`document.querySelector('${editor} select').value`)).toBe("");
+    await page.evaluate(`(() => { const input = document.querySelector('${editor} input[type="search"]'); input.value = "claude-opus-4-8"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await page.waitFor(`[...document.querySelector('${editor} select').options].some(o => o.value.includes("context=1m"))`);
+    const options = await page.evaluate<string[]>(`[...document.querySelector('${editor} select').options].map(o => o.value).filter(Boolean)`);
     expect(options.sort()).toEqual(["claude-opus-4-8[context=1m,fast=false]", "claude-opus-4-8[context=300k,fast=false]"]);
-    const labels = await page.evaluate<string[]>(`[...document.querySelector('${selector}').options].filter(o => o.value).map(o => o.textContent)`);
-    expect(labels).toEqual(expect.arrayContaining([expect.stringMatching(/context=300k.*fast=false/), expect.stringMatching(/context=1m.*fast=false/)]));
-    await pick(page, row, 0, options[0]!);
+    await pick(page, editor, 0, options[0]!);
   };
+  // Cancel saves nothing.
   await add();
-  await press(page, "Cancel", ".row-actions");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
+  await press(page, "Cancel", editor);
+  await page.waitFor(`document.querySelector("[data-editor]") === null`);
+  expect(existsSync(defaults)).toBe(false);
   await add();
-  await press(page, "Done", ".row-actions");
-  await press(page, "Save", "[data-save-bar]");
+  await press(page, "Done", editor);
   await waitFor(() => existsSync(defaults));
   const cursor = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } };
   expect(json(defaults)).toMatchObject({ rows: { standard: { fallbacks: [{ agentId: "codex" }, cursor] } } });
-  const remove = async () => {
-    await press(page, "Remove", row);
-    await press(page, "Done", ".row-actions");
+  // Removing Fallback 1 moves the preset up whole.
+  const remove = async (position: string) => {
+    await page.waitFor(`${cell("Standard", position)}?.disabled === false`);
+    await page.evaluate(`${cell("Standard", position)}.click()`);
+    await press(page, `Remove ${position}`, "[data-editor]");
   };
-  await remove();
-  await press(page, "Discard", "[data-save-bar]");
-  expect(await sideOf(page, "standard", 1)).toContain("Codex");
-  await remove();
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => (json(defaults) as { rows: { standard: { fallbacks: unknown[] } } }).rows.standard.fallbacks.length === 1);
+  await remove("Fallback 1");
+  await waitFor(() => fallbacks().length === 1);
   expect(json(defaults)).toMatchObject({ rows: { standard: { fallbacks: [cursor] } } });
-  // A real browser refresh clears stale catalog entries while retaining the saved preset.
+  // The Accounts card's Refresh clears stale catalog entries while the saved preset stays.
   for (const [state, message] of [["signed-out", "sign in to cursor"], ["unreadable", "catalog"], ["empty", "no verified named models"]] as const) {
-    await page.waitFor(`!${button("Refresh models")}.disabled`);
+    await page.waitFor(refreshable);
     h.env.KILN_CURSOR_FIXTURE = state;
-    await press(page, "Refresh models");
+    await refresh(page);
     await page.waitFor(`document.querySelector('${row} .message')?.textContent.toLowerCase().includes(${JSON.stringify(message)})`);
-    expect(await sideOf(page, "standard", 1)).toContain("context=1m");
-    // A sign-in failure, an unreadable catalog and an empty one are each told apart from a missing CLI.
+    expect((await sides(page, "standard"))[1]).toContain("context=1m");
     expect(await page.evaluate<string>(`document.querySelector('${row} .message').textContent`)).not.toContain("Install Cursor CLI");
     expect(json(defaults)).toMatchObject({ rows: { standard: { fallbacks: [cursor] } } });
-    await page.waitFor(`!${button("Refresh models")}.disabled`);
   }
   delete h.env.KILN_CURSOR_FIXTURE;
-  await press(page, "Refresh models");
+  await page.waitFor(refreshable);
+  await refresh(page);
   await page.waitFor(`document.querySelector('${row} .message') === null`);
-  await page.waitFor(`!${button("Refresh models")}.disabled`);
+  await page.waitFor(refreshable);
   Object.assign(h.tools, { cursor: defaults + ".missing-agent" });
-  await press(page, "Refresh models");
+  await refresh(page);
   await page.waitFor(`document.querySelector('${row} .message')?.textContent.includes("Install Cursor CLI")`);
-  expect(await sideOf(page, "standard", 1)).toContain("context=1m");
-  await page.waitFor(`!${button("Remove", row)}.disabled`);
-  await remove();
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => (json(defaults) as { rows: { standard: { fallbacks: unknown[] } } }).rows.standard.fallbacks.length === 0);
-  await page.waitFor(`!${button("Add Fallback 1", row)}?.disabled && ${button("Add Fallback 1", row)} !== undefined`);
-  await press(page, "Add Fallback 1", row);
-  await page.waitFor(`document.querySelector('${selector}')?.value === "sol"`);
-  await press(page, "Done", ".row-actions");
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => (json(defaults) as { rows: { standard: { fallbacks: unknown[] } } }).rows.standard.fallbacks.length === 1);
+  expect((await sides(page, "standard"))[1]).toContain("context=1m");
+  await remove("Fallback 1");
+  await waitFor(() => fallbacks().length === 0);
+  await page.waitFor(`${button("+ Add Fallback 1", row)}?.disabled === false`);
+  await press(page, "+ Add Fallback 1", row);
+  await page.waitFor(`document.querySelector('[data-editor="standard:fallback"] select')?.value === "sol"`);
+  await press(page, "Done", '[data-editor="standard:fallback"]');
+  await waitFor(() => fallbacks().length === 1);
   expect(json(defaults)).toMatchObject({ rows: { standard: { fallbacks: [{ agentId: "codex", family: "sol" }] } } });
   expect(page.problems).toEqual([]);
 });
 
-// AC-CHOICE-02: Cancel restores only the row edit; another row's unsaved change stays in the page draft until Save or Discard.
-it("restores only the edited row on Cancel, keeping another row's unsaved change for Save", async () => {
-  const { page, json, defaults } = await opened(h => {
-    const codex = installCodexMetadataFixture(h.sandbox);
-    codex.set({ models: [["gpt-6.2-sol", ["high"]]] });
-    Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA });
-    Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root), codex: codex.executable });
-  });
-  const choices = (name: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${name}"] .side .choice')].map(choice => choice.textContent.trim())`);
-  const standard = '[data-row="standard"]';
-  const standardSaved = await choices("standard");
-  const mechanicalSaved = await choices("mechanical");
-  expect(standardSaved).toHaveLength(2);
-  expect(mechanicalSaved[1]).toContain("Codex");
-  // An unsaved change to the Mechanical row: its only fallback removed.
-  await press(page, "Remove", '[data-row="mechanical"]');
-  await press(page, "Done", ".row-actions");
-  await page.waitFor(`!${saveDisabled}`);
-  const mechanicalDraft = await choices("mechanical");
-  expect(mechanicalDraft).toEqual([mechanicalSaved[0]]);
-  // Add Fallback 2 to Standard, pick a Cursor preset, then Cancel.
-  await press(page, "Add Fallback 2", standard);
-  await page.waitFor(`document.querySelector('${standard} input[type="search"]') !== null`);
-  await page.evaluate(`(() => { const input = document.querySelector('${standard} input[type="search"]'); input.value = "claude-opus-4-8"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await page.waitFor(`[...document.querySelector('${standard} select').options].some(o => o.value.includes("context=1m"))`);
-  await pick(page, standard, 0, "claude-opus-4-8[context=1m,fast=false]");
-  await press(page, "Cancel", ".row-actions");
-  await page.waitFor(`document.querySelector('${standard} input[type="search"]') === null`);
-  expect(await choices("standard")).toEqual(standardSaved);
-  expect(await choices("mechanical")).toEqual(mechanicalDraft);
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(false);
-  expect(existsSync(defaults)).toBe(false);
-  // Save writes the Mechanical change and nothing for Standard.
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => existsSync(defaults));
-  const saved = json(defaults) as { rows: Record<string, { fallbacks?: unknown[] }> };
-  expect(saved.rows.mechanical?.fallbacks).toEqual([]);
-  expect(saved.rows.standard).toBeUndefined();
-  expect(page.problems).toEqual([]);
-});
-
-it("saves a first named choice on a Cursor-only computer and restores the empty picker", async () => {
-  const { page, json, defaults } = await opened(h => {
-    const missing = h.sandbox.root + "/missing-agent";
-    Object.assign(h.tools, { claude: missing, codex: missing, cursor: installCursorPicker(h.sandbox.root) });
-  });
-  const select = 'document.querySelector("[data-one-model] select")';
-  await page.waitFor(`${select}?.value === ""`);
-  expect(await chosen(page, "mode")).toBe("one_model");
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
-  await pick(page, "[data-one-model]", 0, "claude-opus-4-8[context=300k,fast=false]");
-  await page.waitFor(`!${saveDisabled}`);
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => existsSync(defaults));
-  expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } } });
-  await page.waitFor(saveDisabled);
-  await press(page, "Restore Kiln's defaults");
-  await page.waitFor(`!${saveDisabled}`);
-  await press(page, "Save", "[data-save-bar]");
-  await waitFor(() => Object.keys(json(defaults) as object).length === 1);
-  expect(json(defaults)).toEqual({ schemaVersion: 5 });
-  await page.waitFor(`${select}?.value === "" && ${saveDisabled}`);
-  expect(page.problems).toEqual([]);
-});
-
-it("keeps the saved Cursor preset visible in both one-model editors when access changes", async () => {
+it("keeps the saved Cursor one model visible with each access problem's remedy through the Accounts card's Refresh", async () => {
   const preset = "claude-opus-4-8[context=1m,fast=false]";
   const { h, page, defaults } = await opened(h => {
     Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) });
@@ -491,35 +464,28 @@ it("keeps the saved Cursor preset visible in both one-model editors when access 
   for (const [state, remedy] of [["signed-out", "Sign in to Cursor"], ["unreadable", "catalog"], ["empty", "no verified named models"], ["missing", "Install Cursor CLI"]] as const) {
     if (state === "missing") Object.assign(h.tools, { cursor: defaults + ".missing-agent" });
     else h.env.KILN_CURSOR_FIXTURE = state;
-    await page.waitFor(`!${button("Refresh models")}.disabled`);
-    await press(page, "Refresh models");
+    await page.waitFor(refreshable);
+    await refresh(page);
     await page.waitFor(`document.querySelector("[data-one-model]").innerText.includes(${JSON.stringify(remedy)})`);
     expect(await page.evaluate<string>(`${editor}.innerText`)).toContain(preset);
     if (state !== "missing") expect(await page.evaluate<string>(`document.querySelector("[data-one-model]").innerText`)).not.toContain("Install Cursor CLI");
-    expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
   }
-  await page.evaluate('document.querySelector("a.back").click()');
-  const prdEditor = `document.querySelector('[aria-label="One model for this PRD"]')`;
-  await page.waitFor(`${prdEditor}?.querySelector(".problem")`);
-  expect(await page.evaluate<string>(`${prdEditor}.innerText`)).toContain(preset);
   expect(readFileSync(defaults, "utf8")).toBe(original);
   expect(page.problems).toEqual([]);
 });
 
-// AC-MODEL-01: the one-model, tier and activity editors each start a new Cursor choice empty,
-// list no automatic router, and find the account's named configurations by display name or by
-// exact ID; the control API refuses Auto, the default router and a router alias, saving nothing.
+// AC-MODEL-01 of Kiln Cursor CLI and Ordered Fallbacks: the one-model, row and activity editors each
+// start a new Cursor choice empty, list no automatic router, and find the account's named
+// configurations by display name or by exact ID; the control API refuses Auto, the default router
+// and a router alias, saving nothing.
 it("searches named Cursor models by display name and exact ID in every editor, starting empty and refusing Auto and routers", async () => {
   const { h, page, defaults } = await opened(h => {
     const codex = installCodexMetadataFixture(h.sandbox);
     codex.set({ models: [["gpt-6.2-sol", ["high"]]] });
     Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA });
     Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root), codex: codex.executable });
-    // A display name sharing no word with the ID, speed variants, a named variant with its own name,
-    // two effort values, and a family-shaped router in the catalog.
     Object.assign(h.env, { KILN_CURSOR_FIXTURE_NAME: "Sage Writer", KILN_CURSOR_FIXTURE_SPEEDS: "1", KILN_CURSOR_FIXTURE_VARIANTS: "1", KILN_CURSOR_FIXTURE_ROUTER: "1" });
   });
-  // Every verified configuration is its own result: each named variant at each context, effort and speed.
   const presets = (model: string) => ["1m", "300k"].flatMap(context => ["high", "medium"].flatMap(effort => ["false", "true"].map(fast => `${model}[context=${context},effort=${effort},fast=${fast}]`)));
   const both = presets("claude-opus-4-8");
   const variant = presets("claude-opus-4-8-thinking");
@@ -528,7 +494,6 @@ it("searches named Cursor models by display name and exact ID in every editor, s
     await page.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(`${scope} input[type="search"]`)}); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await page.waitFor(`JSON.stringify([...document.querySelector(${JSON.stringify(`${scope} select`)}).options].map(o => o.value).filter(Boolean).sort()) === ${JSON.stringify(JSON.stringify(expected))}`);
   };
-  // A new Cursor choice is empty and lists named configurations only, never Auto or a router.
   const startsEmpty = async (scope: string) => {
     await page.waitFor(`document.querySelector(${JSON.stringify(`${scope} input[type="search"]`)}) !== null`);
     expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(`${scope} select`)}).value`)).toBe("");
@@ -536,7 +501,6 @@ it("searches named Cursor models by display name and exact ID in every editor, s
     expect(listed.length).toBeGreaterThan(0);
     expect(listed.filter(value => /^(auto|default)\b|router/i.test(value))).toEqual([]);
   };
-  // Each result's label names its model and the settings that tell it apart, effort included.
   const labels = (scope: string) => page.evaluate<string[]>(`[...document.querySelector(${JSON.stringify(`${scope} select`)}).options].filter(o => o.value).map(o => o.textContent.trim())`);
   const distinct = async (scope: string, name: string, count: number) => {
     const shown = await labels(scope);
@@ -556,9 +520,7 @@ it("searches named Cursor models by display name and exact ID in every editor, s
     await search(scope, "claude-opus-4-8-router", []);
   };
 
-  // The control API refuses Auto, the default router and a router alias for every target, and nothing is saved.
   const post = (path: string, body: unknown) => page.evaluate<number>(`fetch(${JSON.stringify(path)}, { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": ${JSON.stringify(h.engine.record.token)} }, body: ${JSON.stringify(JSON.stringify(body))} }).then(r => r.status)`);
-  // The router the catalog lists is refused too, and so is a Cursor choice with no model.
   const routers = [{ model: "auto", parameters: {} }, { model: "default", parameters: {} }, { model: "claude-opus-4-8-router", parameters: { context: "300k" } }];
   for (const router of routers) {
     const cursor = { agentId: "cursor", ...router };
@@ -575,46 +537,42 @@ it("searches named Cursor models by display name and exact ID in every editor, s
   expect(existsSync(defaults)).toBe(false);
   expect(h.engine.record.settings.modelChoices.phases["3"] ?? "default").toBe("default");
 
-  // The single-model editor.
-  await choose(page, "mode", "one_model");
-  await page.waitFor(`document.querySelector("[data-one-model]") !== null`);
-  await page.evaluate(`document.querySelector('[data-one-model] input[type="radio"][value="cursor"]').click()`);
-  await editors("[data-one-model]");
-  // On this mixed installation too, the empty Cursor choice can't be saved.
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
-  await press(page, "Discard", "[data-save-bar]");
-  await page.waitFor(saveDisabled);
-
-  // A tier's editor.
+  // A row's editor: Fallback 2 opens on the one agent the row doesn't hold yet, Cursor.
   const row = '[data-row="standard"]';
-  const sides = () => page.evaluate<string[]>(`[...document.querySelectorAll('${row} .side .choice')].map(choice => choice.textContent.trim())`);
-  const savedSides = await sides();
-  await press(page, "Add Fallback 2", row);
-  await editors(row);
-  // Done with the Cursor position left empty is refused with the reason, and nothing is saved.
-  await press(page, "Done", ".row-actions");
-  await page.waitFor(`document.querySelector(".row-actions .message")?.textContent.includes("Choose a named model for each position.")`);
-  await press(page, "Cancel", ".row-actions");
-  await page.waitFor(`document.querySelector('${row} input[type="search"]') === null`);
-  expect(await sides()).toEqual(savedSides);
-  expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
+  const editor = '[data-editor="standard:fallback2"]';
+  const savedSides = await sides(page, "standard");
+  await press(page, "+ Add Fallback 2", row);
+  await editors(editor);
+  // Done with the Cursor position left empty is refused inside the editor, and nothing is saved.
+  await press(page, "Done", editor);
+  await page.waitFor(`document.querySelector('${editor} .message')?.textContent === "Choose a named model for Fallback 2."`);
+  await press(page, "Cancel", editor);
+  await page.waitFor(`document.querySelector("[data-editor]") === null`);
+  expect(await sides(page, "standard")).toEqual(savedSides);
+  expect(existsSync(defaults)).toBe(false);
+
+  // The one-model editor: picking Cursor holds it with nothing saved but the mode.
+  await choose(page, "mode", "one_model");
+  await page.waitFor(`document.querySelector('[data-one-model] .opt[data-agent="cursor"]:enabled') !== null`);
+  await page.evaluate(`document.querySelector('[data-one-model] .opt[data-agent="cursor"]').click()`);
+  await editors("[data-one-model]");
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-cursor-hold]") !== null`)).toBe(true);
 
   // The activity editor: a phase's Change.
   await page.evaluate('document.querySelector("a.back").click()');
   const phase = 'li.phase[data-phase="3"]';
   await page.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${phase} button`)})].some(b => b.textContent.trim() === "Change" && !b.disabled)`);
   await press(page, "Change", phase);
-  await page.waitFor(`document.querySelector(${JSON.stringify(`${phase} input[type="radio"][value="cursor"]`)}) !== null`);
-  await page.evaluate(`document.querySelector(${JSON.stringify(`${phase} input[type="radio"][value="cursor"]`)}).click()`);
+  await page.waitFor(`document.querySelector(${JSON.stringify(`${phase} .opt[data-agent="cursor"]`)}) !== null`);
+  await page.evaluate(`document.querySelector(${JSON.stringify(`${phase} .opt[data-agent="cursor"]`)}).click()`);
   await editors(phase);
   expect(await page.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(`${phase} button`)})].find(b => b.textContent.trim() === "Done").disabled`)).toBe(true);
-  // The only console problems are the refusals the test asked for.
   expect(page.problems.filter(problem => !/status of 4(00|22) .*\/api\/model(-defaults)?$/.test(problem))).toEqual([]);
 });
 
-// AC-MODEL-05: a saved preset the account no longer offers stays on the page, with the
-// replacement remedy, through Refresh models, and the file is left as it was.
-it("keeps a withdrawn saved Cursor preset visible with its remedy, through Refresh models, until changed", async () => {
+// AC-MODEL-05 of Kiln Cursor CLI and Ordered Fallbacks: a saved preset the account no longer offers
+// stays on the page, with the replacement remedy, through Refresh, and the file is left as it was.
+it("keeps a withdrawn saved Cursor preset visible with its remedy, through the Accounts card's Refresh, until changed", async () => {
   const withdrawn = "claude-opus-4-8[context=2m,fast=false]";
   const { page, defaults } = await opened(h => {
     Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) });
@@ -625,15 +583,13 @@ it("keeps a withdrawn saved Cursor preset visible with its remedy, through Refre
     await page.waitFor(`document.querySelector("[data-one-model]")?.innerText.includes("no longer offers")`);
     const text = await page.evaluate<string>(`document.querySelector("[data-one-model]").innerText.replace(/\\s+/g, " ")`);
     expect(text).toContain(withdrawn);
-    expect(text).toContain(`Cursor no longer offers ${withdrawn} on this account. Refresh models or choose a replacement.`);
-    // The editor holds the saved preset, not a substitute the account still offers.
+    expect(text).toMatch(new RegExp(`Cursor no longer offers ${withdrawn.replace(/[[\]]/g, "\\$&")} on this account\\. .*choose a replacement\\.`));
     expect(await page.evaluate<string>(`document.querySelector("[data-one-model] select").value`)).toBe("");
-    expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);
   };
   await shown();
-  await page.waitFor(`!${button("Refresh models")}.disabled`);
-  await press(page, "Refresh models");
-  await page.waitFor(`!${button("Refresh models")}.disabled`);
+  await page.waitFor(refreshable);
+  await refresh(page);
+  await page.waitFor(refreshable);
   await shown();
   expect(readFileSync(defaults, "utf8")).toBe(original);
   expect(page.problems).toEqual([]);

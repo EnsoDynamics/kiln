@@ -113,6 +113,7 @@ import { executableAvailable } from "../platform/helper-process.js";
 // is kept per phase and per session; the next phase is chosen in one function, `nextLeaf`.
 
 import { createHash, randomUUID } from "node:crypto";
+import { holdsAuditsChoice } from "../models/audits-row.js";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { readCodexMetadata } from "../agents/codex-metadata.js";
@@ -3119,6 +3120,65 @@ export class Engine {
     this.save();
     this.modelChoicesChanged();
     return { ok: true };
+  }
+
+  /**
+   * Whether this PRD's record holds a choice for the audits that overrides the Audits row (Kiln
+   * Accounts and Usage AC-MODELS-03): its audits entry, or, on a record upgraded with no such
+   * entry, the choice kept for the whole PRD.
+   */
+  get auditsChoiceHeld(): boolean { return holdsAuditsChoice(this.record.settings.modelChoices); }
+
+  /**
+   * Why the record's audits entry can't be set now, checked before a save of the Audits row for
+   * this PRD writes anything ("Model Defaults", the audits' choice in the PRD's record). Before
+   * Start and in a complete run the write is direct, so an instruction in flight refuses it, and
+   * in a complete run a continuation being prepared or held does too, since the new run takes the
+   * choices copied when Continue was pressed. In a run underway it is the `model` control's.
+   */
+  auditsReturnRefusal(): string | undefined {
+    const record = this.record;
+    if (this.settingUp || record.startedAt !== undefined && !this.isUnderway) return "Kiln is setting up the run. Change the Audits row once it has started.";
+    if (record.startedAt !== undefined && !record.completedAt) {
+      const control = this.controlView().controls.find(one => one.name === "model")!;
+      return control.available ? undefined : control.reason ?? "Kiln can't change this PRD's audits now.";
+    }
+    if (this.commands.busy) return "Kiln is applying an instruction. Change the Audits row when it has finished.";
+    const acceptance = record.completedAt ? record.continuation?.acceptances.find(row => row.id === record.continuation?.currentAcceptanceId && row.completedExecutionId === record.executionId) : undefined;
+    if (acceptance && (acceptance.state === "preparing" || acceptance.state === "blocked")) return "Kiln is preparing the continuation, and the Audits row can be changed once it has started.";
+    return undefined;
+  }
+
+  /**
+   * Returns this PRD's audits to the Audits row, as Use the default on an audit's row does: the
+   * record's audits entry becomes "default", so a kept choice doesn't apply again. Call it with
+   * nothing awaited since `auditsReturnRefusal` passed: the direct write, or the instruction's
+   * submission, happens before this first yields. `unknown` is an outcome left unknown, when the
+   * audits may still keep their earlier choice.
+   *
+   *   await engine.returnAuditsToRow()  // { ok: true }
+   */
+  async returnAuditsToRow(): Promise<{ ok: true } | { ok: false; unknown: boolean; reason: string }> {
+    if (this.record.startedAt === undefined || this.record.completedAt) {
+      const choices = this.record.settings.modelChoices;
+      const before = choices.audits;
+      try { choices.audits = "default"; this.save(); }
+      catch (error) {
+        // The record on disk keeps the earlier choice, so this Kiln does too.
+        if (before === undefined) delete choices.audits; else choices.audits = before;
+        return { ok: false, unknown: false, reason: (error as Error).message };
+      }
+      this.modelChoicesChanged();
+      return { ok: true };
+    }
+    const id = randomUUID();
+    const view = this.controlView();
+    const answer = this.commands.submit({ command_id: id, execution_id: view.token.split(":")[0], status_token: view.token, action: "model", inputs: { audits: true, use_default: true } });
+    if (!answer.ok) return { ok: false, unknown: false, reason: answer.errors[0]!.message };
+    await this.commands.settled();
+    const operation = this.commands.lookup(id).operation as { state?: string; reason?: string | null } | undefined;
+    if (operation?.state === "completed") return { ok: true };
+    return { ok: false, unknown: operation?.state !== "failed" && operation?.state !== "refused", reason: operation?.reason ?? "" };
   }
 
   /**

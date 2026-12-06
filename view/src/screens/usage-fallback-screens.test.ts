@@ -29,10 +29,11 @@ const USED: FallbackView = { used: true, limit: { agent: "Claude Code", label: "
 describe("what the rows, card and phase detail say", () => {
   it("names the saved Claude choice and Codex position before Start and in a finished phase’s details", () => {
     const route = { claudeCodeMissing: true as const, substituteSlot: 2, savedPrimary: { agentId: "claude_code" as const, family: "sonnet", effort: "high" } };
+    // Before Start the audits' planned row carries the saved choice and the position standing in (Kiln Accounts and Usage AC-MODELS-03).
     const documents = documentsFoundSnapshot();
-    Object.assign(documents.settings.models.audits, route, { choice: SOL });
+    documents.activities = [{ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: SOL, from: "model_defaults", ...route } }];
     const overview = text(render(DocumentsFound, { props: { snapshot: documents, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body);
-    expect(overview).toMatch(/Audits Codex · GPT-6.2-Sol · high Claude Code isn't installed.*?Fallback 2.*?Claude Code · sonnet · high/);
+    expect(overview).toMatch(/DA Delivery audit Codex · GPT-6.2-Sol · high Claude Code isn't installed.*?Fallback 2.*?Claude Code · sonnet · high/);
 
     const snapshot = runningSnapshot();
     Object.assign(snapshot.phases.find(row => row.id === "1")!.details!, route, { agent: "Codex", model: SOL.modelName });
@@ -131,8 +132,8 @@ describe("the phase detail keeps the fallback facts (AC-FALLBACK-03) and the sto
     expect(text(needsYou(fallback))).toContain("This launch was on Codex · GPT-6.2-Sol · xhigh, chosen from the fallback, from Model defaults' Fallback column. Change it in Model defaults.");
     const handBack = handBackSnapshot();
     expect(text(handoff({ ...handBack, needsYou: { ...handBack.needsYou!, choiceSource: "The fallback, from Model defaults' Fallback column. Change it in Model defaults.", agent: "Claude Code", model: "Sonnet 5.5", effort: "high" } } as Snapshot))).toContain("This launch was on Claude Code · Sonnet 5.5 · high, chosen from the fallback, from Model defaults' Fallback column. Change it in Model defaults.");
-    const defaults = { ...snapshot, needsYou: { ...snapshot.needsYou!, choiceSource: "Model defaults. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.", agent: "Claude Code", model: "Opus 5.5", effort: "high" } } as Snapshot;
-    expect(text(needsYou(defaults))).toContain("This launch was on Claude Code · Opus 5.5 · high, chosen from Model defaults. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.");
+    const defaults = { ...snapshot, needsYou: { ...snapshot.needsYou!, choiceSource: "Model defaults. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.", agent: "Claude Code", model: "Opus 5.5", effort: "high" } } as Snapshot;
+    expect(text(needsYou(defaults))).toContain("This launch was on Claude Code · Opus 5.5 · high, chosen from Model defaults. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.");
     const changed = { ...snapshot, needsYou: { ...snapshot.needsYou!, choiceSource: "A change for this PRD. Change it on its row in the phase plan.", agent: "Codex", model: "GPT-6.2-Sol", effort: undefined } } as Snapshot;
     expect(text(needsYou(changed))).toContain("This launch was on Codex · GPT-6.2-Sol, chosen from a change for this PRD. Change it on its row in the phase plan.");
     // The restart layout, for a stop found at launch, names the same choice.

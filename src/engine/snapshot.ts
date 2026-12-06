@@ -2307,14 +2307,22 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  * audit then Test audit, then the pull request session's until it is allocated. An audit's reads
  * Will run on with the Audits choice, the pull request session's with the Pull request
  * choice (Kiln Preflight and Pull Request Models AC-SPLIT-01); it has no steps, timing or details.
+ *
+ * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004) the rows are the audits' alone,
+ * in the same order: each carries its audit's model with the choices and their standings, and no
+ * model controls, since before Start the audits' choice is changed on Model defaults. The pull
+ * request row shows only in a run underway.
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
-  if (state === "not_started" || state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
+  if (state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
   const expected = engine.expectedAuditKinds();
-  const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
   // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
   const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });
+  if (state === "not_started") {
+    return expected.map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: auditModel(kind) }));
+  }
+  const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
   const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
   const planned: PhaseView[] = [];
   // A planned Delivery audit or Test audit row offers Change, which changes this PRD's Audits choice (AC-OTHER-01); the pull request row's changes its Pull request choice (AC-SPLIT-01).

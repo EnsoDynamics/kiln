@@ -1,5 +1,7 @@
 # Phase 2: Model defaults as the one place to choose and save, with the accounts in view
 
+**Closed:** 2026-12-06
+
 **Parent PRD:** [Kiln Accounts and Usage](kiln-accounts-and-usage-prd.md)
 **Technical design:** [Kiln Accounts and Usage technical design](kiln-accounts-and-usage-technical-design.md) — relevant sections: "Model Defaults" (all of it), "Thresholds" (On the page), "Naming", "Interfaces" (HTTP `GET` and `POST /api/model-defaults` and `POST /api/control/v1/model-defaults`; Command line `mode` and the `--prd` saves), "Integration Points", and the Design Decisions rows on saves, views, a PRD returning to the defaults, the audits' choice in the record and the mode's command option
 **Model tier:** demanding — AC-VIEW-07 decides when a PRD's own settings are removed, by which settings count under each way of picking models and each fallback setting (rules that interact; a wrong match deletes the PRD's own settings, and saving again doesn't bring them back)

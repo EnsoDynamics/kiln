@@ -210,8 +210,8 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
   it("keeps the words a Model defaults choice and a change for this PRD had, and names the rows that now offer Change", () => {
     expect(launchSource("2", { from: "model_defaults" }, "demanding")).toBe("Model defaults. Change it in Model defaults, or on its row in the phase plan.");
     expect(launchSource("2", { from: "changed" }, "demanding")).toBe("A change for this PRD. Change it on its row in the phase plan.");
-    expect(launchSource("audit-7f3a", { from: "model_defaults" }, "audits")).toBe("Model defaults. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.");
-    expect(launchSource("audit-7f3a", { from: "changed" }, "audits")).toBe("A change for this PRD. Change it on the Audits line, in Documents found's delivery panel or the run's settings.");
+    expect(launchSource("audit-7f3a", { from: "model_defaults" }, "audits")).toBe("Model defaults. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.");
+    expect(launchSource("audit-7f3a", { from: "changed" }, "audits")).toBe("A change for this PRD. Change the Audits row in Model defaults with This PRD only in view, or use Change on an audit's row once the run has started.");
     // The preflight and the pull request session each have a row of their own, and their plan row's Change (AC-SPLIT-01).
     expect(launchSource("pr", { from: "model_defaults" }, "pull_request")).toBe("Model defaults. Change the Pull request row in Model defaults, or change it for this PRD on the pull request row in the phase plan.");
     expect(launchSource("preflight-1", { from: "model_defaults" }, "preflight")).toBe("Model defaults. Change the Preflight row in Model defaults, or change it for this PRD on the Preflight row in the phase plan.");
@@ -237,7 +237,7 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
     // A Changed by you first choice doesn't change the source: the fallback still comes from the row.
     expect(launchSource("2", { from: "changed", fallback: everything, ownSettings: true }, "demanding")).toBe("The Demanding row's Fallback column in this PRD's own settings, used for everything. Change that row's fallback, or the fallback setting, in Model defaults, opened from this PRD's page.");
     expect(launchSource("2", { from: "model_defaults", ownSettings: true }, "standard")).toBe("This PRD's own settings (Standard row). Change the Standard row in Model defaults, opened from this PRD's page.");
-    expect(launchSource("audit-7f3a", { from: "model_defaults", ownSettings: true }, "audits")).toBe("This PRD's own settings (Audits row). Change the Audits row in Model defaults, opened from this PRD's page, or the Audits line in Documents found's delivery panel or the run's settings.");
+    expect(launchSource("audit-7f3a", { from: "model_defaults", ownSettings: true }, "audits")).toBe("This PRD's own settings (Audits row). Change the Audits row in Model defaults with This PRD only in view, or use Change on an audit's row once the run has started.");
   });
 
   it("names only the row in Model defaults for the merge and a plan push, which run once no row offers Change", () => {
@@ -261,7 +261,7 @@ describe("a stop's words for a choice that can't be used", () => {
     expect(choiceStopFact({ agentId: "claude_code", modelName: "Fable", effort: "high", from: "model_defaults", row: "demanding", problem: "Claude Code doesn't offer Fable on this account." }, "2"))
       .toBe("Phase 2 runs on Claude Code · Fable · high from Model defaults (Demanding row): Claude Code doesn't offer Fable on this account. Change the Demanding row in Model defaults.");
     expect(choiceStopFact({ agentId: "codex", modelName: "GPT Sol", effort: "xhigh", from: "model_defaults", row: "audits", problem: "Codex's model list can't be read." }, "audit-planned"))
-      .toBe("The audits run on Codex · GPT Sol · xhigh from Model defaults (Audits row): Codex's model list can't be read. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings.");
+      .toBe("The audits run on Codex · GPT Sol · xhigh from Model defaults (Audits row): Codex's model list can't be read. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.");
   });
 
   it("name the preflight and the pull request session each by its own row, with its plan row's Change (AC-SPLIT-01)", () => {

@@ -12,6 +12,8 @@
 
 Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Thresholds and §Interfaces, Settings files (a threshold for each agent in place of one; schema 5).
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving (single-model mode no longer retains a PRD's rows and fallback setting once the PRD returns to the defaults; no page draft or Discard; "Atomic scope changes": no save writes two settings files).
+
 **AC-MODEL-01, AC-MODEL-02, AC-MODEL-05, AC-MODEL-07 · AC-CHOICE-01 to AC-CHOICE-04.** The provider ID identifies the agent that works and owns the conversation. A Claude model run by Cursor has provider ID `cursor`. Billing attribution is a separate contract.
 
 | Setting | Stored meaning |

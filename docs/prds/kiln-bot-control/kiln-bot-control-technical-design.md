@@ -309,6 +309,8 @@ Inspection cache writes share the existing 100 ms snapshot cadence and flush pen
 
 ## Local API and Integration Points
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, HTTP (`POST /api/control/v1/model-defaults` for a `--prd` save that sets the record's audits entry, behind the `model_defaults` feature).
+
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Interfaces (`POST /api/control/v1/continuation/check`).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`POST /api/merge` and `POST /api/exit`, the `merge` and `exit` journal actions and the `after_delivery` feature).

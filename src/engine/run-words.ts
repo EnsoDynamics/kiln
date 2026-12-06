@@ -107,6 +107,8 @@ export function nextWords(snapshot: Snapshot): string | undefined {
   const current = snapshot.liveControl?.pauseNow?.activityKey ?? feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;
   const at = current ? rows.findIndex(row => row.id === current) : -1;
   // While paused between activities, the row the Paused page names next: the first not yet done.
-  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current);
+  // Before Start the plan lists the audits' rows too (Kiln Accounts and Usage AC-MODELS-03); they are never what a run not yet started does next.
+  const beforeStart = feature.state === "not_started";
+  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
   return next ? phaseName(next.id, snapshot) : undefined;
 }

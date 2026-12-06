@@ -1,23 +1,14 @@
 // The Accounts card's words (Kiln Accounts and Usage AC-ACCT-02 to 05, AC-NEXT-01 to 03,
 // AC-READ-02, AC-PAY-01), held to the approved mockups. The server decides every fact in
-// `snapshot.accounts`; these only put them into sentences.
+// `snapshot.accounts` a run's pages show; on Model defaults the page marks the limits itself from
+// the thresholds in view, and each picker option sums its agent up in one headline
+// (AC-DEFAULTS-01, AC-DEFAULTS-04, AC-THRESH-01, AC-THRESH-05).
 import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../../../src/state/agent-ids.js";
+import { countedFor, recordedLimit } from "../../../src/models/counted-limits.js";
+import { AGENT_IDS, type AgentId } from "../../../src/state/agent-ids.js";
 import { PR_ID } from "../../../src/engine/run-words.js";
 import { clockTime, resetsIn } from "./time.js";
-
-/**
- * Model defaults' note under its one threshold field while the agents' thresholds aren't all the
- * same: the field shows Claude Code's, and a value saved there sets every agent's.
- *
- *   differentThresholdsLine({ claude_code: 95, codex: 95, cursor: 80 })
- *   // "Agents have different thresholds (Claude Code 95% · Codex 95% · Cursor CLI 80%). A value saved here sets every agent's."
- */
-export function differentThresholdsLine(thresholds: Record<AgentId, number>): string | undefined {
-  if (new Set(AGENT_IDS.map(agentId => thresholds[agentId])).size < 2) return undefined;
-  return `Agents have different thresholds (${AGENT_IDS.map(agentId => `${AGENT_NAMES[agentId]} ${thresholds[agentId]}%`).join(" · ")}). A value saved here sets every agent's.`;
-}
 
 /** An entry's tag (AC-ACCT-02's table): "In use now", "Fallback 2", "Not used by this run". */
 export function tagText(entry: Pick<AccountEntry, "tag" | "slot">): string {
@@ -138,4 +129,87 @@ export function closeToLimitLine(snapshot: Pick<Snapshot, "feature" | "current">
 /** An entry's signed-in identity and plan: "sam@acme.example · Max plan". */
 export function identityLine(entry: Pick<AccountEntry, "identity" | "plan">): string {
   return [entry.identity, entry.plan].filter((part) => part !== undefined && part !== "").join(" · ");
+}
+
+/**
+ * The Accounts card's entries on Model defaults (AC-DEFAULTS-01; technical design, "The Accounts
+ * card and the picker"): in the fixed agent order Claude Code, Codex, Cursor CLI, an agent's
+ * entries together in the order the server gave them, each marked against `thresholds`, the
+ * thresholds in view, and carrying none of a run's own facts (what happens next, a fallback in
+ * use, the line on switching accounts). With no thresholds, as under Never, Always or one model,
+ * no entry is marked.
+ *
+ *   defaultsEntries(snapshot.accounts.entries, { claude_code: 95, codex: 95, cursor: 80 })
+ *   // [Claude Code's entry with threshold 95, …, Cursor CLI's with threshold 80 and its pools marked past at 80% or above]
+ */
+export function defaultsEntries(entries: readonly AccountEntry[], thresholds: Partial<Record<AgentId, number>> | undefined): AccountEntry[] {
+  const order = (entry: AccountEntry) => AGENT_IDS.indexOf(entry.agentId);
+  return entries.map((entry, index) => ({ entry, index })).sort((a, b) => order(a.entry) - order(b.entry) || a.index - b.index).map(({ entry }) => {
+    // The run's lines go: what happens next, a handover, switching accounts, and the run's threshold.
+    const rest: AccountEntry = { ...entry };
+    delete rest.next; delete rest.handedOver; delete rest.switchAccount; delete rest.threshold;
+    const threshold = thresholds?.[entry.agentId];
+    const marked = threshold !== undefined && entry.limits.some(limit => limit.state === "read");
+    const limits = entry.limits.map(one => {
+      const limit = { ...one };
+      delete limit.past;
+      return marked && limit.state === "read" && limit.percent !== undefined && limit.percent >= threshold! ? { ...limit, past: true as const } : limit;
+    });
+    return { ...rest, limits, ...(marked ? { threshold } : {}) };
+  });
+}
+
+/**
+ * What each picker option shows of its agent's account (AC-DEFAULTS-04): the Accounts card's
+ * entries, each agent's model list as the launch reads it, the model ID a picked value names (on
+ * Model defaults a family's newest model), the thresholds to mark (none under Never, Always or one
+ * model), and the position an agent already holds in the row, as in "First choice".
+ */
+export interface PickerUsage {
+  entries: readonly AccountEntry[];
+  models: Partial<Record<string, { value: string; displayName: string }[]>>;
+  modelOf: (agentId: string, value: string) => string | undefined;
+  thresholds?: Partial<Record<string, number>> | undefined;
+  taken?: Partial<Record<string, string>> | undefined;
+}
+
+/** One agent's headline in the picker: the words, and the reading behind its meter when it has one. */
+export interface PickerHeadline { text: string; percent?: number; near?: boolean }
+
+/**
+ * An agent's headline in the picker (AC-DEFAULTS-04): its highest reading, as in "Weekly 84% used".
+ * For the chosen agent, give the model chosen (`model`, its ID) and the agent's model list
+ * (`models`, the list the launch reads): the headline is then the highest of the limits that
+ * count for that model, by the launch decision's own rule, so it changes with the model. An
+ * account with no reading says its usage is unknown; one billed outside a subscription, that it
+ * is charged separately.
+ *
+ *   pickerHeadline(codexEntry)                                   // { text: "Weekly 31% used", percent: 31, near: false }
+ *   pickerHeadline(codexEntry, "gpt-6.2-astra", codexModels)     // the highest limit counted for GPT Astra
+ *   pickerHeadline(cursorEntry, "gpt-6", cursorModels)           // { text: "Usage is unknown" }: that model draws on no pool
+ *   pickerHeadline({ usage: "separate", limits: [] })            // { text: "Charged separately" }
+ */
+export function pickerHeadline(entry: Pick<AccountEntry, "usage" | "limits" | "headline"> | undefined, model?: string, models?: { value: string; displayName: string }[]): PickerHeadline {
+  if (entry?.usage === "separate") return { text: "Charged separately" };
+  const read = (entry?.limits ?? []).filter(limit => limit.state === "read" && limit.percent !== undefined);
+  // The page's limit is the account's limit as read; its scope's `by` is typed wider than the rule's.
+  const highest = model === undefined ? entry?.headline : recordedLimit(read.filter(limit => countedFor(limit as Parameters<typeof countedFor>[0], model, models)));
+  if (!highest || highest.percent === undefined) return { text: "Usage is unknown" };
+  return { text: `${highest.label} ${highest.percent}% used`, percent: highest.percent, near: highest.percent >= 80 };
+}
+
+/**
+ * The line beside an agent's threshold on Model defaults (AC-THRESH-01, AC-THRESH-05; mockups 5
+ * to 8): its plan and its highest reading now, and, when the threshold is at or below that
+ * reading, that its next launch may go to a fallback.
+ *
+ *   thresholdLine({ usage: "read", plan: "Max plan", headline: { label: "Weekly", percent: 96 } }, 95)
+ *   // "Max plan · Weekly at 96% now, so its next launch may go to a fallback"
+ *   thresholdLine({ usage: "unknown", plan: "Pro plan" }, 80)  // "Pro plan · usage unknown"
+ */
+export function thresholdLine(entry: Pick<AccountEntry, "usage" | "plan" | "headline"> | undefined, threshold: number | undefined): string {
+  const reading = entry?.usage === "separate" ? "no usage limit to read"
+    : entry?.headline ? `${entry.headline.label} at ${entry.headline.percent}% now${threshold !== undefined && threshold <= entry.headline.percent ? ", so its next launch may go to a fallback" : ""}`
+    : "usage unknown";
+  return [entry?.plan, reading].filter(part => part !== undefined && part !== "").join(" · ");
 }

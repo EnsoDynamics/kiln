@@ -1,10 +1,11 @@
 // A change saved for this PRD only, through the Model defaults page's route against real Git and
-// real settings files (Kiln Model Modes AC-SAVE-04, AC-SAVE-05; technical design "HTTP" and
+// real settings files (Kiln Model Modes AC-SAVE-04, AC-SAVE-05; Kiln Accounts and Usage AC-VIEW-02,
+// AC-VIEW-07 and AC-MODELS-02; technical design "HTTP" and
 // "Storage"): the PRD takes its choices from its own copy, which reaches no other PRD and not the
 // defaults, adds nothing to the repository, is still there when Kiln starts again, and is forgotten
 // by a reset; and the route's refusals, which only the page sees.
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { discardResetState } from "../engine/reset.js";
 import type { Engine } from "../engine/engine.js";
@@ -98,25 +99,18 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
     // A choice or value Kiln won't save: 422 with the reason.
     expect(await post({ save: { target: "this_prd", changes: { fallback: { threshold: 0 } } } })).toEqual({ status: 422, body: { ok: false, reason: "The threshold is a whole-number percent from 1 to 100." } });
     expect(await post({ save: { target: "this_prd", changes: { rows: { standard: { fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } } } })).toMatchObject({ status: 422, body: { reason: expect.stringContaining("would both be on Claude Code") } });
-    // A save for every PRD from this PRD's page names the file that refused, and writes neither.
+    // A save for every PRD from this PRD's page is checked against Model defaults alone, and a refusal writes nothing.
     writeFileSync(defaults, JSON.stringify({ schemaVersion: 2, rows: { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } }));
-    expect(await post({ save: { target: "every_prd", changes: { rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "low" } } } } } })).toMatchObject({ status: 422, body: { reason: expect.stringMatching(/^Model defaults: The Standard row's first choice and fallback would both be on Claude Code\./) } });
+    expect(await post({ save: { target: "every_prd", changes: { rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "low" } } } } } })).toMatchObject({ status: 422, body: { reason: expect.stringMatching(/^The Standard row's first choice and fallback would both be on Claude Code\./) } });
     expect(readFileSync(own, "utf8")).toBe(before);
 
-    // A commit survives a failed second replacement. Readers wait for repair and replay it.
+    // One that is saved writes Model defaults alone: the PRD's own settings stay as they were (Kiln Accounts and Usage AC-VIEW-02).
     const conflicting = readFileSync(defaults, "utf8");
     writeFileSync(defaults, JSON.stringify({ schemaVersion: 2 }));
-    const change = { save: { target: "every_prd", changes: { fallback: { use: "threshold", threshold: 80 } } } };
-    chmodSync(h.stateDirectory, 0o500);
-    try {
-      const pending = await post(change);
-      expect(pending).toMatchObject({ status: 500, body: { committed: true, transactionId: expect.any(String), reason: expect.stringContaining("Recovery is pending") } });
-      expect(await get()).toMatchObject({ status: 500, body: { transactionId: pending.body.transactionId } });
-    } finally { chmodSync(h.stateDirectory, 0o700); }
-    expect((await get()).status).toBe(200);
+    expect(await post({ save: { target: "every_prd", changes: { fallback: { use: "threshold", threshold: 80 } } } })).toMatchObject({ status: 200, body: { view: "every_prd", fallback: { use: "threshold", threshold: 80 }, saved: { target: "every_prd" } } });
     expect(json(defaults)).toEqual({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80 } } });
-    expect(json(own)).toMatchObject({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80 } } });
-    writeFileSync(own, before); writeFileSync(defaults, conflicting);
+    expect(readFileSync(own, "utf8")).toBe(before);
+    writeFileSync(defaults, conflicting);
 
     // Own settings that can't be read: the read and every save answer 409 with the file and whether Use my defaults here is allowed.
     writeFileSync(own, "{ broken");
@@ -147,74 +141,76 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
   });
 });
 
-describe("a choice in the Models block (AC-PRD-02)", () => {
-  it("applies to this PRD alone at once, gives it its own settings while they differ from the defaults, and returns it to the defaults when they match", async () => {
+describe("how models are picked, saved for this PRD only (Kiln Accounts and Usage AC-MODELS-02, AC-VIEW-07)", () => {
+  const opus = { agentId: "claude_code", family: "opus", effort: "high" };
+  const sonnet = { agentId: "claude_code", family: "sonnet", effort: "low" };
+
+  it("applies to this PRD alone at once, gives it its own settings while what the page shows differs from the defaults, and returns it to the defaults when it matches", async () => {
     const { h, post, json, defaults, own } = await opened();
+    // The page's saves for this PRD only: a mode changed to one model carries the one model shown.
+    const pick = (changes: Record<string, unknown>) => post({ save: { target: "this_prd", changes } });
     const other = await withPlan(h, await h.engineFor("gift-cards"), "gift-cards");
     try {
-      const sonnet = { agentId: "claude_code", family: "sonnet", effort: "low" };
       expect((await post({ save: { target: "every_prd", changes: { fallback: { use: "threshold", threshold: 80 } } } })).status).toBe(200);
       const defaultsBefore = readFileSync(defaults, "utf8");
 
-      // One model for this PRD, with no Save: own settings created from Model defaults, carrying the one model the block showed.
-      expect(await post({ choose: { mode: "one_model" } })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", threshold: 80 } } });
-      expect(json(own)).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80 } } });
+      // One model for everything: own settings created from Model defaults, carrying the one model.
+      expect(await pick({ mode: "one_model", oneModel: opus })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: opus, fallback: { use: "threshold", threshold: 80 }, saved: { target: "this_prd" } } });
+      expect(json(own)).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: opus, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80 } } });
       expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "one_model", ownSettings: true });
       // Nothing changes for another PRD or the defaults.
       expect(readFileSync(defaults, "utf8")).toBe(defaultsBefore);
       expect(other.notStartedChoice("3")).toMatchObject({ from: "model_defaults" });
 
       // Picking the one model's agent, model or effort applies at once too.
-      expect(await post({ choose: { oneModel: sonnet } })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: { family: "sonnet", effort: "low" } } });
+      expect(await pick({ oneModel: sonnet })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: { family: "sonnet", effort: "low" } } });
       expect(h.engine.notStartedChoice("3")).toMatchObject({ model: "sonnet", effort: "low", from: "one_model" });
 
-      // Back to the recommended choice: equal to the defaults, leaving out the one model, so the PRD follows them again.
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 200, body: { source: "defaults", mode: "recommended" } });
+      // Back to a model for each kind of work: what the page shows equals the defaults, the hidden one model apart, so the PRD follows them again.
+      expect(await pick({ mode: "recommended" })).toMatchObject({ status: 200, body: { source: "defaults", mode: "recommended", follows: true, saved: { target: "this_prd", followsAgain: true } } });
       expect(existsSync(own)).toBe(false);
       expect(h.engine.notStartedChoice("3")).toMatchObject({ from: "model_defaults" });
       expect(h.engine.notStartedChoice("3")).not.toHaveProperty("ownSettings");
 
-      // A PRD whose own settings still differ in another field keeps them after the same choice.
-      expect((await post({ save: { target: "this_prd", changes: { mode: "one_model", oneModel: sonnet, fallback: { use: "everything" } } } })).status).toBe(200);
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 200, body: { source: "prd", mode: "recommended", fallback: { use: "everything" } } });
+      // A PRD whose own settings still differ in another field the page shows keeps them after the same choice.
+      expect((await pick({ mode: "one_model", oneModel: sonnet, fallback: { use: "everything" } })).status).toBe(200);
+      const kept = await pick({ mode: "recommended" });
+      expect(kept).toMatchObject({ status: 200, body: { source: "prd", mode: "recommended", fallback: { use: "everything" }, saved: { target: "this_prd" } } });
+      expect((kept.body.saved as Record<string, unknown>)).not.toHaveProperty("followsAgain");
       expect(json(own)).toMatchObject({ mode: "recommended", fallback: { use: "everything" } });
-      // And the defaults saying one model, a choice of the same one model returns the PRD to them.
+      // And the defaults saying one model, a save of the same one model returns the PRD to them.
       expect((await post({ useDefaults: true })).status).toBe(200);
       writeFileSync(defaults, JSON.stringify({ schemaVersion: 2, mode: "one_model", oneModel: sonnet }));
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 200, body: { source: "prd", mode: "recommended" } });
-      expect(await post({ choose: { mode: "one_model" } })).toMatchObject({ status: 200, body: { source: "defaults", mode: "one_model", oneModel: { family: "sonnet" } } });
+      expect(await pick({ mode: "recommended" })).toMatchObject({ status: 200, body: { source: "prd", mode: "recommended" } });
+      expect(await pick({ mode: "one_model", oneModel: sonnet })).toMatchObject({ status: 200, body: { source: "defaults", mode: "one_model", oneModel: { family: "sonnet" } } });
       expect(existsSync(own)).toBe(false);
 
       writeFileSync(defaults, defaultsBefore);
 
-      // Each difference the comparison covers keeps the PRD's own settings after a choice: a row's side, the threshold alone, and the one model under one model.
-      expect((await post({ save: { target: "this_prd", changes: { rows: { standard: { first: sonnet } } } } })).status).toBe(200);
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 200, body: { source: "prd", rows: { standard: { first: { family: "sonnet" } } } } });
+      // Each difference the comparison covers keeps the PRD's own settings: a row's side, the threshold alone, and the one model under one model.
+      expect(await pick({ rows: { standard: { first: sonnet } } })).toMatchObject({ status: 200, body: { source: "prd", rows: { standard: { first: { family: "sonnet" } } } } });
       expect((await post({ useDefaults: true })).status).toBe(200);
-      expect((await post({ save: { target: "this_prd", changes: { fallback: { threshold: 70 } } } })).status).toBe(200);
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 200, body: { source: "prd", fallback: { use: "threshold", threshold: 70 } } });
+      expect(await pick({ fallback: { threshold: 70 } })).toMatchObject({ status: 200, body: { source: "prd", fallback: { use: "threshold", threshold: 70 } } });
       expect((await post({ useDefaults: true })).status).toBe(200);
       writeFileSync(defaults, JSON.stringify({ schemaVersion: 2, mode: "one_model", oneModel: sonnet }));
-      expect(await post({ choose: { oneModel: { agentId: "claude_code", family: "opus", effort: "high" } } })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: { family: "opus" } } });
+      expect(await pick({ oneModel: opus })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: { family: "opus" } } });
       expect((await post({ useDefaults: true })).status).toBe(200);
 
-      // Own settings over Model defaults that can't be read: the choice is written as usual, and the PRD keeps them, never moving onto a file Kiln can't read.
+      // Own settings over Model defaults that can't be read: the change is written as usual, and the PRD keeps them, never moving onto a file Kiln can't read.
       writeFileSync(defaults, defaultsBefore);
-      expect((await post({ choose: { mode: "one_model" } })).body).toMatchObject({ source: "prd" });
+      expect((await pick({ mode: "one_model", oneModel: opus })).body).toMatchObject({ source: "prd" });
       writeFileSync(defaults, "{ broken");
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 200, body: { source: "prd", mode: "recommended" } });
+      expect(await pick({ mode: "recommended" })).toMatchObject({ status: 200, body: { source: "prd", mode: "recommended" } });
       expect(existsSync(own)).toBe(true);
       expect((await post({ useDefaults: true })).status).toBe(409);
       writeFileSync(defaults, defaultsBefore);
 
-      // Refusals change nothing: a malformed choice is 400, a model Kiln won't save 422, and Model defaults that can't be read 409.
-      for (const body of [{ choose: {} }, { choose: { mode: "fastest" } }, { choose: { fallback: { use: "never" } } }, { choose: { mode: "one_model" }, useDefaults: true }]) {
-        expect((await post(body)).status, JSON.stringify(body)).toBe(400);
-      }
-      expect(await post({ choose: { oneModel: { agentId: "claude_code", family: "nonesuch", effort: "high" } } })).toMatchObject({ status: 422 });
+      // Refusals change nothing: the Models block's old request is 400, a model Kiln won't save 422, and Model defaults that can't be read 409.
+      expect(await post({ choose: { mode: "one_model" } })).toMatchObject({ status: 400, body: { reason: "choose is no longer accepted. Send save with a target." } });
+      expect(await pick({ oneModel: { agentId: "claude_code", family: "nonesuch", effort: "high" } })).toMatchObject({ status: 422 });
       expect(existsSync(own)).toBe(false);
       writeFileSync(defaults, "{ broken");
-      expect(await post({ choose: { mode: "recommended" } })).toMatchObject({ status: 409, body: { source: "defaults", path: defaults } });
+      expect(await pick({ mode: "recommended" })).toMatchObject({ status: 409, body: { source: "defaults", path: defaults } });
       expect(existsSync(own)).toBe(false);
     } finally { other.close(); }
   });
@@ -222,7 +218,7 @@ describe("a choice in the Models block (AC-PRD-02)", () => {
   it("reaches the activities that haven't started in a run underway", async () => {
     const { h, post } = await opened();
     h.engine.record.startedAt = new Date().toISOString();
-    expect(await post({ choose: { mode: "one_model" } })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model" } });
+    expect(await post({ save: { target: "this_prd", changes: { mode: "one_model", oneModel: opus } } })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model" } });
     expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "one_model" });
   });
 });

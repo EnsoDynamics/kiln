@@ -111,7 +111,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
 
   it("drops the run's settings' Model and effort for one line saying models are chosen for each phase (AC-KEEP-01)", () => {
     const words = text(running(tiered()));
-    expect(words).toContain("Settings for this PRD A phase that has started keeps the model it started with. Models Recommended model for each phase");
+    expect(words).toContain("Settings for this PRD A phase that has started keeps the model it started with. Models Using Model for each kind of work");
     expect(words).not.toMatch(/Agent fixed for this PRD|Model and effort Opus/);
   });
 });

@@ -84,25 +84,38 @@ export const changeModel = (config: PageConfig, target: { phase: string } | { st
 /** Read again (Kiln Requirements Stages AC-PLAN-03). */
 export const readPlanAgain = (config: PageConfig) => send(config, "POST", "/api/requirements-plan/read");
 type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;
-/** The settings in force for this PRD, or why they can't be read: which file, and whether its one write is allowed (Kiln Model Modes, "HTTP"). */
-export type ModelDefaultsAnswer = { ok: true; view: ModelDefaultsView; notice?: string } | { ok: false; reason: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string; conflict?: boolean };
+type SaveTarget = import("../../../src/models/settings-change.js").SaveTarget;
+/**
+ * One view of Model defaults, or why it can't be shown (Kiln Accounts and Usage, "Interfaces",
+ * HTTP). A save's answer says where it went (`saved`) and may carry a `notice`. A refusal keeps
+ * its HTTP `status` (0 when no answer came); `unreadable` is the 409 that names the file that
+ * can't be read (`source`), with whether its one write is allowed (`canRestore`).
+ *
+ *   await saveModelDefaults(config, "this_prd", { fallback: { use: "never" } })
+ *   // { ok: true, view: { view: "this_prd", follows: true, … }, saved: { target: "this_prd", followsAgain: true } }
+ */
+export type ModelDefaultsAnswer =
+  | { ok: true; view: ModelDefaultsView; notice?: string; saved?: { target: SaveTarget; followsAgain?: true } }
+  | { ok: false; status: number; reason: string; code?: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string };
 
-async function modelDefaultsRequest(config: PageConfig, body?: unknown): Promise<ModelDefaultsAnswer> {
+async function modelDefaultsRequest(config: PageConfig, path: string, body?: unknown): Promise<ModelDefaultsAnswer> {
   try {
-    const response = await fetch("/api/model-defaults", { ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }), headers: { "X-Kiln-Token": config.token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    const response = await fetch(path, { ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }), headers: { "X-Kiln-Token": config.token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
     const answer = await response.json() as Record<string, unknown>;
-    if (response.ok) return { ok: true, view: answer as never, ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}) };
-    return { ok: false, reason: String(answer.reason ?? response.statusText), ...(answer.source === "defaults" || answer.source === "prd" ? { source: answer.source } : {}), ...(typeof answer.revision === "string" ? { revision: answer.revision } : {}), conflict: response.status === 409 && !answer.source, canRestore: answer.canRestore === true, unreadable: response.status === 409 && typeof answer.source === "string" };
-  } catch (error) { return { ok: false, reason: (error as Error).message, canRestore: false, unreadable: false }; }
+    if (response.ok) {
+      const saved = answer.saved as { target: SaveTarget; followsAgain?: true } | undefined;
+      return { ok: true, view: answer as never, ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}), ...(saved ? { saved } : {}) };
+    }
+    const source = answer.source === "defaults" || answer.source === "prd" ? answer.source : undefined;
+    return { ok: false, status: response.status, reason: String(answer.reason ?? response.statusText), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(source ? { source } : {}), ...(typeof answer.revision === "string" ? { revision: answer.revision } : {}), canRestore: answer.canRestore === true, unreadable: response.status === 409 && source !== undefined };
+  } catch (error) { return { ok: false, status: 0, reason: (error as Error).message, canRestore: false, unreadable: false }; }
 }
-/** The settings in force as the files say now (AC-SAVE-05). */
-export const modelDefaults = (config: PageConfig) => modelDefaultsRequest(config);
-/** Saves the page's changes for every PRD on this computer or for this PRD only (AC-SAVE-01, AC-SAVE-03, AC-SAVE-04). */
-export const saveModelDefaults = (config: PageConfig, target: import("../../../src/models/settings-change.js").SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange, revision?: string) => modelDefaultsRequest(config, { revision, save: { target, changes } });
-/** A choice in the Models block, applied to this PRD alone at once (AC-PRD-02): the mode, the one model, or both. */
-export const chooseModels = (config: PageConfig, choose: import("../../../src/models/model-defaults-edit.js").ModelsBlockChoice, revision?: string) => modelDefaultsRequest(config, { revision, choose });
-/** Use my defaults here: removes this PRD's own settings (AC-SAVE-05). */
-export const useModelDefaults = (config: PageConfig, revision?: string) => modelDefaultsRequest(config, { revision, useDefaults: true });
+/** One view of Model defaults as the files say now: the settings in force, or with `view` Model defaults (`every_prd`) or this PRD's settings in force (`this_prd`) (AC-VIEW-01, AC-VIEW-05). */
+export const modelDefaults = (config: PageConfig, view?: SaveTarget) => modelDefaultsRequest(config, view ? `/api/model-defaults?view=${view}` : "/api/model-defaults");
+/** Saves one change for every PRD on this computer or for this PRD only, at once (AC-VIEW-02). The page sends no revision: it keeps no draft. */
+export const saveModelDefaults = (config: PageConfig, target: SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange) => modelDefaultsRequest(config, "/api/model-defaults", { save: { target, changes } });
+/** Use my defaults here: removes this PRD's own settings, so it follows Model defaults again (AC-SAVE-05). */
+export const useModelDefaults = (config: PageConfig) => modelDefaultsRequest(config, "/api/model-defaults", { useDefaults: true });
 /** Resume at Needs you, with the person's note when they wrote one (usage-limit recovery AC-RESUME-02, 03). */
 export const resume = (config: PageConfig, note: string, bringUpToDate = false) => send(config, "POST", "/api/resume", { ...(note.trim() === "" ? {} : { note }), bringUpToDate });
 /** Resume now, during a wait; it takes no note (usage-limit recovery AC-LIMIT-02). */

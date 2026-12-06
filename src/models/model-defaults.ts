@@ -105,7 +105,7 @@ export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCode
 
 /**
  * The fallback setting in force (Kiln Model Modes, "Settings in Force"): the file's, only while
- * the mode is the recommended model for each phase; one model has no fallback (AC-MODE-03).
+ * mode is Model for each kind of work; one model has no fallback (AC-MODE-03).
  *
  *   fallbackInForce({ mode: "one_model", fallback: { use: "everything", … } })  // "never"
  */

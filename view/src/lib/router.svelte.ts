@@ -30,10 +30,13 @@ export class Router {
   constructor(private readonly base: string) {}
 
   /**
-   * Set by a screen holding unsaved changes: asked before a link Kiln routes itself leaves it, and
-   * true when the screen refuses, having said why on the page (Kiln Model Modes AC-SAVE-02).
+   * Set by a screen that settles something before a link Kiln routes itself leaves it: answers
+   * whether to go ahead. Model defaults saves a threshold being typed first and stays when that
+   * save is refused (Kiln Accounts and Usage AC-VIEW-03).
+   *
+   *   router.beforeLeaving = async () => await settled();  // false keeps the page where it is
    */
-  refusesLeaving: (() => boolean) | undefined = undefined;
+  beforeLeaving: (() => Promise<boolean>) | undefined = undefined;
 
   /** Reads the address now, and follows the browser's back and forward buttons. */
   start(location: Location): () => void {
@@ -41,6 +44,16 @@ export class Router {
     const onPop = () => (this.route = routeOf(window.location.pathname, this.base));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }
+
+  /**
+   * Goes to a path once the screen has settled what it holds (`beforeLeaving`), or stays.
+   *
+   *   await router.leave(config.base)
+   */
+  async leave(path: string): Promise<void> {
+    if (this.beforeLeaving && !(await this.beforeLeaving())) return;
+    this.go(path);
   }
 
   go(path: string): void {
@@ -59,6 +72,5 @@ export class Router {
 export function routedClick(event: MouseEvent, router: Router | undefined, path: string): void {
   if (!router || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  if (router.refusesLeaving?.()) return;
-  router.go(path);
+  void router.leave(path);
 }

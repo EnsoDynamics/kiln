@@ -80,6 +80,8 @@ The recorded plan keeps the field for each phase (AC-TIER-01). Like the Attended
 
 ## Resolving a Choice (AC-PICK-01, AC-PICK-03, AC-PICK-04, AC-DEFAULT-01, AC-DEFAULT-03, AC-DEFAULT-04, AC-OTHER-01, AC-KEEP-02)
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving (a save for this PRD only that names the Audits row's first position sets the Audits entry to use the default).
+
 Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, requirements and design-stage choices, and the remembered choice for a stage's skill).
@@ -109,6 +111,8 @@ Because steps 2 to 4 are evaluated every time, a change to a tier line, a row or
 A phase's entry stays with that phase's id. When a session splits its phase, the child it goes on building keeps what the session started on (step 1), by the existing rule that credits that session's work to the child. Every other child resolves on its own: its own entry, the kept choice, then its own tier line. A change made to the parent before it started doesn't carry over. When a phase is split before it starts, by a person or another chat, the parent is no longer an activity and nothing reads its entry. Each child resolves on its own and offers Change until it starts.
 
 ## When an Activity Starts (AC-PICK-02, AC-PICK-04)
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, The audits before Start ("Planned rows": before Start, Documents found shows the planned Delivery audit and Test audit rows, with no Change).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Snapshot ("Planned rows" and "The planned Preflight row": the Preflight and pull request rows show their own row's choice and offer Change).
 
@@ -343,6 +347,8 @@ Start unknown adds no state: `model.state` is `will_run_on` and `change` is `{ a
 `settings.models.audits.change` isn't limited by any activity's state. A Delivery audit or Test audit row's `model.change` follows that row's own state, as a phase's does; the change it makes is the PRD's Audits entry.
 
 ### Command line
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Command line (the Model defaults commands need a running Kiln for a `--prd` save that names the Audits row's first position while the record holds a choice for the audits).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, selecting the two requirements defaults; Interfaces, `kiln model --stage [--remember]` and `kiln model-defaults remember` and `forget`).
 

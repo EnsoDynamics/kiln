@@ -142,7 +142,7 @@ it("keeps launched billing separate from the next account in Details and freezes
   const snapshot = runningSnapshot(); useAgent(snapshot, "codex");
   for (const phase of snapshot.phases) if (phase.details) Object.assign(phase.details, { agentId: "codex", agent: "Codex", model: "GPT-6.1-Sol" });
   Object.assign(snapshot.current!, { agentId: "codex", agent: "Codex", model: "GPT-6.1-Sol", effort: "high" });
-  // The run's Audits choice is on Codex too, as its settings' Audits line shows (Kiln Phase Model Tiers AC-OTHER-01).
+  // The run's Audits choice is on Codex too (Kiln Phase Model Tiers AC-OTHER-01).
   snapshot.settings.models.audits.choice = { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" };
   const at = new Date().toISOString();
   const lastLaunch = codexBillingSummary({ startedAt: at, updatedAt: at, limits: [], email: "launch@example.test", plan: "business", accountId: "launch-workspace", credits: [{ scope: "workspace", bucketId: "codex", accountId: "launch-workspace", observedAt: at, balance: "50" }] });

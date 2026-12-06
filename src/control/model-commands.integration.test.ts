@@ -6,7 +6,7 @@
 // `--prd` reads and saves one PRD's own settings (Kiln Model Modes AC-CLI-01). Needs `dist/`
 // (npm run build).
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import { boundPort } from "../test-support/os-ports.js";
 import { fixtureAgentPath } from "../test-support/git-repositories.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
+import { readPrdRecord } from "../state/records.js";
 import { modelDefaultsPath, prdSettingsPath, REMOVED_PREFLIGHT_PR, REMOVED_PREFLIGHT_PR_ROW } from "../models/model-defaults.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
@@ -173,9 +174,9 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const path = modelDefaultsPath(h.env);
   const read = await cli(["model-defaults"]);
   expect(read.code, read.stdout).toBe(0);
-  expect(read.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: Recommended model for each phase\nDemanding: Claude Code · Fable · high \(Fable 5\.1\), Kiln's default; fallback Codex · GPT Astra · high \(GPT-6\.2-ASTRA\), Kiln's default\n/);
+  expect(read.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: Model for each kind of work\nDemanding: Claude Code · Fable · high \(Fable 5\.1\), Kiln's default; fallback Codex · GPT Astra · high \(GPT-6\.2-ASTRA\), Kiln's default\n/);
   // What the page shows: how models are picked, each row, the fallback setting, and the one model kept for the other choice.
-  expect(read.stdout).toContain("\nHow Kiln picks a model: Recommended model for each phase\n");
+  expect(read.stdout).toContain("\nHow Kiln picks a model: Model for each kind of work\n");
   expect(read.stdout).toContain("\nUse the fallback: never (threshold 95%)\nFallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
 
   const set = await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--json"]);
@@ -271,7 +272,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // One model for everything: without an agent and model it saves the one model the command would print, decided when read.
   const oneModel = await cli(["model-defaults", "mode", "--one-model"]);
   expect(oneModel.code, oneModel.stdout).toBe(0);
-  expect(oneModel.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: One model for everything\nOne model: Claude Code · Opus · high \(Opus 5\.5\)\nKept for Recommended model for each phase, and not used while one model runs everything:\nDemanding: /);
+  expect(oneModel.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: One model for everything\nOne model: Claude Code · Opus · high \(Opus 5\.5\)\nKept for Model for each kind of work, and not used while one model runs everything:\nDemanding: /);
   expect(saved()).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85 } } });
   const picked = await cli(["model-defaults", "mode", "--one-model", "--agent", "codex", "--model", "sol", "--effort", "low", "--json"]);
   expect(picked.json().data).toMatchObject({ mode: "one_model", oneModel: { agent: "Codex", familyName: "GPT Sol", modelName: "GPT-6.2-SOL", effort: "low", set: true } });
@@ -357,7 +358,7 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // A PRD that follows the defaults prints them and says so.
   const follows = await cli(["model-defaults", "--prd", target()]);
   expect(follows.code, follows.stdout).toBe(0);
-  expect(follows.stdout).toMatch(/^Models for Customer returns: it follows Model defaults, for every PRD on this computer\.\nHow Kiln picks a model: Recommended model for each phase\n/);
+  expect(follows.stdout).toMatch(/^Models for Customer returns: it follows Model defaults, for every PRD on this computer\.\nHow Kiln picks a model: Model for each kind of work\n/);
   expect(existsSync(own)).toBe(false);
 
   // A save with --prd is This PRD only: the PRD gets its own settings, starting from what Model defaults holds, and the defaults are unchanged.
@@ -395,7 +396,7 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(restored.code, restored.stdout).toBe(0);
   expect(restored.json().data).toMatchObject({ source: "prd", mode: "recommended", fallback: { use: "never", threshold: 95 }, rows: { standard: { first: { familyName: "Opus", set: false } } } });
   expect(json(own)).toEqual({ schemaVersion: 5 });
-  // The one model for this PRD alone, leaving it on the recommended model for each phase (AC-CLI-01).
+  // The one model for this PRD alone, leaving it on the model for each kind of work (AC-CLI-01).
   const ownOneModel = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--prd", target(), "--json"]);
   expect(ownOneModel.code, ownOneModel.stdout).toBe(0);
   expect(ownOneModel.json().data).toMatchObject({ source: "prd", mode: "recommended", oneModel: { familyName: "Sonnet", effort: "low", set: true } });
@@ -460,4 +461,117 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(existsSync(temporary)).toBe(false);
   expect(unknown.code, unknown.stdout).toBe(2);
   expect(unknown.json().errors).toEqual([expect.objectContaining({ code: "target_not_found", message: "Kiln has no record of this PRD, so it has no settings of its own to read or save. Open it once with kiln run <PRD-path>." })]);
+});
+
+// Kiln Accounts and Usage AC-NAME-01 ("Naming"): the command's option for the first way of picking models.
+it("chooses Model for each kind of work with --each-kind-of-work, keeps --recommended as its second spelling, and prints the new name", async () => {
+  h = await createHarness({ sessions: [] });
+  useFixtureAgents();
+  const defaults = modelDefaultsPath(h.env);
+  const mode = () => (JSON.parse(readFileSync(defaults, "utf8")) as { mode?: string }).mode;
+  expect((await cli(["model-defaults", "mode", "--one-model", "--json"])).code).toBe(0);
+  expect(mode()).toBe("one_model");
+  const each = await cli(["model-defaults", "mode", "--each-kind-of-work"]);
+  expect(each.code, each.stdout).toBe(0);
+  // The stored value stays `recommended`; what a person reads is the new name.
+  expect(mode()).toBe("recommended");
+  expect(each.stdout).toContain("\nHow Kiln picks a model: Model for each kind of work\n");
+  expect(each.stdout).not.toMatch(/Recommended model for each phase/i);
+  expect((await cli(["model-defaults", "mode", "--one-model", "--json"])).code).toBe(0);
+  const printed = await cli(["model-defaults"]);
+  expect(printed.stdout).toContain("\nKept for Model for each kind of work, and not used while one model runs everything:\n");
+  const second = await cli(["model-defaults", "mode", "--recommended", "--json"]);
+  expect(second.code, second.stdout).toBe(0);
+  expect(second.json().data).toMatchObject({ mode: "recommended" });
+  expect(mode()).toBe("recommended");
+  // One of the three, never two.
+  expect((await cli(["model-defaults", "mode", "--each-kind-of-work", "--recommended", "--json"])).code).toBe(2);
+  expect((await cli(["model-defaults", "mode", "--each-kind-of-work", "--agent", "codex", "--model", "sol", "--json"])).code).toBe(2);
+  const help = await cli(["model-defaults", "mode", "--help"]);
+  expect(help.stdout).toContain("--each-kind-of-work");
+  expect(help.stdout).not.toMatch(/recommended model for each phase/i);
+});
+
+// Kiln Accounts and Usage AC-VIEW-07 ("Command line"): a --prd save runs the page's save.
+it("returns a PRD to the defaults when a --prd save makes its settings match them, and says it follows them again or still does", async () => {
+  await stopped();
+  const defaults = modelDefaultsPath(h.env); const own = prdSettingsPath(h.stateDirectory);
+  // Set to Never, a threshold is a setting the page wouldn't show: the PRD's settings equal the defaults and are removed with it.
+  const hidden = await cli(["model-defaults", "fallback", "--threshold", "80", "--prd", target()]);
+  expect(hidden.code, hidden.stdout).toBe(0);
+  expect(hidden.stdout).toMatch(/^Saved\. This PRD's settings match Model defaults, so it still follows the defaults\.\nModels for Customer returns: it follows Model defaults, for every PRD on this computer\.\n/);
+  expect(existsSync(own)).toBe(false);
+  // The setting and the threshold in one call differ from the defaults, so the PRD has its own settings.
+  const differs = await cli(["model-defaults", "fallback", "--at-threshold", "--threshold", "80", "--prd", target(), "--json"]);
+  expect(differs.json()).toMatchObject({ path: own, source: "prd", data: { view: "this_prd", follows: false, fallback: { use: "threshold", threshold: 80 } } });
+  expect(existsSync(own)).toBe(true);
+  // The save that ends the last difference removes them, and the result reads the defaults.
+  const again = await cli(["model-defaults", "fallback", "--never", "--prd", target(), "--json"]);
+  expect(again.code, again.stdout).toBe(0);
+  expect(again.json()).toMatchObject({ path: defaults, source: "defaults", data: { source: "defaults", follows: true, fallback: { use: "never", threshold: 95 } } });
+  expect(existsSync(own)).toBe(false);
+  expect((await cli(["model-defaults", "fallback", "--for-everything", "--prd", target(), "--json"])).json()).toMatchObject({ source: "prd" });
+  const text = await cli(["model-defaults", "restore", "--prd", target()]);
+  expect(text.stdout).toMatch(/^Saved\. This PRD's settings now match Model defaults, so it follows the defaults again\.\nModels for Customer returns: it follows Model defaults/);
+  expect(existsSync(own)).toBe(false);
+  // A save without --prd writes Model defaults and never a PRD's own settings.
+  expect((await cli(["model-defaults", "fallback", "--for-everything", "--prd", target(), "--json"])).code).toBe(0);
+  const before = readFileSync(own, "utf8");
+  expect((await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--json"])).json()).toMatchObject({ path: defaults, source: "defaults" });
+  expect(readFileSync(own, "utf8")).toBe(before);
+});
+
+// Kiln Accounts and Usage AC-MODELS-03 ("Command line"): only a running Kiln changes a PRD's record.
+it("sends a --prd save of the Audits row's first choice to the PRD's running Kiln while its record holds a choice for the audits, and refuses it with none running", async () => {
+  await stopped();
+  const own = prdSettingsPath(h.stateDirectory);
+  const ownAudits = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
+  const audits = () => readPrdRecord(h.stateDirectory)!.settings.modelChoices.audits;
+  const holdChoice = async () => { expect(await h.engine.changeModel("audits", ownAudits)).toEqual({ ok: true }); expect(audits()).toEqual(ownAudits); };
+  const setAudits = (effort: string, json = true) => cli(["model-defaults", "set", "--row", "audits", "--first-agent", "claude_code", "--first-model", "sonnet", "--first-effort", effort, "--prd", target(), ...(json ? ["--json"] : [])]);
+  await holdChoice();
+  const instructions = h.engine.commands.all().length;
+  const saved = await setAudits("high");
+  expect(saved.code, saved.stdout).toBe(0);
+  expect(saved.json()).toMatchObject({ path: own, source: "prd", data: { rows: { audits: { first: { familyName: "Sonnet", effort: "high", set: true } } } } });
+  // The running Kiln applied it through its instruction journal: the audits follow the row again.
+  expect(h.engine.commands.all()).toHaveLength(instructions + 1);
+  expect(h.engine.commands.all().at(-1)).toMatchObject({ state: "completed", instruction: { action: "model", inputs: { audits: true, use_default: true } } });
+  expect(audits()).toBe("default");
+  // Restore with --prd rewrites every position, the Audits row's first choice among them.
+  await holdChoice();
+  const restored = await cli(["model-defaults", "restore", "--prd", target()]);
+  expect(restored.code, restored.stdout).toBe(0);
+  expect(restored.stdout).toMatch(/^Saved\. This PRD's settings now match Model defaults, so it follows the defaults again\.\n/);
+  expect(audits()).toBe("default");
+  expect(existsSync(own)).toBe(false);
+  // While the running Kiln can't change its audits, the save is refused whole.
+  await holdChoice();
+  h.engine.settingUp = true;
+  const held = await setAudits("high");
+  h.engine.settingUp = false;
+  expect(held.code).toBe(3);
+  expect(held.json().errors).toEqual([expect.objectContaining({ code: "control_unavailable", message: "Kiln is setting up the run. Change the Audits row once it has started." })]);
+  expect(existsSync(own)).toBe(false);
+  expect(audits()).toEqual(ownAudits);
+  // A --prd save that doesn't name the Audits row's first choice needs no controller, and leaves the record alone.
+  await server!.close(); server = undefined;
+  rmSync(join(h.stateDirectory, "instance.lock"));
+  const fallback = await cli(["model-defaults", "set", "--row", "audits", "--remove-fallback", "all", "--prd", target(), "--json"]);
+  expect(fallback.code, fallback.stdout).toBe(0);
+  expect(audits()).toEqual(ownAudits);
+  const stored = readFileSync(own, "utf8");
+  // With no Kiln running for the PRD the save that would change its record is refused, and names starting Kiln as the next step.
+  for (const refused of [await setAudits("high"), await cli(["model-defaults", "restore", "--prd", target(), "--json"])]) {
+    expect(refused.code).toBe(4);
+    expect(refused.json()).toMatchObject({ ok: false, prd_path: target(), errors: [{ code: "controller_unreachable", next_argv: ["kiln", "run", target()], message: expect.stringContaining("only its running Kiln does") }] });
+  }
+  expect(readFileSync(own, "utf8")).toBe(stored);
+  expect(audits()).toEqual(ownAudits);
+  // Once the record holds no choice for the audits, the same command needs no controller.
+  h.engine.record.settings.modelChoices.audits = "default";
+  writeJsonAtomically(join(h.stateDirectory, "prd.json"), { ...readPrdRecord(h.stateDirectory)!, settings: { ...readPrdRecord(h.stateDirectory)!.settings, modelChoices: { ...readPrdRecord(h.stateDirectory)!.settings.modelChoices, audits: "default" } } });
+  const direct = await setAudits("high");
+  expect(direct.code, direct.stdout).toBe(0);
+  expect(direct.json()).toMatchObject({ source: "prd", data: { rows: { audits: { first: { effort: "high" } } } } });
 });

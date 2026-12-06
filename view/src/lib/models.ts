@@ -4,7 +4,8 @@
 import type { ChoiceStandingView, ChoiceView, FallbackView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { slotName, type BillingCard } from "../../../src/billing/cards.js";
-import { sharedThreshold, thresholdWords } from "../../../src/models/thresholds.js";
+import type { AccountEntry } from "../../../src/engine/accounts-view.js";
+import type { Thresholds } from "../../../src/models/thresholds.js";
 
 /** A tag's words. */
 export const TIER_LABELS: Record<TierView["value"], string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", not_rated: "Not rated" };
@@ -206,26 +207,72 @@ export function startingEffort(option: Pick<EditorOption, "efforts" | "defaultEf
   return option.efforts.includes("high") ? "high" : option.efforts[0];
 }
 
+/** One of the Models card's two labelled settings: what it is set to, and the line beneath when it has one. */
+export interface CardSetting { value: string; sub?: string }
+
 /**
- * The line under Recommended model for each phase in the Models block (Kiln Model Modes AC-PRD-01;
- * mockups 5 and 7, state C): when the fallback is used, with its threshold when it has one.
+ * The Models card's Using setting (Kiln Accounts and Usage AC-MODELS-01, AC-NAME-01; mockups 1
+ * and 10 F): Model for each kind of work, or One model for everything with its agent, model and
+ * effort beneath.
  *
- * With agents set apart, each agent's threshold is named (Kiln Accounts and Usage AC-THRESH-04).
- *
- *   recommendedLine({ use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } })  // "Each phase moves to its fallback when usage reaches 95%."
- *   recommendedLine({ use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } })  // "Each phase moves to its fallback when usage reaches its agent's threshold: Claude Code 95% · Codex 95% · Cursor CLI 80%."
- *   recommendedLine({ use: "everything", thresholds })  // "Every phase runs on its fallback for now."
- *   recommendedLine({ use: "never", thresholds })       // "Wait for the limit. No fallback is switched on."
+ *   usingSetting({ mode: "recommended", oneModel })  // { value: "Model for each kind of work" }
+ *   usingSetting({ mode: "one_model", oneModel: { agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "high", … } })
+ *   // { value: "One model for everything", sub: "Claude Code · Opus 5.5 · high" }
  */
-export function recommendedLine(fallback: Pick<ModelSettings["fallback"], "use" | "thresholds">): string {
-  if (fallback.use === "everything") return "Every phase runs on its fallback for now.";
-  if (fallback.use !== "threshold") return "Wait for the limit. No fallback is switched on.";
-  const shared = sharedThreshold(fallback.thresholds);
-  return shared === undefined ? `Each phase moves to its fallback when usage reaches its agent's threshold: ${thresholdWords(fallback.thresholds)}.` : `Each phase moves to its fallback when usage reaches ${shared}%.`;
+export function usingSetting(models: Pick<ModelSettings, "mode" | "oneModel">): CardSetting {
+  return models.mode === "one_model" ? { value: "One model for everything", sub: oneModelLine(models.oneModel) } : { value: "Model for each kind of work" };
 }
 
 /**
- * The one model as the Models block names it where it shows the choice without its controls.
+ * The thresholds the Models card lists under At each account's threshold (Kiln Accounts and
+ * Usage AC-MODELS-01; technical design, "The Models card"): one for each agent whose account the
+ * run uses (not tagged Not used) and that has usage limits (its usage `read` or `unknown`, so not
+ * billed separately and not without an account), in the card's order, each agent once. The number
+ * is the agent's threshold from the settings in force, never the entry's own `threshold`, so an
+ * account whose reading failed keeps its place.
+ *
+ *   cardThresholds({ claude_code: 95, codex: 95, cursor: 80 }, [
+ *     { agentId: "claude_code", agent: "Claude Code", tag: "in_use", usage: "read" },
+ *     { agentId: "codex", agent: "Codex", tag: "fallback", usage: "unknown" },
+ *     { agentId: "cursor", agent: "Cursor CLI", tag: "not_used", usage: "read" },
+ *   ])  // "Claude Code 95% · Codex 95%"
+ */
+export function cardThresholds(thresholds: Thresholds, entries: readonly Pick<AccountEntry, "agentId" | "agent" | "tag" | "usage">[]): string {
+  const named = new Set<AgentId>();
+  const listed: string[] = [];
+  for (const entry of entries) {
+    if (entry.tag === "not_used" || (entry.usage !== "read" && entry.usage !== "unknown") || named.has(entry.agentId)) continue;
+    named.add(entry.agentId);
+    listed.push(`${entry.agent} ${thresholds[entry.agentId]}%`);
+  }
+  return listed.join(" · ");
+}
+
+/**
+ * The Models card's Fallbacks setting (AC-MODELS-01's table; mockups 1 and 10 E and F): at a
+ * threshold with each listed account's threshold beneath (`cardThresholds`), Off, Always, or Not
+ * used while one model is in force, whatever the fallback setting says.
+ *
+ *   fallbacksSetting({ mode: "recommended", fallback: { use: "threshold", thresholds, … } }, entries)  // { value: "At each account's threshold", sub: "Claude Code 95% · Codex 95%" }
+ *   fallbacksSetting({ mode: "recommended", fallback: { use: "never", … } }, entries)       // { value: "Off", sub: "A phase waits at its account's limit." }
+ *   fallbacksSetting({ mode: "recommended", fallback: { use: "everything", … } }, entries)  // { value: "Always", sub: "Every phase runs on its fallback for now." }
+ *   fallbacksSetting({ mode: "one_model", fallback }, entries)
+ *   // { value: "Not used", sub: "One model has no fallback. At a usage limit this PRD waits and picks up again." }
+ */
+export function fallbacksSetting(models: Pick<ModelSettings, "mode" | "fallback">, entries: readonly Pick<AccountEntry, "agentId" | "agent" | "tag" | "usage">[]): CardSetting {
+  if (models.mode === "one_model") return { value: "Not used", sub: "One model has no fallback. At a usage limit this PRD waits and picks up again." };
+  switch (models.fallback.use) {
+    case "never": return { value: "Off", sub: "A phase waits at its account's limit." };
+    case "everything": return { value: "Always", sub: "Every phase runs on its fallback for now." };
+    case "threshold": {
+      const listed = cardThresholds(models.fallback.thresholds, entries);
+      return listed ? { value: "At each account's threshold", sub: listed } : { value: "At each account's threshold" };
+    }
+  }
+}
+
+/**
+ * The one model as the Models card names it under One model for everything.
  *
  *   oneModelLine({ agent: "Claude Code", familyName: "Opus", modelName: "Opus 5.5", effort: "xhigh", … })  // "Claude Code · Opus 5.5 · extra high"
  */

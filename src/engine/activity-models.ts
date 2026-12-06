@@ -162,15 +162,16 @@ export function rowOfGroup(group: Exclude<ReturnType<typeof activityGroup>, "pha
 
 /**
  * Where a person changes the Audits choice the delivery audit and the test audit run on
- * (AC-PICK-06 with AC-OTHER-01): the Audits line, or the Audits row for a row's choice.
+ * (AC-PICK-06 with Kiln Accounts and Usage AC-MODELS-03): the Audits row in Model defaults, which
+ * with This PRD only in view changes it for this PRD alone, and Change on an audit's row once the
+ * run has started. No page has an Audits line.
  *
- *   auditsChangePlace("changed")         // "Change it on the Audits line, in Documents found's delivery panel or the run's settings."
- *   auditsChangePlace("model_defaults")  // "Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings."
+ *   auditsChangePlace("changed")         // "Change the Audits row in Model defaults with This PRD only in view, or use Change on an audit's row once the run has started."
+ *   auditsChangePlace("model_defaults")  // "Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started."
  */
 export function auditsChangePlace(from: ChoiceSource, ownSettings = false): string {
-  return from === "changed"
-    ? "Change it on the Audits line, in Documents found's delivery panel or the run's settings."
-    : `Change the Audits row in ${settingsPage(ownSettings)}, or the Audits line in Documents found's delivery panel or the run's settings.`;
+  const row = from === "changed" || ownSettings ? "Change the Audits row in Model defaults with This PRD only in view" : "Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone";
+  return `${row}, or use Change on an audit's row once the run has started.`;
 }
 
 /** Where the settings in force are changed: Model defaults, which shows this PRD's own settings when opened from its page. */

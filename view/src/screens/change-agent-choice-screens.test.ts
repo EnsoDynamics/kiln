@@ -28,14 +28,14 @@ describe("a row's Change with both agents installed (AC-PICK-03)", () => {
       ["codex", "Codex", ["GPT-6.1-Sol"]],
     ]);
     const onCodex = editor("codex", "gpt-6.1-sol", "low");
-    // Both agents are offered as radio choices, Codex the checked one.
-    expect([...onCodex.matchAll(/<input type="radio"[^>]*value="([^"]+)"[^>]*>/g)].map(match => [match[1], /checked/.test(match[0])])).toEqual([["claude_code", false], ["codex", true]]);
-    expect(text(onCodex)).toBe("Agent Claude Code Codex Model GPT-6.1-Sol Effort High Low");
+    // Both agents are offered as options marked the way a selected radio button is, Codex the pressed one (AC-DEFAULTS-04).
+    expect([...onCodex.matchAll(/<button type="button" class="opt[^"]*"[^>]*aria-pressed="(true|false)"[^>]*data-agent="([^"]+)"/g)].map(match => [match[2], match[1] === "true"])).toEqual([["claude_code", false], ["codex", true]]);
+    expect(text(onCodex)).toBe("Claude Code Codex Model GPT-6.1-Sol Effort High Low");
     expect([...onCodex.matchAll(/<option value="([^"]+)"/g)].map(match => match[1])).toEqual(["gpt-6.1-sol", "high", "low"]);
     // The editor opens on the row's own choice: GPT-6.1-Sol at low.
     expect([...onCodex.matchAll(/<option value="([^"]+)"[^>]*selected/g)].map(match => match[1])).toEqual(["gpt-6.1-sol", "low"]);
     // On Claude Code, the same editor lists Claude Code's models and not Codex's.
-    expect(text(editor("claude_code", "sonnet", "high"))).toBe("Agent Claude Code Codex Model Opus 5.5 Fable 5.1 Sonnet 5.5 Effort Low Medium High Extra high Max");
+    expect(text(editor("claude_code", "sonnet", "high"))).toBe("Claude Code Codex Model Opus 5.5 Fable 5.1 Sonnet 5.5 Effort Low Medium High Extra high Max");
   });
 
   it("shows a phase changed to Codex as Codex on its row, Changed by you with Use the default", () => {

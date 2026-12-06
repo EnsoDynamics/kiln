@@ -18,15 +18,18 @@
   // mockups/kiln-run-restart.html): a new feature branch or one that already exists; on an existing
   // branch What Kiln found reads the plan where the first session starts, Feature branch is a list,
   // the base reads PR into, and an untouched branch behind its base gets the catch-up offer.
+  // The plan ends with the Delivery audit and Test audit rows the run will have, each with its
+  // choices and their standings and no Change; the Models card says how models are picked and
+  // links to Model defaults, where they are changed (Kiln Accounts and Usage AC-MODELS-01 to 03).
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import NeedsYouThere from "../components/NeedsYouThere.svelte";
   import CatchUpOffer from "../components/CatchUpOffer.svelte";
-  import type { RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
+  import type { PhaseView, RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
   import TierTag from "../components/TierTag.svelte";
   import RowModel from "../components/RowModel.svelte";
-  import ModelsBlock from "../components/ModelsBlock.svelte";
+  import ModelsCard from "../components/ModelsCard.svelte";
   import type { ModelView, TierView } from "../../../src/engine/activity-models.js";
   import { rowModelLine, type ModelTarget } from "../lib/models.js";
   import { inUseAgent, mergeAgent, neededAgents } from "../lib/agents.js";
@@ -68,6 +71,8 @@
   // A fallback-only agent's problem is told by the warning instead.
   const readiness = $derived(agents.filter((agent) => agent.readinessErrors?.length && agent.agentId !== fallbackWarning?.agentId));
   const preflightModel = $derived(snapshot.preflight?.planned?.model);
+  // The audits' planned rows the server puts in `activities` before Start, in its order (AC-MODELS-03).
+  const auditRows = $derived((snapshot.activities ?? []).filter((row) => row.plannedActivity && (row.kind === "delivery_audit" || row.kind === "test_audit")));
   const baseChoices = $derived(settings.baseBranches && settings.baseBranches.length > 0 ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);
   const fixedLocked = $derived(!connected || documents.starting === true);
   const multi = $derived(snapshot.feature.multiRepository);
@@ -237,6 +242,7 @@
                   {@render phase(row)}
                 {/if}
               {/each}
+              {#each auditRows as row (row.id)}{@render audit(row)}{/each}
               {#if preflightBefore && !planHas(rows, preflightBefore)}{@render preflight()}{/if}
             </ol>
           </div>
@@ -382,7 +388,7 @@
       {/if}
 
       <div class="field models">
-        <ModelsBlock {snapshot} {connected} controls />
+        <ModelsCard {snapshot} />
         {#each agents as agent (agent.agentId)}{#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}{/each}
         {#if settings.models.problem}<span class="message">{settings.models.problem}</span>{/if}
         {#if fallbackWarning}<span class="fallback-warning"><strong>The fallback’s agent, {fallbackWarning.agent}, isn’t ready</strong><span class="message">{fallbackWarning.problem} {fallbackWarning.remedy} Until then, this run waits at a usage limit as if the fallback were off.</span></span>{/if}
@@ -473,6 +479,11 @@
 
 {#snippet preflight()}
   <li class="phase preflight-row"><span class="circle mono">PF</span><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span>{@render model(preflightModel, "preflight", "Preflight")}</li>
+{/snippet}
+
+{#snippet audit(row: PhaseView)}
+  <!-- Before Start an audit's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="title">{row.title}</span>{@render model(row.model, undefined, row.title)}</li>
 {/snippet}
 
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined })}

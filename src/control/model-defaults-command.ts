@@ -1,14 +1,18 @@
-// `kiln model-defaults` (Kiln Phase Model Tiers AC-DEFAULT-05; Kiln Model Modes AC-CLI-01,
-// "Command line"): prints Model defaults and changes them for every PRD on this computer, or with
-// `--prd` prints the settings in force for one PRD and saves for that PRD only, through the same
-// module as the page and with the same refusals. It changes a settings file, not a run, so it
-// needs no controller and neither safety flag. Each installed agent's model list and readiness are
-// read on demand, as the page reads them.
+// `kiln model-defaults` (Kiln Phase Model Tiers AC-DEFAULT-05; Kiln Model Modes AC-CLI-01; Kiln
+// Accounts and Usage "Command line"): prints Model defaults and changes them for every PRD on this
+// computer, or with `--prd` prints the settings in force for one PRD and saves for that PRD only,
+// through the same module as the page and with the same refusals, so a PRD whose settings come to
+// match the defaults follows them again. It changes a settings file, not a run, so it needs no
+// controller and neither safety flag. The one exception is a `--prd` save that returns the PRD's
+// audits to the Audits row: that changes the PRD's record, which only its running Kiln does, so
+// the save goes to its live controller. Each installed agent's model list and readiness are read
+// on demand, as the page reads them.
 
 import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
 import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
-import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
+import { holdsAuditsChoice, namesAuditsFirstChoice } from "../models/audits-row.js";
+import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
 import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
 import { type SettingsChange } from "../models/settings-change.js";
@@ -65,7 +69,7 @@ function thresholdsLine(fallback: ModelDefaultsView["fallback"]): string {
  * the first lines say which is in force.
  *
  *   Model defaults, for every PRD on this computer
- *   How Kiln picks a model: Recommended model for each phase
+ *   How Kiln picks a model: Model for each kind of work
  *   Demanding: Claude Code · Fable · high (Fable 5.2), Kiln's default; fallback Codex · GPT Astra · high (GPT-6-Astra), Kiln's default
  *   …
  *   Use the fallback: never (threshold 95%)
@@ -79,8 +83,8 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
       : `Models for ${view.prd}: it follows Model defaults, for every PRD on this computer.`;
   return [heading,
     ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}`),
-    `How Kiln picks a model: ${oneModel ? "One model for everything" : "Recommended model for each phase"}`,
-    ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Recommended model for each phase, and not used while one model runs everything:"] : []),
+    `How Kiln picks a model: ${oneModel ? "One model for everything" : "Model for each kind of work"}`,
+    ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Model for each kind of work, and not used while one model runs everything:"] : []),
     ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
     `Use the fallback: ${fallbackWords(view.fallback)}`,
     `Fallback threshold for each agent: ${thresholdsLine(view.fallback)}`,
@@ -115,6 +119,7 @@ const USE_FLAGS = { never: "never", "at-threshold": "threshold", "for-everything
  *   kiln model-defaults fallback --for-everything   // { fallback: { use: "everything" } }
  *   kiln model-defaults fallback --threshold 80 --agent cursor   // { fallback: { thresholds: { cursor: 80 } } }
  *   kiln model-defaults mode --one-model            // { mode: "one_model" }
+ *   kiln model-defaults mode --each-kind-of-work    // { mode: "recommended" }, as its second spelling --recommended is
  *   kiln model-defaults one-model --agent codex --model sol   // { oneModel: { agentId: "codex", family: "sol" } }
  */
 function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
@@ -135,10 +140,12 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
   }
   if (sub === "mode") {
     const oneModel = sideFlags(flags, undefined);
-    if (flags.recommended && oneModel) throw new ControlFailure("invalid_input", "--agent, --model and --effort go with --one-model.", 2);
-    return flags.recommended ? { mode: "recommended" } : { mode: "one_model", ...(oneModel ? { oneModel } : {}) };
+    // Model for each kind of work is stored as `recommended`, and --recommended stays as the option's second spelling (Kiln Accounts and Usage AC-NAME-01).
+    const eachKind = flags["each-kind-of-work"] || flags.recommended;
+    if (eachKind && oneModel) throw new ControlFailure("invalid_input", "--agent, --model and --effort go with --one-model.", 2);
+    return eachKind ? { mode: "recommended" } : { mode: "one_model", ...(oneModel ? { oneModel } : {}) };
   }
-  // The one model alone: how Kiln picks a model stays as it is (AC-CLI-01), as the page saves an edited one model under Recommended.
+  // The one model alone: how Kiln picks a model stays as it is (AC-CLI-01), as the page saves an edited one model.
   if (sub === "one-model") return { oneModel: sideFlags(flags, undefined)! };
   if (sub === "fallback") {
     const given = (Object.keys(USE_FLAGS) as (keyof typeof USE_FLAGS)[]).filter(flag => flags[flag]);
@@ -177,16 +184,29 @@ async function recordedPrd(path: string, cwd: string, env: NodeJS.ProcessEnv): P
   }
 }
 
+/** What a `--prd` save says when it left the PRD following the defaults (Kiln Accounts and Usage AC-VIEW-07). */
+const FOLLOWS_TEXT: Record<Followed, string> = {
+  again: "Saved. This PRD's settings now match Model defaults, so it follows the defaults again.",
+  still: "Saved. This PRD's settings match Model defaults, so it still follows the defaults.",
+};
+
+/** Sends a save for one PRD to that PRD's live controller, which runs the page's save, and returns its result. */
+export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promise<Result>;
+
 /**
  * Runs a `kiln model-defaults` command and returns its result with the text that leads it.
  * Without `--prd` it reads or changes Model defaults and no PRD's own settings; with it, the
  * settings in force for that PRD, saving for that PRD only, which gives it settings of its own
- * when it has none. So a save for every PRD from a PRD with its own settings is two commands.
+ * when it has none and removes them when they come to match Model defaults.
  *
- *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd)
+ * A `--prd` save that names the Audits row's first position (`set --row audits` with a first
+ * choice, or `restore`) while the PRD's saved record holds a choice for the audits goes to
+ * `controllerSave`, since only a running Kiln changes a PRD's record (AC-MODELS-03).
+ *
+ *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd, controllerSave)
  *   // { answer: { ok: true, source: "prd", data: { rows: …, fallback: { use: "everything", thresholds: { claude_code: { percent: 95, set: false }, … }, threshold: 95, enabled: true }, … } }, lead: "Models for Returns: this PRD has its own settings. …" }
  */
-export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.ProcessEnv, cwd: string): Promise<{ answer: Result; lead?: string }> {
+export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.ProcessEnv, cwd: string, controllerSave: ControllerSave): Promise<{ answer: Result; lead?: string }> {
   const [, sub] = parsed.contract.path;
   const prdFlag = typeof parsed.flags.prd === "string" ? parsed.flags.prd : undefined;
   // The flags are read before anything is looked up, so a malformed command changes nothing and reads nothing.
@@ -209,7 +229,13 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   };
 
   let notice: string | undefined;
-  if (sub === "use-defaults") {
+  let follows: Followed | undefined;
+  if (work && settingsAsked && namesAuditsFirstChoice(settingsAsked) && holdsAuditsChoice(work.record.settings?.modelChoices)) {
+    const sent = await controllerSave(work, settingsAsked);
+    if (!sent.ok) return { answer: sent };
+    const saved = (sent.data as { saved?: { followsAgain?: true }; follows?: boolean } | undefined);
+    follows = saved?.saved?.followsAgain ? "again" : saved?.follows ? "still" : undefined;
+  } else if (sub === "use-defaults") {
     const used = useDefaults(paths);
     if (!used.ok) return refused(used);
   } else if (asked && ("remember" in asked || "forget" in asked)) {
@@ -220,9 +246,10 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
     const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true);
     if (!saved.ok) return refused(saved);
     notice = saved.notice;
+    follows = saved.follows;
   }
   const view = settingsView(paths, context);
   if (!view.ok) return refused(view);
   const path = view.view.source === "prd" ? paths.settingsPath! : paths.defaultsPath;
-  return { answer: result({ ...facts(path), source: view.view.source, data: view.view, ...(notice ? { notice } : {}) }), lead: [notice, modelDefaultsText(view.view)].filter(Boolean).join("\n") };
+  return { answer: result({ ...facts(path), source: view.view.source, data: view.view, ...(notice ? { notice } : {}) }), lead: [notice, follows && FOLLOWS_TEXT[follows], modelDefaultsText(view.view)].filter(Boolean).join("\n") };
 }

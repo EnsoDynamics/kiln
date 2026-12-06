@@ -46,18 +46,18 @@ describe("Documents found", () => {
     expect(page).toMatch(/<input id="worktree"[^>]*value="~\/devel\/acme-shop-kiln\/customer-returns"/);
     expect(page).toMatch(/<input id="branch"[^>]*value="feature\/customer-returns"/);
     expect(page).toMatch(/<option value="develop"[^>]*>develop<\/option><option value="main"[^>]*>main<\/option>/);
-    // The Models block offers the two ways to pick models; no Agent, Model or Effort while the recommended choice is in force (Kiln Model Modes AC-PRD-01).
+    // The Models card says how models are picked; no Agent, Model or Effort while Model for each kind of work is in force (Kiln Accounts and Usage AC-MODELS-01).
     expect(page).not.toMatch(/id="agent"|id="model"|aria-pressed=/);
     const words = text(page);
-    // The delivery panel's Models block: the two choices, the fallback line and Model defaults link under the recommended one, and the Audits choice (Kiln Model Modes AC-PRD-01; mockup 5).
-    expect(words).toContain("Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions. Audits Claude Code · Opus 5.5 · high Change The delivery audit and the test audit. Not a tier: they check the whole PRD. Listed models do not guarantee account access.");
+    // The delivery panel's Models card: its two labelled settings and its one link, with no Audits line (Kiln Accounts and Usage AC-MODELS-01; mockup 10, state E).
+    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Listed models do not guarantee account access.");
     // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
     expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
     expect(words).not.toMatch(/Used: 5-hour|Refresh agent information/);
     expect(words).not.toContain("Effort");
     // Model defaults' table appears only on its own page, never here (AC-DEFAULT-02).
     expect(page).not.toMatch(/data-row=/);
-    // The Models block names no positions; the Accounts card's tags are its own.
+    // The Models card names no positions; the Accounts card's tags are its own.
     expect(text(page.replace(/<section class="card accounts[\s\S]*?<\/section>/, ""))).not.toMatch(/First choice|Fallback Codex|Restore Kiln’s defaults|Restore Kiln's defaults/);
     expect(words).toContain("Keep this computer awake while a session works or Kiln waits Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards.");
     expect(words).toContain("Pushes After every phase Ends at One PR, ready for review. Kiln won’t merge.");

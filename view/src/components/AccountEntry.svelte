@@ -4,6 +4,8 @@
   // run is one line until Show usage, unless its billing card carries the separate-charges
   // warning, which keeps it in full. Details stay closed until pressed. Everything drawn is the
   // server's: the tag, the limits' names and marks, the threshold, and the next and handed-over facts.
+  // `plain` is Model defaults' form (AC-DEFAULTS-01; mockups 5 to 8): every entry in full, with no
+  // tag, billing line, Details or billing warning, and the marks the page worked out itself.
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { billingHeading } from "../../../src/billing/cards.js";
   import { billingApproval } from "../lib/api.js";
@@ -15,15 +17,15 @@
   import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 
   // `opened` is Show usage's state and `details` Details': the page's own, closed to begin with (AC-ACCT-04, AC-ACCT-05).
-  let { entry, now, connected, closeToLimit, launched, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; opened?: boolean; details?: boolean } = $props();
+  let { entry, now, connected, closeToLimit, launched, plain = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; plain?: boolean; opened?: boolean; details?: boolean } = $props();
   const { config } = viewContext();
   const nowDate = $derived(new Date(now));
   const billing = $derived(entry.billing);
-  const separate = $derived(billing?.separate);
+  const separate = $derived(plain ? undefined : billing?.separate);
   let pressing = $state(false);
   let reason = $state<string | undefined>();
-  const oneLine = $derived(entry.tag === "not_used" && !separate && !opened);
-  const openedFromLine = $derived(entry.tag === "not_used" && !separate && opened);
+  const oneLine = $derived(!plain && entry.tag === "not_used" && !separate && !opened);
+  const openedFromLine = $derived(!plain && entry.tag === "not_used" && !separate && opened);
   const who = $derived(identityLine(entry));
   const notes = $derived([
     ...(entry.failed ? [failedLine(entry.failed, nowDate)] : []),
@@ -45,8 +47,8 @@
   }
 </script>
 
-<div class="acct" data-account={entry.id} data-tag={entry.tag}>
-  <div class="acct-head"><span class="aname">{entry.agent}</span><span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span></div>
+<div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
+  <div class="acct-head"><span class="aname">{entry.agent}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
   {#if oneLine}
     <div class="bill"><span class="headline">{headlineLine(entry, nowDate)}</span><button type="button" class="linkbtn" aria-expanded="false" onclick={() => (opened = true)}>Show usage</button></div>
   {:else}
@@ -56,8 +58,8 @@
     <div class="body">
       {#if !openedFromLine && who}<span class="aemail">{who}</span>{/if}
       {#if entry.problem}<p class="note problem" data-problem><CodeText text={entry.problem} /></p>{/if}
-      {#if billing?.unusable}<p class="note" data-unusable><CodeText text={billing.unusable.reason} /></p>{/if}
-      {#if billing?.checking || billing?.pending}<p class="quiet" role="status">Checking how {entry.agent} is billed…</p>{/if}
+      {#if !plain && billing?.unusable}<p class="note" data-unusable><CodeText text={billing.unusable.reason} /></p>{/if}
+      {#if !plain && (billing?.checking || billing?.pending)}<p class="quiet" role="status">Checking how {entry.agent} is billed…</p>{/if}
       {#if separate}
         <div class="warn" data-separate-charges>
           <span class="w">Charged separately from a subscription</span>
@@ -71,7 +73,7 @@
           {#if reason}<p role="status" class="error">{reason}</p>{/if}
         </div>
       {/if}
-      {#if entry.usage === "separate"}<span class="quiet" data-no-limits>No usage limits: charged separately from a subscription.</span>{/if}
+      {#if entry.usage === "separate"}{#if plain}<p class="note" data-no-limits>Charged separately from a subscription, so there is no usage limit to read.</p>{:else}<span class="quiet" data-no-limits>No usage limits: charged separately from a subscription.</span>{/if}{/if}
       {#if entry.limits.length}
         <div class="limits">
           {#each entry.limits as limit (limit.label)}
@@ -90,14 +92,14 @@
       {#if entry.usageProblem}<p class="quiet" data-usage-problem><CodeText text={entry.usageProblem} /></p>{/if}
       {#if entry.threshold !== undefined}<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at {entry.threshold}%</span>{/if}
       {#each notes as note (note)}<p class="note">{note}</p>{/each}
-      {#if entry.switchAccount}
+      {#if entry.switchAccount && !plain}
         <div class="switch">
           <p>To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in.</p>
           <SwitchAccountCommand agentId={entry.agentId} />
         </div>
       {/if}
-      <div class="bill"><span>{entry.billingLine ?? ""}</span><button type="button" class="linkbtn" aria-expanded={details} onclick={() => (details = !details)}>{details ? "Hide details" : "Details"}</button></div>
-      {#if details}
+      {#if !plain}<div class="bill"><span>{entry.billingLine ?? ""}</span><button type="button" class="linkbtn" aria-expanded={details} onclick={() => (details = !details)}>{details ? "Hide details" : "Details"}</button></div>{/if}
+      {#if details && !plain}
         <div class="facts" data-details>
           {#if billing?.reading?.orgId}<span class="fact"><span>Organization</span><span class="v">{billing.reading.orgId}</span></span>{/if}
           {#if billing?.reading?.accountId}<span class="fact"><span>Account ID</span><span class="v">{billing.reading.accountId}</span></span>{/if}
@@ -128,6 +130,7 @@
 
 <style>
   .acct { display: flex; flex-direction: column; gap: 10px; padding: 18px 0; border-top: 1px solid var(--line); }
+  .acct.plain { padding: 0; border-top: 0; min-width: 0; }
   .acct-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
   .aname { font-size: 16px; font-weight: 600; }
   .tag { display: inline-flex; align-items: center; border-color: var(--line-stronger); color: var(--muted); }
