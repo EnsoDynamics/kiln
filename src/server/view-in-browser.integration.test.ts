@@ -96,6 +96,22 @@ const AT_A_STOP = `(() => {
   if (finish) finish.textContent = finish.textContent.replace(/ Kiln only looks at the (three|four) checks on the right, so it doesn’t matter how/, " It doesn’t matter how");
   return true;
 })()`;
+/**
+ * Documents found's passed check as Kiln Start Uncommitted Files AC-DIRTY-03 words it, in the place
+ * and style the mockup draws "Working tree is clean" or "Working tree of product is clean".
+ */
+const COMMITTED_ROW = `(() => {
+  const words = "This PRD’s documents are committed";
+  // The innermost span with those words: the one around them, not the row that also holds the check mark.
+  const named = [...document.querySelectorAll("span")].filter((e) => e.textContent.trim() === "Working tree of product is clean").at(-1);
+  // Beside its check mark, as the single-repository mockup draws it: the row names no repository now.
+  if (named) { named.replaceWith(document.createTextNode(words)); return true; }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.data.trim() === "Working tree is clean") { node.data = node.data.replace("Working tree is clean", words); return true; }
+  }
+  return false;
+})()`;
 /** Two additions to a mockup, in order. */
 const both = (first: string, second: string) => `(${first}) && (${second})`;
 /**
@@ -409,12 +425,27 @@ const withModelTiers = `(() => {
   return true;
 })()`;
 
+/**
+ * The header's Exit Kiln, which every page carries (Kiln Home Status and Navigation AC-EXIT-01), as
+ * that change's prototype draws it: a button after The Enso Method, in the header's row.
+ */
+const WITH_EXIT_KILN = `(() => {
+  const enso = [...document.querySelectorAll("a")].find((e) => e.textContent.trim() === "The Enso Method");
+  if (!enso) return true;
+  const exit = document.createElement("a");
+  exit.textContent = "Exit Kiln";
+  exit.style.cssText = "display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(237, 232, 221, 0.24); color: #ede8dd; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; box-sizing: border-box";
+  enso.after(exit);
+  return true;
+})()`;
+
 /** The text layout of a mockup, drawn with the view's fonts, after any `addition` to it runs. */
 async function mockupLayout(mockup: string, clock: number, addition?: string): Promise<TextBox[]> {
   const drawn = await chrome.open(new URL(mockup, MOCKUPS).href, { clock, timeZone: TIME_ZONE });
   try {
     await drawn.waitFor(`document.readyState === "complete"`);
     if (addition) await drawn.evaluate(addition);
+    await drawn.evaluate(WITH_EXIT_KILN);
     await drawn.evaluate(withModelTiers);
     await drawn.evaluate(WITH_AGENT_METADATA);
     await drawn.evaluate(USE_VIEW_FONTS);
@@ -450,7 +481,19 @@ function layoutDifferences(mockup: TextBox[], view: TextBox[]): string[] {
   return differences;
 }
 
-/** Opens the Details under a phase plan row, as a mockup draws them open. */
+/**
+ * Kiln Home Status and Navigation AC-WHY-02 moves a standard Needs you page's failing rows from the
+ * side panel into the main card, before the session's last message, and supersedes these mockups'
+ * layout in part. To compare the rest as drawn, the rows go back to the top of the side panel. Where
+ * they now show is proved in view/src/screens/home-navigation-screens.test.ts.
+ */
+const REASONS_IN_SIDE_PANEL = `(() => {
+  const why = document.querySelector("[data-why-stopped]");
+  const side = document.querySelector("aside.card.side");
+  if (why && side) { side.prepend(...why.childNodes); why.remove(); }
+  return true;
+})()`;
+
 const openDetails = (page: BrowserPage, phaseId: string) => page.evaluate(`document.querySelector('li[data-phase="${phaseId}"] summary').click()`);
 
 // AC-LIVE-03/04 replace only these regions. Their full layout is checked by
@@ -516,11 +559,11 @@ const SCREENS: {
       pair.replaceWith(field);
       field.append(pair, Object.assign(document.createElement("span"), { style: "font-size: 12.5px; color: #8c8577", textContent: ${JSON.stringify(SESSIONS_ADD)} }));
       return true;
-    })() && ${WITH_LIMIT_CHECKBOX}`,
+    })() && ${WITH_LIMIT_CHECKBOX} && ${COMMITTED_ROW}`,
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
-      "Every phase cites its criteria Dependencies point backward Working tree is clean",
+      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
       `${SESSIONS_ADD} Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions. Audits Claude Code · Opus 5.5 · high Change The delivery audit and the test audit. Not a tier: they check the whole PRD.`,
       "Keep this computer awake while a session works or Kiln waits Stops idle sleep only.",
       `Kiln picks up where it left off afterwards. ${LIMIT_SETTING.label} ${LIMIT_SETTING.help}`,
@@ -533,11 +576,12 @@ const SCREENS: {
     snapshot: documentsFoundRepositoriesSnapshot,
     // Find repositories anywhere AC-SEE-01, AC-SEE-04: each row gains its address path and checkout
     // folder, and the passed check its new words, as that change's mockup state 1 draws them.
-    addition: `${WITH_LIMIT_CHECKBOX} && ${ROWS_WITH_ADDRESS}`,
+    // Kiln Start Uncommitted Files AC-DIRTY-03: the passed check says what Kiln checked, and names no repository.
+    addition: `${WITH_LIMIT_CHECKBOX} && ${ROWS_WITH_ADDRESS} && ${COMMITTED_ROW}`,
     copy: [
       "Repository product PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "Phase plan 6 phase docs 5 phases to implement, in this order 1 Return intake returns-api 2 Refund routing split into 2a and 2b returns-api 2a Card refunds returns-api 2b Store credit returns-api · storefront 3 Returns dashboard storefront 4 Restock check-in returns-api",
-      "Every phase cites its criteria Dependencies point backward Repositories found on this computer Working tree of product is clean",
+      "Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed",
       "Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn.",
       "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
       `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions. Audits Claude Code · Opus 5.5 · high Change The delivery audit and the test audit. Not a tier: they check the whole PRD.`,
@@ -555,7 +599,7 @@ const SCREENS: {
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Implementing phase 2b 2 of 5 phases done",
       "2b Now implementing · phase 2b of 5 Store credit Claude Code · Opus 5.5 · high effort Started 10:58 AM · 49 min",
-      "Build Deliverable review Test hardening Commit Refactor pass Push",
+      "Build Deliverable review Test hardening Test & commit Refactor pass Push",
       "Seen in the session: deliverable-review skill started · 2 min ago Control live session",
       "● The credit multiplier is applied before rounding; checking that against… · reviewer Details",
       "Phase plan 2 of 5 done 1 Return intake phase-1-return-intake.md 52m · pushed a1c4e09 Done Details 2 Refund routing phase-2-refund-routing.md Split into 2a, 2b 2a Card refunds phase-2a-card-refunds.md 48m · pushed 5d81b37 Done Details 2b Store credit phase-2b-store-credit.md 49m Implementing 3 Returns dashboard phase-3-returns-dashboard.md Planned 4 Restock check-in phase-4-restock-check-in.md Planned",
@@ -592,14 +636,17 @@ const SCREENS: {
     addition: both(EMPTY_NOTE, AT_A_STOP),
     copy: [
       "Customer returns Needs you Phase 2b · Store credit · Stopped 11:52 AM",
-      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended. exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
+      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
       "Last message from Claude Code Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
       "Full session output · 612 lines",
       "Let Kiln carry on Reply and continue in Kiln Kiln checks Git first. If the phase isn’t done, it picks up the same session, with its full history, and sends your reply before continuing with Phase 2b. Then the plan continues as usual. Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume Uses whichever Claude account is signed in now. Close the session first if you opened it in a terminal.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command Full history, right where it stopped. Kiln stays out of it.",
       "2 Finish the phase with Claude, the way you normally would Finish it however you like. It doesn’t matter how the phase gets closed, committed and pushed.",
       "3 Come back and check again Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase. Session can’t be opened? Copy a prompt for a fresh session instead",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
     ],
   },
   {
@@ -611,14 +658,17 @@ const SCREENS: {
     addition: AT_A_STOP,
     copy: [
       "Customer returns Needs you Phase 2b · Store credit · Stopped 2:28 PM",
-      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
+      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
       "Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
       "Two ways to carry on 1 Wait for the reset The 5-hour usage limit resets at 3:40 PM, in 1h 12m. Come back after that and press Resume.",
       "2 Or switch to another Claude account now In another terminal, sign in with an account that has usage left, then press Resume. The session picks up on that account. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
       "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. Close the session first if you opened it in a terminal.",
       "Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
     ],
   },
   {
@@ -646,10 +696,13 @@ const SCREENS: {
     addition: both(withResumeCard("Phase 3"), AT_A_STOP),
     copy: [
       "Needs you Phase 3 · Returns dashboard · Stopped 1:21 PM",
-      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote. exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
+      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
       "13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1",
       "Full session output · 2,031 lines",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet",
+      "Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
     ],
   },
   {
@@ -762,6 +815,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         }
         await page.evaluate(FONTS_LOADED);
         if (changedPause) await page.evaluate(LEGACY_PAUSE_LAYOUT);
+        await page.evaluate(REASONS_IN_SIDE_PANEL);
         // Continue Added Phases AC-FIND-01/02 supersede the old Complete layout by
         // adding the live check above delivery. Compare the retained history against
         // these legacy drawings; the actual panel is exercised with real Git/Chrome

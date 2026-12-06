@@ -4,7 +4,7 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
-  // `children`: Exit Kiln on a finished run (Kiln After Delivery AC-EXIT-01).
+  // `children`: anything the panel carries beneath its line.
   let { connected, text, children }: { connected: boolean; text: string; children?: Snippet } = $props();
   const parts = $derived(text.split("kiln run"));
 </script>

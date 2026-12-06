@@ -31,6 +31,9 @@
   import Running from "./screens/Running.svelte";
   import Waiting from "./screens/Waiting.svelte";
   import ModelDefaults from "./screens/ModelDefaults.svelte";
+  import RunExit from "./screens/RunExit.svelte";
+  import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
+  import { exitedLabel, runExitHref } from "./lib/exit.js";
 
   let { config }: { config: PageConfig } = $props();
   // The page's config never changes after load.
@@ -73,6 +76,8 @@
   // Both settings files' revision; the Model defaults page reads them again when it changes.
   const modelsKey = $derived(snapshot?.settings.models.revision ?? "");
   const lastSeenAt = $derived(connection.lastEventAt);
+  // The exit page says it itself.
+  const exitWaiting = $derived(router.route.screen !== "exit" && (!!snapshot?.exit?.waiting || !!snapshot?.home?.exiting || !!snapshot?.home?.held));
 
   /**
    * The phase route renders the live Phase detail while that phase is current, and Full session
@@ -115,14 +120,18 @@
 <svelte:window onbeforeunload={beforeUnload} />
 
 <div class="page">
-  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={!!connection.exited} />
+  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
+  <!-- While a home screen lists this run, every page leads back to it, in whichever tab the page is (Kiln Home Status and Navigation AC-NAV-02). -->
+  {#if snapshot?.home}<nav class="all-work-row" aria-label="All work"><a class="all-work" href={snapshot.home.address} data-all-work><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</a></nav>{/if}
   {#if connection.exited}
-    <!-- Exit Kiln (Kiln After Delivery AC-EXIT-02): the exited state replaces every screen and the page stops updating. -->
-    <Exited exit={connection.exited} several={(snapshot?.pullRequests?.length ?? 0) > 1 || (snapshot?.repositories.length ?? 0) > 1} {now} />
+    <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
+    <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
-  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback}
+  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting}
     <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
     <div class="notices">
+      <!-- While an exit waits for the current step, every page of the run says so (Kiln Home Status and Navigation AC-EXIT-05, AC-EXIT-08). -->
+      {#if exitWaiting && snapshot}<ExitWaitingBanner {snapshot} {config} {connected} />{/if}
       {#if connection.notice}<PageNotice tone="info" onDismiss={() => { connection.notice = undefined; }}>{connection.notice}</PageNotice>{/if}
       {#if snapshot?.compatibility?.length}
         <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
@@ -141,7 +150,10 @@
     </div>
   {/if}
   {#if snapshot}
-    {#if router.route.screen === "model-defaults"}
+    {#if router.route.screen === "exit"}
+      <!-- A run's own exit page (Kiln Home Status and Navigation AC-EXIT-08). -->
+      <RunExit {snapshot} {config} {router} {connected} {now} />
+    {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: the settings in force for this PRD, its own or every PRD's (Kiln Phase Model Tiers AC-DEFAULT-02; Kiln Model Modes AC-SAVE-05). -->
       <ModelDefaults featureName={snapshot.feature.name} {connected} changed={modelsKey} agents={snapshot.agents} />
     {:else if phaseScreen !== undefined}
@@ -172,9 +184,11 @@
     {:else}
       <Running {snapshot} {connected} {now} {lastSeenAt} />
     {/if}
-    {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}
-    <!-- The reset line comes after everything else on the page, Earlier deliveries included (run restart AC-RESET-01). -->
-    {#if snapshot.reset}<ResetFooter control={snapshot.reset} {config} {connected} />{/if}
+    {#if router.route.screen !== "exit"}
+      {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}
+      <!-- The reset line comes after everything else on the page, Earlier deliveries included (run restart AC-RESET-01). -->
+      {#if snapshot.reset}<ResetFooter control={snapshot.reset} {config} {connected} />{/if}
+    {/if}
   {/if}
   {/if}
 </div>
@@ -183,6 +197,11 @@
   /* In the page's column, with the screen beneath starting a short gap below rather than at its usual top padding. */
   .notices { max-width: 1120px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
   .notices + :global(main) { padding-top: 24px; }
+  .all-work-row { max-width: 1120px; margin: 0 auto; padding: 16px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; }
+  .all-work-row + :global(main) { padding-top: 24px; }
+  .all-work-row + .notices { padding-top: 12px; }
+  .all-work { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 14px; color: var(--muted); text-decoration: none; }
+  .all-work:hover { color: var(--text); }
   .page { min-height: 100vh; }
   .before-prd-fact { font-size: 14px; color: var(--muted); }
   .before-prd { border-color: var(--amber-border); }

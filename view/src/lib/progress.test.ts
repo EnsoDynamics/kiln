@@ -174,7 +174,7 @@ describe("the Needs you screen's copy", () => {
 
   it("says no session ran when a check stops a phase no Kiln session worked on", () => {
     const noSession = without(without(without(base, "finalMessage"), "exitCode"), "sessionId");
-    expect(needsYouCopy({ ...noSession, kind: "done_check" }, settings, now)).toMatchObject({ headline: "Phase 2b hasn’t passed its checks.", line: "No Kiln session ran this phase. Kiln checked it and found what’s shown on the right.", showFacts: false, firstStep: "fresh", freshLink: false });
+    expect(needsYouCopy({ ...noSession, kind: "done_check" }, settings, now)).toMatchObject({ headline: "Phase 2b hasn’t passed its checks.", line: "No Kiln session ran this phase. Kiln checked it and found what’s under Why Kiln stopped.", showFacts: false, firstStep: "fresh", freshLink: false });
     for (const phaseId of ["pr", "audit-a1"]) expect(needsYouCopy({ ...noSession, phaseId, kind: "done_check" }, settings, now).line).not.toContain("No Kiln session ran this phase");
   });
 
@@ -202,7 +202,7 @@ describe("the Needs you screen's copy", () => {
     expect(atStop.finishText).toBe("Finish it however you like. It doesn’t matter how the phase gets closed, committed and pushed.");
     const checked = copyOf({ rowsAreCompletionChecks: true });
     expect(checked).toMatchObject({ sideHeading: "Completion checks", footnote: "This is the same check Kiln runs after every phase. Later phases wait until it passes." });
-    expect(checked.finishText).toContain("Kiln only looks at the three checks on the right");
+    expect(checked.finishText).toContain("Kiln only looks at the three checks this page lists");
     expect(copyOf({ phaseId: "pr", kind: "pull_request_check" }).footnote).toBe("");
     // Footnotes about Check again itself, not the rows, stay at the stop.
     expect(copyOf({ phaseId: "audit-proof", resumeOffered: true }).footnote).toBe("Check again checks completion. To continue unfinished audit work, press Resume; your reply is optional.");
@@ -230,7 +230,7 @@ describe("the Needs you screen's copy", () => {
   it("uses UI-007 item 3's lines for a broken plan: no session, steps to fix the plan and check again", () => {
     expect(copyOf({ kind: "plan", phaseId: "3" })).toMatchObject({
       headline: "Phase 3 hasn’t started.",
-      line: "Kiln read the phase plan and found the problem shown on the right.",
+      line: "Kiln read the phase plan and found the problem under Why Kiln stopped.",
       showFacts: false,
       firstStep: "none",
       finishTitle: "Fix the phase plan",

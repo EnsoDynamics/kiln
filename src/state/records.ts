@@ -150,7 +150,16 @@ export interface PhaseStop {
   holdLeadsTo?: "pull_request_session" | "complete";
   /** Each question the stop asks about a repository Kiln couldn't place (find repositories anywhere AC-ASK-07; schema 26). */
   locate?: SavedQuestion[];
+  /**
+   * A step Kiln takes itself that failed after the session reported its work finished and everything
+   * was committed: its push of the feature branch, with what Git said (Kiln Home Status and Navigation
+   * AC-WHY-01, "Why Kiln Stopped"). Absent on every stop written before it, which keeps today's heading.
+   */
+  ownStep?: OwnStep;
 }
+
+/** Kiln's own step that stopped a requirements stage. */
+export interface OwnStep { step: "push"; detail: string }
 
 /**
  * A question a stop saves whole (find repositories anywhere, "Data Models"): `phaseFile` on the
@@ -614,6 +623,20 @@ export interface StepStart {
 
 export const STEP_NAMES = ["Build", "Deliverable review", "Test hardening", "Commit", "Refactor pass", "Push"] as const;
 export type StepName = (typeof STEP_NAMES)[number];
+
+/**
+ * The name each step is shown by. The stored `Commit` step is shown as Test & commit: before the
+ * phase closes the session runs the full test suite, then commits (Kiln Phase Progress Steps
+ * AC-PROG-01). Saved records keep `Commit`, so no saved data changes.
+ */
+export const STEP_LABELS: Record<StepName, string> = {
+  Build: "Build",
+  "Deliverable review": "Deliverable review",
+  "Test hardening": "Test hardening",
+  Commit: "Test & commit",
+  "Refactor pass": "Refactor pass",
+  Push: "Push",
+};
 
 export interface SessionRecord {
   cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };

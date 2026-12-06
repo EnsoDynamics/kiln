@@ -388,7 +388,10 @@ it("with no plan, still checks the Requirements stages row at Start after the Ne
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
-  await waitFor(() => view().rows[0]!.model?.problem !== undefined, 20_000);
+  // The row lists its first choice as skipped with the reason, stated there once (Kiln Home Status and Navigation AC-BILL-06).
+  await waitFor(() => view().rows[0]!.model?.choices?.[0]?.standing === "skipped", 20_000);
+  expect(view().rows[0]!.model!.choices![0]!.why).toContain("Claude Code doesn't offer Mythos on this account.");
+  expect(view().rows[0]!.model!.problem).toBeUndefined();
   expect(await h.engine.start()).toMatchObject({ ok: false, reason: expect.stringContaining("Claude Code doesn't offer Mythos on this account.") });
   // Changing only the first session's model leaves every later stage on the row that can't run, so Start still refuses and names that row.
   expect(await h.engine.changeStageModel("kiln:next", { agentId: "claude_code", model: "opus", effort: "high" }, false)).toEqual({ ok: true });

@@ -52,9 +52,10 @@ import { bindPreparation } from "./continuation-readiness.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { deliveredInHistory } from "../control/delivery-evidence.js";
 import { resolve } from "node:path";
-import { CommandJournal, ACTIONS, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView } from "../control/commands.js";
+import { CommandJournal, ACTIONS, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView } from "../control/commands.js";
 import { CompletionCheckUnavailable, RecoveryStateWriteFailed, sameRecoveryTarget, validRecoveryTarget, type PhaseRecoveryTarget, type PhaseRecoveryView, type PhaseRecoveryOutcome, type PhaseRecoveryCode } from "./phase-recovery.js";
 import { BillingAuthority, BillingError, newBillingState } from "../billing/authority.js";
+import { billedSeparately, billingHeading, cardName, slotName, type ReasonAbout } from "../billing/cards.js";
 import { classify, readInventory, type BillingSummary } from "../billing/inspection.js";
 import { activityHistory, observeActivity, latestTestContinues, auditKey, auditLabel, auditNext, resolveAuditSkill, resolveSkill, type SkillResolution, effectiveAudit, hasEffectiveResult, classifyAuditReport, waiveAudit, waiveUnstartedAudit, continuablePredecessor } from "../audit/workflow.js";
 import { auditSentenceStart, recordedAuditName, type AuditName } from "../audit/audit-names.js";
@@ -94,7 +95,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -196,7 +197,7 @@ import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
-import type { SavedQuestion } from "../state/records.js";
+import type { OwnStep, SavedQuestion } from "../state/records.js";
 import { giveNames, labelAmong, shortNameOf, type Labelled } from "./repository-labels.js";
 import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
 import { rememberLocation } from "../state/repository-locations.js";
@@ -384,9 +385,23 @@ export interface EngineOptions {
 export interface ExitNotice {
   at: string;
   via: "browser" | "command_line";
-  /** The command that opens this PRD again: `kiln run docs/prds/customer-returns`. */
+  /** The command that opens this PRD again: `kiln run docs/prds/customer-returns`, or the home screen's `kiln`. */
   command: string;
+  /**
+   * What exited (Kiln Home Status and Navigation AC-EXIT-07, technical design "After an exit"): the
+   * home screen, or one run by its name. Absent on a notice from an older Kiln, which reads as a run.
+   */
+  what?: "home" | "run";
+  /** The home screen's name, or the run's title. */
+  name?: string;
+  /** Each run interrupted, with what it was doing; `unreadable` when Kiln couldn't read its state. */
+  interrupted?: { title: string; doing?: string; unreadable?: true }[];
+  /** After the home's exit, each run started in its own terminal that is working and keeps running. */
+  keepsRunning?: { title: string; doing?: string }[];
 }
+
+/** How Exit Kiln ends what it stops (AC-EXIT-04, AC-EXIT-06, AC-EXIT-08). */
+export type ExitMode = "after_current_step" | "now" | "nothing_working";
 
 /** What `POST /api/reset` answers once the reset is over (run restart "Interfaces"). */
 export type ResetOutcome = { ok: true; controlToken: string } | { ok: false; reason: string };
@@ -406,6 +421,12 @@ export interface StopReport {
 const STOP_WAIT_MS = 30_000;
 /** How long Exit Kiln's answer and the pages' `exited` event have to go out before the run ends, as a reset's failure does. */
 const EXIT_DELAY_MS = 250;
+/** Why a control that would start work is held while the home screen that started the run waits to exit (AC-EXIT-04). */
+export const EXIT_HOLD_HOME_REASON = "The home screen is exiting after the current step; Keep Kiln open there carries on.";
+/** Why a control that would start work is held while the run waits on its own Exit after the current step (AC-EXIT-08). */
+export const EXIT_HOLD_SELF_REASON = "Kiln is exiting this run after the current step; Keep Kiln open carries on.";
+/** Why a run a live home screen started can't be exited on its own (AC-EXIT-01). */
+export const EXIT_STARTED_BY_HOME_REASON = "The home screen started this run. Exit Kiln there: it stops the home screen and every run it started.";
 const KILL_GRACE_MS = 5_000;
 const SLEEP_CHECK_MS = 10_000;
 const WINDOWS_EXIT_GRACE_MS = 1_000;
@@ -468,11 +489,14 @@ const FOLDER_MISSING_REASON = "This run's folder is missing. Nothing can run unt
 type Verdict = { kind: "done"; judgedId: string } | { kind: "complete" } | { kind: "stopped" } | { kind: "waiting" } | { kind: "stopping" };
 
 /** A resume Kiln does on someone's word: the person's Resume or Resume now, or the end of a wait. */
-type ResumeRequest = { phaseKey: string; cause: "person_resume" | "limit_resume"; note?: string };
+/** `atPreflight`: an exit hold kept this resume before a due preflight, which runs first once the hold lifts. */
+type ResumeRequest = { phaseKey: string; cause: "person_resume" | "limit_resume"; note?: string; atPreflight?: true };
 
 /** Writes refused because an earlier durable control write failed; the controller does no more work until restart. */
 class ControllerFrozen extends Error {}
 class FrozenStateWrite extends RecoveryStateWriteFailed {}
+/** How a resume command settles when the run holds for an exit before the preflight that came due as its wait ended. */
+const HELD_FOR_EXIT = "held_for_exit";
 const MERGE_BUSY = "Kiln is checking or changing work. Try again when it has finished.";
 const refusedWhileFrozen = (error: unknown) => error instanceof ControllerFrozen || error instanceof FrozenStateWrite;
 
@@ -488,6 +512,8 @@ export class Engine {
   current: CurrentPhase | undefined;
   /** True while Start's worktree setup runs. */
   settingUp = false;
+  /** When this Kiln began preparing the current continuation's work: the time its line gives (Kiln Home Status and Navigation AC-GROUP-03). */
+  preparingSince: string | undefined;
   /** True while Check again's check runs. */
   checking = false;
   private completedPlanReading: Promise<CompletedPlanCheck> | undefined;
@@ -547,6 +573,21 @@ export class Engine {
   private readonly exitListeners = new Set<(exit: ExitNotice) => void>();
   /** Set once Exit Kiln is accepted: nothing more starts, and the run ends. */
   private exiting: ExitNotice | undefined;
+  /**
+   * Exit after the current step (Kiln Home Status and Navigation, "Exit after the current step"): set
+   * by the home screen that started this run while it waits to exit, or by the run's own Exit Kiln.
+   * The run starts no new activity while it is set. In memory only, never saved.
+   */
+  private exitHold: { by: "home" } | { by: "self"; via: "browser" | "command_line" } | undefined;
+  /** True once the loop returned at a boundary because of the hold: the run is no longer working. */
+  private heldAtBoundary = false;
+  /**
+   * Whether the run is working, as its status `line` says (technical design, "What working means"):
+   * the local server sets it to the one reading the home screen and the exit page use.
+   */
+  workingProbe: (() => boolean) | undefined;
+  /** Whether a live home screen started this run, which only that home's Exit Kiln stops (AC-EXIT-01): set by the local server from its home link. */
+  startedByLiveHome: (() => boolean) | undefined;
   private readonly listeners = new Set<() => void>();
   private readonly outputListeners = new Set<(sessionId: string, lines: OutputLine[]) => void>();
   private readonly partialListeners = new Set<(sessionId: string, partial: PartialText) => void>();
@@ -801,6 +842,8 @@ export class Engine {
       "locate-repository": !!key && !!this.questionHolder(key)?.locate?.length && !busy,
       merge: this.mergeControl().available,
       exit: this.exitControl().available,
+      // Keep Kiln open for the run's own waiting exit succeeds when nothing waits (AC-EXIT-08).
+      "cancel-exit": !this.exiting && !this.stopping,
       // `kiln model` (AC-PICK-05): in a run underway that isn't complete, whatever any activity's state, since --audits is never refused for one; withdrawn only as settings is.
       model: this.isUnderway && !this.record.completedAt && !this.folderMissing && !this.settingUp && !this.completedPlanReading && !this.commands?.busy && !this.billing.busy,
     };
@@ -838,6 +881,7 @@ export class Engine {
       "locate-repository": this.record.startedAt === undefined ? `${this.paths.featureName} hasn’t started. Tell Kiln where a repository is on Documents found, in the browser.` : "No stop is asking where a repository is.",
       merge: this.mergeControl().reason ?? "Merge with the agent isn't offered here.",
       exit: this.exitControl().reason ?? "Exit Kiln isn't offered here.",
+      "cancel-exit": this.exiting ? "Kiln is exiting." : "Kiln is stopping.",
       model: !this.isUnderway ? "No run is underway. Change models on Documents found." : this.record.completedAt ? RUN_COMPLETE_REASON : this.folderMissing ? FOLDER_MISSING_REASON : "Kiln is checking, dispatching or reconciling an instruction.",
       ...(afterDeliveryRunning ? { "take-over": liveReason, message: liveReason, "request-pause": liveReason } : {}),
       ...(preflightStop ? { reply: PREFLIGHT_STOP_REASON, resume: PREFLIGHT_STOP_REASON, "carry-on": PREFLIGHT_STOP_REASON, "start-again": PREFLIGHT_STOP_REASON, "verify-and-advance": PREFLIGHT_STOP_REASON } : {}),
@@ -845,14 +889,18 @@ export class Engine {
     };
     // Live controls run beside the phase Kiln is driving, so only a pending instruction makes them busy; otherwise they carry the live view's reasons.
     const liveControl = (name: Action) => name === "message" || name === "take-over" || name === "message-review";
-    const fixedReason = (name: Action) => name === "reset" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightRunning && name === "request-pause";
-    const controls = ACTIONS.filter(name => name !== "outside-confirmation").map(name => ({ name, available: available[name], reason: available[name] ? null : fixedReason(name) ? unavailable[name]! : (liveControl(name) ? this.commands?.busy : busy) ? "Kiln is checking, dispatching or reconciling an instruction." : unavailable[name] ?? "The current browser recovery rules do not offer this control." }));
+    const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightRunning && name === "request-pause";
+    // An exit hold withdraws each control whose own effect is launching a session or setting the run going, with its reason (technical design, "Exit after the current step", Controls).
+    const holdReason = this.exitHoldReason;
+    const held = new Set<Action>(holdReason ? ["reply", "carry-on", "start-again", "merge", ...(key ? ["resume" as const] : []), ...(preflightStop ? ["check-again" as const] : []), ...(paused ? ["continue" as const] : [])] : []);
+    const exitModes = this.exitModes();
+    const controls = ACTIONS.filter(name => name !== "outside-confirmation").map(name => held.has(name) ? { name, available: false, reason: holdReason! } : ({ name, available: available[name], reason: available[name] ? null : fixedReason(name) ? unavailable[name]! : (liveControl(name) ? this.commands?.busy : busy) ? "Kiln is checking, dispatching or reconciling an instruction." : unavailable[name] ?? "The current browser recovery rules do not offer this control." })).map(control => control.name === "exit" ? { ...control, modes: control.available ? exitModes : [] } : control);
     const live = this.liveView();
     // A Pause now's per-reading reasons (the hold's reason, its rows) stay out of the token, so a pause still pausing doesn't change it every second (Kiln Pause Now, "Interfaces").
     const pauseHeld = !!this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery";
     const tokenControls = pauseHeld ? controls.map(c => ["take-over", "message", "verify-and-advance", "waive-and-advance", "resume", "reply"].includes(c.name) ? { name: c.name, available: c.available } : c) : controls;
     const fingerprint = { continuation: this.record.continuation, proposal: this.record.completedPlanCheck?.result?.proposal?.id, live: live && { target: live.target, takeover: live.takeover && { kind: live.takeover.kind, state: live.takeover.state }, review: live.reviewRequired, messages: live.messages?.map(m => ({ id: m.id, delivery: m.delivery, reviewedAt: m.reviewedAt })) }, epoch: this.controlEpoch, execution: this.record.executionId, revision: this.record.controlRevision ?? 0, target, run: key ? (this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold.run?.id : this.record.phases[key]?.stop?.run?.id) : undefined, controls: tokenControls, pause: this.record.pause, settings: this.record.settings, current: this.current && { key: this.current.phaseKey, session: this.current.session?.sessionId, attempt: this.current.session?.runs.length, running: this.current.processRunning }, authority: this.record.developmentAuthorization, billingHold: this.record.billing?.hold, billingRevision: this.record.billing?.revision, afterDelivery: this.record.afterDelivery && { pulls: this.record.afterDelivery.pullRequests.map(row => [row.repository, row.number, row.state, row.headSha ?? null]), merge: this.record.afterDelivery.merge && { id: this.record.afterDelivery.merge.operationId, closed: !!this.record.afterDelivery.merge.closedAt } },
-      unsent: this.commands?.unsent(target).map(r => r.id) ?? [] };
+      unsent: this.commands?.unsent(target).map(r => r.id) ?? [], exit: { hold: this.exitHold?.by ?? null, held: this.heldAtBoundary } };
     return { token: `${this.record.executionId!}:${createHash("sha256").update(JSON.stringify(fingerprint)).digest("base64url")}`, target, controls };
   }
 
@@ -982,6 +1030,7 @@ export class Engine {
     if (action === "reset") return this.applyReset(receipt);
     // Neither does Exit Kiln, which changes nothing but its receipt (Kiln After Delivery AC-EXIT-02).
     if (action === "exit") return this.applyExit(inputs);
+    if (action === "cancel-exit") return this.applyCancelExit();
     // Commands that judge or start work rerun the folder check first; the live and settings controls
     // only refuse while the mode is set (The Folder Check). Kiln's own resume at the end of a usage
     // wait is checked in its wait check, before the completion check (recheckWait).
@@ -1064,6 +1113,8 @@ export class Engine {
           // Let the one accepted dispatch run; its ownership persists through asynchronous preflight.
           this.controlKickPending = false; this.kick();
           while (this.controlDispatch === receipt && (this.driving || this.checking)) await new Promise(resolve => setTimeout(resolve, 20));
+          // The run holds before a due preflight: nothing resumed, and the command is over (settleHeldDispatch).
+          if (receipt.outcome === HELD_FOR_EXIT) { this.record.controlApplied = { operationId: receipt.id, outcome: HELD_FOR_EXIT }; this.save(); return { ok: true, outcome: HELD_FOR_EXIT }; }
           if (receipt.outcome === "phase_already_complete") { this.controlDispatch = undefined; return { ok: true, outcome: "phase_already_complete" }; }
           if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: "dispatch_not_started", reason: "The existing launch checks did not start a session. Inspect status for recovery." }; }
           if (receipt.effects.session === "unknown") throw new Error("Dispatch outcome is uncertain.");
@@ -1265,8 +1316,8 @@ export class Engine {
     const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
     const launchTerms = run.billing?.spending?.charges;
     const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
-    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", "The running conversation’s spending terms changed. Review spending before resuming.");
-    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? "Review spending before sending another instruction.");
+    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", `The running conversation’s billing changed. ${this.billingRemedy(observed.summary, "before resuming")}`);
+    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? this.billingRemedy(observed.summary, "before sending another instruction"));
     let admitted = false;
     let writing: Promise<"written" | "uncertain" | "not_sent"> | undefined;
     try { await withGate(run.live.gateDirectory, gate => {
@@ -1766,20 +1817,37 @@ export class Engine {
     return this.record.billing?.hold?.action === "resume" || this.waitingPhaseKey() !== undefined || key !== undefined && this.resumeOffered(key);
   }
   private billingBusy(): boolean { return !!(this.settingUp || this.checking || this.driving || this.current?.processRunning || this.deliveryBusy || this.stopping); }
-  spendingTargets() {
+  /** One activity's choices in their saved order, each as the launch decision would read it on the latest readings. */
+  private plannedRoute(key: string, row: string, kind: AuditKind | undefined, context = this.modelContext, settings = settingsNow(context)) {
+    const plan = this.routesFor(key, context, settings);
+    const primary = this.routeCandidate(key, plan.first, this.latestUsage(plan.first), false, kind);
+    const alternatives = plan.alternatives.map(position => this.routeCandidate(key, position, this.latestUsage(position), false, kind));
+    return { key, row, kind, plan, primary, alternatives };
+  }
+  /** Every unfinished activity: the session it started on, or its choices in order. The one place that reads which choice is required and which is skipped. */
+  /** Which audit an Audits row is, so its route is read for that audit's skill. */
+  private rowAuditKind(key: string, row: string): AuditKind | undefined {
+    if (key !== PLANNED_AUDITS_KEY) return undefined;
+    return row === "the delivery audit" ? "delivery_audit" : row === "the test audit" ? "test_audit" : this.expectedAuditKinds()[0];
+  }
+  private plannedRoutes() {
     const context = this.modelContext;
     const settings = settingsNow(context);
-    const targets: { agentId: AgentId; model: string; activity: string; required: boolean; slot?: number; skipped?: string }[] = [];
-    for (const { key, row } of this.unfinishedActivityKeys()) {
+    return this.unfinishedActivityKeys().map(({ key, row }) => {
       const started = startedSession(context, key);
-      if (started) {
-        targets.push({ agentId: started.agentId ?? "claude_code", model: started.cursor?.launchSpec ?? started.model, activity: row, required: true });
+      if (started) return { key, row, started: { agentId: started.agentId ?? "claude_code" as AgentId, model: started.cursor?.launchSpec ?? started.model } };
+      return this.plannedRoute(key, row, this.rowAuditKind(key, row), context, settings);
+    });
+  }
+  spendingTargets() {
+    const targets: { agentId: AgentId; model: string; activity: string; required: boolean; slot?: number; skipped?: string }[] = [];
+    for (const route of this.plannedRoutes()) {
+      const row = route.row;
+      if ("started" in route) {
+        targets.push({ ...route.started, activity: row, required: true });
         continue;
       }
-      const plan = this.routesFor(key, context, settings);
-      const kind = key === PLANNED_AUDITS_KEY ? (row === "the delivery audit" ? "delivery_audit" : "test_audit") : undefined;
-      const primary = this.routeCandidate(key, plan.first, this.latestUsage(plan.first), false, kind);
-      const alternatives = plan.alternatives.map(position => this.routeCandidate(key, position, this.latestUsage(position), false, kind));
+      const { plan, primary, alternatives } = route;
       const choice = chooseRoute(plan.policy, plan.threshold, primary, alternatives);
       const always = plan.policy === "everything" && alternatives.length > 0;
       for (const candidate of always ? alternatives : [primary, ...alternatives]) {
@@ -1791,6 +1859,141 @@ export class Engine {
       }
     }
     return targets;
+  }
+
+  /**
+   * What a choice's billing reading lets it do (Kiln Home Status and Navigation, "Billing Cards"):
+   * launch, launch once its separate charges are accepted in its account's card, or not, with
+   * Kiln's reason and whether that reason is about the model or the account.
+   */
+  private choiceBilling(agentId: AgentId, model: string): { state: "ok" | "checking" } | { state: "accept"; card: string } | { state: "unusable"; about: ReasonAbout; reason: string; card: string } {
+    const target = this.billingTarget(agentId, model);
+    const view = this.billing.forTarget(target);
+    if (!view.next) return { state: "checking" };
+    if (view.canLaunch) return { state: "ok" };
+    const card = cardName(billingHeading(view.next).title);
+    const reason = view.next.readinessError;
+    return reason ? { state: "unusable", about: this.billing.reasonAbout(target) ?? "account", reason, card } : { state: "accept", card };
+  }
+
+  /**
+   * Where each of an activity's choices stands, in order (AC-BILL-05): used, an alternative or
+   * skipped, and why. A route that only waits for its separate charges to be accepted is not
+   * skipped: it stands where it would once they are allowed, and says so. A reason about one
+   * model is given here; a reason about the account is on that account's card (AC-BILL-06).
+   */
+  private standings(route: ReturnType<Engine["plannedRoute"]>): (ChoiceStandingView & { target: { agentId: AgentId; model: string } })[] {
+    const { key, kind, plan, primary, alternatives } = route;
+    const positions = [plan.first, ...plan.alternatives];
+    const candidates = [primary, ...alternatives];
+    const billing = candidates.map(c => this.choiceBilling(c.agentId, c.launchSpec ?? c.model));
+    // What stops a choice whatever the person accepts: its agent, model or skill, or a billing reading Kiln can't use.
+    const blocked = candidates.map((c, i) => {
+      const other = this.fallbackReadyProblem(key, positions[i]!, undefined, false, kind, false);
+      if (other) return other;
+      const read = billing[i]!;
+      if (read.state === "checking") return `${AGENT_NAMES[c.agentId]}'s billing setup hasn't been read yet.`;
+      if (read.state === "unusable") return read.about === "model" ? read.reason : `Kiln can't use this account. ${read.card.charAt(0).toUpperCase()}${read.card.slice(1)} says why.`;
+      return undefined;
+    });
+    const [first, ...rest] = candidates.map((c, i): RouteCandidate => ({ ...c, problem: blocked[i] }));
+    const result = chooseRoute(plan.policy, plan.threshold, first!, rest);
+    const everything = plan.policy === "everything" && rest.length > 0;
+    return candidates.map((c, i) => {
+      let standing: ChoiceStandingView["standing"] = "used";
+      let why: string | undefined;
+      if (i === 0) {
+        if (everything) { standing = "skipped"; why = "The fallback is used for everything."; }
+        else if (result.fallback?.used) {
+          const limit = result.fallback.limit;
+          standing = "skipped";
+          // A reason the choice can't be used at all outlasts its usage limit, so it is the one given (AC-BILL-06).
+          why = blocked[0] ?? (limit === undefined ? undefined : limit.percent === undefined ? `${AGENT_NAMES[limit.agentId]}: ${limit.label}.` : `${limitWords(limit)}, at or above the ${plan.threshold}% threshold.`);
+        } else if (blocked[0]) { standing = "skipped"; why = blocked[0]; }
+      } else if (!(result.fallback?.used && result.choice.slot === c.slot)) {
+        const reason = blocked[i] ?? (plan.policy === "threshold" ? fallbackReason({ threshold: plan.threshold, fallbackUsage: c.usage }) : undefined);
+        if (reason) { standing = "skipped"; why = reason; }
+        else {
+          standing = "alternative";
+          why = plan.policy === "threshold" && !result.fallback?.used ? `used if ${AGENT_NAMES[first!.agentId]} reaches ${plan.threshold}% of its limit` : "used if the choices before it can't be used";
+        }
+      }
+      const read = billing[i]!;
+      if (read.state === "accept" && standing !== "skipped") why = [why, `once separate charges are allowed in ${read.card}`].filter(Boolean).join(", ");
+      return { slot: c.slot, choice: choiceView(c), standing, ...(why ? { why } : {}), target: { agentId: c.agentId, model: c.launchSpec ?? c.model } };
+    });
+  }
+
+  /** Each unfinished activity with where its choices stand, or the session it started on; the billing cards name who would use a route from it. */
+  plannedChoices(): { activity: string; started?: { agentId: AgentId; model: string }; choices: ReturnType<Engine["standings"]> }[] {
+    return this.plannedRoutes().map(route => "started" in route ? { activity: route.row, started: route.started, choices: [] } : { activity: route.row, choices: this.standings(route) });
+  }
+
+  /**
+   * A row's choices in order (AC-BILL-05), for an activity that hasn't started. A planned audit
+   * row is read for its own audit's skill; the Audits row, which serves both audits, says where
+   * each choice stands for every audit still planned, so a choice one audit would skip never
+   * reads as used.
+   */
+  private choicesOf(key: string, auditKind?: AuditKind): ChoiceStandingView[] {
+    const strip = (list: ReturnType<Engine["standings"]>): ChoiceStandingView[] => list.map(one => ({ slot: one.slot, choice: one.choice, standing: one.standing, ...(one.why ? { why: one.why } : {}) }));
+    if (key !== PLANNED_AUDITS_KEY) {
+      const row = this.unfinishedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
+      return strip(this.standings(this.plannedRoute(key, row, undefined)));
+    }
+    const planned = this.unfinishedActivityKeys().filter(one => one.key === key).map(one => this.rowAuditKind(key, one.row)!);
+    const kinds = auditKind ? [auditKind] : [...new Set(planned.length ? planned : this.expectedAuditKinds())];
+    if (kinds.length === 0) return strip(this.standings(this.plannedRoute(key, this.activityName(key), undefined)));
+    const per = kinds.map(kind => ({ audit: `the ${auditLabel(kind).toLowerCase()}`, choices: strip(this.standings(this.plannedRoute(key, `the ${auditLabel(kind).toLowerCase()}`, kind))) }));
+    if (per.length === 1) return per[0]!.choices;
+    return per[0]!.choices.map((first, i) => {
+      const each = per.map(one => ({ audit: one.audit, standing: one.choices[i]!.standing, why: one.choices[i]!.why }));
+      if (each.every(one => one.standing === first.standing && one.why === first.why)) return first;
+      const skipped = each.filter(one => one.standing === "skipped");
+      if (skipped.length) {
+        const others = each.filter(one => one.standing !== "skipped").map(one => `${one.audit.charAt(0).toUpperCase()}${one.audit.slice(1)} ${one.standing === "used" ? "would use it" : "keeps it as an alternative"}${one.why ? `, ${one.why}` : ""}.`);
+        const why = skipped.length === each.length && skipped.every(one => one.why === skipped[0]!.why) ? skipped[0]!.why : [...skipped.map(one => `For ${one.audit}: ${one.why ?? "skipped."}`), ...others].join(" ");
+        return { slot: first.slot, choice: first.choice, standing: "skipped", ...(why ? { why } : {}) };
+      }
+      const why = each.map(one => one.standing === "used" ? `for ${one.audit}${one.why ? `, ${one.why}` : ""}` : `for ${one.audit} an alternative${one.why ? `, ${one.why}` : ""}`).join("; ");
+      return { slot: first.slot, choice: first.choice, standing: each.some(one => one.standing === "used") ? "used" : "alternative", why };
+    });
+  }
+
+  /**
+   * Why the choices' billing holds Start (Kiln Home Status and Navigation AC-BILL-01), the one
+   * reading Start and the snapshot both use. For each activity, its required choices must all
+   * launch, or with none required at least one must; a choice launches when it isn't skipped and
+   * its billing can launch. The reason names each account's card once and what to do there, or
+   * gives Kiln's reason itself when it is about one choice's model.
+   */
+  spendingHold(targets = this.spendingTargets()): string | undefined {
+    const canLaunch = (t: typeof targets[number]) => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
+    const allowed = (t: typeof targets[number]) => !t.skipped && canLaunch(t);
+    for (const activity of new Set(targets.map(t => t.activity))) {
+      const choices = targets.filter(t => t.activity === activity);
+      const required = choices.filter(t => t.required);
+      if (required.length ? required.every(allowed) : choices.some(allowed)) continue;
+      const blocked = choices.filter(t => t.skipped && canLaunch(t));
+      if (blocked.length) return `${activity}: ${blocked.map(t => t.skipped).join(" ")}`;
+      const remedies = choices.filter(t => !allowed(t)).map(t => {
+        const read = this.choiceBilling(t.agentId, t.model);
+        if (read.state === "accept") return `Allow separate charges in ${read.card}.`;
+        if (read.state === "unusable") return read.about === "model"
+          ? `${t.slot === undefined ? "" : `${slotName(t.slot)} on `}${AGENT_NAMES[t.agentId]}: ${read.reason}` : `Read why Kiln can't use the account in ${read.card}.`;
+        return `Kiln is still checking how ${AGENT_NAMES[t.agentId]} is billed.`;
+      });
+      return `Billing holds ${activity}. ${[...new Set(remedies)].join(" ")}`;
+    }
+    return undefined;
+  }
+
+  /** What to do in an account's card about a launch its billing holds, when the reading gives no reason of its own. */
+  billingRemedy(summary: BillingSummary | undefined, tail: string): string {
+    if (!summary) return `Recheck billing in the account's card ${tail}.`;
+    const card = cardName(billingHeading(summary).title);
+    return summary.spending?.charges.some(charge => billedSeparately(charge) && !(charge.required === "paid" ? charge.paidId : charge.warningId))
+      ? `Allow separate charges in ${card} ${tail}.` : `Check ${card} ${tail}.`;
   }
   billingTarget(agentId: AgentId, model: string) {
     // Older extended-context Claude configurations have a separate first-use charge.
@@ -1815,7 +2018,7 @@ export class Engine {
     const args = session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [];
     const read = await this.billing.refresh(session ? this.workingDirectoryOf(session) : this.billingCwd, env, args, true, target);
     if (read.summary.route !== "settings" || hold.observed.route !== "metered") hold.observed = structuredClone(read.summary);
-    hold.reason = read.readinessError ?? read.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing.";
+    hold.reason = read.readinessError ?? read.summary.spending?.unavailable ?? this.billingRemedy(read.summary, "before continuing");
     return !!read.summary.spending?.permitted;
   }
   async billingCommand(action: "approval" | "clear", body: Record<string, unknown>) {
@@ -1907,7 +2110,7 @@ export class Engine {
   launchSourceOf(key: string, launch: NonNullable<SessionRecord["launch"]>): string { return launchSource(key, launch, this.rowOf(key)); }
 
   /** A row's model (AC-PICK-02): what it will run on, runs on or ran on. */
-  activityModel(key: string, state: { finished: boolean; liveSession?: SessionRecord | undefined; current?: boolean }): ModelView {
+  activityModel(key: string, state: { finished: boolean; liveSession?: SessionRecord | undefined; current?: boolean; auditKind?: AuditKind }): ModelView {
     // From the moment a launch saves its decision, the row shows the decided choice (Kiln Phase Model Tiers, "When an Activity Starts", the row table).
     const decided = this.decisions.get(key);
     if (decided && !state.finished && !state.liveSession && !this.startedSessionOf(key)) {
@@ -1916,10 +2119,17 @@ export class Engine {
     }
     const retained = !state.finished && !state.liveSession && state.current && !this.startedSessionOf(key) ? this.recoveringAttempt(key) : undefined;
     const view = modelView(this.modelContext, key, retained ? { ...state, liveSession: retained } : state);
+    // A row that hasn't started says where each of its choices stands (Kiln Home Status and Navigation AC-BILL-05).
+    if (view.state === "will_run_on" && !state.finished && !state.liveSession && !retained && !this.startedSessionOf(key)) view.choices = this.choicesOf(key, state.auditKind);
+    // A row that lists a skipped choice gives that choice's reason there only, whatever the fallback policy (AC-BILL-06):
+    // the row's problem is its first choice's, so a skipped first choice with its reason, or a choice skipped for the same words, says it.
+    const first = view.choices?.[0];
+    if (view.problem && (first?.standing === "skipped" && first.why && !view.fallback?.forEverything || view.choices?.some(choice => choice.standing === "skipped" && choice.why?.includes(view.problem!)))) delete view.problem;
     if (view.state === "will_run_on" && view.fallback?.forEverything && !state.liveSession && !retained) {
       const forecast = this.previewRoute(key);
       if (forecast.fallback?.used) { delete view.problem; return { ...view, forecastAt: this.billing.forTarget(this.billingTarget(forecast.choice.agentId, forecast.choice.launchSpec ?? forecast.choice.model)).next?.observedAt, choice: choiceView(forecast.choice), fallback: fallbackView(forecast.fallback, view.from) }; }
-      if (forecast.problem) return { ...view, problem: forecast.problem };
+      // A row that lists a skipped choice says why there, so the forecast's joined reasons aren't said again (AC-BILL-06).
+      if (forecast.problem && !view.choices?.some(choice => choice.standing === "skipped")) return { ...view, problem: forecast.problem };
     }
     return view;
   }
@@ -2249,7 +2459,7 @@ export class Engine {
   }
 
   /** Passive readiness for a candidate, including its activity's skill, spending decision and wait identity. */
-  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind): string | undefined {
+  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind, billing = true): string | undefined {
     const agent = this.agentProblem(fallback.agentId);
     if (agent) return agent;
     if (fallback.problem) return fallback.problem;
@@ -2257,9 +2467,9 @@ export class Engine {
     if (listError) return listError;
     if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
-    const spending = this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model));
-    if (!spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
-    if (!spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
+    const spending = billing ? this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
+    if (billing && !spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
+    if (spending?.next && !spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
     // No attempt could be saved for a Codex fallback whose reading names no stable account (Kiln Phase Model Tiers, "A Wait Before the Start").
     if (endsWait && fallback.agentId === "codex" && !account?.accountId?.trim()) return "Codex's reading names no stable account, so no automatic attempt could be saved for it.";
     const kind = auditKind ?? this.auditActivity(key)?.kind;
@@ -2508,8 +2718,9 @@ export class Engine {
       for (const route of this.spendingTargets().filter(t => t.agentId === agentId)) {
         const view = this.billing.forTarget(this.billingTarget(agentId, route.model));
         if (!view.next || view.canLaunch || view.pending) continue;
-        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: "Refresh spending after correcting the account or route." };
-        return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Review and approve the ${agent} spending terms below.` };
+        const card = cardName(billingHeading(view.next).title);
+        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: `Correct the account or route, then press ${agentId === "claude_code" ? "Recheck billing" : `Refresh ${agentId === "codex" ? "Codex" : "Cursor"} information`} in ${card}.` };
+        return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Allow separate charges in ${card}.` };
       }
     }
     return undefined;
@@ -2912,6 +3123,8 @@ export class Engine {
 
   /** Why Start is unavailable while a row asks (find repositories anywhere "Asking Before Start"). */
   get startBlockedBy(): string | undefined {
+    // An exit hold keeps Start unavailable on the page as on a press (technical design, "Exit after the current step", Controls).
+    if (this.exitHoldReason) return this.exitHoldReason;
     // A named repository Kiln couldn't check holds Start, named on the page as a failed check.
     if (this.record.startedAt === undefined && (this.repositoryProblems.length > 0 || this.resetCheckFailing)) return FIX_WHAT_FAILED;
     const asking = this.locatingRepositories;
@@ -2965,6 +3178,96 @@ export class Engine {
     return () => this.exitListeners.delete(listener);
   }
 
+  /** Who holds this run for Exit after the current step, if anyone (technical design, "Exit after the current step"). */
+  get exitHoldBy(): "home" | "self" | undefined { return this.exitHold?.by; }
+
+  /** Whether the run has stopped at the hold: it starts nothing more and is not working. */
+  get heldForExit(): boolean { return !!this.exitHold && this.heldAtBoundary; }
+
+  /**
+   * The home that started this run waits to exit after the current step (AC-EXIT-04, AC-EXIT-05):
+   * the run finishes its current activity and starts no new one. A run already holding for its own
+   * exit keeps that hold; the two never meet, since only a run no live home started exits itself.
+   *
+   *   engine.holdForHomeExit()   // the home said `waiting`
+   *   engine.liftExitHold("home") // the home said `open`, or it is gone
+   */
+  holdForHomeExit(): void {
+    if (this.exitHold) return;
+    this.exitHold = { by: "home" };
+    this.changed();
+  }
+
+  /**
+   * Lifts the hold, as Keep Kiln open does: a run held at a boundary runs its loop again from there.
+   * `by` names whose hold this lifts, so the home's `open` never lifts a run's own waiting exit.
+   */
+  liftExitHold(by: "home" | "self"): void {
+    if (this.exitHold?.by !== by) return;
+    const held = this.heldAtBoundary;
+    this.exitHold = undefined;
+    this.heldAtBoundary = false;
+    this.changed();
+    if (held && !this.stopping && !this.exiting) this.kick();
+  }
+
+  /** At a boundary where the run would start a new activity: true when the hold keeps it from starting, which marks the run held. */
+  private holdsHere(): boolean {
+    if (!this.exitHold) return false;
+    if (!this.heldAtBoundary) { this.heldAtBoundary = true; this.changed(); }
+    return true;
+  }
+
+  /**
+   * The resume command that ended a wait settles as `held_for_exit` when the run holds before the due
+   * preflight. It resumed nothing, and the pending resume stays for the hold's lift. Left in progress,
+   * it would keep the home's stop request waiting on it, and a run stopped there would reload it as
+   * unsettled and open at Needs you (technical design, "Exit after the current step", What is not held).
+   */
+  private settleHeldDispatch(): void {
+    if (!this.controlDispatch) return;
+    this.controlDispatch.outcome = HELD_FOR_EXIT;
+    this.controlDispatch = undefined;
+  }
+
+  /** The reason the hold gives each control whose own effect is launching a session or setting the run going; the snapshot's `exit.holds`. */
+  get exitHoldReason(): string | undefined {
+    if (!this.exitHold) return undefined;
+    return this.exitHold.by === "home" ? EXIT_HOLD_HOME_REASON : EXIT_HOLD_SELF_REASON;
+  }
+
+  /** The probe's last answer, until the engine next changes. */
+  private workingCache: boolean | undefined;
+  private probingWork = false;
+
+  /**
+   * Builds a view with the engine's own reading of working, then keeps what `read` says of that view
+   * as the answer until the next change, so a snapshot never builds a second one to ask.
+   *
+   *   const view = engine.readingWork(() => buildSnapshot(engine), view => runLine(engine, view).working);
+   */
+  readingWork<T>(build: () => T, read: (built: T) => boolean): T {
+    const outer = this.probingWork;
+    this.probingWork = true;
+    let built: T;
+    try { built = build(); } finally { this.probingWork = outer; }
+    this.workingCache = read(built);
+    return built;
+  }
+
+  /** Whether the run is working now (technical design, "What working means"). */
+  private workingNow(): boolean {
+    if (this.heldAtBoundary) return false;
+    if (this.workingProbe && this.workingCache !== undefined) return this.workingCache;
+    // The probe builds a snapshot, which asks this again: inside it, the engine's own reading answers.
+    if (this.workingProbe && !this.probingWork) {
+      this.probingWork = true;
+      try { return this.workingCache = this.workingProbe(); } finally { this.probingWork = false; }
+    }
+    const state = this.controlRunState();
+    return !this.folderMissing && (this.settingUp || state === "implementing" || state === "waiting");
+  }
+
   /** Live text of a working session as it is written, replaced in the view by the finished line (AC-WATCH-05). */
   onPartial(listener: (sessionId: string, partial: PartialText) => void): () => void {
     this.partialListeners.add(listener);
@@ -2985,6 +3288,8 @@ export class Engine {
    */
   async start(body: { refinementConfirmed?: boolean; previewId?: string } = {}): Promise<CommandResult> {
     const { record } = this;
+    // Start sets the run going: an exit hold keeps it unavailable (technical design, "Exit after the current step").
+    if (this.exitHoldReason) return refuse(this.exitHoldReason);
     if (this.isUnderway) { const refused = await this.folderRefusal(); if (refused) return refused; }
     if (this.currentlyComplete) return refuse("The feature is complete.");
     // A press never rides on a billing approval saved after it (Kiln Billing Safeguards, Concurrency), so this one doesn't wait.
@@ -3047,17 +3352,8 @@ export class Engine {
       await this.refreshBilling(true);
       const freshModelProblem = this.modelsProblem;
       if (freshModelProblem) return refuse(freshModelProblem);
-      const reachable = this.spendingTargets();
-      for (const activity of new Set(reachable.map(t => t.activity))) {
-        const choices = reachable.filter(t => t.activity === activity);
-        const required = choices.filter(t => t.required);
-        const allowed = (t: typeof choices[number]) => !t.skipped && this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch;
-        if (required.length ? !required.every(allowed) : !choices.some(allowed)) {
-          const blocked = choices.filter(t => t.skipped && this.billing.forTarget(this.billingTarget(t.agentId, t.model)).canLaunch);
-          if (blocked.length) return refuse(`${activity}: ${blocked.map(t => t.skipped).join(" ")}`);
-          return refuse(`Review spending for ${activity}. ${choices.map(t => this.billing.forTarget(this.billingTarget(t.agentId, t.model)).next?.readinessError ?? `Choose the spending terms for ${AGENT_NAMES[t.agentId]}.`).join(" ")}`);
-        }
-      }
+      const spendingHold = this.spendingHold();
+      if (spendingHold) return refuse(spendingHold);
       const fields = await this.runFieldChecks();
       const preview = this.startPreview;
       const existing = preview?.from === "existing";
@@ -3885,7 +4181,7 @@ export class Engine {
       this.decisions.get(activity)?.choice ?? this.previewRoute(activity).choice;
     const view = this.billing.forTarget(this.billingTarget(choice.agentId, ("launchSpec" in choice && choice.launchSpec) || choice.model));
     if (view.canLaunch) return undefined;
-    return view.next?.readinessError ?? "Billing restrictions would stop a launch. Review and approve this billing setup, or change its source and recheck.";
+    return view.next?.readinessError ?? `Billing restrictions would stop a launch. ${this.billingRemedy(view.next, "first")}`;
   }
 
   /** The limits both session-starting buttons share (AC-CARRY-03): a session running, or Kiln checking or dispatching. */
@@ -3914,7 +4210,7 @@ export class Engine {
     if (!held && this.requirementsStageCanRetry(key)) return { offered: false, available: false };
     if (!held && (!this.conversationBegan(key) || this.reopenCheck(key).state !== "unavailable")) return { offered: false, available: false };
     const hold = this.record.liveControl?.takeover;
-    const reason = (held && (hold?.carryOnObstacle ?? (!acknowledging && this.liveView()?.reviewRequired?.length ? "Acknowledge each message Kiln isn't sure was delivered first." : undefined))) || this.launchBusy() || this.launchRestriction();
+    const reason = this.exitHoldReason || (held && (hold?.carryOnObstacle ?? (!acknowledging && this.liveView()?.reviewRequired?.length ? "Acknowledge each message Kiln isn't sure was delivered first." : undefined))) || this.launchBusy() || this.launchRestriction();
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -3929,7 +4225,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -3963,40 +4259,110 @@ export class Engine {
   }
 
   /**
-   * Exit Kiln's availability (Kiln After Delivery AC-EXIT-01, "Exit Kiln"): on a finished run
-   * whenever no session process is running and Kiln is not starting one. A plan check or delivery
-   * reading in progress is abandoned, unless a journalled command or a push past Done waits on it.
-   * `applying` leaves out the exit's own receipt, which is the command applying.
+   * Exit Kiln's availability (Kiln Home Status and Navigation AC-EXIT-01, AC-EXIT-08; technical
+   * design "A run's own Exit Kiln"): on any run no live home started, finished or not; on a run a
+   * live home started, unavailable with a reason that says to exit the home screen. `applying`
+   * leaves out the exit's own receipt, which is the command applying.
    */
   exitControl(applying = false): { available: boolean; reason?: string } {
-    if (!this.finished) return { available: false, reason: "Exit Kiln is offered once every phase is done. Ctrl+C stops Kiln now." };
+    if (this.startedByLiveHome?.()) return { available: false, reason: EXIT_STARTED_BY_HOME_REASON };
     if (this.exiting) return { available: false, reason: "Kiln is exiting." };
-    if (openPlanPush(this.record)?.doneAt) return { available: false, reason: "Kiln is checking for new phases after pushing the plan. Exit Kiln returns once Kiln has started the build or shown what it found." };
-    if (this.current?.processRunning || this.orphanStop || this.driving) return { available: false, reason: "Exit Kiln returns once the session ends, or once Kiln has started it. Ctrl+C still stops everything, the session included." };
-    if (this.settingUp || this.pendingContinuation()) return { available: false, reason: "Kiln is setting up the build Continue started. Exit Kiln returns once it has started." };
     if (this.stopping) return { available: false, reason: "Kiln is stopping." };
     if (!applying && this.commands?.busy) return { available: false, reason: "Kiln is applying a command. Exit Kiln returns once it is done." };
     return { available: true };
   }
 
+  /**
+   * The modes that fit now (technical design, "A run's own Exit Kiln", The control): while the run
+   * works, Exit after the current step and Exit now (only Exit now once it already waits to exit);
+   * otherwise the one Exit Kiln.
+   */
+  exitModes(): ExitMode[] {
+    if (!this.workingNow()) return ["nothing_working"];
+    return this.exitHold?.by === "self" ? ["now"] : ["after_current_step", "now"];
+  }
+
+  /** The run's exit as its exit page reads it: available or why not, the modes, whether it waits, and whether it is working. */
+  exitView(): { available: boolean; reason?: string; modes: ExitMode[]; waiting?: true; working: boolean } {
+    const control = this.exitControl();
+    const working = this.workingNow();
+    return { ...control, modes: control.available ? this.exitModes() : [], ...(this.exitHold?.by === "self" ? { waiting: true as const } : {}), working };
+  }
+
   /** The command that opens this PRD in Kiln again, as Exit Kiln says it. */
   get reopenCommand(): string { return `kiln run ${this.paths.prdDirectoryFromRoot}`; }
 
+  /** What the run is doing, for an exit notice: set by the local server from the status `line`. */
+  doingProbe: (() => string | undefined) | undefined;
+
   /**
-   * Exit Kiln (Kiln After Delivery "Exit Kiln"): the receipt completes and is flushed and the caller
-   * gets its answer; then every open page is told, and after the delay a reset already uses the run
-   * ends through the ordinary stop path with exit code 0. Nothing but the receipt is written.
+   * Exit Kiln on a run no live home started (Kiln After Delivery "Exit Kiln"; Kiln Home Status and
+   * Navigation AC-EXIT-08). `nothing_working` and `now` end the run: the receipt completes and is
+   * flushed and the caller gets its answer; then every open page is told, and after the delay the
+   * run ends through the ordinary stop path with exit code 0, `now` recording the running session
+   * interrupted as Ctrl+C does. `after_current_step` holds the run, which ends once it is no longer
+   * working (`exitIfDone`). Nothing but the receipt is written.
    */
   private applyExit(inputs: Record<string, unknown>): { ok: boolean; outcome?: string; reason?: string; code?: string; status?: number } {
     const control = this.exitControl(true);
     if (!control.available) return { ok: false, code: "exit_unavailable", reason: control.reason!, status: 409 };
-    const exit: ExitNotice = { at: this.now().toISOString(), via: inputs.via === "command_line" ? "command_line" : "browser", command: this.reopenCommand };
+    const mode = (inputs.mode ?? "nothing_working") as ExitMode;
+    const via = inputs.via === "command_line" ? "command_line" : "browser";
+    if (!this.exitModes().includes(mode)) {
+      const reason = exitModeRefusal(mode, this.exitModes());
+      return { ok: false, code: "exit_unavailable", reason, status: 409 };
+    }
+    if (mode === "after_current_step") {
+      this.exitHold = { by: "self", via };
+      this.changed();
+      // A run that holds or stops before anything settles still ends once its receipt is flushed.
+      void this.commands.settled().then(() => this.exitIfDone());
+      return { ok: true, outcome: "exit_waiting" };
+    }
+    this.exitRun(via, mode === "now");
+    return { ok: true, outcome: "exited" };
+  }
+
+  /** Keep Kiln open on the run's own waiting exit (`cancel-exit`): the hold lifts and the run carries on. Succeeds when nothing waits. */
+  private applyCancelExit(): { ok: boolean; outcome?: string } {
+    if (this.exitHold?.by !== "self") return { ok: true, outcome: "not_waiting" };
+    this.liftExitHold("self");
+    return { ok: true, outcome: "exit_cancelled" };
+  }
+
+  /**
+   * After the run's own Exit after the current step: ends the run, interrupting nothing, once it is
+   * no longer working, whether it stopped at the hold or its step ended at a stop. The local server
+   * calls it on every change while the run waits.
+   */
+  exitIfDone(): void {
+    if (this.exitHold?.by !== "self" || this.exiting || this.stopping || this.commands?.busy || this.workingNow()) return;
+    this.exitRun(this.exitHold.via, false);
+  }
+
+  /** Ends the run as Exit Kiln does, with its notice told to every open page first. */
+  private exitRun(via: "browser" | "command_line", interrupting: boolean): void {
+    const doing = interrupting && this.current?.processRunning ? this.doingProbe?.() : undefined;
+    const exit: ExitNotice = { at: this.now().toISOString(), via, command: this.reopenCommand, what: "run", name: this.paths.featureName, ...(interrupting && this.current?.processRunning ? { interrupted: [{ title: this.paths.featureName, ...(doing ? { doing } : {}) }] } : {}) };
+    this.announceExit(exit);
+  }
+
+  /**
+   * Stopped by the home screen that started it (technical design, "Stopping a run"): the stop path a
+   * signal runs, recorded as Ctrl+C's interruption, with the home's notice told to every open page.
+   */
+  stopForHome(notice: ExitNotice): void {
+    if (this.exiting) return;
+    this.announceExit(notice);
+  }
+
+  private announceExit(exit: ExitNotice): void {
     this.exiting = exit;
+    this.changed();
     void this.commands.settled().then(() => {
       for (const listener of this.exitListeners) listener(exit);
       setTimeout(() => this.options.onExit?.(exit), EXIT_DELAY_MS).unref();
     });
-    return { ok: true, outcome: "exited" };
   }
 
   /** Settles with what `POST /api/reset` answers, once a reset this engine admitted is over. */
@@ -4519,7 +4885,12 @@ export class Engine {
 
   private async runStop(cause: InterruptCause): Promise<StopReport> {
     // Exit Kiln stops as SIGTERM does, with its own last line (Kiln After Delivery AC-EXIT-02); no session runs to record it.
-    const report = this.exiting && cause === "sigterm" ? { text: `Kiln exited from ${this.exiting.via === "browser" ? "the page" : "the command line"}.`, grey: `Run ${this.exiting.command} to open it again.` } : this.describeStop();
+    const exiting = cause === "sigterm" ? this.exiting : undefined;
+    // An exit that interrupts records the running session as Ctrl+C does, so it picks up there next time (AC-EXIT-04, AC-EXIT-08).
+    if (exiting && this.current?.session?.runs.at(-1)?.endedAt === undefined && this.current?.session?.runs.length) cause = "sigint";
+    const interrupted = exiting && cause === "sigint" ? this.describeStop().text : undefined;
+    const from = exiting?.what === "home" ? `the home screen's ${exiting.via === "browser" ? "page" : "command line"}` : exiting?.via === "browser" ? "the page" : "the command line";
+    const report = exiting ? { text: `${exiting.what === "home" ? `${this.paths.featureName} stopped` : "Kiln exited"} from ${from}.${interrupted ? ` ${interrupted}` : ""}`, grey: `Run ${this.reopenCommand} to open it again.` } : this.describeStop();
     this.stopping = cause;
 
     // 1. The interruption is written on the live run before anything else.
@@ -4767,6 +5138,9 @@ export class Engine {
   }
 
   private continuationControl(instruction: import("../control/commands.js").Instruction) {
+    // An exit hold withdraws Start on the Folder missing page, and Continue with N phases and Retry on a finished run; Kiln's own acceptance after its push of the plan is admitted (technical design, "Exit after the current step").
+    const holdReason = this.exitHoldReason;
+    if (holdReason && (instruction.action === "folder-setup-start" || instruction.action === "continuation-retry" || instruction.action === "continuation-accept" && typeof instruction.inputs.plan_push !== "string")) return { available: false, reason: holdReason };
     // Start on the Folder missing page is offered while the mode is set; its own checks say why it can't act.
     if (instruction.action === "folder-setup-start") return { available: !!this.folderMissing, reason: this.folderMissing ? null : "The run’s folders are in place; there is nothing to set up again." };
     // Cancel is admitted wherever a Pause now hold exists; its own step decides stale target or already paused.
@@ -4915,7 +5289,7 @@ export class Engine {
   }
 
   private async prepareContinuation(acceptance: ContinuationAcceptance): Promise<void> {
-    this.settingUp = true; this.changed();
+    this.settingUp = true; this.preparingSince = this.now().toISOString(); this.changed();
     acceptance.state = "preparing"; delete acceptance.activatedAt;
     try {
       const revalidate = async () => {
@@ -4968,7 +5342,7 @@ export class Engine {
         throw error;
       }
       acceptance.state = "blocked"; acceptance.reason = (error as Error).message; this.saveContinuation(acceptance);
-    } finally { this.settingUp = false; this.changed(); }
+    } finally { this.settingUp = false; this.preparingSince = undefined; this.changed(); }
   }
 
   /**
@@ -5123,6 +5497,7 @@ export class Engine {
     if (offer.kind === "closed") return { offered: false, available: false, reason: "A pull request of this delivery was closed on GitHub without merging." };
     if (offer.kind === "unreadable") return { offered: false, available: false, reason: "GitHub could not be read for this delivery's pull requests." };
     if (this.mergeBusy(false)) return { offered: true, available: false, reason: MERGE_BUSY };
+    if (this.exitHoldReason) return { offered: true, available: false, reason: this.exitHoldReason };
     const plan = this.routesFor(MERGE_KEY);
     if (plan.policy === "everything" && plan.alternatives.length) {
       const reason = this.previewRoute(MERGE_KEY).problem;
@@ -5349,7 +5724,10 @@ export class Engine {
     this.phaseFacts(key);
     // Every launch and resume checks the activity's folders first (technical design, "Gates").
     const resuming = this.pendingResume === key;
-    const folder = resuming || !this.latestSession(key)?.runs.some(run => run.pid !== undefined) ? await ops.folder() : undefined;
+    const started = this.latestSession(key)?.runs.some(run => run.pid !== undefined) ?? false;
+    // The merge or plan push is a new activity: an exit hold stops before its launch checks, recording nothing.
+    if (!resuming && !started && this.holdsHere()) return "stopped";
+    const folder = resuming || !started ? await ops.folder() : undefined;
     if (this.stopping) return "stopped";
     if (folder) {
       this.pendingResume = undefined;
@@ -5362,7 +5740,7 @@ export class Engine {
     } else {
       // Once per activity: the one session is only ever resumed, never launched again.
       // A session that never started (a failed spawn) is not a second session: launching again is allowed.
-      if (this.latestSession(key)?.runs.some(run => run.pid !== undefined)) return "stopped";
+      if (started) return "stopped";
       this.current = { phaseKey: key, commits: [], processRunning: false };
       this.changed();
       if (!await this.launchReadiness(key)) return "stopped";
@@ -6429,13 +6807,18 @@ export class Engine {
 
   private async drive(): Promise<void> {
     const { record } = this;
+    // The run works again until it reaches the next boundary, where a hold still in place stops it again.
+    if (this.heldAtBoundary) { this.heldAtBoundary = false; this.changed(); }
     for (;;) {
       const continuation = this.pendingContinuation();
       if (continuation && !this.commands.blocked && !this.stopping) { await this.prepareContinuation(continuation); if (this.record.executionId === continuation.completedExecutionId) return; }
       if (this.reviewingRestart || this.recoveredLive || this.record.liveControl && !this.requestedResume && !this.requestedLaunch) return;
       if (this.commands.blocked || this.stopping || this.exiting || !this.isUnderway || this.currentlyComplete || this.record.billing?.hold && !this.requestedResume && !this.requestedLaunch) return;
       if (this.folderMissing) return;
-      if (!this.requirementsOpen && this.requestedResume !== undefined && this.requestedResume.cause === "limit_resume" && this.record.preflight?.due) {
+      // A wait ended by the person's Resume now reaches the preflight only under an exit hold: there it holds as Kiln's own resume does.
+      if (!this.requirementsOpen && this.requestedResume !== undefined && (this.requestedResume.cause === "limit_resume" || this.exitHold || this.requestedResume.atPreflight) && this.record.preflight?.due) {
+        // An exit hold keeps the pending resume and holds before the preflight, which stays due (technical design, "Exit after the current step").
+        if (this.holdsHere()) { this.requestedResume.atPreflight = true; this.settleHeldDispatch(); return; }
         // A wait that held when the mark was set: the preflight comes before the waiting session is resumed.
         if (await this.drivePreflight() !== "go_on") { this.requestedResume = undefined; this.checking = false; this.changed(); return; }
       }
@@ -6523,6 +6906,8 @@ export class Engine {
       const audit = next.kind === "audit" ? next.activity : undefined;
       const leaf = next.kind === "phase" ? next.leaf : undefined;
       const nextKey = audit ? auditKey(audit) : leaf?.id ?? PR_PHASE_KEY;
+      // An exit hold stops before the next phase, audit or pull request session's launch checks: it adds no repository, announces nothing and records no stop.
+      if (this.holdsHere()) { this.current = undefined; this.changed(); return; }
       this.current = { phaseKey: nextKey, commits: [], processRunning: false };
       this.changed();
       // A repository the next phase names that the workspace lacks is added before it starts (multi-repo AC-ADD-04).
@@ -6726,7 +7111,8 @@ export class Engine {
     const dir = this.record.prdDirectory!;
     const location = await resolvePrdPath(join(this.worktreePath, dir), this.worktreePath, this.git.git, this.git.env);
     if ("problem" in location) { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; return; }
-    const report = await runStartChecks(location.location, this.options.tools, this.git.env);
+    // The build carries on in this worktree, so any uncommitted file in it holds Start the build (AC-DIRTY-04).
+    const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
     this.finalStartReport = report;
     this.finalStartProblems = [...report.missingDocuments.map(m => m.name), ...report.problems];
     return report;
@@ -7150,6 +7536,8 @@ export class Engine {
     if (this.reviewStop) return false;
     const last = state.stages.at(-1);
     const pending = last && !this.record.phases[`req-${last.activityId}`]?.doneAt ? last : undefined;
+    // Before the next requirements stage an exit hold comes first: no plan read and no review stop until it lifts.
+    if (!pending && this.holdsHere()) return false;
     if (!pending) {
       // A changed method is read, and waited for, at a stage boundary; a stage already running finished on its copy (AC-PLAN-07).
       // At Start nothing waits, and a PRD that shows no plan yet waits for nothing: its session runs as the Next stage row and the plan fills in (AC-PLAN-05).
@@ -7472,7 +7860,8 @@ export class Engine {
     // Check again at a stop whose conversation can't be reopened keeps that stop, so carry-on stays its way on (AC-STAGE-04).
     // A resume that never began a conversation stops as one that can't be reopened, as a phase's does.
     const kind = notResumable || this.record.phases[key]?.stop?.kind === "not_resumable" ? "not_resumable" : "done_check";
-    const stop = (checks: CheckResult[]): Verdict => { this.settleFeedback(key, stage, report, false); this.current = undefined; this.recordStop(key, kind, checks); return { kind: "stopped" }; };
+    // Kiln's own step is named only when the session reported its work finished, everything is committed and Kiln's push alone failed (AC-WHY-01).
+    const stop = (checks: CheckResult[], ownStep?: OwnStep): Verdict => { this.settleFeedback(key, stage, report, false); this.current = undefined; this.recordStop(key, kind, checks, undefined, undefined, undefined, undefined, ownStep); return { kind: "stopped" }; };
     if (safety) return stop([safety]);
     const committed = await this.requirementsCommitted();
     if (report) stage.report = report;
@@ -7495,7 +7884,7 @@ export class Engine {
       return stop([{ ...committed, passed: false }]);
     }
     const pushed = await this.pushRequirementsBranch();
-    if (pushed) return stop([committed, { name: CHECK_NAMES.pushed, passed: false, facts: [pushed] }]);
+    if (pushed) return stop([committed, { name: CHECK_NAMES.pushed, passed: false, facts: [pushed] }], report?.finished ? { step: "push", detail: pushed } : undefined);
     const at = this.now().toISOString();
     if (found.directory) this.record.prdDirectory = found.directory;
     const plan = this.requirementsPlan;
@@ -7587,6 +7976,8 @@ export class Engine {
     if (state?.due) {
       if (activity) { delete state.due; this.save(); }
       else {
+        // The preflight is a new activity: an exit hold stops before it is allocated, leaving it due.
+        if (this.holdsHere()) return "stopped";
         const trigger = state.due.trigger;
         const resolved = await this.resolvePreflightSkill();
         if (this.stopping) return "stopped";
@@ -8337,6 +8728,8 @@ export class Engine {
       await verifyPreparation(this.preparationContext(), () => this.deliveryCommands(session.sessionId), run.startedAt);
       if (this.stopping || this.commands.blocked) return { kind: "stopped" };
       if (this.pauseDue || this.record.pause.activeSince) { if (!this.record.pause.activeSince) this.activatePause(); return { kind: "stopped" }; }
+      // The prepared phase's implementation is a new activity: an exit hold stops at its admission.
+      if (this.holdsHere()) return { kind: "stopped" };
       if ((await preparationCheckpoint(this.preparationContext())).id !== state.verifiedCheckpoint!.id) throw new Error("The prepared checkpoint changed before implementation admission.");
       // Mark prerequisite receipts only after Git integration and the agent’s project tests pass.
       const baseline = readBaseline(this.stateDirectory, this.record.planReconciliation!.baselineId!);
@@ -8364,6 +8757,8 @@ export class Engine {
       await this.runProcess(key, session, args, prompt, "resume", cwd, undefined, () => {
         // runProcess's billing/provider read precedes this final dispatch hook.
         if (this.pauseDue || this.record.pause.activeSince || this.stopping) return false;
+        // Its final dispatch hook holds too, on both routes that dispatch it.
+        if (this.holdsHere()) return false;
         delete this.record.phases[key]!.stop; return true;
       });
       if (session.runs.length <= state.implementationRun) return { kind: "stopped" };
@@ -8849,7 +9244,7 @@ export class Engine {
         const inspection = await this.billing.refresh(cwd, launchEnv, args, true, this.sessionBillingTarget(session, cause));
         launchEnv = inspection.launchEnv;
         if (this.stopping) return;
-        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? "Review spending and accept the required terms before continuing." : undefined);
+        const reason = inspection.readinessError ?? (cause === "launch" ? this.selectionIssue(phaseKey, true) : undefined) ?? (!inspection.summary.spending?.permitted ? inspection.summary.spending?.unavailable ?? this.billingRemedy(inspection.summary, "before continuing") : undefined);
         if (reason) { this.holdBilling(phaseKey, session, cause, inspection.summary, reason); return; }
         this.billingLaunch = structuredClone(inspection.summary);
         delete this.record.billing!.hold;
@@ -8868,7 +9263,7 @@ export class Engine {
     const additions = this.hasPromptAdditions() ? await this.promptAdditions(session.sessionId) : (this.pendingTell = undefined, "");
     if (additions) prompt = `${prompt}\n\n${additions}`;
     if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
-      this.holdBilling(phaseKey, session, cause, this.billingLaunch, "The billing route changed. Review its spending terms before resuming.");
+      this.holdBilling(phaseKey, session, cause, this.billingLaunch, `The billing route changed. ${this.billingRemedy(this.billingLaunch, "before resuming")}`);
       return;
     }
     if (this.commands.blocked || this.stopping || session.agentId !== "codex" && started?.() === false) return;
@@ -8996,7 +9391,7 @@ export class Engine {
       prompt = cursorPromptText(prompt);
       await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
-        checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error("The Cursor billing route changed. Review its spending terms before resuming."); },
+        checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Cursor billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },
         onSpawned: control => { this.control = control; },
         output: (source, text) => {
@@ -9019,7 +9414,7 @@ export class Engine {
         this.save();
       }, checkSpending: () => {
         if (this.billing.stillPermitted(this.billingLaunch!, this.sessionBillingTarget(session, cause))) return;
-        const reason = "The billing route changed. Review its spending terms before resuming.";
+        const reason = `The billing route changed. ${this.billingRemedy(this.billingLaunch!, "before resuming")}`;
         this.holdBilling(phaseKey, session, cause, this.billingLaunch!, reason);
         throw new BillingError("spending_withdrawn", reason);
       } } : {}),
@@ -9199,14 +9594,14 @@ export class Engine {
         admitBilling: (summary, env, accountReadFailed) => {
           const checked = this.billing.admitObserved({ summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: true, ...(accountReadFailed ? { readinessError: "Could not read Codex account. Check codex login in a terminal." } : {}) }, cwd, cause !== "launch");
           if (!checked.spending?.permitted) {
-            this.holdBilling(current.phaseKey, session, cause, checked, checked.spending?.unavailable ?? "Review the spending terms for this ChatGPT account.");
+            this.holdBilling(current.phaseKey, session, cause, checked, checked.spending?.unavailable ?? this.billingRemedy(checked, "before continuing"));
             throw new CodexLaunchCancelled("Codex spending permission is required.");
           }
           return checked;
         },
         checkBilling: summary => {
           if (!this.billing.stillPermitted(summary, this.sessionBillingTarget(session, cause))) {
-            this.holdBilling(current.phaseKey, session, cause, summary, "The billing route changed. Review its spending terms before resuming.");
+            this.holdBilling(current.phaseKey, session, cause, summary, `The billing route changed. ${this.billingRemedy(summary, "before resuming")}`);
             throw new CodexLaunchCancelled("The Codex billing route changed.");
           }
         },
@@ -10070,7 +10465,7 @@ export class Engine {
     this.save();
   }
 
-  private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[]): void {
+  private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[], ownStep?: OwnStep): void {
     // A real stop replaces the overview with its own recovery controls.
     if (this.restartReview) { this.restartReview = undefined; this.reviewingRestart = false; }
     // A merge or push stop leaves the early-merge ledger's completion result as it was (Kiln After Delivery, "Ending").
@@ -10079,7 +10474,7 @@ export class Engine {
     const at = this.now().toISOString();
     const facts = this.phaseFacts(phaseKey);
     const alreadyStopped = facts.stop !== undefined || this.record.billing?.hold?.phaseKey === phaseKey;
-    facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}) };
+    facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}), ...(ownStep ? { ownStep } : {}) };
     this.save();
     // A session's requests are asked about on any stop its phase reaches, once the search finishes (AC-ASK-07).
     void this.refreshRequestQuestions(phaseKey);
@@ -12322,6 +12717,7 @@ export class Engine {
   }
 
   private changed(): void {
+    this.workingCache = undefined;
     for (const listener of this.listeners) listener();
   }
 

@@ -3,6 +3,7 @@ import type { AgentId } from "../state/records.js";
 import { emptySpending, grantSpending, reviewSpending, type SpendingDecision, type SpendingLedger } from "./spending.js";
 import { providerTerms } from "./provider-terms.js";
 import type { BillingSummary, Inspection } from "./inspection.js";
+import type { ReasonAbout } from "./cards.js";
 export interface BillingHold { phaseKey: string; action: "launch" | "resume"; sessionId?: string; reason: string; observed: BillingSummary; at: string;
   /** The hold's own check run and rows (waivers "Check Runs"); never a separate stop. */
   run?: import("../state/records.js").CheckRun; checks?: import("../state/records.js").CheckResult[];
@@ -94,6 +95,19 @@ export class BillingAuthority {
     const lastLaunch = state.lastLaunch?.[target.agentId];
     return { executionId: state.executionId, pending: this.pending, decisions: active, ...(next ? { next } : {}), ...(lastLaunch ? { lastLaunch } : {}), ...(state.hold ? { hold: state.hold } : {}), canLaunch: !!review?.permitted && !reason };
   }
+  /**
+   * Whether the reason a reading can't be used is about the selected model or about the account, as
+   * the place that wrote the reason marked it (Kiln Home Status and Navigation BILL-002); undefined
+   * for a reading with no reason, or none yet. The mark rides the reading in memory and is never saved.
+   */
+  reasonAbout(target: Target): ReasonAbout | undefined {
+    const reading = this.readings.get(keyFor(target));
+    if (!reading || !this.valid(reading)) return undefined;
+    const scoped = this.forDispatch(reading.inspection, target);
+    if (scoped.readinessError) return scoped.reasonAbout ?? "account";
+    if (!scoped.summary.spending?.unavailable) return undefined;
+    return (scoped.evidence ?? providerTerms(scoped)).unavailableAbout ?? "account";
+  }
   /** Keep the strict observation in the shared panel/cache. Admission for an existing
    * subscription conversation may use the same facts without proof of identity or plan. */
   private forDispatch(read: Inspection, target: Target): Inspection {
@@ -145,21 +159,21 @@ export class BillingAuthority {
     const allowed = action === "approval" ? ["executionId", "readingId", "kind", "approved"] : ["executionId", "decisionId"];
     if (typeof body.executionId !== "string" || Object.keys(body).some(k => !allowed.includes(k))) throw new BillingError("invalid_request", "Specify the execution and spending decision.", 400);
     const state = this.options.state();
-    if (body.executionId !== state.executionId) throw new BillingError("execution_changed", "The execution changed. Review spending again.");
+    if (body.executionId !== state.executionId) throw new BillingError("execution_changed", "The execution changed. Check the account’s card again.");
     if (action !== "approval") throw new BillingError("invalid_request", "Metered choices last for the execution.", 400);
     const kind = body.kind;
     if (body.approved !== true || kind !== "paid" || typeof body.readingId !== "string") throw new BillingError("invalid_request", "Accept the reviewed charges for this execution.", 400);
     if (this.commandBusy || this.options.busy()) throw new BillingError("billing_busy", "Kiln is saving a spending decision.");
     const reviewed = [...this.readings.values()].find(r => this.valid(r) && r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId));
-    if (!reviewed && [...this.readings.values()].some(r => r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId))) throw new BillingError("execution_changed", "The selected account changed. Review spending again.");
-    if (!reviewed) throw new BillingError("stale_billing_reading", "Review the current payer and spending terms.");
+    if (!reviewed && [...this.readings.values()].some(r => r.inspection.summary.spending?.charges.some(c => c.readingId === body.readingId))) throw new BillingError("execution_changed", "The selected account changed. Check its card again.");
+    if (!reviewed) throw new BillingError("stale_billing_reading", "Check the current payer and charge terms in the account’s card.");
     this.commandBusy = true;
     const revision = state.revision;
     try {
-      if (reviewed.cwd !== cwd) throw new BillingError("stale_billing_reading", "The working directory changed. Refresh spending for this activity.");
+      if (reviewed.cwd !== cwd) throw new BillingError("stale_billing_reading", "The working directory changed. Recheck billing in the account’s card.");
       const read = await this.refresh(cwd, env, reviewed.args, true, reviewed.target);
       const charge = read.summary.spending?.charges.find(c => c.readingId === body.readingId);
-      if (!charge || charge.required !== "paid" || state.revision !== revision || read.readinessError || read.summary.spending?.unavailable) throw new BillingError("stale_billing_reading", "The spending terms changed. Review them again.");
+      if (!charge || charge.required !== "paid" || state.revision !== revision || read.readinessError || read.summary.spending?.unavailable) throw new BillingError("stale_billing_reading", "The charge terms changed. Check them in the account’s card again.");
       let decisionId = "";
       this.update(s => { decisionId = grantSpending(s.spending!, reviewed.target.agentId, charge, kind, this.options.now()).id; s.revision++; });
       this.reproject();

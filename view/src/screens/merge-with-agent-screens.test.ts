@@ -180,23 +180,23 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
 });
 
 // Phase 5 of Kiln After Delivery (the display gaps the delivery audit found): the check's answer beside
-// Exit Kiln once merged (AC-WAIT-03, mockup state 3) and the header while a pull request is closed (AC-MERGE-07).
+// the line saying nothing is left once merged (AC-WAIT-03, mockup state 3; Exit Kiln itself is in the header, Kiln Home Status and Navigation AC-EXIT-01) and the header while a pull request is closed (AC-MERGE-07).
 describe("the check's answer and the header after delivery", () => {
   const result = (added: { id: string; title: string }[]) => ({ baselineId: "b", candidateId: "c", source: { kind: "remote_base", branch: "develop", revision: "0a3d75d" }, uncommitted: [], added, problems: [], ...(added.length ? { origin: { kind: "commit", revision: "a41c0d2aa", committedAt: "2026-10-18T14:10:00Z", subject: "Plan the return labels" } } : {}) });
   const check = (status: string, added: { id: string; title: string }[] = []) => ({ check: { status, attemptedAt: "2026-10-17T19:20:00Z", lastSuccessfulAt: "2026-10-17T19:20:00Z", errors: status === "failed" ? ["HTTP 502"] : [], ...(status === "checking" || status === "failed" ? {} : { result: result(added) }) } }) as unknown as Snapshot["continuation"];
   function merged(continuation: Snapshot["continuation"]): Snapshot {
     const snapshot = finished({ waiting: false, offer: { kind: "all_merged", available: false }, merge: { state: "done", summary: "Merged #218.", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } }, [{ repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa", readAt: "2026-10-17T19:20:00Z" }]);
-    snapshot.exit = { available: true, command: "kiln run docs/prds/customer-returns" };
+    snapshot.exit = { available: true, command: "kiln run docs/prds/customer-returns", modes: ["nothing_working"], working: false };
     snapshot.continuation = continuation;
     return snapshot;
   }
   const html = (snapshot: Snapshot) => render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
 
-  it("shows the answer in the Merged card beside Exit Kiln, with no panel of its own above the card (state 3)", () => {
+  it("shows the answer in the Merged card beside the line saying nothing is left, with no panel of its own above the card (state 3)", () => {
     const markup = html(merged(check("unchanged")));
     expect(markup.match(/class="plan-check/g)).toHaveLength(1);
     const card = markup.indexOf("Pull request #218");
-    const exit = markup.indexOf(">Exit Kiln</button>");
+    const exit = markup.indexOf("data-nothing-left");
     const panel = markup.indexOf("class=\"plan-check");
     expect(card).toBeGreaterThan(-1);
     expect(exit).toBeGreaterThan(card);
@@ -215,13 +215,13 @@ describe("the check's answer and the header after delivery", () => {
     expect(at(Date.parse("2026-10-25T12:00:00Z"))).toMatch(new RegExp(`No new phases found\\. Kiln checked develop on Oct 1[78] at ${time}\\. Check for new phases`));
   });
 
-  it("keeps found phases in the prominent panel above the earlier delivery, and names them beside Exit Kiln (AC-WAIT-03 with Kiln Continue Added Phases AC-OFFER-01)", () => {
+  it("keeps found phases in the prominent panel above the earlier delivery, and names them beside the line saying nothing is left (AC-WAIT-03 with Kiln Continue Added Phases AC-OFFER-01)", () => {
     const markup = html(merged(check("available", [{ id: "5", title: "Return labels" }])));
     expect(markup.match(/class="plan-check/g)).toHaveLength(1);
     expect(markup).not.toMatch(/class="plan-check[^"]*in-card/);
     const panel = markup.indexOf("class=\"plan-check");
     const card = markup.indexOf("Pull request #218");
-    const exit = markup.indexOf(">Exit Kiln</button>");
+    const exit = markup.indexOf("data-nothing-left");
     expect(panel).toBeLessThan(card);
     expect(text(markup.slice(exit, markup.indexOf("Phase plan")))).toContain("1 phase was added to this PRD after Kiln finished it. Continue is at the top of this page.");
     expect(header(merged(check("available", [{ id: "5", title: "Return labels" }])))).toContain("New phases found");
@@ -236,7 +236,7 @@ describe("the check's answer and the header after delivery", () => {
     const markup = html(snapshot);
     expect(markup.match(/class="plan-check/g)).toHaveLength(1);
     expect(markup).toMatch(/class="plan-check[^"]*in-card/);
-    expect(markup.indexOf("class=\"plan-check")).toBeGreaterThan(markup.indexOf(">Exit Kiln</button>"));
+    expect(markup.indexOf("class=\"plan-check")).toBeGreaterThan(markup.indexOf("data-nothing-left"));
     expect(text(markup)).toContain("the worktrees stay until you remove them.");
   });
 

@@ -90,11 +90,18 @@ it("keeps replacement pointers in the PRD's own documents required, and follows 
   writeFileSync(file, '# Design\n[Requirement](missing.md)\n'); writeFileSync(join(root, "plan/comet-assumptions.md"), "Replaces: AC-OLD-01 in `plan/missing.md`\n");
   expect(() => observePlan(root, "plan")).toThrow("Linked document is missing: plan/missing.md");
   rmSync(join(root, "plan/comet-assumptions.md"));
-  // A pointer inside a document Kiln reached by a link is a link like any other.
-  writeFileSync(file, '# Design\n[Earlier](earlier.md)\n'); writeFileSync(join(root, "plan/earlier.md"), "Replaces: AC-OLD-01 in `plan/gone.md`\n");
-  expect(observeActivePlan(root, "plan").unfollowed).toEqual([{ from: "plan/earlier.md", href: "plan/gone.md", target: "plan/gone.md", reason: "not in this repository" }]);
-  // Once the file exists, it is read and the plan's digest changes.
-  const before = observePlan(root, "plan").digest; writeFileSync(join(root, "plan/gone.md"), "# Earlier\n");
+  // A pointer inside a document Kiln reached by a link is not followed or recorded (AC-LINK-06).
+  writeFileSync(file, '# Design\n[Earlier](earlier.md)\n[Requirement](missing.md)\n'); writeFileSync(join(root, "plan/earlier.md"), "Replaces: AC-OLD-01 in `plan/gone.md`\n");
+  const missing = { from: "plan/comet-technical-design.md", href: "missing.md", target: "plan/missing.md", reason: "not in this repository" };
+  const before = observeActivePlan(root, "plan");
+  expect(before.unfollowed).toEqual([missing]);
+  expect(Object.keys(before.source.documents)).toContain("plan/earlier.md");
+  // A file appearing at that pointer's target is still not read.
+  writeFileSync(join(root, "plan/gone.md"), "# Earlier\n");
+  const unchanged = observeActivePlan(root, "plan");
+  expect(unchanged.unfollowed).toEqual([missing]); expect(unchanged.source.digest).toBe(before.source.digest);
+  // Once the file a seed links to exists, it is read and the plan's digest changes.
+  writeFileSync(join(root, "plan/missing.md"), "# Requirement\n");
   const after = observeActivePlan(root, "plan");
-  expect(after.unfollowed).toEqual([]); expect(after.source.digest).not.toBe(before);
+  expect(after.unfollowed).toEqual([]); expect(after.source.digest).not.toBe(before.source.digest);
 });

@@ -1,4 +1,5 @@
 import { ResponseSpool, spoolResult, releaseResult } from "./spool.js";
+import type { RunLine } from "./run-line.js";
 import { readMessage } from "./input.js";
 import { messageInputProblem } from "../live/target.js";
 import { lookupReceipt, receiptResult, validateInstruction, validBy, type Action } from "./commands.js";
@@ -12,7 +13,7 @@ import { accountFacts, handoffProjection, statusProjection } from "./projection.
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage, LOG_BYTES } from "./logs.js";
 import { commandHelp, parseCommand } from "./help.js";
-import { ControlFailure, errorFact, failed, exitFor, result, serialize, type Result } from "./result.js";
+import { commandText, ControlFailure, errorFact, failed, exitFor, result, serialize, type Result } from "./result.js";
 import type { CommandContext } from "../kiln-command.js";
 import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 import { auditLoopsText, loopSettingInputs, SETTING_FLAGS, type AuditLoopsView } from "./loop-text.js";
@@ -159,6 +160,8 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const loopInputs = name === "settings" ? loopSettingInputs(flags) : {};
     // Model defaults are a setting for this computer, not a run: no PRD path, controller or safety flags (Kiln Phase Model Tiers, "Command line").
     if (name === "model-defaults") { const { answer, lead } = await modelDefaultsCommand(parsed, context.env, context.cwd); return write(answer, answer.ok ? lead : undefined); }
+    // The home screen's commands act on the home screen of the folder they are run in, not a run (Kiln Home Status and Navigation, "Command line").
+    if (name === "home") { const { homeCommand } = await import("../home/home-commands.js"); return write(await homeCommand(parsed, context)); }
     if (name === "model" && (flags.agent === undefined) !== (flags.model === undefined)) throw new ControlFailure("invalid_input", "--agent and --model go together.", 2);
 
     if (name === "status" && !parsed.positionals.length) {
@@ -197,11 +200,14 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if (name === "model" && !owner.features?.includes("model")) throw new ControlFailure("instance_incompatible", "This controller does not support kiln model. Restart it with updated Kiln.");
       // Merging after delivery needs a controller that has the merge activity (Kiln After Delivery, "Interfaces").
       if ((name === "merge" || name === "exit") && !owner.features?.includes("after_delivery")) throw new ControlFailure("instance_incompatible", `This controller does not support ${name}. Restart it with updated Kiln.`);
+      // Exit after the current step, Exit now and Keep Kiln open on a run need a run with the home feature; kiln exit with neither flag works as before (Kiln Home Status and Navigation, "Compatibility").
+      const exitMode = name === "exit" ? flags["after-current-step"] ? "after_current_step" : flags.now ? "now" : undefined : undefined;
+      if ((exitMode || name === "cancel-exit") && !owner.features?.includes("home")) throw new ControlFailure("instance_incompatible", `This controller does not support ${exitMode ? `kiln exit --${exitMode === "now" ? "now" : "after-current-step"}` : "kiln cancel-exit"}. Restart the run with updated Kiln.`);
       // The loop limits and continuing with new phases need a controller that moves on at the limits (AC-BOT-01).
       if ((name === "continue-with-phases" || Object.keys(loopInputs).length) && !owner.features?.includes("loop_limits_move_on")) throw new ControlFailure("instance_incompatible", INCOMPATIBLE_LOOPS);
       const token = String(flags["only-if-status-matches"]);
       const instruction = { command_id: String(flags["command-id"]), execution_id: token.split(":")[0], status_token: token, action: name as Action,
-        inputs: name === "merge" || name === "exit" ? { via: "command_line" } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...loopInputs } : name === "continue-with-phases" ? { proposal_id: flags.proposal } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
+        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...loopInputs } : name === "continue-with-phases" ? { proposal_id: flags.proposal } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
       if (flags["message-reviewed"]) Object.assign(instruction.inputs, { reviewed_receipt_ids: flags["message-reviewed"] });
       // Run restart AC-CURRENT-01: the session-starting commands catch an untouched branch up unless told not to.
       if (flags["leave-branch-as-is"]) Object.assign(instruction.inputs, { leave_branch: true });
@@ -214,6 +220,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
         const response = await fetch(`${owner.address}/api/control/v1/commands`, { method: "POST", headers: { Origin: owner.address!, "X-Kiln-Token": work.record.token, "Content-Type": "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000), body: JSON.stringify(instruction) });
         const answer = await response.json() as Result;
         if (answer.schema_version !== "1" || answer.prd_path !== work.canonical || answer.command_id !== instruction.command_id || !Array.isArray(answer.errors)) throw new Error("Invalid command receipt");
+        if (name === "exit") await homeExitNextStep(answer);
         return write(answer, waive || name === "locate-repository" ? receiptLead(answer, freshRecord(work), true) : Object.keys(loopInputs).length && answer.ok ? loopLimitsLead(freshRecord(work)) : undefined);
       } catch { return write(result({ prd_path: work.canonical, execution_id: instruction.execution_id, command_id: instruction.command_id }, [errorFact("operation_indeterminate", "The command response was lost. Inspect its receipt before retrying.", ["kiln", "command-status", work.canonical, "--command-id", instruction.command_id, "--json"])])); }
     }
@@ -253,6 +260,20 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     return write(outputPage(work, selected ? { phase: selected.phase, id: selected.id } : null, { max: Number(max), json, ...(selector ? { session: selector } : {}), ...(typeof flags["older-output-cursor"] === "string" ? { cursor: flags["older-output-cursor"] } : {}) }));
     } finally { history.dispose(); }
   } catch (error) { return write(failed(error)); }
+}
+
+/**
+ * `kiln exit` on a run a live home screen started is refused, since exiting it alone would leave
+ * that home listing a run it believes it started (AC-EXIT-01, AC-CLI-01): the refusal's next step
+ * is `kiln home exit`, run in that home screen's folder, in place of a fresh status read. The run
+ * refuses with its exit control's reason, `EXIT_STARTED_BY_HOME_REASON`.
+ */
+async function homeExitNextStep(answer: Result): Promise<void> {
+  const { EXIT_STARTED_BY_HOME_REASON } = await import("../engine/engine.js");
+  const refusal = answer.errors.find(e => e.code === "control_unavailable" && e.message === EXIT_STARTED_BY_HOME_REASON);
+  if (!refusal) return;
+  const next = ["kiln", "home", "exit"];
+  Object.assign(refusal, { message: `${refusal.message} Run kiln home exit in the home screen's folder; kiln home list gives its exit token.`, next_command: commandText(next), next_argv: next });
 }
 
 /**
@@ -306,7 +327,18 @@ export function runStateOf(feature: string): RunState {
  *
  *   await probeRun(work)  // { state: "waiting_for_you", address: "http://127.0.0.1:4712/return-labels", feature: "early_review" }
  */
-export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): Promise<{ state: RunState; address?: string; feature?: string }> {
+export interface RunProbe {
+  state: RunState; address?: string; feature?: string;
+  /** A run with the status `line` says what the home shows for it (Kiln Home Status and Navigation). */
+  line?: RunLine;
+  /** Whether the run follows a live home screen (Kiln Home Status and Navigation, "One Tab"). */
+  followsHome?: boolean;
+  /** The run's control address and whether it takes the home's message (`home` in its features). */
+  controller?: string;
+  takesHome?: boolean;
+}
+
+export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): Promise<RunProbe> {
   let owner: Controller;
   try { owner = await controller(work, deadline); } catch { return { state: "unreadable" }; }
   if (owner.state === "stopped") return { state: "not_running" };
@@ -316,6 +348,24 @@ export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): P
   try {
     const answer = await request(work, owner, "status", Math.max(1, deadline - Date.now()));
     const feature = String(answer.state);
-    return { state: runStateOf(feature), address, feature };
+    const line = (answer as { line?: RunLine }).line;
+    const follows = (answer as { follows_home?: unknown }).follows_home;
+    return { state: runStateOf(feature), address, feature, ...(line ? { line } : {}), ...(typeof follows === "boolean" ? { followsHome: follows } : {}), controller: owner.address, takesHome: owner.features?.includes("home") ?? false };
   } catch { return { state: "unreadable", address }; }
+}
+
+/**
+ * Sends a home screen's message to a run (Kiln Home Status and Navigation, "Interfaces",
+ * `POST /api/control/v1/home`), with the run's own token. Resolves with the run's answer, or
+ * undefined when it didn't answer within five seconds.
+ *
+ *   await tellRun(work, "http://127.0.0.1:4712", message)  // { accepted: true, working: true, held: false }
+ */
+export async function tellRun(work: SavedWork, controller: string, message: unknown): Promise<{ accepted: boolean; working: boolean; held: boolean } | undefined> {
+  try {
+    const response = await fetch(`${controller}/api/control/v1/home`, { method: "POST", headers: { Origin: controller, "X-Kiln-Token": work.record.token, "Content-Type": "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000), body: JSON.stringify(message) });
+    if (!response.ok) return undefined;
+    const answer = await response.json() as { accepted?: unknown; working?: unknown; held?: unknown };
+    return { accepted: answer.accepted === true, working: answer.working === true, held: answer.held === true };
+  } catch { return undefined; }
 }

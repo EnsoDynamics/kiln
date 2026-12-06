@@ -7,14 +7,17 @@
   import { routedClick, type Router } from "../lib/router.svelte.js";
   import { clockTime } from "../lib/time.js";
   import CopyButton from "./CopyButton.svelte";
+  import { countsText } from "../lib/home.js";
   // A run keeps the view of the Kiln it started with (AC-UPG-01), so the version this view was
   // built from is the running Kiln's.
   import { version } from "../../../package.json";
   import { buildDetails, type BuildInfo } from "../../../src/build-label.js";
   import { build as embedded } from "../lib/build.js";
 
-  // `exited`: Kiln was exited from the page or the command line (Kiln After Delivery AC-EXIT-02), so the page no longer updates.
-  let { connected, lastEventAt, now, home, router, latest, open = false, build = embedded, exited = false }: { connected: boolean; lastEventAt: number | undefined; now: number; home?: string; router?: Router; latest?: string; open?: boolean; build?: BuildInfo | undefined; exited?: boolean } = $props();
+  // `exited`: what exited, in the header's words ("Home screen exited", or the run by its name, "Customer returns exited"), once the page's Kiln was exited from the page or the command line, so the page no longer updates; the header then shows no counts and no Exit Kiln (Kiln Home Status and Navigation AC-EXIT-07).
+  // `exitHref`: where Exit Kiln leads, the exit page for what exiting from this page stops; every page's header carries it and no page has another (AC-EXIT-01). A path beneath the page's own base is routed by `router`.
+  // `counts`: how many lines the home screen has under Needs you and Working now, shown on the home screen and on a run's pages while a home screen lists it, leading to `countsHref` (Kiln Home Status and Navigation AC-NAV-03).
+  let { connected, lastEventAt, now, home, router, latest, open = false, build = embedded, exited, counts, countsHref, exitHref }: { connected: boolean; lastEventAt: number | undefined; now: number; home?: string; router?: Router; latest?: string; open?: boolean; build?: BuildInfo | undefined; exited?: string | undefined; counts?: { needsYou: number; working: number } | undefined; countsHref?: string | undefined; exitHref?: string | undefined } = $props();
   // A development build says which commit and when, in the browser's time zone (AC-LOOK-05, AC-HELP-03).
   const details = $derived(buildDetails(build, new Date(now)));
   const ago = $derived(lastEventAt === undefined ? undefined : Math.max(0, Math.round((now - lastEventAt) / 1000)));
@@ -49,13 +52,15 @@
     {/if}
   </div>
   <div class="right">
+    {#if counts && countsHref && !exited}<a class="counts" href={countsHref} data-testid="counts">{countsText(counts)}</a>{/if}
     {#if lastEventAt !== undefined}
       <span class="status" data-testid="connection">
-        <span class="dot" class:connected={connected && !exited}></span>{#if exited}Kiln has exited{:else if connected}Connected to Kiln{#if ago !== undefined}<span class="dim">· updated {ago}s ago</span>{/if}{:else}<span class="lost">Disconnected from Kiln</span><span class="dim">· last seen {clockTime(new Date(lastEventAt).toISOString(), new Date(now), { afterWord: true })}</span>{/if}
+        <span class="dot" class:connected={connected && !exited}></span>{#if exited}{exited}{:else if connected}Connected to Kiln{#if ago !== undefined}<span class="dim">· updated {ago}s ago</span>{/if}{:else}<span class="lost">Disconnected from Kiln</span><span class="dim">· last seen {clockTime(new Date(lastEventAt).toISOString(), new Date(now), { afterWord: true })}</span>{/if}
       </span>
       <span class="divider" aria-hidden="true"></span>
     {/if}
     <a class="enso" href="https://ensomethod.org"><img src={ensoMark} alt="" width="22" height="22" />The Enso Method</a>
+    {#if exitHref && !exited}<a class="button exit" href={exitHref} data-exit-kiln onclick={(event) => exitHref.startsWith("/") && routedClick(event, router, exitHref)}>Exit Kiln</a>{/if}
   </div>
 </header>
 
@@ -83,7 +88,9 @@
     .newer { position: static; }
     .panel { top: calc(100% + 4px); left: 16px; width: calc(100% - 32px); }
   }
-  .right { display: flex; align-items: center; gap: 16px; }
+  .right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .counts { display: inline-flex; align-items: center; min-height: 36px; font-size: 14px; color: var(--text); text-decoration: none; }
+  .counts:hover { text-decoration: underline; }
   .status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--amber); }
   .dot.connected { background: var(--green); }
@@ -92,4 +99,5 @@
   .divider { width: 1px; height: 22px; background: var(--line-strong); }
   .enso { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
   .enso img { display: block; }
+  .exit { min-height: 36px; padding: 0 14px; font-size: 13px; }
 </style>

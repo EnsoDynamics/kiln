@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type IncomingHttpHeaders, type Serv
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "../engine/snapshot.js";
+import type { HomeList } from "../home/home.js";
 import { SECURITY_HEADERS } from "../server/local-server.js";
 import type { OutputLine } from "../session/session-output.js";
 
@@ -38,6 +39,8 @@ export async function serveViewFixture(options: {
   refuse?: Record<string, string>;
   /** Controlled response for browser workflow tests; production HTTP behavior is tested separately. */
   respond?: (command: string, body: string, headers: IncomingHttpHeaders) => Promise<{ status: number; body: unknown } | null>;
+  /** With `folder: "home"`, the home screen's list, sent on its event stream as the home process sends it. */
+  home?: HomeList;
 }): Promise<ViewFixtureServer> {
   if (!existsSync(join(VIEW, "index.html"))) throw new Error("The view isn't built; run npm run build first.");
   let snapshot = options.snapshot;
@@ -48,6 +51,13 @@ export async function serveViewFixture(options: {
 
   const server: Server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname === "/api/home/events" && options.home) {
+      response.writeHead(200, { ...headers("text/event-stream"), Connection: "keep-alive" });
+      streams.add(response);
+      write(response, "home", options.home);
+      request.on("close", () => streams.delete(response));
+      return;
+    }
     if (url.pathname === "/api/events") {
       response.writeHead(200, { ...headers("text/event-stream"), Connection: "keep-alive" });
       streams.add(response);

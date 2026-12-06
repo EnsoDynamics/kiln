@@ -1,5 +1,7 @@
 # PRD: Kiln Preflight and Pull Request Models
 
+**Closed:** 2026-12-02
+
 **Follow-on to:** [Kiln Model Modes](../kiln-model-modes/kiln-model-modes-prd.md)
 
 **Source:** Doug's request, 2026-12-02, after using Model defaults: "the preflight and the pull request model should definitely not be the same model. Preflight, I think, is pretty easy, and the pull request could potentially be pretty hard if there are a lot of merge conflicts."

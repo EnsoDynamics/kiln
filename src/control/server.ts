@@ -20,7 +20,7 @@ import type { Engine } from "../engine/engine.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 
-export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined): Promise<void> {
+export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined, followsHome: () => boolean = () => false): Promise<void> {
   const epoch = instanceEpoch(); const processTime = await processStartTime(process.pid, { timeoutMs: 2000 });
   const work = () => ({ ...readWork(dirname(dirname(current().stateDirectory)), current().stateDirectory), record: structuredClone(current().record) });
   const send = (c: Context, answer: Result) => {
@@ -41,11 +41,13 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model"] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home"] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
     const answer = statusProjection(work(), current(), detail === "full");
+    // Whether the run follows a live home screen (Kiln Home Status and Navigation, "One Tab"): a home that lists the run rebuilds when it changes.
+    (answer as Record<string, unknown>).follows_home = followsHome();
     const error = cacheError();
     if (error) { answer.ok = false; answer.errors.push(errorFact("state_unavailable", error)); }
     return answer;

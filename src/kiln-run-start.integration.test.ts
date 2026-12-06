@@ -233,7 +233,9 @@ describe("kiln run on a feature not started", () => {
     });
     // Each phase with no child phases has its tag and the model it will run on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02).
     // Each phase that hasn't started offers Change (AC-PICK-03).
-    const opus = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "high" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true } };
+    const opus = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "high" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true },
+      // Kiln prints what it found before it has read how Claude Code is billed, and the row says so (Kiln Home Status and Navigation AC-BILL-05).
+      choices: [{ slot: 0, choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, standing: "skipped", why: "Claude Code's billing setup hasn't been read yet." }] };
     const notRated = { value: "not_rated" };
     expect(snapshot.documents!.plan!.phases).toEqual([
       { id: "1", title: "Return intake", closed: false, repositories: [], tier: notRated, model: opus },
@@ -245,7 +247,7 @@ describe("kiln run on a feature not started", () => {
     expect(snapshot.documents!.checks).toEqual([
       { name: "Every phase cites its criteria", passed: true },
       { name: "Dependencies point backward", passed: true },
-      { name: "Working tree is clean", passed: true },
+      { name: "This PRD’s documents are committed", passed: true },
     ]);
     expect(snapshot.agents.find(entry => entry.inUse)?.agent).toBe("Claude Code");
     expect(snapshot.settings).toMatchObject({

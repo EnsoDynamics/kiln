@@ -173,6 +173,8 @@ A pause pressed during a phase stays pending through a Needs you and becomes act
 
 **A plan that breaks after Start.** Start checks don't run again once the feature is underway (AC-START-02): a plan read after Start applies only the structural checks of [Phase ids and order](#the-plan-reader) (an id that doesn't parse, two files with one id, a phase file whose parent isn't a split record listing it, a `## Split into` row with no file), while the cited-criteria and dependency checks are start checks only. A plan that reads as nothing at all is a plan problem too: a missing worktree, no PRD directory in it, or no `phase-*.md` files, with the fact `Couldn't read the phase plan: <path> doesn't exist` or `No phase documents in <path>`, and any other read error, with the error itself as the fact. Once the feature is underway, an empty plan never reads as "no leaf left", which would send Kiln to the pull-request session. Every successful read is written to `PrdRecord.plan`. The read and its structural checks are part of the Closed check, so a plan problem stops the phase whose session just ran as a `done_check` Needs you, showing that session's ending, with the problem as the Closed check's fact (for example `phase-2-refund-routing.md lists 2c, which has no file`). When no session has run since the plan was last read (Start after a pause, or `kiln run` between phases), Kiln records a `plan` stop on the first leaf not marked closed in `PrdRecord.plan`, the last successful read; when every leaf there is closed, the stop sits on `pr` and its copy says "the pull request" (AC-PR-05). `kiln run` while paused shows Paused from `PrdRecord.plan` and raises a plan problem only when Start is pressed. The stop has no session fields, and its only check is the plan's problem. That leaf hasn't started, so there is nothing to finish and nothing to mark Done. Kiln never re-creates or moves a missing worktree (AC-GIT-01); the person restores it. Check again and `kiln run` read the plan again: if it now reads, Kiln clears the stop without recording Done and the engine loop goes round again, which launches the first unclosed leaf, or holds first if a pause is pending; if it still doesn't read, the stop stays with the new fact. A `done_check` stop caused by a plan problem stays a done check: Check again runs the full done check, plan structure included, and a pass is Done, finished by the person.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit after the current step (while the home screen that started the run waits to exit, or while a run waits on its own Exit after the current step, a passing Check again at a broken-plan stop starts nothing).
+
 ## The Plan Reader
 
 Superseded in part by: [Kiln Continue Added Phases — active handback](../../changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md#active-execution-handback), Phase 1 (coherent active/known-source document reads before advancement; unrelated startup checks remain skipped).
@@ -331,11 +333,11 @@ The compact terminal viewer is bounded to 60% of the viewport height (220px mini
 | Build | Skill `implement-from-requirements` |
 | Deliverable review | Skill `deliverable-review` |
 | Test hardening | Skill `test-hardening` |
-| Commit | The first Bash call that runs `git commit`, read as below |
+| Commit (shown as Test & commit) | The first Bash call that runs `git commit` after Test hardening started, or at the push, read as below and in [Kiln Phase Progress Steps](../../changes/kiln-phase-progress-steps/kiln-phase-progress-steps-prd.md) AC-PROG-01; an audit session's at its first `git commit` |
 | Refactor pass | Skill `refactor-pass` |
-| Push | The first Bash call, after Commit, that runs `git push`, read as below |
+| Push | The first Bash call that runs `git push` once Commit has started, or that starts it, read as below |
 
-After a manual Needs you resume, the active indicator is “Follow-up”, separate from the six recorded milestones, through subsequent recovery of that same session. A manual usage-limit resume without a reply and automatic recovery do not start follow-up. During follow-up a formerly current milestone is shown as observed, never inferred complete. The original step events stay intact. Otherwise the current step is the highest step in this order that has started; started steps below it are finished, and steps never seen stay unreached. A step that starts later but sits lower, such as Refactor pass after Push, doesn't move the current step back. Only the first `git commit` starts Commit; one Bash call that runs both commit and push starts Commit, then Push.
+After a manual Needs you resume, the active indicator is “Follow-up”, separate from the six recorded milestones, through subsequent recovery of that same session. A manual usage-limit resume without a reply and automatic recovery do not start follow-up. During follow-up a formerly current milestone is shown as observed, never inferred complete. The original step events stay intact. Otherwise the current step is the highest step in this order that has started; started steps below it are finished, and steps never seen stay unreached. A step that starts later but sits lower, such as Refactor pass after Push, doesn't move the current step back. In an implementation phase, a `git commit` before Test hardening starts nothing; the first one after it starts Commit. A push before Commit has started starts it back at the first commit after the last of Build, Deliverable review and Test hardening that started, or else at the latest commit, then starts Push; steps are kept in the order they started. One Bash call that runs both commit and push starts Commit, then Push.
 
 Each started step's line on Phase detail is worded as UI-010 item 11 gives and built only from the step's start event (the step, its time, and whether a Skill or Bash call started it); its one addition, Deliverable review's "its reviewer subagent is working" (`current.reviewerWorking`), shows only while the session is running, Deliverable review is the current step, and a top-level Agent call made since that step started has no `tool_result` yet.
 
@@ -455,6 +457,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Branch and worktree, cutting the feature branch from the local shared tip).
 
+Superseded in part by: `docs/changes/kiln-start-uncommitted-files/technical-design.md`, §The Check (before a start, the clean-checkout check covers the PRD's folder, not the whole checkout)
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §Start (a later `kiln run` may create a second branch and worktree, or a new worktree on the run's existing branch and its local branch from origin).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented integrated-prerequisite continuation (Phase 3a), for explicitly accepted fresh executions, immutable prior history and restart recovery. Existing evidence and authority protections remain.
@@ -464,6 +468,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Starting From a Branch and §Catching a Branch Up (a first Start may use an existing branch and adopt its worktree; Kiln may fast-forward and push a branch with no commits of its own).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (What `kiln run` accepts: a method run part-way through fails the start with its own line in place of the clean-checkout line).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Fetching Origin (the home screen's fetch also moves origin's remote-tracking refs; it changes no local branch, checkout or worktree).
 
 Done once, when Start is pressed on Documents found, and the only Git state Kiln ever changes (AC-GIT-01): the feature branch and its worktree. The base check's fetch adds objects but moves no ref. Kiln never resets, stashes, cleans, force-pushes or deletes (AC-GIT-02).
 
@@ -657,7 +663,9 @@ Snapshot:
                                                             entry, named as is; see Account and Usage)
   phases: [ PhaseView ]                                    (plan order; the pull-request row once every leaf is closed)
   current?: { phaseId, sessionId?, model, effort?, startedAt?, steps: [ { name, state, startedAt? } ],
-             seenInSession?: { text, at }, latestLine?, commits: [ { sha, subject } ], reviewerWorking? }
+             seenInSession?: { text, at }, latestLine?, commits: [ { sha, subject } ], reviewerWorking?,
+             runningToolCall?: { text, since } }  (runningToolCall: a Claude Code session's top-level tool call waiting longest
+                                                    for its result, while its process runs; the card shows it after a minute)
                                                            (sessionId, startedAt, seenInSession, latestLine: absent between
                                                             states, see While Kiln is busy between states)
   needsYou?: { phaseId, kind: done_check | pull_request_check | not_resumable | plan, stoppedAt, stoppedAtIsLastOutput?,

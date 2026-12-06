@@ -1,0 +1,57 @@
+// The run's own words and what comes next, shared by its header and the status `line` the home
+// screen reads (Kiln Home Status and Navigation AC-GROUP-03, AC-TRACK-03; technical design "What a
+// line says"): the working words name the activity under way, and what comes next the one after.
+
+import { expect, it } from "vitest";
+import { runningSnapshot } from "../test-support/sample-snapshots.js";
+import type { RequirementsRow, RequirementsView, Snapshot } from "./snapshot.js";
+import { nextWords, runWords, wordsAreWorking } from "./run-words.js";
+
+const requirementsAt = (rows: RequirementsRow[], waitAtEarlyReview = true): Snapshot => {
+  const base = runningSnapshot();
+  return { ...base, requirements: { rows, feedback: [], plan: { status: "read" } } as unknown as RequirementsView, settings: { ...base.settings, waitAtEarlyReview: { value: waitAtEarlyReview, canChange: true } } };
+};
+
+it("during the build, names the activity under way and the first row after it that isn't done", () => {
+  const snapshot = runningSnapshot();
+  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Implementing phase 2b" });
+  expect(nextWords(snapshot)).toBe("phase 3");
+  // On the last row, nothing comes next.
+  expect(nextWords({ ...snapshot, feature: { ...snapshot.feature, currentPhaseId: "4" } })).toBeUndefined();
+});
+
+it("during the requirements stages, names the review the running stage makes due, otherwise the plan's next row", () => {
+  const write: RequirementsRow = { key: "s1", title: "Write the PRD", state: "running" };
+  const refine: RequirementsRow = { key: "s2", title: "Refine the PRD", state: "planned" };
+  const build: RequirementsRow = { key: "build", title: "Build", state: "planned" };
+  expect(nextWords(requirementsAt([write, refine, build]))).toBe("refine the PRD");
+  expect(nextWords(requirementsAt([{ ...write, state: "done" }, { ...refine, state: "running", stop: "early" }, build]))).toBe("early stakeholder review");
+  // With the early review's wait off, Kiln makes it without stopping, so the next row comes next; the final review always stops.
+  expect(nextWords(requirementsAt([{ ...refine, state: "running", stop: "early" }, { key: "s3", title: "Design", state: "planned" }, build], false))).toBe("design");
+  expect(nextWords(requirementsAt([{ ...refine, state: "running", stop: "final" }, build], false))).toBe("final stakeholder review");
+  // With no plan read, nothing is listed between the running stage and the build.
+  expect(nextWords(requirementsAt([write, { key: "kiln:next", title: "Next stage", state: "planned" }, build]))).toBeUndefined();
+  expect(nextWords(requirementsAt([write, build]))).toBeUndefined();
+});
+
+// Catches a run with no stage running that names the stage after the one it runs next, or nothing when no plan follows.
+it("with no stage running (paused, held or not yet started), names the stage that runs next", () => {
+  const written: RequirementsRow = { key: "s1", title: "Write the PRD", state: "done" };
+  const refine: RequirementsRow = { key: "s2", title: "Refine the PRD", state: "next" };
+  const design: RequirementsRow = { key: "s3", title: "Design", state: "planned" };
+  const build: RequirementsRow = { key: "build", title: "Build", state: "planned" };
+  expect(nextWords(requirementsAt([written, refine, design, build]))).toBe("refine the PRD");
+  expect(nextWords(requirementsAt([written, refine, build]))).toBe("refine the PRD");
+  expect(nextWords(requirementsAt([written, { ...refine, state: "planned" }, build]))).toBe("refine the PRD");
+  // With no plan read, the stage that runs next isn't known.
+  expect(nextWords(requirementsAt([written, { key: "kiln:next", title: "Next stage", state: "next" }, build]))).toBeUndefined();
+});
+
+it("counts carrying out a step, pausing, waiting for usage and setting up as working, and nothing else", () => {
+  expect((["implementing", "pausing", "waiting", "setting_up"] as const).every(wordsAreWorking)).toBe(true);
+  expect((["paused", "needs_you", "complete", "review", "interrupted", "not_started"] as const).some(wordsAreWorking)).toBe(false);
+  // Open with Start not yet pressed is not working, and only Start's setting up is.
+  const opened = runningSnapshot();
+  expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" } })).toEqual({ kind: "not_started", label: "Not started" });
+  expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" }, documents: { starting: true } as NonNullable<Snapshot["documents"]> }).kind).toBe("setting_up");
+});

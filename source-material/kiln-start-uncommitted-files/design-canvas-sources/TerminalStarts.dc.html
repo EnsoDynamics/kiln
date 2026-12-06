@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: kiln run with other files uncommitted</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0 16px;align-items:baseline;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)}
+.ok{display:inline-flex;align-items:center;gap:6px}
+summary{cursor:pointer;min-height:28px}
+summary:hover{color:#ede8dd}
+</style>
+</helmet>
+<div class="mono" style="width: 1040px; height: 230px; box-sizing: border-box; padding: 22px 28px; background: #0d0c0a; font-size: 13px; line-height: 1.75; color: #ede8dd; white-space: pre-wrap"><span style="color: #8c8577">~/code/acme-shop $</span> kiln run docs/prds/customer-returns
+Customer returns<span style="color: #8c8577">  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed</span>
+<span style="color: #e2694f">●</span> Opened <span style="color: #e2694f">http://localhost:4173/customer-returns</span><span style="color: #8c8577">. Review it there and press Start.</span></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":230}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

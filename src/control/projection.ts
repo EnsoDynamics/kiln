@@ -1,4 +1,5 @@
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
+import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
@@ -49,9 +50,9 @@ import type { AuditLoopsView } from "../engine/loop-view.js";
 import { afterDeliveryFacts, continuationFacts, deliveredFacts } from "./delivered-facts.js";
 import { questionLabel, recordLabelSet, repositoryDetails } from "../engine/plan-repositories.js";
 
-export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
-/** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01). */
-const requiredInputs = (name: string) => name === "model" ? ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
+export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "cancel-exit", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
+/** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01); exit takes at most one of its two modes (Kiln Home Status and Navigation AC-CLI-01). */
+const requiredInputs = (name: string) => name === "model" ? ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal", "--only-if-status-matches", "--command-id"] : name === "exit" ? ["PRD-path", "[--after-current-step | --now]", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
 interface Instructions { continuation_prompt: string | null; fresh_session_instructions: { command: string; prompt: string } | null }
 export interface InspectionCache { version: 1; execution_id: string; observed_at: string; snapshot: Snapshot; last_activity?: ActivityObservation; handoffs?: Record<string, Instructions> }
 function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot): Instructions {
@@ -117,7 +118,8 @@ export function inspectionSnapshot(engine: Engine, deadline = Date.now() + 5000)
     const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as T;
     deadlineCheck(deadline); return parsed;
   } };
-  const snapshot = buildSnapshot(bounded, undefined, { includeTiming: false, output: session => bounded.outputLines(session), auditStore });
+  // Whether the run works is read from this snapshot's own status line, never from a second snapshot.
+  const snapshot = bounded.readingWork(() => buildSnapshot(bounded, undefined, { includeTiming: false, output: session => bounded.outputLines(session), auditStore }), built => runLine(bounded, built).working);
   deadlineCheck(deadline); return snapshot;
 }
 export function cacheSnapshot(engine: Engine, snapshot: Snapshot): void {
@@ -327,8 +329,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const retainedInstructions = sessionId ? cache?.handoffs?.[sessionId] : undefined;
   if (savedStop && !stop && !retainedInstructions) statusErrors.push(errorFact("state_unavailable", "Saved inspection stop details are unavailable; readable stop facts are retained, but no matching recovery instructions were saved."));
   const savedHumanRequests = modelSession?.agentId === "codex" ? modelSession.runs.at(-1)?.codex?.humanRequests ?? null : modelSession ? [] : null;
-  const stopDetail = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !reachable) } : {}), reason: stop.kind, final_message: stop.finalMessage ?? null, message_complete: true, failed_checks: stop.checks.filter(c => !c.passed), session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null }
-    : savedStop ? { reason: savedStop[1].stop!.kind, final_message: savedMessage?.trim() ? savedMessage : null, message_complete: !!modelSession, message_reason: !modelSession ? "Saved session is unavailable; its final message cannot be established." : savedMessage?.trim() ? null : "No final message was saved for this stop.", failed_checks: savedStop[1].stop!.checks.filter(c => !c.passed), checked_at: savedStop[1].stop!.checkedAt, human_requests: savedHumanRequests,
+  const stopDetail = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !reachable) } : {}), reason: stop.kind, final_message: stop.finalMessage ?? null, message_complete: true, failed_checks: stop.checks.filter(c => !c.passed), session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null, ...(stop.ownStep ? { own_step: stop.ownStep } : {}) }
+    : savedStop ? { reason: savedStop[1].stop!.kind, final_message: savedMessage?.trim() ? savedMessage : null, message_complete: !!modelSession, message_reason: !modelSession ? "Saved session is unavailable; its final message cannot be established." : savedMessage?.trim() ? null : "No final message was saved for this stop.", failed_checks: savedStop[1].stop!.checks.filter(c => !c.passed), checked_at: savedStop[1].stop!.checkedAt, human_requests: savedHumanRequests, ...(savedStop[1].stop!.ownStep && !record.billing?.hold ? { own_step: savedStop[1].stop!.ownStep } : {}),
       session_id: sessionId ?? null, sessionId: sessionId ?? null, activity: savedActivity, agent: modelSession ? modelSession.agentId ?? "claude_code" : null,
       recovery: retainedInstructions ? { state: "stale", observed_at: cache!.observed_at, reason: "Controller disconnected; last-known recovery instructions.", ...retainedInstructions } : { state: "unavailable", observed_at: null, reason: "Saved recovery instructions are unavailable without a matching inspection sidecar.", resume_command: null, continuation_prompt: null, fresh_session_instructions: null } } : null;
   let progress: ProgressRow[] = [];
@@ -361,7 +363,9 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   // The activity status reports: the current one, else the next (Kiln Phase Model Tiers, "Command line").
   const reportedRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? view?.activities?.find(a => a.state === "next" || a.state === "planned");
   const reportedChoice = reportedRow?.model?.choice;
-  const answer = result({ ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
+  // A live run says what the home screen shows for it (Kiln Home Status and Navigation, "Interfaces").
+  const line = engine && view ? runLine(engine, view) : undefined;
+  const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
     controller: reachable ? "reachable" : "stopped", working_sessions: active ? 1 : 0, facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
@@ -388,6 +392,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
     plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null })) : null,
+    // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
+    billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
@@ -505,7 +511,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: {
       // With no session, the facts follow the activity's current choice (Kiln Phase Model Tiers AC-AGENTS-04).
       session_id: null, provider_session_id: null, agent: (stop && engine ? engine.agentOf(stop.phaseId) : offline) ?? view?.agents?.find(entry => entry.inUse)?.agentId ?? null,
-      phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and review spending before starting a terminal session." : "No saved session.", active_under_kiln: false,
+      phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and check the account's billing card before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
       fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
@@ -566,10 +572,10 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
   const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine);
   const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.launchSpec ?? freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, env, engine);
-  if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and review spending for ${AGENT_NAMES[movedTo]} before starting a fresh session.`;
+  if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and check ${AGENT_NAMES[movedTo]}'s billing card before starting a fresh session.`;
   if (available && !permitted) {
     available = false;
-    reason = "Open Kiln and review spending for this conversation before resuming in a terminal.";
+    reason = "Open Kiln and check the billing card of this conversation's account before resuming in a terminal.";
   }
   const argv = session.cursor ? ["agent", "--model", session.cursor.launchSpec, "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,

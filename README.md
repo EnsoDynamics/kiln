@@ -68,7 +68,23 @@ From anywhere in a repository, run:
 kiln
 ```
 
-Kiln opens its home screen in your browser: source material ready to start, material one step from ready, every PRD under way with the stage it reached, and quieter PRDs folded away at the end. Run from a folder that holds several repositories, it lists them all in one place. Pick a line to open it in a Kiln of its own. `kiln new` does the same.
+Kiln opens its home screen in your browser. It lists every piece of work in the repository by what you do next, and from a folder that holds several repositories it lists them all in one place. `kiln new` does the same.
+
+| Group | What is in it |
+|---|---|
+| **Needs you** | A run stopped for you: a question, a review that is ready, a finished run ready to merge |
+| **Working now** | A run Kiln is working on, with what it is doing and since when |
+| **Idle** | A PRD under way with nothing running: not started, paused, or not open in Kiln |
+| **Ready to start** | Source material Kiln can start from |
+| **Not ready yet** | Material one step from ready, with what it still needs |
+| **Finished** | A PRD built and merged: every phase built, or, for one built in a single session, a `**Closed:**` line on the PRD |
+| **Set aside** | Work you put out of the way |
+
+Each line shows five steps, Source, PRD, Design, Plan and Build, filled in as far as the work has reached, a sentence saying where it stands and what comes next, and its branch. Kiln fetches `origin` in the background each time the home screen is shown, and **Fetch** at the top fetches again, so work that is only on origin shows too. The fetch never pulls, merges or changes a local branch, checkout or worktree.
+
+- **Open**, or **Review and start** on source material, shows the run in the same tab. **All work** at the top of every page of the run returns to the home screen, and the header counts the runs that need you and the runs working.
+- **Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group at the end, and **Put back** returns it. Use it for work you have already dealt with outside Kiln. It is remembered on this machine only: nothing in the repository changes, and work whose run starts or works again returns to its group.
+- **Exit Kiln** is in the header of every page. It opens a page that lists what exiting would interrupt. From the home screen it ends the runs the home screen started; a run started with `kiln run` in its own terminal exits alone. While a run is working, choose **Exit after the current step**, which lets it finish the step it is on, or **Exit now**, which interrupts it. **Keep Kiln open** cancels.
 
 To go straight to one piece of work, name it:
 
@@ -106,7 +122,7 @@ Other folders under `source-material/`, such as a stakeholder's feedback, are no
 
 **Giving feedback.** Say it whenever it comes to mind, and nothing stops to hear it. While a stage runs, feedback goes to its session, which works it in; otherwise, or when it is too long to deliver live, a fresh session applies it to every requirements document already written before the next stage starts. Each message shows as waiting, sent, read or applied, with the commit that applied it. Use the feedback box, **Message Claude** or `kiln feedback`.
 
-**A PRD started by hand** continues from where it stands. `kiln run` on a PRD with no phase plan, or **Review and continue** on the home screen, shows where its documents stand, and the first session finds the next stage with the method, so nothing already done runs again. A PRD whose documents are on a branch of its own that hasn't merged, such as the one the method makes for a PRD started by hand, has that branch selected under **Start from**, and every stage and phase lands on it. If a PRD refinement or a stakeholder feedback round is part-way through with its work not committed, Kiln says where and opens nothing until it finishes or stops. Every stage can still be run by hand.
+**A PRD started by hand** continues from where it stands. `kiln run` on a PRD with no phase plan, or **Open** on its line on the home screen, shows where its documents stand, and the first session finds the next stage with the method, so nothing already done runs again. A PRD whose documents are on a branch of its own that hasn't merged, such as the one the method makes for a PRD started by hand, has that branch selected under **Start from**, and every stage and phase lands on it. If a PRD refinement or a stakeholder feedback round is part-way through with its work not committed, Kiln says where and opens nothing until it finishes or stops. Every stage can still be run by hand.
 
 ## When a phase needs you
 
@@ -256,7 +272,7 @@ The browser view is the main interface, but every control for existing work is a
 
 ## Writing requirements for Kiln
 
-Kiln reads the PRD, technical design, assumptions and phase documents, then every local Markdown file they link to, recursively. A link Kiln can't follow, because its file isn't in the repository, is outside it, or is a symbolic link, never stops a run. Kiln lists it on Documents found and names it in each phase session's prompt, so the agent can find the document if the phase needs it.
+Kiln reads the PRD, technical design, assumptions and phase documents, then each local Markdown file they link to. It does not follow the links inside a linked file, so what it reads grows with the PRD, not with the repository. A link in the PRD's own documents that Kiln can't follow, because its file isn't in the repository, is outside it, or is a symbolic link, never stops a run. Kiln lists it on Documents found and names it in each phase session's prompt, so the agent can find the document if the phase needs it.
 
 The PRD's own documents, the phase plan, and `Superseded by:` / `Replaces:` pointers written in the PRD's own documents are still required: Kiln stops when one is missing. To keep Kiln from reading a background link at all, give it the exact title `kiln:reference`:
 

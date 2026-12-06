@@ -352,7 +352,10 @@ describe("resuming", () => {
     // The conversation is retained. The terminal command requires a qualified payer.
     expect(engine.record.billing?.hold?.action).toBe("resume");
     expect(buildSnapshot(engine).needsYou!.resumeCommand).toBeUndefined();
-    expect(buildSnapshot(engine).needsYou!.terminalSpendingReason).toBeTruthy();
+    // The reason is the reading's own, and nothing sends the person to review spending (Kiln Home Status and Navigation AC-BILL-01).
+    const terminalReason = buildSnapshot(engine).needsYou!.terminalSpendingReason;
+    expect(terminalReason).toContain("Could not inspect enabled Claude Code skills. Recheck agent information.");
+    expect(terminalReason).not.toMatch(/spending/i);
     expect(h.claudeCalls()).toHaveLength(1);
   });
 

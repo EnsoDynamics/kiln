@@ -39,7 +39,7 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
 export async function inspectCursor(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, model: string): Promise<Inspection> {
   const options = { cwd, env, signal, timeoutMs: 5_000 };
   const summary: BillingSummary = { agentId: "cursor", route: "settings", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
-  const unavailable = (reason: string): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason });
+  const unavailable = (reason: string, about?: "model"): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason, ...(about ? { reasonAbout: about } : {}) });
   /** The account read, tried once more after a failure: the native account commands now and then exit 1 and then succeed. */
   async function account(profile = env) {
     try { return await readAccount(profile); }
@@ -72,8 +72,13 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
     if (first.email) summary.email = first.email;
     if (bedrock.exitCode !== 0 || !/^Enabled: no\s*$/m.test(bedrock.stdout)) return unavailable("Verify the AWS inference payer and any separate Cursor fee, or disable Bedrock and refresh.");
     if (first.team !== null) return unavailable("Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Cursor route has not been qualified.");
+    // What stops every model on the account is a reason about the account; only a model outside the qualified list is one about the model (AC-BILL-06).
+    if (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT) return unavailable("CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.");
+    if (first.host !== null) return unavailable("The current Cursor connection uses an agent host, an unqualified external billing route. Use the signed-in subscription without an agent host.");
+    if (first.plan !== "Pro") return unavailable(`Kiln has qualified Cursor's Pro plan only; this account's ${first.plan} plan has not been qualified.`);
+    if (typeof first.version !== "string" || !first.version.length) return unavailable("Cursor CLI didn't report its version, so Kiln can't confirm its billing. Update Cursor CLI and recheck.");
     const selectedModel = parseCursorSpec(model)?.model ?? (namedCursorModel(model) ? model : undefined);
-    if (first.plan === "Pro" && typeof first.version === "string" && first.version.length > 0 && first.host === null && !env.CURSOR_API_ENDPOINT && !env.CURSOR_API_KEY && selectedModel && /^(?:composer-2\.5(?:-fast)?|claude-opus-4[-.]8(?:-thinking)?)$/.test(selectedModel)) {
+    if (selectedModel && /^(?:composer-2\.5(?:-fast)?|claude-opus-4[-.]8(?:-thinking)?)$/.test(selectedModel)) {
       const usage = await readCursorUsage(executable, env, signal, async isolated => JSON.stringify(await account(isolated)) === JSON.stringify(first), selectedModel);
       const final = await account();
       const finalBedrock = await runHelper(executable, ["bedrock", "status"], options);
@@ -92,6 +97,6 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
         instructions: "The account owner can disable on-demand usage in Cursor Dashboard → Spending. Concurrent or in-flight turns can incur charges if that setting changes.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
       }] } };
     }
-    return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`);
+    return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`, "model");
   } catch { return unavailable("Cannot identify the signed-in Cursor user, active team and plan. Check agent status and refresh."); }
 }

@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findExecutable } from "./platform/helper-process.js";
 import { resolvePrdPath, type PrdLocation } from "./prd-location.js";
-import { documentsFound } from "./engine/snapshot.js";
+import { DOCUMENTS_COMMITTED, documentsFound, startCheckDocuments } from "./engine/snapshot.js";
 import { displayPath } from "./engine/worktree-setup.js";
 import { runStartChecks, startChecksPassed, type Tools } from "./start-checks.js";
 import { FOLDER, PHASES, prdDirectoryFiles } from "./test-support/fixture-documents.js";
-import { commitFiles, createRepository, createSandbox, git, writeStandIn, type Sandbox } from "./test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, writeStandIn, type Sandbox } from "./test-support/git-repositories.js";
 
 let sandbox: Sandbox;
 let repository: string;
@@ -104,15 +104,101 @@ describe("runStartChecks", () => {
     expect((await check()).missingDocuments).toEqual([{ name: "customer-returns-prd.md", description: "the PRD" }]);
   });
 
-  it("names the checkout and the changed files, untracked files included", async () => {
+  it("says nothing about uncommitted changes outside the PRD's folder (AC-DIRTY-02, AC-DIRTY-03)", async () => {
+    commitFiles(sandbox, repository, "docs/prds/gift-cards", { "gift-cards-prd.md": "# PRD: Gift cards\n" });
+    writeFileSync(join(repository, "README.md"), "changed\n");
+    writeFileSync(join(repository, "docs/prds/gift-cards/gift-cards-prd.md"), "# PRD: Gift cards, part-way through an edit\n");
+    mkdirSync(join(repository, "src"));
+    writeFileSync(join(repository, "src/cart.ts"), "staged\n");
+    git(sandbox, repository, "add", "src/cart.ts");
+    writeFileSync(join(repository, `${prdDirectory}-notes.md`), "beside the folder, not in it\n");
+    const report = await check();
+    expect(report.problems).toEqual([]);
+    expect(report.uncommitted).toBeUndefined();
+    expect(report.committed).toBe("prd-folder");
+    const location = await locate();
+    const documents = startCheckDocuments(location.prdDirectory, location.folderName, report, "acme-shop", prdDirectory, false);
+    expect(documents.checks.map(check => check.name)).toEqual(["Every phase cites its criteria", "Dependencies point backward", DOCUMENTS_COMMITTED]);
+    expect(JSON.stringify(documents)).not.toMatch(/README|cart\.ts|gift-cards|notes\.md/);
+  });
+
+  it("stops for any uncommitted change in the PRD's folder, naming the folder and its files (AC-DIRTY-01)", async () => {
+    const line = (count: string, files: string) => [`${prdDirectory}/ has uncommitted changes in ${count}: ${files}. Commit or discard them.`];
+    writeFileSync(join(repository, "README.md"), "changed elsewhere\n");
+    writeFileSync(join(repository, prdDirectory, `${FOLDER}-prd.md`), "# PRD: Customer returns, edited\n");
+    let report = await check();
+    expect(report.problems).toEqual(line("1 file", `${FOLDER}-prd.md`));
+    expect(report.uncommitted).toBe(report.problems[0]);
+    expect(report.committed).toBeUndefined();
+    // Staged, deleted and untracked at any depth, named in order of their path within the folder.
+    writeFileSync(join(repository, prdDirectory, "assumptions.md"), "staged\n");
+    git(sandbox, repository, "add", `${prdDirectory}/assumptions.md`);
+    unlinkSync(join(repository, prdDirectory, "phase-3-returns-dashboard.md"));
+    mkdirSync(join(repository, prdDirectory, "mockups"));
+    writeFileSync(join(repository, prdDirectory, "mockups", "returns.html"), "new\n");
+    report = await check();
+    expect(report.problems.at(-1)).toBe(line("4 files", `assumptions.md, ${FOLDER}-prd.md, mockups/returns.html and 1 more`)[0]);
+    // Named exactly as they are, spaces and accents included.
+    git(sandbox, repository, "reset", "-q", "--hard");
+    rmSync(join(repository, prdDirectory, "mockups"), { recursive: true });
+    writeFileSync(join(repository, prdDirectory, "résumé notes.md"), "new\n");
+    expect((await check()).problems.at(-1)).toBe(line("1 file", "résumé notes.md")[0]);
+  });
+
+  it("names a file renamed into, out of or within the PRD's folder by the path inside it (AC-DIRTY-01)", async () => {
+    git(sandbox, repository, "mv", "README.md", `${prdDirectory}/readme.md`);
+    expect((await check()).problems).toEqual([`${prdDirectory}/ has uncommitted changes in 1 file: readme.md. Commit or discard them.`]);
+    git(sandbox, repository, "commit", "-q", "-m", "move the readme in");
+    git(sandbox, repository, "mv", `${prdDirectory}/readme.md`, "README.md");
+    expect((await check()).problems).toEqual([`${prdDirectory}/ has uncommitted changes in 1 file: readme.md. Commit or discard them.`]);
+    git(sandbox, repository, "mv", "README.md", `${prdDirectory}/readme.md`);
+    git(sandbox, repository, "mv", `${prdDirectory}/readme.md`, `${prdDirectory}/notes.md`);
+    expect((await check()).problems).toEqual([`${prdDirectory}/ has uncommitted changes in 1 file: notes.md. Commit or discard them.`]);
+  });
+
+  it("checks the whole worktree at the final review of a requirements run, with today's line and row (AC-DIRTY-04)", async () => {
     const checkout = displayPath((await locate()).checkoutRoot);
+    const finalReview = async () => runStartChecks(await locate(), tools, sandbox.env, undefined, { uncommittedScope: "worktree" });
+    const clean = await finalReview();
+    expect(clean.committed).toBe("worktree");
+    const location = await locate();
+    expect(startCheckDocuments(location.prdDirectory, location.folderName, clean, "acme-shop", prdDirectory, false).checks.map(check => check.name)).toContain("Working tree is clean");
     writeFileSync(join(repository, "README.md"), "changed\n");
     writeFileSync(join(repository, "new-file.txt"), "new\n");
-    expect((await check()).problems).toEqual([`The checkout ${checkout} has uncommitted changes in 2 files: README.md and new-file.txt.`]);
-    unlinkSync(join(repository, "new-file.txt"));
-    expect((await check()).problems).toEqual([`The checkout ${checkout} has uncommitted changes in 1 file: README.md.`]);
-    for (const name of ["a.txt", "b.txt", "c.txt"]) writeFileSync(join(repository, name), "new\n");
-    expect((await check()).problems).toEqual([`The checkout ${checkout} has uncommitted changes in 4 files: README.md, a.txt, b.txt and 1 more.`]);
+    expect((await finalReview()).problems).toEqual([`The checkout ${checkout} has uncommitted changes in 2 files: README.md and new-file.txt.`]);
+    for (const name of ["a.txt", "b.txt"]) writeFileSync(join(repository, name), "new\n");
+    const dirty = await finalReview();
+    expect(dirty.problems).toEqual([`The checkout ${checkout} has uncommitted changes in 4 files: README.md, a.txt, b.txt and 1 more.`]);
+    expect(dirty.committed).toBeUndefined();
+  });
+
+  it("leaves source material and a PRD whose requirements are unfinished to their own folder line, printed once (AC-DIRTY-04)", async () => {
+    git(sandbox, repository, "remote", "set-url", "origin", createGithubOrigin(sandbox, "acme", "acme-shop").url);
+    for (const name of Object.keys(PHASES)) git(sandbox, repository, "rm", "-q", `${prdDirectory}/${name}`);
+    git(sandbox, repository, "commit", "-q", "-m", "requirements not finished");
+    const source = "source-material/loyalty";
+    commitFiles(sandbox, repository, source, { "loyalty-brief.md": "# Loyalty points: Business Intent\n" });
+    git(sandbox, repository, "push", "-qu", "origin", "develop");
+    const checkAt = async (path: string) => {
+      const resolution = await resolvePrdPath(path, repository, tools.git, sandbox.env);
+      if ("problem" in resolution) throw new Error(resolution.problem);
+      return runStartChecks(resolution.location, tools, sandbox.env);
+    };
+    writeFileSync(join(repository, "README.md"), "changed elsewhere\n");
+    for (const path of [prdDirectory, source]) {
+      const elsewhere = await checkAt(path);
+      expect(elsewhere.problems).toEqual([]);
+      expect(elsewhere.committed).toBe("prd-folder");
+    }
+    writeFileSync(join(repository, prdDirectory, "technical-design.md"), "# Technical Design: a draft\n");
+    writeFileSync(join(repository, source, "loyalty-brief.md"), "# Loyalty points: an edit\n");
+    for (const path of [prdDirectory, source]) {
+      const report = await checkAt(path);
+      expect(report.problems).toHaveLength(1);
+      expect(report.problems[0]).toMatch(new RegExp(`^Commit the changes under ${path} on develop:`));
+      expect(report.problems[0]).not.toContain("README");
+      expect(report.committed).toBeUndefined();
+    }
   });
 
   it("fails a leaf with no criteria and a dependency on a later phase", async () => {
@@ -176,7 +262,7 @@ describe("runStartChecks", () => {
     const report = await check({ claude: undefined });
     expect(report.missingDocuments.map((document) => document.name)).toEqual(["technical-design.md"]);
     expect(report.problems).toEqual([
-      `The checkout ${displayPath((await locate()).checkoutRoot)} has uncommitted changes in 1 file: ${prdDirectory}/technical-design.md.`,
+      `${prdDirectory}/ has uncommitted changes in 1 file: technical-design.md. Commit or discard them.`,
       "The checkout has no origin remote.",
     ]);
   });

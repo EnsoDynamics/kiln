@@ -1,5 +1,7 @@
 # PRD: Kiln Checks at a Stop
 
+**Closed:** 2026-11-14
+
 **Source:** Doug's report on 2026-11-12, after a finished delivery audit stopped at Needs you showing one line under its checks, and three or four once he pressed Check again.
 
 **Follow-on to:** [Kiln Completion Waivers](../kiln-completion-waivers/kiln-completion-waivers-prd.md).
@@ -28,6 +30,7 @@ A person reading a stopped activity's page can tell whether they are looking at 
   - Replaces in part: AC-NEXT-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (how the rows are labelled before a check has run since the stop).
   - Superseded in part by: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (a preflight stop shows no saved check rows).
   - Superseded in part by: AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the page an immediate pause lands on shows no saved rows and no Check again line until Resume finds the work complete).
+  - Superseded in part by: AC-WHY-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (on the standard Needs you page the failing rows show in the main card, before the session's last message, not in the side panel; what they say is unchanged).
 - [ ] **AC-STOPCHECK-02 — The page says what Check again will run.** While the rows are labelled Why Kiln stopped, and Check again at this stop runs the activity's completion checks, a line by **Check again** reads "Check again runs all of {activity}'s completion checks." Where Check again reruns only the check that stopped Kiln (a plan, launch or readiness problem, or a development check on an activity already complete), the line is left out.
   - Superseded in part by: AC-LEFT-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (where the only failing check at final delivery is the pull request description, Check again there starts the pull request session, so **Mark final delivery complete** can be pressed on the check that stopped Kiln, without Check again first, and the line saying what Check again runs is left out; `kiln waive-and-advance` without `--confirm` does what Check again does there)
   - Superseded in part by: AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the page an immediate pause lands on shows no saved rows and no Check again line until Resume finds the work complete).

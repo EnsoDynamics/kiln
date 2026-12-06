@@ -59,6 +59,8 @@ Replaces in part: [Model Modes, § Launching](../kiln-model-modes/kiln-model-mod
 
 ## Spending authority
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Billing Cards (where the warning, the choices and the acceptance are shown: the account's card and the activity's row; what they require is unchanged).
+
 **AC-SPEND-01 to AC-SPEND-04 · AC-ROUTE-05.** Classify the effective connection for each reachable activity, fallback and helper. For a supported CLI signed in with a subscription, proceed under provider account settings. Personal or managed overages, first-use subscription credits, prepaid balances and top-ups are informational. Account inspection for usage routing is independent. An unavailable meter yields unknown under the existing routing policy.
 
 For a separately billed API credential or cloud override, show the applicable billing provider, payer, charge trigger and known limit before the route can be used. Disclose an unknown limit as such. A route with multiple charge components, such as Bedrock inference plus a Cursor fee, needs a warning covering each component. Leave an unsupported route unavailable with its remedy. Preserve Codex’s existing authentication restrictions.

@@ -12,6 +12,21 @@ section to the new version.
 
 ### Added
 
+- Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
+  Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
+  documents are on. A line with a PRD opens with its Summary cut to two lines, with More to
+  read the rest. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
+  start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
+  without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
+  you can be set aside too; set aside is remembered on this
+  machine and can be put back.
+- Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
+  read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
+  list back.
+- **Exit Kiln** is on every page. It lists the runs it would interrupt and offers **Exit after
+  the current step** or **Exit now**. A run started with `kiln run` exits the same way.
+- Set aside, Put back, Fetch and the exit choices have terminal commands, and a command lists
+  Home's lines with what each allows now.
 - Kiln runs the requirements stages, not just the build. Running `kiln` opens Home, where you
   start from a committed brief, an intake record or a planned PRD, or pick up a PRD started by
   hand. Kiln reads the stages from the installed Enso Method and runs each in a fresh session:
@@ -33,6 +48,23 @@ section to the new version.
 
 ### Changed
 
+- A phase's fourth progress step is now **Test & commit**, since it is mostly the full test
+  suite the session runs before it closes the phase. It starts at the first commit after test
+  hardening, so commits of work in progress no longer mark Deliverable review and Test
+  hardening done while they are still running. When one tool call has been running for a
+  minute or more in a Claude Code session, the current phase's card says what it is and for how long, such as
+  "Running for 40 min: Bash npm test", so a long test run no longer looks stuck.
+- Start is no longer refused for uncommitted files outside the PRD's folder, such as another
+  PRD's documents part-way through an edit; Kiln doesn't mention them. Uncommitted changes in the
+  PRD's own folder still stop Start, with a line naming the folder and its files, and the passed
+  check on Documents found now reads "This PRD's documents are committed".
+- Opening a run from Home shows it in Home's tab, and each run page has **All work** to go
+  back, with a header counting what needs you and what is working. `kiln run` keeps its own tab.
+- When Kiln's own step fails, such as a refused push, the Needs you page is headed by that step
+  and shows the reason before the session's last message.
+- The "Spending for this execution" card is gone. The warning about separate charges is in the
+  account card that would pay, Cursor CLI has an account card, and each activity's choices are
+  on its own row.
 - The preflight and the pull request session no longer share one model. Model defaults has a
   **Preflight** row, on Opus at medium effort, and a **Pull request** row, on Opus at high
   effort, which also runs the merge and push sessions after delivery, since those can mean
@@ -66,6 +98,11 @@ section to the new version.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.
+
+- A PRD whose documents link widely across its repository no longer fails to start with
+  `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and
+  no longer follows the links inside a linked document. A run already in progress keeps its
+  finished phases.
 
 - Kiln no longer says "Claude Code doesn't offer Fable on this account" when a Claude Code
   version lists a model only by its full ID, with no short alias. Kiln now finds the family

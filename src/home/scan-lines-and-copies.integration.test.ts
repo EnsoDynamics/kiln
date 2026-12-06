@@ -11,11 +11,13 @@ import { defaultSettings } from "../engine/worktree-setup.js";
 import { newRequirements, type RequirementsState } from "../requirements/stages.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { commitFiles, createBareOrigin, createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
-import { scanRepository } from "./scan.js";
+import { scanRepository, type RepositoryScan } from "./scan.js";
+import type { Group } from "./place.js";
 import { inspectSource, inspectStartedPrd } from "../requirements/source.js";
 import { branchesHolding } from "../requirements/branches.js";
 import type { PrdRecord } from "../state/records.js";
 
+const of = (scan: RepositoryScan, ...groups: Group[]) => scan.items.filter(item => groups.includes(item.group));
 let sandbox: Sandbox | undefined;
 afterEach(async () => { await sandbox?.cleanup(); sandbox = undefined; });
 
@@ -30,7 +32,7 @@ const scanOf = (repo: string, works: SavedWork[]) => scanRepository({ git: { git
 const at = "2026-11-27T01:00:00Z";
 const requirements = (change: Partial<RequirementsState>): RequirementsState => ({ ...newRequirements(), ...change });
 
-it("says the stage a Kiln run reached between stages, while feedback or a review runs, while the standing is unknown, before its first session and after it (AC-HOME-04)", async () => {
+it("says the stage a Kiln run reached and what comes next between stages, while feedback or a review runs, while the standing is unknown, before its first session and after it (AC-TRACK-03)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
   for (const name of ["between", "feedback", "finding", "paused", "answers", "early", "final", "again", "keyed", "stood", "later"]) commitFiles(sandbox, repo, `docs/prds/${name}`, { [`${name}-prd.md`]: `# PRD: ${name}\n` });
@@ -55,18 +57,19 @@ it("says the stage a Kiln run reached between stages, while feedback or a review
     run("stood", requirements({ standsAt: "PRD written, no technical design yet", stages: [{ activityId: "g1", key: "kiln:feedback#1", task: "feedback", ran: [], reaches: [], startedAt: at }] })),
     run("later", requirements({ standing: { unknown: true, at }, stages: [{ activityId: "h1", key: "kiln:next", task: "stage", ran: [], reaches: [], pushedSha: "h".repeat(40), startedAt: at }, { activityId: "h2", key: "kiln:next#2", task: "stage", ran: [], reaches: [], startedAt: at }] })),
   ]);
-  const line = (name: string) => scan.underWay.find(item => item.path === `docs/prds/${name}`)?.line;
-  expect(line("keyed")).toBe("Requirements done. Last finished: Refine the design. Making the final stakeholder review.");
-  expect(line("stood")).toBe("Requirements. PRD written, no technical design yet. Applying stakeholder feedback.");
-  expect(line("later")).toBe("Requirements. A session finds the next stage.");
-  expect(line("between")).toBe("Requirements. Last finished: Write the PRD. Next: Refine the PRD.");
-  expect(line("feedback")).toBe("Requirements. Applying stakeholder feedback.");
-  expect(line("finding")).toBe("Requirements. PRD written, no technical design yet; the first session finds the next stage.");
-  expect(line("paused")).toBe("Requirements. Technical design written, no phase plan.");
-  expect(line("answers")).toBe("Requirements. Last finished: Refine the PRD. Applying stakeholder feedback before Write the technical design.");
-  expect(line("early")).toBe("Requirements. Last finished: Refine the PRD. Making the early stakeholder review.");
-  expect(line("final")).toBe("Requirements done. Last finished: Refine the design. Making the final stakeholder review.");
-  expect(line("again")).toBe("Requirements. Last finished: Refine the PRD. A session finds the next stage.");
+  const line = (name: string) => of(scan, "needsYou", "workingNow", "idle").find(item => item.path === `docs/prds/${name}`)?.sentence;
+  // The last stage finished, in the title its session reported, then what comes next; where Kiln can't tell, the documents that exist and that Kiln continues from there.
+  expect(line("keyed")).toBe("Refine the design. Next: final stakeholder review.");
+  expect(line("stood")).toBe("PRD written, no technical design yet. Next: applying your feedback.");
+  expect(line("later")).toBe("PRD written, no technical design yet. Kiln continues from there.");
+  expect(line("between")).toBe("Write the PRD. Next: refine the PRD.");
+  expect(line("feedback")).toBe("PRD written, no technical design yet. Next: applying your feedback.");
+  expect(line("finding")).toBe("PRD written, no technical design yet. Kiln continues from there.");
+  expect(line("paused")).toBe("Technical design written, no phase plan. Kiln continues from there.");
+  expect(line("answers")).toBe("Refine the PRD. Next: applying your feedback.");
+  expect(line("early")).toBe("Refine the PRD. Next: early stakeholder review.");
+  expect(line("final")).toBe("Refine the design. Next: final stakeholder review.");
+  expect(line("again")).toBe("Refine the PRD. Kiln continues from there.");
 });
 
 it("names the refinement or feedback round part-way through, and says its uncommitted work must finish first (AC-HOME-04, AC-BEGIN-04)", async () => {
@@ -79,10 +82,10 @@ it("names the refinement or feedback round part-way through, and says its uncomm
   // The PRD refinement's state file is never committed while it runs: `kiln run` refuses the start.
   writeFileSync(join(repo, "docs/prds/refining/refining-prd-refinement-state.md"), "round 2\n");
   const scan = await scanOf(repo, []);
-  const line = (title: string) => scan.underWay.find(item => item.title === title)?.line;
-  expect(line("Designing")).toBe("Started by hand. Technical design written, no phase plan, with the design refinement part-way through. Kiln continues from there.");
-  expect(line("Answers")).toBe("Started by hand. PRD written, no technical design yet, with stakeholder feedback part-way through being applied. Kiln continues from there, with the early review once the PRD is refined.");
-  expect(line("Refining")).toBe("Started by hand. PRD written, no technical design yet, with the PRD refinement part-way through. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
+  const line = (title: string) => of(scan, "needsYou", "workingNow", "idle").find(item => item.title === title)?.sentence;
+  expect(line("Designing")).toBe("Technical design written, no phase plan, with the design refinement part-way through. Kiln continues from there.");
+  expect(line("Answers")).toBe("PRD written, no technical design yet, with stakeholder feedback part-way through being applied. Kiln continues from there, with the early review once the PRD is refined.");
+  expect(line("Refining")).toBe("PRD written, no technical design yet, with the PRD refinement part-way through. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
 });
 
 it("names only the other repositories a PRD changes, each once, however its phases write them (AC-HOME-10)", async () => {
@@ -99,15 +102,15 @@ it("names only the other repositories a PRD changes, each once, however its phas
     one.repositories.push({ name: "warehouse", kind: "named", mainCheckoutPath: join(sandbox!.root, "warehouse"), github: "acme/warehouse", baseBranch: "develop", worktreePath: join(sandbox!.root, "wt", "warehouse") } as PrdRecord["repositories"][number]);
   });
   const scan = await scanOf(repo, [started]);
-  const changes = (path: string) => scan.underWay.find(item => item.path === path)?.alsoChanges;
+  const changes = (path: string) => of(scan, "needsYou", "workingNow", "idle").find(item => item.path === path)?.alsoChanges;
   expect(changes("docs/prds/by-hand")).toEqual(["acme/warehouse"]);
   expect(changes("docs/prds/started")).toEqual(["warehouse", "billing"]);
 
-  // With no shared branch known, the Not ready yet line still names the others.
+  // With no shared branch known, the line, now under Idle, still names the others.
   const lone = createRepository(sandbox, "lone", createGithubOrigin(sandbox, "acme", "lone").url);
   commitFiles(sandbox, lone, "docs/prds/far", { "far-prd.md": "# PRD: Far\n", "phase-1-one.md": phase("acme/lone, billing") });
   const loneScan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "lone", path: lone }, works: [], probe: async () => ({ state: "not_running" }) });
-  expect(loneScan.notReady.find(item => item.title === "Far")?.alsoChanges).toEqual(["billing"]);
+  expect(of(loneScan, "idle").find(item => item.title === "Far")?.alsoChanges).toEqual(["billing"]);
 });
 
 it("judges an intake record on the shared branch's copy, naming the commit or bring-up-to-date step on the home screen and in kiln run (AC-HOME-02, 03, 13; AC-BEGIN-03)", async () => {
@@ -130,8 +133,8 @@ it("judges an intake record on the shared branch's copy, naming the commit or br
   writeFileSync(join(repo, "source-material/calls/calls-requirements-intake.md"), "# Requirements intake: Calls\n");
 
   const scan = await scanOf(repo, []);
-  expect(scan.ready).toEqual([]);
-  expect(Object.fromEntries(scan.notReady.map(item => [item.path, item.line]))).toEqual({
+  expect(of(scan, "ready")).toEqual([]);
+  expect(Object.fromEntries(of(scan, "notReady").map(item => [item.path, item.sentence]))).toEqual({
     "source-material/calls": "Its intake record isn't committed on develop. Commit source-material/calls/calls-requirements-intake.md there and it moves up.",
     "source-material/visits": "Its intake record isn't committed on develop, only on intake-work. Commit source-material/visits/visits-requirements-intake.md there and it moves up.",
     "source-material/talks": "Its intake record is committed on origin's develop only. Bring your local develop up to date and it moves up.",
@@ -156,7 +159,7 @@ it("lists and opens a PRD from origin's copy of a branch when the local copy is 
   const remoteTip = git(sandbox, repo, "rev-parse", "refs/remotes/origin/prd/returns").trim();
 
   const scan = await scanOf(repo, []);
-  expect(scan.underWay.find(item => item.path === "docs/prds/returns")).toMatchObject({ title: "Returns", branch: "prd/returns", startedByHand: true });
+  expect(of(scan, "needsYou", "workingNow", "idle").find(item => item.path === "docs/prds/returns")).toMatchObject({ title: "Returns", branch: { name: "prd/returns", marks: ["not_merged", "origin_only"] }, startBranch: "prd/returns" });
   const context = { git: "git", env: sandbox.env };
   expect(await branchesHolding(context, repo, "docs/prds/returns", "develop")).toMatchObject([{ name: "prd/returns", ref: "refs/remotes/origin/prd/returns", tip: remoteTip }]);
   const opened = await inspectStartedPrd(context, repo, repo, "docs/prds/returns");
@@ -174,7 +177,7 @@ it("names the commit step for an intake record written only in another worktree,
   const record = "source-material/calls/calls-requirements-intake.md";
   writeFileSync(join(other, record), "# Requirements intake: Calls\n");
   const scan = await scanOf(repo, []);
-  expect(scan.notReady.find(item => item.path === "source-material/calls")?.line).toBe(`Its intake record isn't committed on develop. Commit ${record} there and it moves up.`);
+  expect(of(scan, "notReady").find(item => item.path === "source-material/calls")?.sentence).toBe(`Its intake record isn't committed on develop. Commit ${record} there and it moves up.`);
   const read = await inspectSource({ git: "git", env: sandbox.env }, repo, "source-material/calls");
   expect(read).toEqual({ problem: `${record} isn't committed on develop. Commit it on develop.` });
 });
@@ -186,7 +189,7 @@ it("names the round whose work isn't committed when another round's file is comm
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   writeFileSync(join(repo, "docs/prds/both/both-pending-feedback-changes.md"), "1. Rename\n");
   const scan = await scanOf(repo, []);
-  expect(scan.underWay.find(item => item.title === "Both")?.line).toBe("Started by hand. PRD written, no technical design yet, with stakeholder feedback part-way through being applied. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
+  expect(of(scan, "needsYou", "workingNow", "idle").find(item => item.title === "Both")?.sentence).toBe("PRD written, no technical design yet, with stakeholder feedback part-way through being applied. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
 });
 
 it("names bringing the local shared branch up to date when only origin's copy holds a planned PRD's contracts file, on the home screen and in kiln run (AC-HOME-03, AC-BEGIN-03)", async () => {
@@ -203,8 +206,8 @@ it("names bringing the local shared branch up to date when only origin's copy ho
   git(sandbox, repo, "fetch", "-q", "origin");
 
   const scan = await scanOf(repo, []);
-  expect(scan.ready).toEqual([]);
-  expect(Object.fromEntries(scan.notReady.map(item => [item.path, item.line]))).toEqual({
+  expect(of(scan, "ready")).toEqual([]);
+  expect(Object.fromEntries(of(scan, "notReady").map(item => [item.path, item.sentence]))).toEqual({
     "docs/initiatives/teams/leads": "Committed on origin's develop only. Bring your local develop up to date and it moves up.",
     "docs/initiatives/pairs": "Commit the planned PRD contracts file docs/initiatives/pairs/c.md on the shared branch. Its planned PRDs appear once it is.",
   });
@@ -213,30 +216,93 @@ it("names bringing the local shared branch up to date when only origin's copy ho
   expect(await problem("docs/initiatives/pairs/leads")).toBe("Commit the planned PRD contracts file docs/initiatives/pairs/c.md on the shared branch.");
   // Once brought up to date, the planned PRD is ready.
   git(sandbox, repo, "merge", "-q", "--ff-only", "origin/develop");
-  expect((await scanOf(repo, [])).ready.map(item => item.path)).toEqual(["docs/initiatives/teams/leads"]);
+  expect(of(await scanOf(repo, []), "ready").map(item => item.path)).toEqual(["docs/initiatives/teams/leads"]);
 });
 
-it("puts both stopped stakeholder reviews and a stopped phase ahead of other work after their controllers exit (AC-HOME-04)", async () => {
+it("puts both stopped stakeholder reviews and a stopped phase under Needs you after their controllers exit, each saying what it waits for, and merged work under Finished whatever stop its record kept (AC-GROUP-01, AC-GROUP-02)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
-  const works = ["ordinary", "early", "final", "phase"].map(name => {
+  const works = ["ordinary", "early", "final", "phase", "building", "drafting", "pushing", "merged"].map(name => {
     const dir = `docs/prds/${name}`;
-    commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}` });
+    // The building PRD has one leaf closed, so its Build step is current.
+    commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}`, ...(name === "building" ? { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n" } : {}), ...(name === "merged" ? { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n" } : {}) });
     return record(repo, dir, one => {
       one.startedAt = at;
       if (name === "early" || name === "final") {
         one.requirements = requirements({ phase: `${name}_review`, review: { kind: name, readySince: at, file: dir + "/review.html", commit: "c".repeat(40) } });
-      } else if (name === "phase") {
+      } else if (name === "phase" || name === "merged") {
+        // The merged PRD's run, no longer running, kept a stop from before its work was merged by hand.
         one.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [] } };
+      } else if (name === "building") {
+        one.plan = [{ id: "1", title: "One" }, { id: "2", title: "Two" }] as NonNullable<PrdRecord["plan"]>;
+        one.phases["2"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [{ name: "Pushed", passed: false }, { name: "Tests", passed: true }] } } as unknown as PrdRecord["phases"][string];
+      } else if (name === "drafting" || name === "pushing") {
+        // A requirements stage stopped: the line names it by the title its session ran.
+        one.requirements = requirements({ stages: [{ activityId: "d1", key: "kiln:next", task: "stage", expected: { skill: "x", title: "Write the PRD" }, ran: [{ skill: "prd-writing-standards", title: "Draft PRD" }], reaches: [], startedAt: at }] as unknown as RequirementsState["stages"] });
+        one.phases["req-d1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, stop: { kind: "done_check", at, checkedAt: at, checks: [{ name: "Pushed", passed: false }], ...(name === "pushing" ? { ownStep: { step: "push", detail: "rejected" } } : {}) } } as unknown as PrdRecord["phases"][string];
       }
     });
   });
   git(sandbox, repo, "push", "-qu", "origin", "develop");
-  const { underWay } = await scanOf(repo, works);
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(at));
-  expect(underWay.slice(0, 3).map(item => item.title).sort()).toEqual(["early", "final", "phase"]);
-  for (const item of underWay.slice(0, 3)) expect(item).toMatchObject({ waitsForYou: true, state: "not_running" });
-  expect(underWay.find(item => item.title === "early")?.line).toBe(`Requirements. The early stakeholder review has been ready since ${time}.`);
-  expect(underWay.find(item => item.title === "final")?.line).toBe(`Requirements done. The final stakeholder review has been ready since ${time}.`);
-  expect(underWay.at(-1)?.title).toBe("ordinary");
+  const scan = await scanOf(repo, works);
+  // Not today, so the time carries its date.
+  const time = new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const needsYou = of(scan, "needsYou");
+  expect(needsYou.map(item => item.title).sort()).toEqual(["building", "drafting", "early", "final", "phase", "pushing"]);
+  expect(needsYou.find(item => item.title === "drafting")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, sentence: "Draft PRD stopped. Kiln couldn't confirm: Pushed." });
+  expect(needsYou.find(item => item.title === "pushing")).toMatchObject({ state: { kind: "needs_you" }, sentence: "Draft PRD is committed. Kiln couldn't push the feature branch." });
+  // During the build the sentence names the phase, the count, and the checks that failed.
+  expect(needsYou.find(item => item.title === "building")).toMatchObject({ state: { kind: "needs_you" }, sentence: "Build stopped in phase 2, with 1 of 2 phases built. Kiln couldn't confirm: Pushed." });
+  expect(needsYou.find(item => item.title === "early")).toMatchObject({ state: { kind: "review", words: "Waiting for your review" }, sentence: `The early stakeholder review has been ready since ${time}.` });
+  expect(needsYou.find(item => item.title === "final")).toMatchObject({ state: { kind: "review" }, sentence: `The final stakeholder review has been ready since ${time}.` });
+  expect(needsYou.find(item => item.title === "phase")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, sentence: "Phase 1 stopped." });
+  expect(of(scan, "idle").map(item => item.title)).toEqual(["ordinary"]);
+  expect(of(scan, "finished").map(item => item.title)).toEqual(["merged"]);
+});
+
+it("fills the steps from the record's accepted milestones and requirements phase as well as the documents, never from a stage Kiln didn't accept (AC-TRACK-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const stage = (milestones: string[], pushed = true, by = "this_session") => ({ activityId: milestones.join("-") || "s", key: "kiln:next", task: "stage", expected: { skill: "x", title: "A stage" }, ran: [], reaches: [], startedAt: "2026-11-27T00:00:00Z",
+    ...(pushed ? { pushedSha: "d".repeat(40) } : {}), report: { kilnReport: 1, finished: true, ran: [], milestones: milestones.map(name => ({ name, by })) } });
+  const cases: Record<string, { files?: Record<string, string>; change: (one: PrdRecord) => void }> = {
+    // The early review is due once the PRD is refined, so the PRD step stays current until the person leaves it.
+    due: { change: one => { one.requirements = requirements({ stages: [stage(["prd_refined"])] as unknown as RequirementsState["stages"] }); } },
+    held: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined"])] as unknown as RequirementsState["stages"] }); } },
+    unaccepted: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined"], false)] as unknown as RequirementsState["stages"] }); } },
+    designed: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined", "design_ready"])] as unknown as RequirementsState["stages"] }); } },
+    // A milestone reached outside Kiln counts once a Kiln session has found it reached.
+    found: { change: one => { one.requirements = requirements({ earlyReviewHeld: true, stages: [stage(["prd_refined"], true, "earlier")] as unknown as RequirementsState["stages"] }); } },
+    // A technical design is the PRD step finished, with no milestone recorded.
+    drafted: { files: { "drafted-technical-design.md": "# Technical design: drafted\n" }, change: () => undefined },
+    // A phase plan with the final review waiting: Design finished, Plan the step the work is on.
+    reviewing: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.requirements = requirements({ phase: "final_review" }); } },
+    // The requirements finished, with the final review waiting: Plan stays the step the work is on.
+    finishing: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.requirements = requirements({ phase: "final_review", earlyReviewHeld: true, stages: [stage(["prd_refined", "design_ready", "requirements_finished"])] as unknown as RequirementsState["stages"] }); } },
+    // Start the build closes the requirements; a phase started is the Plan step done too.
+    closed: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.requirements = requirements({ phase: "closed" }); } },
+    started: { files: { "phase-1-one.md": "# Phase 1: One\n" }, change: one => { one.phases["1"] = { sessionIds: ["s1"], finishedByPerson: false, repositories: {} } as unknown as PrdRecord["phases"][string]; } },
+  };
+  const works = Object.entries(cases).map(([name, { files, change }]) => {
+    const dir = `docs/prds/${name}`;
+    commitFiles(sandbox!, repo, dir, { [`${name}-prd.md`]: `# PRD: ${name}`, ...files });
+    return record(repo, dir, one => { one.startedAt = "2026-11-27T00:00:00Z"; change(one); });
+  });
+  // Refined by hand, with no record: the documents can't show the refinement, so the PRD step stays current.
+  commitFiles(sandbox, repo, "docs/prds/by-hand", { "by-hand-prd.md": "# PRD: by-hand\n\nRefined by hand.\n" });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const scan = await scanOf(repo, works);
+  const steps = (title: string) => scan.items.find(item => item.title === title)!.steps;
+  expect(steps("found")).toEqual({ source: "done", prd: "done", design: "current", plan: "empty", build: "empty" });
+  expect(steps("drafted")).toEqual({ source: "done", prd: "done", design: "current", plan: "empty", build: "empty" });
+  expect(steps("reviewing")).toEqual({ source: "done", prd: "done", design: "done", plan: "current", build: "empty" });
+  expect(steps("finishing")).toEqual({ source: "done", prd: "done", design: "done", plan: "current", build: "empty" });
+  expect(steps("by-hand")).toEqual({ source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" });
+  expect(steps("due")).toEqual({ source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" });
+  expect(steps("held")).toEqual({ source: "done", prd: "done", design: "current", plan: "empty", build: "empty" });
+  expect(steps("unaccepted")).toEqual({ source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" });
+  expect(steps("designed")).toEqual({ source: "done", prd: "done", design: "done", plan: "current", build: "empty" });
+  expect(steps("closed")).toEqual({ source: "done", prd: "done", design: "done", plan: "done", build: "current" });
+  expect(steps("started")).toEqual({ source: "done", prd: "done", design: "done", plan: "done", build: "current" });
+  expect(scan.items.find(item => item.title === "started")).toMatchObject({ built: { done: 0, of: 1 }, sentence: "0 of 1 phase built. Next: phase 1." });
 });

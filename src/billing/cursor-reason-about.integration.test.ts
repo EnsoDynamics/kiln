@@ -1,0 +1,43 @@
+// Kiln Home Status and Navigation AC-BILL-06 (BILL-002): when Kiln can't use a Cursor route, the
+// reading says whether its reason is about the whole account, for the account's card, or about
+// the selected model, for the rows of the activities that chose it. Each cause is read from the
+// native-CLI stand-in by `inspectCursor` itself.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inspectCursor } from "./cursor.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { createSandbox } from "../test-support/git-repositories.js";
+
+let sandbox: ReturnType<typeof createSandbox>;
+let cursor: string;
+beforeAll(() => { sandbox = createSandbox(); cursor = installCursorPicker(sandbox.root); });
+afterAll(async () => { await sandbox.cleanup(); });
+const inspect = (env: NodeJS.ProcessEnv, model = "composer-2.5") =>
+  inspectCursor(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...env }, AbortSignal.timeout(20000), model);
+
+describe("a Cursor reason about the account", () => {
+  it.each([
+    ["an API key routes Cursor elsewhere", { CURSOR_API_KEY: "fixture-key" }, /^CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection/],
+    ["an API endpoint routes Cursor elsewhere", { CURSOR_API_ENDPOINT: "https://example.invalid" }, /^CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection/],
+    ["an agent host is set", { KILN_CURSOR_FIXTURE_HOST: "fixture-host" }, /uses an agent host/],
+    ["the plan isn't Pro", { KILN_CURSOR_FIXTURE_TIER: "Business" }, /this account's Business plan has not been qualified/],
+    ["the CLI reports no version", { KILN_CURSOR_FIXTURE_NO_VERSION: "1" }, /didn't report its version/],
+  ])("is marked about the account when %s, even for a qualified model", async (_, env, reason) => {
+    const read = await inspect(env);
+    expect(read.readinessError).toMatch(reason);
+    expect(read.readinessError).not.toContain("composer-2.5");
+    expect(read).not.toHaveProperty("reasonAbout");
+  });
+
+  it("wins over a reason about the model when both apply", async () => {
+    const read = await inspect({ CURSOR_API_KEY: "fixture-key" }, "gpt-5.5");
+    expect(read.readinessError).toMatch(/^CURSOR_API_KEY/);
+    expect(read).not.toHaveProperty("reasonAbout");
+  });
+});
+
+describe("a Cursor reason about the model", () => {
+  it("is kept only for a model outside the qualified list on an account Kiln can otherwise use", async () => {
+    const read = await inspect({}, "gpt-5.5");
+    expect(read).toMatchObject({ reasonAbout: "model", readinessError: expect.stringMatching(/^Cursor has not established every payer for gpt-5\.5 /) });
+  });
+});

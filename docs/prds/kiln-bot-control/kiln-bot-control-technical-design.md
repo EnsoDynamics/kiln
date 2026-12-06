@@ -143,6 +143,8 @@ All new commands accept `--json`. Read commands need no safety arguments. Run mu
 
 Reject unknown/duplicate flags, surplus positionals, incompatible selectors and absent targets. Mutations have no implicit current/last/all selection. Command IDs are caller-generated 1–128-character ASCII identifiers (`A–Z`, `a–z`, digits, `_`, `-`, `.`); recommend UUIDs. Status/cursor/operation identifiers are opaque values copied unchanged. Input reads are bounded to 32 KiB and 5 seconds. An input timeout is an error, never an empty reply. HTTP request bodies are capped at 64 KiB including transport overhead.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Command line (the `kiln home` commands and their side effect; `kiln exit`'s flags and `kiln cancel-exit`).
+
 ### Common result and errors
 
 This execution result/exit contract governs the new bot-control commands. Existing helper execution formats and exits remain as recorded in Existing Code; all commands expose text and JSON help (AC-CLI-01; SCOPE-001).
@@ -174,11 +176,17 @@ Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*`
 
 ## Status, Conversations and Handoff
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `line`).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §The Folder Check (a run whose folder is missing reports `folder_missing` and offers no resume or continuation).
 
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Bot Extension (live message/takeover commands, exact-attempt status and phase/audit message-review hand-back; existing controls and durable retry rules remain).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (with no session, status's agent and requested model are the reported activity's `model.choice`; handoff facts follow the activity's agent, and `resume_command` and `resume_argv` for an activity that hasn't started are present only while its current choice is the one that session ran on).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `follows_home` and `stop.own_step`; the home's message, `POST /api/control/v1/home`).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `billing_cards` and each activity's `choices`).
 
 Targeted status always includes execution/PRD/repository identity, controller reachability, current work state/activity (phase, audit round or delivery), phase counts, agent/requested/effective model, start/latest activity times, pending pause, usage wait, completion outcome and recorded PR links. The complete stop includes its exact final message or explicit absence, reason, failed checks and their check times, human requests and browser recovery instructions. No quiet-time heuristic claims healthy or stuck. Disconnected facts retain their last-known dates; no executable controls or current status token are returned.
 

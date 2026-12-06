@@ -24,6 +24,8 @@ export interface SpendingEvidence {
   charges: ChargeObservation[];
   subscription?: boolean;
   unavailable?: string;
+  /** Set where `unavailable` is written, when it is about the selected model and not the account. Never saved. */
+  unavailableAbout?: "model";
 }
 export interface SpendingDecision {
   id: string;

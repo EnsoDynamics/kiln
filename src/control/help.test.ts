@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { commandContracts, commandHelp, parseCommand, wrapNames } from "./help.js";
 
-const GROUPS = ["start", "answer", "live", "models", "inspect", "reset", "kiln-sessions"];
+const GROUPS = ["start", "home", "answer", "live", "models", "inspect", "reset", "kiln-sessions"];
 const text = commandHelp([], false);
 const lines = text.trimEnd().split("\n");
 
@@ -28,8 +28,8 @@ describe("top-level text help", () => {
 
   it("groups every people-facing command under its task heading, in a fixed order", () => {
     // A group's names wrap past 80 characters, breaking after the last comma that fits (run restart "Command line").
-    const names = (group: string) => wrapNames(commandContracts.filter(c => c.group === group).map(c => c.path.join(" "))).join("\n");
-    expect(text).toContain(`Answer a stopped phase\n${names("answer")}\nMessage, pause or take over\n${names("live")}\nChoose models\n${names("models")}\nLook closer\n${names("inspect")}\nStart over\n${names("reset")}\n`);
+    const names = (group: string) => wrapNames(commandContracts.filter(c => c.group === group && c.side_effect !== "group").map(c => c.path.join(" "))).join("\n");
+    expect(text).toContain(`Use the home screen from a terminal\n${names("home")}\nAnswer a stopped phase\n${names("answer")}\nMessage, pause or take over\n${names("live")}\nChoose models\n${names("models")}\nLook closer\n${names("inspect")}\nStart over\n${names("reset")}\n`);
     // Choose models lists each command by its full name (Kiln Phase Model Tiers, "Command line").
     expect(names("models")).toBe("  model, model-defaults, model-defaults set, model-defaults remember,\n  model-defaults forget, model-defaults restore, model-defaults fallback,\n  model-defaults mode, model-defaults one-model, model-defaults use-defaults");
     // Reset is the only command of the last group (run restart "Command line").
@@ -58,7 +58,9 @@ describe("the command contracts", () => {
   it("put each command in the group its task belongs to", () => {
     const expected: Record<string, string> = {
       run: "start", new: "start", status: "start",
-      reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer",
+      reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer", "cancel-exit": "answer",
+      // The home screen's commands (Kiln Home Status and Navigation AC-CLI-01).
+      home: "home", "home list": "home", "home set-aside": "home", "home put-back": "home", "home fetch": "home", "home exit": "home", "home keep-open": "home",
       message: "live", "take-over": "live", "request-pause": "live", "cancel-pause": "live", continue: "live", "start-build": "live", feedback: "live",
       logs: "inspect", handoff: "inspect", account: "inspect", settings: "inspect", "command-status": "inspect",
       reset: "reset",
@@ -93,7 +95,7 @@ describe("the commands that start a stopped phase's session (run restart AC-CARR
   it("lists carry-on and start-again after resume under Answer a stopped phase, wrapping the group onto a second line", () => {
     const answer = commandContracts.filter(c => c.group === "answer").map(c => c.path.join(" "));
     expect(answer.slice(0, 4)).toEqual(["reply", "resume", "carry-on", "start-again"]);
-    expect(text).toContain("Answer a stopped phase\n  reply, resume, carry-on, start-again, verify-and-advance, check-again,\n  waive-and-advance, locate-repository, check-for-new-phases,\n  continue-with-phases, merge, exit\n");
+    expect(text).toContain("Answer a stopped phase\n  reply, resume, carry-on, start-again, verify-and-advance, check-again,\n  waive-and-advance, locate-repository, check-for-new-phases,\n  continue-with-phases, merge, exit, cancel-exit\n");
   });
 
   it("wraps names after the last comma that fits, with the two-space indent", () => {
@@ -162,5 +164,45 @@ describe("the Model defaults commands (Kiln Model Modes AC-CLI-01)", () => {
 
   it("say in restore's help that it turns the fallback off (SAVE-008)", () => {
     expect(commandHelp(["model-defaults", "restore"], false)).toContain("Turns the fallback off: it returns the way models are picked, the eight rows, the one model, and the fallback setting with its threshold to Kiln's choices");
+  });
+});
+
+describe("the home screen's commands and a run's exit choices (Kiln Home Status and Navigation AC-CLI-01, AC-CLI-02)", () => {
+  const contract = (name: string) => commandContracts.find(c => c.path.join(" ") === name)!;
+  const home = ["home list", "home set-aside", "home put-back", "home fetch", "home exit", "home keep-open"];
+
+  it("give each kiln home command a home side effect: no PRD path, no controller and no command ID", () => {
+    for (const name of home) {
+      expect(contract(name), name).toMatchObject({ group: "home", side_effect: "home", implemented: true });
+      expect(Object.keys(contract(name).flags), name).not.toContain("command-id");
+      expect(contract(name).arguments.map(a => a.name), name).not.toContain("PRD-path");
+      for (const code of contract(name).errors) expect(contract(name).error_meanings?.[code], `${name} ${code}`).toMatch(/^Exit [234]:/);
+      const text = commandHelp(name.split(" "), false);
+      expect(text, name).toContain(contract(name).usage);
+      expect(text, name).toContain("the home screen of the folder the command is run in");
+    }
+    // `kiln home --help` lists its subcommands.
+    for (const name of home) expect(commandHelp(["home"], false)).toContain(`Subcommand: kiln ${name} --help`);
+    expect(contract("home set-aside").arguments).toEqual([expect.objectContaining({ name: "path", required: true })]);
+  });
+
+  it("parse kiln home exit's two modes, at most one, with the exit token optional: no home running needs none", () => {
+    expect(parseCommand(["home", "exit", "--now", "--only-if-status-matches", "t"]).flags).toMatchObject({ now: true, "only-if-status-matches": "t" });
+    // A running home refuses an exit without its token (src/home/home-commands.integration.test.ts); parsing alone can't know.
+    expect(parseCommand(["home", "exit", "--now"]).flags).toMatchObject({ now: true });
+    expect(() => parseCommand(["home", "exit", "--now", "--after-current-step", "--only-if-status-matches", "t"])).toThrow(/At most one of --after-current-step, --now/);
+    expect(() => parseCommand(["home", "set-aside"])).toThrow(/Invalid arguments/);
+    expect(parseCommand(["home", "list"]).contract.path).toEqual(["home", "list"]);
+  });
+
+  it("give kiln exit its two flags, at most one, and kiln cancel-exit a changing contract", () => {
+    const changing = ["--only-if-status-matches", "s", "--command-id", "c"];
+    expect(parseCommand(["exit", "prd", "--after-current-step", ...changing]).flags["after-current-step"]).toBe(true);
+    expect(() => parseCommand(["exit", "prd", "--after-current-step", "--now", ...changing])).toThrow(/At most one of --after-current-step, --now/);
+    expect(contract("exit").availability).toContain("kiln home exit");
+    expect(contract("exit").error_meanings?.exit_unavailable).toMatch(/^Exit 3:/);
+    expect(contract("cancel-exit")).toMatchObject({ group: "answer", side_effect: "change", usage: "kiln cancel-exit <PRD-path> [options]" });
+    expect(commandHelp(["cancel-exit"], false)).toContain("Keep Kiln open");
+    expect(() => parseCommand(["cancel-exit", "prd"])).toThrow(/command-id/);
   });
 });
