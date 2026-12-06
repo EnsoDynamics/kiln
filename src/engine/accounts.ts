@@ -325,7 +325,8 @@ function nextOf(context: AccountsContext, entry: AccountEntry, limits: ShownLimi
     if (pick?.agentId === entry.agentId) starts = pick;
   }
   const top = countedTop(limits, starts ? starts.model : subject.model, models);
-  if (!top || top.shown.percent! < NEAR) return undefined;
+  // The 80% floor is the close row's alone: a threshold below 80 makes a limit past before it is near.
+  if (!top || top.shown.percent! < Math.min(NEAR, threshold)) return undefined;
   const state = top.shown.percent! >= threshold ? "past" : "close";
   const line = { state, limit: top.shown.label } as const;
   if (!starts || !next) return line;

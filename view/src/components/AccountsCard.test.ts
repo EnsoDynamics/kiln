@@ -344,6 +344,13 @@ describe("a fallback in use (AC-NEXT-03)", () => {
   it("says only which activity started where once the limit no longer reads past its threshold", () => {
     expect(handedOverLine({ started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" } }, new Date(RUNNING_NOW))).toBe("Phase 4 started on Codex.");
   });
+
+  it("names the limit when it has no reset, or its reset has passed", () => {
+    const now = new Date(RUNNING_NOW);
+    const handedOver = { started: true, activity: "phase 4", to: { agentId: "codex" as const, agent: "Codex" }, limit: "Weekly" };
+    expect(handedOverLine(handedOver, now)).toBe("Past its threshold on Weekly. Phase 4 started on Codex.");
+    expect(handedOverLine({ ...handedOver, resetsAt: new Date(now.getTime() - 60_000).toISOString() }, now)).toBe("Past its threshold on Weekly. Phase 4 started on Codex.");
+  });
 });
 
 describe("Details (AC-ACCT-05)", () => {
@@ -372,6 +379,14 @@ describe("Details (AC-ACCT-05)", () => {
     expect(words(opened({ ...claude, billing: noHistory }, { details: true }))).toContain("Billing at the last launch Billing for the previous run is unavailable.");
     // Before Start, no launch in this run has billing to show.
     expect(words(opened(claude, { details: true }, documentsFoundSnapshot()))).not.toContain("Billing at the last launch");
+  });
+
+  it("links the provider's usage settings for an account billed through the Anthropic API that no activity uses", () => {
+    const card = { ...API_CARD }; delete card.separate; delete card.held;
+    const unused: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], billingLine: "Anthropic API. Billed for each request.", billing: card };
+    const body = opened(unused, { opened: true, details: true });
+    expect(body).toContain('href="https://platform.claude.com/settings/limits"');
+    expect(words(body)).toContain("Anthropic API billing settings ↗");
   });
 
   it("keeps the line on how to switch accounts in the lead entry on Paused", () => {

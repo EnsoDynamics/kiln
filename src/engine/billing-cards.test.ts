@@ -180,7 +180,9 @@ describe("a route billed separately (AC-BILL-02)", () => {
     ]) {
       const [card] = cards({ ...fake, views: { "claude_code:": read(api, [paid()], { canApprove: true }) } });
       expect(card).toMatchObject({ title: "Anthropic API", billed: "separate" });
-      for (const absent of ["separate", "settingsUrl"]) expect(card).not.toHaveProperty(absent);
+      expect(card).not.toHaveProperty("separate");
+      // Details still links the route's settings (AC-ACCT-05).
+      expect(card!.settingsUrl).toBe("https://example.invalid/limits");
       expect(card).not.toHaveProperty("held");
     }
   });

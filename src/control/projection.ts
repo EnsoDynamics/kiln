@@ -312,7 +312,7 @@ function folderFacts(check: FolderCheck, canonical: string, record: SavedWork["r
 }
 export function statusProjection(work: SavedWork, engine?: Engine, full = false, deadline = Date.now() + 5000): Result {
   const folders = failingFolders(engine?.record ?? work.record, engine, deadline);
-  if (folders) return folderMissingStatus(work, engine, folders, full);
+  if (folders) return folderMissingStatus(work, engine, folders, full, deadline);
   const before = engine ? JSON.stringify(engine.record) : null;
   const cache = engine ? null : cached(work, deadline);
   const statusErrors = [];
@@ -452,11 +452,21 @@ function settingsFacts(record: SavedWork["record"]): Record<string, unknown> {
   return { keep_awake: record.settings.keepAwake, resume_after_usage_limit: record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...(record.requirements ? { wait_at_early_review: record.settings.waitAtEarlyReview !== false } : {}) };
 }
 /** `kiln status` while a folder is missing (AC-GONE-02): the state, no current activity, no stop, no phase progress. */
-function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean): Result {
+function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean, deadline: number): Result {
   const record = engine?.record ?? work.record;
   const reachable = !!engine;
   const control = engine ? engine.controlView() : undefined;
   const reset = control?.controls.find(one => one.name === "reset");
+  // The setup panel shows the Accounts card while a folder is missing, so `kiln account` reports it too (Kiln Accounts and Usage AC-CLI-01).
+  const errors = [];
+  let account: Record<string, unknown> | undefined;
+  if (full) {
+    let view: Snapshot | undefined;
+    try { view = engine ? inspectionSnapshot(engine, deadline) : undefined; }
+    catch { errors.push(errorFact("state_unavailable", "The current browser projection could not be assembled; account facts come from saved records.")); }
+    const history = readHistory(work, undefined, deadline);
+    try { account = accountFacts(work, view, reachable && !!view, history); } finally { history.dispose(); }
+  }
   return result({ prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
@@ -465,8 +475,8 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
     progress: [], started_at: record.startedAt ?? null, completion: { completed_at: null, pull_requests: [], merged_branches: [] },
     // Reset is the one control left while a folder is missing (run restart "Availability"), so a running Kiln returns its status token.
     status_token: control?.token ?? null, controls: PLANNED_CONTROLS.map(name => name === "reset" && reset ? { name, available: reset.available, reason: reset.reason, required_inputs: ["PRD-path", "--only-if-status-matches", "--command-id"], invocation: ["kiln", name, work.canonical] } : { name, available: false, reason: "This run’s folder is missing; set the run up again with kiln run.", required_inputs: requiredInputs(name), invocation: null }), unsent_replies: [],
-    ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record) } : {}),
-  });
+    ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record), account } : {}),
+  }, errors);
 }
 /** The audit store's waiver results, read through the same private, bounded reads as inspection. */
 function auditWaiverReader(root: string, stateDirectory: string, deadline: number): AuditWaiverReader {

@@ -239,7 +239,23 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
   await page.waitFor(`document.querySelector('input[name="mode"][value="one_model"]').disabled === false`);
   await choose(page, "threshold");
   await page.waitFor(`${card}.querySelectorAll(".tick").length > 0`);
+  // The marks follow what the page shows: none while a save of the fallback setting, or of the mode, is still in flight.
+  await page.evaluate(GATE);
+  await page.evaluate(`window.__gate.hold = true`);
+  await choose(page, "everything");
+  await page.waitFor(`window.__gate.held.length === 1`);
+  expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
+  await page.evaluate(`window.__gate.held.splice(0).forEach(release => release())`);
+  await page.waitFor(`document.querySelector('input[name="fallback"][value="threshold"]').disabled === false`);
+  await choose(page, "threshold");
+  await page.waitFor(`window.__gate.held.length === 1`);
+  expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length`)).toBeGreaterThan(0);
+  await page.evaluate(`window.__gate.held.splice(0).forEach(release => release())`);
+  await page.waitFor(`document.querySelector('input[name="mode"][value="one_model"]').disabled === false`);
   await page.evaluate(`document.querySelector('input[name="mode"][value="one_model"]').click()`);
+  await page.waitFor(`window.__gate.held.length === 1`);
+  expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
+  await page.evaluate(`window.__gate.hold = false; window.__gate.held.splice(0).forEach(release => release())`);
   await page.waitFor(`document.querySelector("[data-one-model]") !== null && ${card}.querySelectorAll(".tick").length === 0`);
   expect(await page.evaluate<number>(`document.querySelectorAll("[data-one-model] .tick").length`)).toBe(0);
   // Its options still show each account's reading (AC-DEFAULTS-05, mockup 11).

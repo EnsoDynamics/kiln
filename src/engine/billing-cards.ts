@@ -77,7 +77,9 @@ export function billingCards(engine: Engine): BillingCard[] {
           terms: chargeTerms(paid.charge), instructions: paid.charge.instructions, usedBy,
           executionId: paid.of.view.executionId, readingId: paid.charge.readingId, canAccept: !!paid.of.view.next?.canApprove && paid.of.view.next.readingId === paid.charge.readingId,
           ...(accepted ? { accepted: { at: accepted.acceptedAt } } : {}),
-        }, settingsUrl: paid.charge.settingsUrl } : {}),
+        } } : {}),
+        // Details links the separate route's settings whether or not the card warns (AC-ACCT-05).
+        ...(paid ? { settingsUrl: paid.charge.settingsUrl } : {}),
         ...(unusable ? { unusable: { reason: unusable } } : {}),
         ...(group.joined.some(one => !one.view.next) || !summary ? { checking: true as const } : {}),
         ...(head?.view.next ? { reading: cardReading(head.view.next) } : {}),

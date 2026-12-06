@@ -40,10 +40,10 @@ const tags = (view: ReturnType<typeof buildAccounts>) => view.entries.map(entry 
 const entryOf = (view: ReturnType<typeof buildAccounts>, agentId: string) => view.entries.find(entry => entry.agentId === agentId)!;
 
 /** A route preview as the engine's: on `first` unless its usage is past its threshold, then on `fallback`. */
-function preview(first: RoutePick, fallback: RoutePick, firstPercent: number): (adjust?: UsageAdjust) => RoutePick {
+function preview(first: RoutePick, fallback: RoutePick, firstPercent: number, threshold = THRESHOLDS[first.agentId]): (adjust?: UsageAdjust) => RoutePick {
   return adjust => {
     const percent = adjust?.agentId === first.agentId ? adjust.past ? adjust.threshold : Math.min(firstPercent, adjust.threshold - 1) : firstPercent;
-    return percent >= THRESHOLDS[first.agentId] ? fallback : first;
+    return percent >= threshold ? fallback : first;
   };
 }
 const CLAUDE = { agentId: "claude_code" as const, model: "opus" };
@@ -156,6 +156,14 @@ describe("what happens next (AC-NEXT-02)", () => {
     expect(close(97, { name: "the next phase", preview: preview(CLAUDE, CLAUDE, 97) })).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", stays: true });
     // Below 80%, no line.
     expect(close(70, { name: "the next phase", preview: preview(CLAUDE, CODEX, 70) })).toBeUndefined();
+  });
+
+  it("says past for a limit at a threshold below 80, and nothing below that threshold", () => {
+    const low = (percent: number) => entryOf(buildAccounts(context({ thresholds: { ...THRESHOLDS, claude_code: 60 }, readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex")], next: { name: "phase 4", preview: preview(CLAUDE, CODEX, percent, 60) } }), []), "claude_code");
+    expect(low(65).next).toEqual({ state: "past", limit: "Weekly", activity: "phase 4", to: { agentId: "codex", agent: "Codex" } });
+    expect(low(65).limits[1]).toMatchObject({ past: true, near: false });
+    expect(low(60).next).toMatchObject({ state: "past", limit: "Weekly" });
+    expect(low(55).next).toBeUndefined();
   });
 
   it("says only close or past when the next activity starts elsewhere anyway, its start is unknown, or none follows (NEXT-001)", () => {

@@ -294,9 +294,9 @@ Before every model run, Kiln shows how the next session will be billed and block
 
 Before Start or Resume, Kiln shows billing for the next Claude run. A confirmed subscription says **Claude subscription**, with the account email directly below it. Billing follows your Claude account settings. If Claude reports that paid overflow is enabled for that same account, Kiln shows a factual notice and links to [Claude usage settings](https://claude.ai/settings/usage); it does not ask for another approval or change your spending limits. Missing overflow details do not mean paid usage is disabled.
 
-An API key, authentication helper, alternate endpoint or provider setting can select access charged separately from a subscription. Kiln shows the detected source and requires **Use API billing for this PRD** (or the named/configured provider) before model work. The unticked choice authorizes only this PRD execution, including later phases and restarts, while its detectable billing context stays the same. Approval and Recheck billing never start or resume work. You can clear approval while no AI session or dispatch is running. A changed provider, credential source, known payer or detectable credential requires approval again; switching away invalidates the old choice.
+An API key, authentication helper, alternate endpoint or provider setting can select access charged separately from a subscription. Kiln shows the detected source and requires **Use API billing for this PRD** (or the named/configured provider) before model work. The unticked choice authorizes only this PRD execution, including later phases and restarts, while its detectable billing context stays the same. Approval and the Accounts card's Refresh never start or resume work. You can clear approval while no AI session or dispatch is running. A changed provider, credential source, known payer or detectable credential requires approval again; switching away invalidates the old choice.
 
-If you intended subscription use, change the displayed override at its source and recheck. For an inherited environment variable, stop Kiln and restart it from the corrected environment. Kiln never deletes credentials, edits provider settings or silently chooses a different route. A sign-in failure still needs `claude auth login`, followed by recheck; billing approval cannot bypass readiness or add provider support.
+If you intended subscription use, change the displayed override at its source, then press Refresh in the Accounts card. For an inherited environment variable, stop Kiln and restart it from the corrected environment. Kiln never deletes credentials, edits provider settings or silently chooses a different route. A sign-in failure still needs `claude auth login`, followed by Refresh in the Accounts card; billing approval cannot bypass readiness or add provider support.
 
 When authentication works but additional billing details cannot be established and no override is detected, the neutral **Claude Code settings** summary lets work continue. Unavailable details are not a subscription guarantee. Running screens retain the billing recorded at launch; different fresh readings apply to the next run. Disconnected screens show last-known information with no approval or launch controls.
 
@@ -310,7 +310,7 @@ When Codex reports attributable workspace credits, Kiln shows each reported buck
 
 Running screens retain the account and credit facts recorded at launch; a different fresh reading is labelled for the next run. Older runs with no saved billing remain unavailable. Disconnected views mark their information last known and disable launch, resume and refresh controls. The launch-time checks and no-spending-cap boundary above apply to Codex too.
 
-Codex requires ChatGPT sign-in and the OpenAI provider before every launch and resume, including after restart. API-key-only or missing authentication requires `codex login`, then refresh Codex information. A different provider requires changing the provider in Codex settings and refreshing; Kiln never rewrites it. Required authentication/configuration errors remain blockers. Claude billing approval never authorizes Codex API-key access.
+Codex requires ChatGPT sign-in and the OpenAI provider before every launch and resume, including after restart. API-key-only or missing authentication requires `codex login`, then Refresh in the Accounts card. A different provider requires changing the provider in Codex settings, then Refresh in the Accounts card; Kiln never rewrites it. Required authentication/configuration errors remain blockers. Claude billing approval never authorizes Codex API-key access.
 
 ## Troubleshooting
 
@@ -325,7 +325,7 @@ Codex requires ChatGPT sign-in and the OpenAI provider before every launch and r
 | Port unavailable | Kiln uses ports 4700 to 4799, or the block `KILN_PORT_RANGE` sets. Free the reported port or stop a Kiln you no longer need. |
 | `KILN_PORT_RANGE is …` | Set it to a block such as `4800-4899`: two ports from 1024 to 65535, the first no greater than the last, or unset it |
 | Written by a newer Kiln | [Update Kiln](#update) |
-| Claude, Codex or Cursor sign-in fails | `claude auth login`, `codex login` or `agent login`, then press Recheck in the browser |
+| Claude, Codex or Cursor sign-in fails | `claude auth login`, `codex login` or `agent login`, then press Refresh in the Accounts card |
 
 For anything else, `kiln status <PRD-path>` shows the full state of a run, and issues are welcome on [GitHub](https://github.com/EnsoDynamics/kiln/issues).
 

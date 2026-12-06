@@ -137,8 +137,8 @@
   const shownOne = $derived<Picked | undefined>(held ?? pending.oneModel ?? (view ? { agentId: view.oneModel.agentId, value: view.oneModel.family, ...(view.oneModel.effort ? { effort: view.oneModel.effort } : {}) } : undefined));
   // The page shows the fallback used for everything: the columns say which side each row will launch on (Kiln Model Modes AC-WHEN-03).
   const forEverything = $derived(shownMode === "recommended" && shownUse === "everything");
-  // The marks in view: each agent's threshold only while the view reads the threshold setting (AC-VIEW-05, AC-NEXT-01).
-  const marks = $derived(view && percents && view.mode === "recommended" && view.fallback.use === "threshold" ? percents : undefined);
+  // The marks in view: each agent's threshold only while the page shows the threshold setting, a held pick or a save in flight included (AC-VIEW-05, AC-NEXT-01, AC-DEFAULTS-05).
+  const marks = $derived(percents && shownMode === "recommended" && shownUse === "threshold" ? percents : undefined);
   const familyAgents = $derived<EditorAgent[]>(familyEditorAgents(view?.agents ?? []));
   const installed = $derived(THRESHOLD_AGENTS.filter(agentId => view?.agents.some(agent => agent.agentId === agentId && agent.installed)));
   const entryOf = (agentId: string) => snapshot.accounts.entries.find(entry => entry.agentId === agentId);

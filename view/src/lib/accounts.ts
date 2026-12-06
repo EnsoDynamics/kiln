@@ -87,10 +87,12 @@ export function nextLine(entry: Pick<AccountEntry, "agent" | "next">, closeToLim
  *
  *   handedOverLine({ started: false, activity: "phase 4", to: { agent: "Codex" }, limit: "Weekly", resetsAt }, now)
  *   // "Past its threshold until Weekly resets in 3d. Phase 4 starts on Codex."
+ *   handedOverLine({ started: true, activity: "phase 4", to: { agent: "Codex" }, limit: "Weekly" }, now)
+ *   // "Past its threshold on Weekly. Phase 4 started on Codex."  (no reset known, or it has passed)
  */
 export function handedOverLine(handedOver: NonNullable<AccountEntry["handedOver"]>, now: Date): string {
   const reset = resetWords(handedOver, now);
-  const past = handedOver.limit ? `Past its threshold${reset ? ` until ${handedOver.limit} ${reset}` : ""}. ` : "";
+  const past = handedOver.limit ? `Past its threshold ${reset ? `until ${handedOver.limit} ${reset}` : `on ${handedOver.limit}`}. ` : "";
   return `${past}${capitalized(handedOver.activity)} ${handedOver.started ? "started" : "starts"} on ${handedOver.to.agent}.`;
 }
 

@@ -10,7 +10,8 @@
 // To hold a save in flight, or to see a refusal no real file produces, a test wraps the page's
 // fetch: a held save still goes to the real server once released.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { delimiter, join } from "node:path";
+import { installCursorPicker, installCursorUsageTerminal } from "../test-support/cursor-picker-fixture.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -358,6 +359,28 @@ it("holds Cursor with no named model on the page, saving nothing, until a named 
   await page.waitFor(`document.querySelector("[data-cursor-hold]") === null`);
   expect(h.engine).toBeDefined();
   expect(page.problems).toEqual([]);
+});
+
+it("drops the threshold marks while One model for everything holds Cursor with no named model (AC-DEFAULTS-05)", async () => {
+  const { page, json, defaults } = await opened(h => {
+    const missing = h.sandbox.root + "/missing-agent";
+    const bin = join(h.sandbox.root, "bin");
+    Object.assign(h.tools, { claude: missing, codex: missing, cursor: installCursorPicker(bin) });
+    installCursorUsageTerminal(bin);
+    const panel = join(h.sandbox.root, "usage-panel.txt");
+    writeFileSync(panel, "Monthly plan and on-demand usage\nCursor Models 4% used\nOther Models 60% used\nResets Dec 15\nOn-Demand Disabled");
+    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panel, KILN_CURSOR_USAGE_COUNT: join(h.sandbox.root, "usage-panel-reads.txt") });
+    writeSettings(h.env, { mode: "recommended", fallback: { use: "threshold", threshold: 80 } });
+  });
+  const card = `document.querySelector("main [data-accounts]")`;
+  await page.waitFor(`document.querySelector('input[name="mode"]:checked')?.value === "recommended" && ${card}?.querySelectorAll(".tick").length > 0`);
+  const saved = readFileSync(defaults, "utf8");
+  await choose(page, "mode", "one_model");
+  await page.waitFor(`document.querySelector("[data-cursor-hold]") !== null`);
+  expect(await chosen(page, "mode")).toBe("one_model");
+  expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
+  expect(readFileSync(defaults, "utf8")).toBe(saved);
+  expect(json(defaults)).toMatchObject({ fallback: { use: "threshold" } });
 });
 
 it("saves the mode and a first named choice together on a Cursor-only computer, and Restore returns the empty picker", async () => {

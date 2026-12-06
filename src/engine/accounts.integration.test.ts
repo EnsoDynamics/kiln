@@ -4,7 +4,7 @@
 // the test sets, so each account's usage is supplied at the reader's boundary and the tags, the
 // line on what happens next and the fallback in use come from the real route preview, launch
 // decision and saved sessions.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
@@ -289,6 +289,29 @@ describe("the account routes answer with the entries (AC-CLI-01)", () => {
     const refreshed = await (await app.request("http://localhost/api/control/v1/account/refresh", { method: "POST" })).json() as { data: { accounts: { agent: string; limits: Record<string, unknown>[] }[] } };
     expect(refreshed.data.accounts.map(one => one.agent)).toEqual(["claude_code", "codex"]);
     expect(refreshed.data.accounts[0]!.limits).toContainEqual(expect.objectContaining({ label: "Weekly", state: "read", percent: 88 }));
+  });
+});
+
+describe("the account routes while the run's folder is missing (AC-CLI-01)", () => {
+  it("answers with every entry as the setup panel's Accounts card shows them, and the refresh option rereads them", async () => {
+    const claude = new SetClaude(weekly(84));
+    const h = await fixture([{ actions: [{ result: "I need a decision." }] }], claude);
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    rmSync(h.engine.worktreePath, { recursive: true, force: true });
+    expect(await h.engine.folderGuard({ gather: true })).toBe(false);
+    expect(buildSnapshot(h.engine).feature.state).toBe("folder_missing");
+    const app = new Hono();
+    await installInspectionRoutes(app, () => h.engine, () => undefined);
+    type Answer = { errors: unknown[]; data: { accounts: { agent: string; tag: string; read_at: string; limits: Record<string, unknown>[] }[] } | null };
+    const answer = await (await app.request("http://localhost/api/control/v1/account")).json() as Answer;
+    expect(answer.errors).toEqual([]);
+    expect(answer.data!.accounts.map(one => [one.agent, one.tag])).toEqual(accounts(h).entries.map(one => [one.agentId, one.tag]));
+    expect(answer.data!.accounts[0]!.limits).toContainEqual(expect.objectContaining({ label: "Weekly", state: "read", percent: 84 }));
+    const before = answer.data!.accounts.find(one => one.agent === "codex")!.read_at;
+    const refreshed = await (await app.request("http://localhost/api/control/v1/account/refresh", { method: "POST" })).json() as Answer;
+    expect(refreshed.data!.accounts.map(one => [one.agent, one.tag])).toEqual(accounts(h).entries.map(one => [one.agentId, one.tag]));
+    expect(refreshed.data!.accounts.find(one => one.agent === "codex")!.read_at > before).toBe(true);
   });
 });
 

@@ -1,5 +1,7 @@
 # Phase 3: Complete the Accounts card's lines, Details and command report, the marks on Model defaults, and the guide's Refresh
 
+**Closed:** 2026-12-06
+
 **Added by delivery audit:** 2026-12-06, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Accounts and Usage](kiln-accounts-and-usage-prd.md)
 **Technical design:** [Kiln Accounts and Usage technical design](kiln-accounts-and-usage-technical-design.md) — relevant sections: "The Accounts Card" (What happens next, The limit the line reads, A fallback in use, Details and separate charges, Refresh), "Model Defaults" (Cursor with no named model), "Interfaces" (Command line `kiln account`), "Integration Points"

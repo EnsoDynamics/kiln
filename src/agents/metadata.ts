@@ -262,7 +262,7 @@ export class AgentInfo {
         state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(({ result }) => result.ok && listsOneSkill(result.skills, "build-preflight")) };
         for (const { cwd, result } of skills) {
           if (!result.ok) {
-            state.blockers.push(`Could not inspect enabled Claude Code skills in ${cwd}: recheck agent information.`);
+            state.blockers.push(`Could not inspect enabled Claude Code skills in ${cwd}. Press Refresh in the Accounts card.`);
             continue;
           }
           for (const required of METHOD_SKILLS) {
