@@ -60,6 +60,14 @@ describe("tags and order (AC-ACCT-02)", () => {
     expect(tags(buildAccounts(context({ needed: ["claude_code", "codex", "cursor"] }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }, { agentId: "cursor", slot: 2 }] }), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor fallback 2"]);
   });
 
+  it("lists the entries after the lead in the table's order, Fallback 1 before Fallback 2 and Used later after them, whatever the agents' own order", () => {
+    const all = ["claude_code", "codex", "cursor"] as AccountsContext["needed"];
+    expect(tags(buildAccounts(context({ needed: all }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "cursor", slot: 1 }, { agentId: "codex", slot: 2 }] }), []))).toEqual(["claude_code in_use", "cursor fallback 1", "codex fallback 2"]);
+    expect(tags(buildAccounts(context({ needed: all }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "cursor", slot: 1 }] }), []))).toEqual(["claude_code in_use", "cursor fallback 1", "codex used_later"]);
+    // Not used by this run comes last: Codex, needed by none, after Cursor CLI, Used later.
+    expect(tags(buildAccounts(context({ needed: ["claude_code", "cursor"] }, { positions: [{ agentId: "claude_code", slot: 0 }] }), []))).toEqual(["claude_code in_use", "cursor used_later", "codex not_used"]);
+  });
+
   it("leads with the account the subject will run on, keeping its own tag, under Always use configured fallbacks", () => {
     const view = buildAccounts(context({ policy: "everything" }, { inUse: false, agentId: "codex" }), []);
     expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used"]);
@@ -110,6 +118,23 @@ describe("limit names, marks and the headline (AC-ACCT-03, AC-ACCT-04, AC-NEXT-0
     expect(entryOf(never, "claude_code").limits.some(limit => limit.past)).toBe(false);
   });
 
+  it("shows who is signed in and the plan", () => {
+    expect(entryOf(buildAccounts(context(), []), "claude_code")).toMatchObject({ identity: "sam@acme.example", plan: "Pro" });
+  });
+
+  it("marks a limit near from 80% exactly, and past from its agent's threshold exactly", () => {
+    const weeklyAt = (percent: number) => entryOf(buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex")] }), []), "claude_code").limits[1]!;
+    expect(weeklyAt(80)).toMatchObject({ label: "Weekly", percent: 80, near: true });
+    expect(weeklyAt(79)).toMatchObject({ label: "Weekly", percent: 79, near: false });
+    expect(weeklyAt(95)).toMatchObject({ label: "Weekly", percent: 95, past: true });
+    expect(weeklyAt(94)).not.toHaveProperty("past");
+  });
+
+  it("sums up an account the run doesn't use by its highest reading, wherever that limit is in the reading", () => {
+    // Cursor CLI's reading holds Cursor models at 21% before Other models at 64%.
+    expect(entryOf(buildAccounts(context(), []), "cursor")).toMatchObject({ tag: "not_used", headline: { label: "Other models", percent: 64, resetsOn: "2026-12-14" } });
+  });
+
   it("carries the reason a read attempt's limits read Unknown, and none when the attempt failed (which has its own line) or the limits read", () => {
     const unknownPools: AccountReadingLimit[] = [{ label: "Cursor Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "cursor_models" } }, { label: "Other Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "other_models" } }];
     const reason = "Reading Cursor's usage needs `tmux`, which isn't installed.";
@@ -156,6 +181,38 @@ describe("what happens next (AC-NEXT-02)", () => {
     expect(close(97, { name: "the next phase", preview: preview(CLAUDE, CLAUDE, 97) })).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", stays: true });
     // Below 80%, no line.
     expect(close(70, { name: "the next phase", preview: preview(CLAUDE, CODEX, 70) })).toBeUndefined();
+  });
+
+  it("says close from 80% up to one below the threshold and past at it, and that it stays when the next activity starts here either way", () => {
+    const next = (percent: number) => ({ name: "the next phase", preview: preview(CLAUDE, CODEX, percent) });
+    expect(close(80, next(80))).toEqual({ state: "close", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" } });
+    expect(close(79, next(79))).toBeUndefined();
+    expect(close(94, next(94))).toMatchObject({ state: "close", limit: "Weekly" });
+    expect(close(95, next(95))).toMatchObject({ state: "past", limit: "Weekly" });
+    // Close, and the fallback can't take the next activity once this account is past: it stays.
+    expect(close(84, { name: "the next phase", preview: preview(CLAUDE, CLAUDE, 84) })).toEqual({ state: "close", limit: "Weekly", activity: "the next phase", stays: true });
+  });
+
+  it("says today's line from 80% under Never, Always or one model, and nothing below it", () => {
+    const today = (policy: AccountsContext["policy"], percent: number) => entryOf(buildAccounts(context({ policy, thresholds: undefined, readings: [reading("claude_code", { limits: claudeLimits(percent) }), reading("codex")], next: { name: "the next phase", preview: () => CLAUDE } }), []), "claude_code").next;
+    // One model reads as never.
+    for (const policy of ["never", "everything"] as const) {
+      expect(today(policy, 80)).toEqual({ state: "close_to_limit", limit: "Weekly" });
+      expect(today(policy, 79)).toBeUndefined();
+    }
+  });
+
+  it("reads the limits counted for the model the next activity starts on here, else for the model the activity runs on", () => {
+    const FABLE = "claude-fable-5-2";
+    const limits: AccountReadingLimit[] = [{ label: "Weekly · Fable", kind: "weekly_scoped", state: "read", percent: 97, scope: { by: "model", name: "Fable" } }, { label: "Weekly", kind: "weekly_all", state: "read", percent: 40 }];
+    const line = (subjectModel: string, next: AccountsContext["next"]) => entryOf(buildAccounts(context({ readings: [reading("claude_code", { limits }), reading("codex")], next }, { model: subjectModel }), []), "claude_code").next;
+    // The activity runs on Opus; the next one starts here on Fable, whose limit is past.
+    expect(line("opus", { name: "the next phase", preview: () => ({ agentId: "claude_code", model: FABLE }) })).toEqual({ state: "past", limit: "Weekly · Fable", activity: "the next phase", stays: true });
+    // The activity runs on Fable; the next one starts here on Opus, for which the Fable limit doesn't count.
+    expect(line(FABLE, { name: "the next phase", preview: () => CLAUDE })).toBeUndefined();
+    // The next one starts on Codex anyway, so the line names nothing next and reads for the model the activity runs on.
+    expect(line(FABLE, { name: "the next phase", preview: () => CODEX })).toEqual({ state: "past", limit: "Weekly · Fable" });
+    expect(line("opus", { name: "the next phase", preview: () => CODEX })).toBeUndefined();
   });
 
   it("says past for a limit at a threshold below 80, and nothing below that threshold", () => {

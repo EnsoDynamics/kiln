@@ -4,8 +4,9 @@
 // the test sets, so each account's usage is supplied at the reader's boundary and the tags, the
 // line on what happens next and the fallback in use come from the real route preview, launch
 // decision and saved sessions.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
@@ -90,6 +91,13 @@ function writeRows(h: Harness, use: "threshold" | "everything" | "never", first:
 }
 
 const accounts = (h: Harness) => buildSnapshot(h.engine).accounts;
+/** Phase 1's landing session, held before its first response until the returned file exists. */
+function heldLanding(): { session: ScenarioSession; release: string } {
+  const release = join(mkdtempSync(join(tmpdir(), "kiln-accounts-")), "release");
+  const session = landingSession("src/three.txt");
+  session.actions.unshift({ waitForFile: release });
+  return { session, release };
+}
 const entry = (h: Harness, agentId: string): AccountEntry => accounts(h).entries.find(one => one.agentId === agentId)!;
 const order = (h: Harness) => accounts(h).entries.map(one => [one.agentId, one.tag, ...(one.slot ? [one.slot] : [])].join(" "));
 
@@ -130,6 +138,31 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     expect(entry(h, "cursor")).toMatchObject({ usage: "none", limits: [], problem: expect.stringContaining("Install the Cursor CLI") });
   });
 
+  it("while One model for everything is in force, still lists every signed-in account, the one model's agent leading", async () => {
+    const claude = new SetClaude(weekly(40));
+    const h = await fixture([landingSession("src/three.txt")], claude);
+    writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { use: "threshold", threshold: 95 } });
+    await applied(h);
+    expect(order(h)).toEqual(["claude_code first_choice", "codex not_used"]);
+    expect(entry(h, "codex")).toMatchObject({ usage: "read", limits: [{ label: "5-hour", percent: 10 }, { label: "Weekly", percent: 10 }], headline: { label: "5-hour", percent: 10 } });
+    // One model has no fallback, so no threshold is named (AC-NEXT-01).
+    expect(accounts(h).entries.some(one => one.threshold !== undefined || one.limits.some(limit => limit.past))).toBe(false);
+  });
+
+  it("tags the agent of an activity waiting for usage In use now, leading", async () => {
+    const claude = new SetClaude(weekly(40));
+    const reset = Math.floor(Date.now() / 1000) + 3_600;
+    const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building phase 1." }, { refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] };
+    const h = await fixture([refused], claude);
+    writeModelDefaults(h.env, {}, { enabled: false, threshold: 95 });
+    await applied(h);
+    expect(order(h)).toEqual(["claude_code first_choice", "codex not_used"]);
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.waitingPhaseKey()).toBe("1");
+    expect(order(h)).toEqual(["claude_code in_use", "codex not_used"]);
+  });
+
   it("keeps a started activity on the fallback it started on when the settings no longer list it, and the agent holding that place gives it up", async () => {
     const claude = new SetClaude(weekly(97));
     const h = await fixture([landingSession("src/three.txt")], claude);
@@ -154,6 +187,11 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     expect(paused.entries[0]!.switchAccount).toBe(true);
     expect(paused.entries[1]!.switchAccount).toBeUndefined();
     expect(accounts(h).entries.some(one => one.switchAccount)).toBe(false);
+
+    // Fallbacks turned off: phase 1 still continues on Codex from Fallback 1, the place it started on.
+    writeModelDefaults(h.env, {}, { enabled: false, threshold: 95 });
+    await applied(h);
+    expect(accountsView(h.engine, undefined, true, billingCards(h.engine)).entries.map(one => [one.agentId, one.tag, one.slot ?? ""].join(" ").trim())).toEqual(["codex fallback 1", "claude_code first_choice"]);
 
     // Once the reading falls back under the threshold, the line keeps only which activity started on which agent.
     claude.reading = weekly(40);
@@ -215,6 +253,38 @@ describe("the lead entry says what happens next (AC-NEXT-02)", () => {
     expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "phase 1", stays: true });
   });
 
+  it("past: says the next activity stays when its launch decision is held, whatever the route preview would pick; the running activity's agent In use now, leading (AC-ACCT-02)", async () => {
+    const claude = new SetClaude(weekly(40));
+    const { session, release } = heldLanding();
+    const h = await fixture([session], claude);
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applied(h);
+    expect(order(h)).toEqual(["claude_code first_choice", "codex fallback 1"]);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.claudeCalls().length === 1);
+    expect(order(h)).toEqual(["claude_code in_use", "codex fallback 1"]);
+    // Phase 1's launch decided on Claude Code, and its session hasn't responded yet. Claude Code now reads past its threshold
+    // with Codex well under its own: a new launch decision would start phase 1 on Codex, but the held one keeps it.
+    await applied(h, claude, weekly(97));
+    expect(h.engine.startedSessionOf("1")).toBeUndefined();
+    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "phase 1", stays: true });
+    writeFileSync(release, "");
+    await h.engine.settled();
+  });
+
+  it("says only close or past, naming nothing next, when no activity follows the one in use", async () => {
+    const claude = new SetClaude(weekly(40));
+    const h = await fixture([landingSession("src/one.txt"), landingSession("src/two-b.txt"), landingSession("src/three.txt"), { actions: [{ result: "I need a decision." }] }], claude);
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applied(h);
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    // Every phase landed; the pull request session, the run's last activity, is in Needs you.
+    expect(entry(h, "claude_code")).toMatchObject({ tag: "in_use", subject: "the pull request" });
+    await applied(h, claude, weekly(97));
+    expect(entry(h, "claude_code").next).toEqual({ state: "past", limit: "Weekly" });
+  });
+
   it("says only close or past, naming nothing next, when the next activity would start on another account anyway (NEXT-001), and nothing below 80%", async () => {
     const claude = new SetClaude(weekly(97));
     const h = await fixture([landingSession("src/three.txt")], claude, 85);
@@ -239,7 +309,8 @@ describe("the first choice's entry says when an activity will start on a fallbac
   it("in the future tense before the activity starts, with the limit past its threshold and its reset", async () => {
     const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const claude = new SetClaude(signedIn([usageRow("session", 20), usageRow("weekly_all", 96, resetsAt)]));
-    const h = await fixture([landingSession("src/three.txt")], claude);
+    // Codex at 85%, close to its own threshold, so the lead entry has a line of its own.
+    const h = await fixture([landingSession("src/three.txt")], claude, 85);
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     await applied(h);
     expect(h.engine.headsUp()).toMatchObject({ forecast: { choice: { agentId: "codex" } } });
@@ -248,6 +319,29 @@ describe("the first choice's entry says when an activity will start on a fallbac
     expect(view.entries.map(one => one.agentId)).toEqual(["codex", "claude_code"]);
     expect(view.entries[0]).toMatchObject({ tag: "fallback", slot: 1 });
     expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: expect.any(String), to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt });
+    expect(view.entries[0]!.handedOver).toBeUndefined();
+    // The lead entry keeps its own line on what happens next (AC-NEXT-02); the first choice's carries none.
+    expect(view.entries[0]!.next).toMatchObject({ state: "close", limit: "5-hour", activity: "phase 1" });
+    expect(view.entries[1]).not.toHaveProperty("next");
+  });
+
+  it("in the future tense while the run is paused between steps, naming the activity that will start on the fallback", async () => {
+    const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const claude = new SetClaude(weekly(40));
+    const { session, release } = heldLanding();
+    const h = await fixture([session], claude);
+    writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
+    await applied(h);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.claudeCalls().length === 1);
+    expect(h.engine.pause()).toEqual({ ok: true });
+    writeFileSync(release, "");
+    await h.engine.settled();
+    expect(h.engine.record.pause.activeSince).toBeDefined();
+    await applied(h, claude, signedIn([usageRow("session", 20), usageRow("weekly_all", 96, resetsAt)]));
+    const view = accounts(h);
+    expect(view.entries.map(one => [one.agentId, one.tag, one.slot ?? null])).toEqual([["codex", "fallback", 1], ["claude_code", "first_choice", null]]);
+    expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: "phase 2b", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt });
     expect(view.entries[0]!.handedOver).toBeUndefined();
   });
 });

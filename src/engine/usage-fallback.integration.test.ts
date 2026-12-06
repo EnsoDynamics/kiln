@@ -1257,13 +1257,19 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
   });
 
   it("records the threshold of the agent whose limit opened the list, and every line that names it says that one", async () => {
-    const claude = new SetClaude(weekly(92));
+    const claude = new SetClaude(weekly(85));
     const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });
     // Claude Code at 90 and Codex at Kiln's 95: a 92% reading on Claude Code is past its own threshold, not Codex's.
     writeSettings(h.env, { fallback: { use: "threshold", thresholds: { claude_code: 90 } } });
     await applyChoices(h.engine);
+    // Below it, the fallback in the choice list is used once Claude Code reaches its own 90%.
+    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, why: "used if Claude Code reaches 90% of its limit" });
+    claude.reading = weekly(92);
+    await claude.refreshAccount();
     expect(h.engine.headsUp()).toMatchObject({ key: "1", forecast: { choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 92 }, threshold: 90 } });
     expect(row(h.engine, "1").model?.forecast).toMatchObject({ threshold: 90 });
+    // The choice list names the first choice's own threshold, not Codex's.
+    expect(row(h.engine, "1").model?.choices?.[0]).toMatchObject({ slot: 0, standing: "skipped", why: "Claude Code's Weekly read 92%, at or above the 90% threshold." });
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.engine.startedSessionOf("1") !== undefined || h.engine.stoppedPhaseKey() !== undefined);
     const session = h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!;

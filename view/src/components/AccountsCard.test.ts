@@ -73,6 +73,11 @@ describe("tags and order (AC-ACCT-02)", () => {
     expect(entry(body, "Cursor CLI")).toMatch(/class="tag[^"]* dash/);
     const later: Entry = { ...accountsSample("near_limit").entries[1]!, tag: "used_later" };
     expect(words(html({ reading: false, entries: [later] }))).toContain("Codex Used later");
+    // An account the run uses later is drawn in full, as every entry of an account the run uses is (AC-ACCT-03).
+    const laterBody = html({ reading: false, entries: [later] });
+    expect(laterBody.match(/role="meter"/g)?.length).toBe(later.limits.filter(limit => limit.state === "read").length);
+    expect(later.limits.length).toBeGreaterThan(0);
+    expect(words(laterBody)).not.toContain("Show usage");
     expect(words(sample("near_limit"))).toContain("Codex Fallback 1");
   });
 });
