@@ -93,7 +93,7 @@ export interface UsageReading {
 }
 
 const UNRECOGNIZED = "Claude Code reported its usage limits in a shape Kiln doesn't recognize.";
-const NOT_REPORTED = "Claude Code didn't report this plan's usage limits.";
+export const NOT_REPORTED = "Claude Code didn't report this plan's usage limits.";
 
 /**
  * Reads the limits from a headless `/usage`'s stream-json output: the event carrying

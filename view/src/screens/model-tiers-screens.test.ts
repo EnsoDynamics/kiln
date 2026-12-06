@@ -71,7 +71,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
 
   it("puts a planned Delivery audit and pull request row after the last row, each on the Audits choice", () => {
     const words = text(running(tiered()));
-    expect(words).toMatch(/Planned DA Delivery audit Will run on Claude Code · Opus 5\.5 · high Planned PR Pull request Will run on Claude Code · Opus 5\.5 · high Planned Claude account/);
+    expect(words).toMatch(/Planned DA Delivery audit Will run on Claude Code · Opus 5\.5 · high Planned PR Pull request Will run on Claude Code · Opus 5\.5 · high Planned Accounts/);
     expect(running(tiered())).toMatch(/>PR<\/span>/);
   });
 

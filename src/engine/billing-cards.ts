@@ -61,7 +61,7 @@ export function billingCards(engine: Engine): BillingCard[] {
       const accepted = paid?.charge.paidId ? billing?.spending?.decisions.find(decision => decision.id === paid.charge.paidId) : undefined;
       const unusable = group.joined.find(one => one.view.next?.readinessError)?.view.next?.readinessError;
       // Cursor CLI's card always says its usage once Kiln holds a reading of the account, as Unknown when it has no reading (AC-BILL-04).
-      const usage = agentId === "cursor" && head?.view.next ? cursorUsage(group.charged) : [];
+      const usage = agentId === "cursor" && head?.view.next ? cursorUsage(engine, group.charged) : [];
       // Only an activity that would use the route is named: one that started on it, or one whose choice of it isn't skipped (AC-BILL-06).
       const usedBy = paid ? planned.flatMap(activity => activity.started
         ? uses(activity.started) ? [{ activity: activity.activity, as: "the choice it started on" }] : []
@@ -104,10 +104,11 @@ const USAGE_UNREAD = "Kiln couldn't read the usage that applies to the selected 
  * line, since an account whose usage report names no pool for a model has no pools to list. A card with no reading that has
  * a charge, an account Kiln can't use or no choice whose payer it can confirm, has that one unknown line too (AC-BILL-04).
  */
-function cursorUsage(readings: Reading[]): NonNullable<BillingCard["usage"]> {
+function cursorUsage(engine: Engine, readings: Reading[]): NonNullable<BillingCard["usage"]> {
   const pools = new Map<string, NonNullable<BillingCard["usage"]>[number]>();
   for (const one of readings) {
-    const meter = one.view.next?.meter;
+    // Each model's pool row of Cursor's one account reading, on the account this card's reading names (Kiln Accounts and Usage, "Account Readings").
+    const meter = one.view.next ? engine.cursorPoolReading(one.model, one.view.next) : undefined;
     const label = meter?.label ?? cursorPoolLabel(one.model) ?? "Usage";
     const held = pools.get(label);
     if (meter) { if (!held?.readAt || held.readAt < meter.observedAt) pools.set(label, { label, percent: meter.percent, readAt: meter.observedAt }); }

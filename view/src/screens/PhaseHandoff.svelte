@@ -27,7 +27,7 @@
   import { atLimitLine, limitStopCopy } from "../lib/usage-limit.js";
   import LiveMessages from "../components/LiveMessages.svelte";
   import PausePanel from "../components/PausePanel.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
   import RequestQuestions from "../components/RequestQuestions.svelte";
   import CopyButton from "../components/CopyButton.svelte";
@@ -343,7 +343,7 @@
     {@render actionFeedback()}
   {/if}
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
-  <BillingPanels {snapshot} {connected} />
+  <AccountsCard {snapshot} {connected} {now} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}

@@ -9,7 +9,7 @@ import type { BillingView } from "../../../src/billing/authority.js";
 import type { BillingCard } from "../../../src/billing/cards.js";
 import { billingHeading, cardReading } from "../../../src/billing/cards.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
-import { claudeAgent, documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { accountsSample, API_CARD, claudeAgent, documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { startState } from "../lib/documents-found.js";
 import DocumentsFound from "./DocumentsFound.svelte";
 import NeedsYou from "./NeedsYou.svelte";
@@ -57,36 +57,32 @@ function twoAgents(claude: Partial<AgentView> = {}, codex: Partial<AgentView> = 
   const snapshot = documentsFoundSnapshot();
   snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { billing: CLAUDE_BILLING, ...claude }), codexAgent(codex)];
   snapshot.billingCards = snapshot.agents.flatMap(cardOf);
+  // The Accounts card's entries, as the server builds them for these agents (Kiln Accounts and Usage AC-ACCT-01).
+  const [claudeEntry, codexEntry] = accountsSample("near_limit").entries;
+  snapshot.accounts = { reading: false, entries: [{ ...claudeEntry!, tag: "first_choice" }, { ...codexEntry!, tag: "used_later" }] };
   return snapshot;
 }
 
 describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
-  it("shows each needed agent's account and billing summary, Claude's with its recheck and Codex's as a summary", () => {
+  it("shows each needed agent's account in one Accounts card, with no billing cards beside it (Kiln Accounts and Usage AC-ACCT-01)", () => {
     const page = documentsFound(twoAgents());
     const words = text(page);
-    // Claude Code is in use, so its account is marked; Codex's account panel carries its own mark (AC-AGENTS-03).
-    expect(words).toContain("Claude Code · in use now alex@acme-shop.dev · Max plan");
-    expect(words).toContain("Codex sam@acme-shop.dev · Pro");
-    expect(words).not.toContain("Codex · in use now");
-    expect(words).toContain("Codex account sam@acme-shop.dev");
-    expect(page).toContain('aria-label="Claude billing"');
-    expect(page).toContain('aria-label="Codex billing"');
-    expect(words).toContain("Billing follows your Claude account settings.");
-    expect(words).toContain("Billing follows your ChatGPT account settings.");
-    expect(words).toContain("Codex account");
+    expect(words).toMatch(/Accounts Not read yet Refresh Claude Code First choice sam@acme\.example · Max plan [^]*Codex Used later sam@acme\.example · Pro plan/);
+    expect(words).toContain("Claude subscription. Usage credits apply past the plan allowance.");
+    expect(words).toContain("ChatGPT plan. 58,906 workspace credits available.");
+    expect(page).not.toMatch(/aria-label="(Claude|Codex) billing"/);
+    expect(words).not.toMatch(/Codex account|in use now|Refresh agent information|Refresh Codex information|Recheck billing/);
   });
 
-  it("shows the billing summary of an agent only a fallback names, without holding Start", () => {
+  it("puts the separate-charges warning of an agent only a fallback names in its entry, without holding Start", () => {
     const metered: BillingView = { ...CLAUDE_BILLING, canLaunch: false, next: { ...CLAUDE_BILLING.next!, route: "metered", email: undefined, canApprove: true } };
     const snapshot = twoAgents({ neededBy: { activities: [], fallbackOnly: true }, billing: metered }, { neededBy: { activities: ["1", "2b", "3"], fallbackOnly: false } });
-    // The engine puts the warning and its acceptance on the paying account's card (Kiln Home Status and Navigation AC-BILL-02).
-    snapshot.billingCards[0] = { ...snapshot.billingCards[0]!, billed: "separate", separate: { terms: "API inference from the first request. Organization limit unreadable.", instructions: "Check Anthropic Console billing.", usedBy: [{ activity: "Phase 1", as: "Fallback 1" }], executionId: "e", readingId: "r", canAccept: true } };
-    const page = documentsFound(snapshot);
-    expect(page).toContain('aria-label="Claude billing"');
-    expect(page).toContain('aria-label="Codex billing"');
-    expect(text(page)).toContain("API payer identity unavailable");
-    expect(text(page)).toContain("Used by: Phase 1, as Fallback 1.");
-    expect(text(page)).toContain("Allow separate charges for this run.");
+    const paying = { ...accountsSample("separate_charges").entries[0]!, tag: "fallback" as const, slot: 1 as const, billing: { ...API_CARD, separate: { ...API_CARD.separate!, usedBy: [{ activity: "Phase 1", as: "Fallback 1" }] } } };
+    snapshot.accounts.entries = [snapshot.accounts.entries[1]!, paying];
+    const words = text(documentsFound(snapshot));
+    expect(words).toContain("Claude Code Fallback 1 Organization acme-engineering · Anthropic API key Charged separately from a subscription Anthropic bills this API account");
+    expect(words).toContain("Used by: Phase 1, as Fallback 1. They wait for this choice.");
+    expect(words).toContain("Allow separate charges for this run");
     expect(startState(snapshot, true, true).enabled).toBe(true);
   });
 
@@ -121,15 +117,14 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
     expect(startState(held, true, true).note).toBe("Checking Codex information…");
   });
 
-  it("marks a Claude Code limit at or above the fallback's threshold before Start (AC-AGENTS-03)", () => {
+  it("marks each limit at its own agent's threshold before Start, and none while fallbacks are off (Kiln Accounts and Usage AC-NEXT-01)", () => {
     const snapshot = twoAgents();
-    const account = snapshot.agents[0]!.account!;
-    snapshot.agents[0]!.account = { ...account, limits: account.limits.map((limit, index) => index === 0 ? { ...limit, overThreshold: true as const } : limit) };
-    // Each account is marked against its own agent's threshold (Kiln Accounts and Usage AC-THRESH-04).
-    snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 10, codex: 95, cursor: 95 } };
-    expect(text(documentsFound(snapshot))).toMatch(/Used: 5-hour \d+% \(above your 10% threshold\)/);
-    snapshot.settings.models.fallback = { use: "never", enabled: false, thresholds: { claude_code: 10, codex: 10, cursor: 10 } };
-    expect(text(documentsFound(snapshot))).not.toContain("above your");
+    const page = documentsFound(snapshot);
+    expect(page.match(/class="tick[^"]*" data-threshold="95"/g)).toHaveLength(4);
+    expect(text(page)).toContain("Falls back at 95%");
+    snapshot.accounts = accountsSample("fallback_never");
+    expect(documentsFound(snapshot)).not.toContain('class="tick');
+    expect(text(documentsFound(snapshot))).not.toContain("Falls back at");
   });
 
   it("keeps Start available with the fallback's warning when only a fallback's agent isn't ready", () => {
@@ -146,25 +141,20 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   });
 });
 
-describe("the account panel (AC-AGENTS-03)", () => {
-  it("shows the in-use agent's account first, marked, then the other needed agent's", () => {
+describe("the Accounts card on Running (Kiln Accounts and Usage AC-ACCT-01, AC-ACCT-02)", () => {
+  it("lists the account in use first, marked, then the others in the server's order, in place of the account panels", () => {
     const snapshot = runningSnapshot();
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account), codexAgent()];
-    const words = text(running(snapshot));
-    expect(words).toMatch(/Claude account · in use now alex@acme-shop\.dev[^]*Codex account sam@acme-shop\.dev/);
-    expect(words).not.toContain("Codex account · in use now");
+    snapshot.accounts = accountsSample("near_limit");
+    const page = running(snapshot);
+    expect(text(page)).toMatch(/Accounts Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 sam@acme\.example[^]*Cursor CLI Not used by this run Other models 64% used, resets Dec 14 Show usage/);
+    expect(text(page)).not.toMatch(/Claude account|Codex account/);
   });
 
-  it("marks a limit above the fallback's threshold", () => {
+  it("marks a limit past its agent's threshold on its meter", () => {
     const snapshot = runningSnapshot();
-    const account = snapshot.agents[0]!.account!;
-    snapshot.agents = [claudeAgent(undefined, { account: { ...account, inUse: true, limits: [{ ...account.limits[1]!, percent: 97, overThreshold: true }] } }), codexAgent()];
-    snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 95, codex: 95, cursor: 95 } };
-    expect(text(running(snapshot))).toContain("above your 95% threshold");
-  });
-
-  it("marks nothing with one agent, as today", () => {
-    expect(text(running(runningSnapshot()))).not.toContain("in use now");
+    snapshot.accounts = accountsSample("fallback_in_use");
+    expect(running(snapshot)).toMatch(/aria-label="Weekly used, past its 95% threshold"/);
   });
 });
 

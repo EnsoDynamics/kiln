@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { chooseRoute, type RouteCandidate } from "./ordered-route.js";
-import { cursorModelMeter } from "../billing/cursor-usage.js";
 import { everyThreshold } from "./thresholds.js";
 
 const ALL_95 = everyThreshold({});
@@ -68,16 +67,4 @@ describe("each choice against its own agent's threshold (Kiln Accounts and Usage
     expect(chooseRoute("threshold", set, codexAt75, [position("cursor", 2, 0)])).toMatchObject({ choice: { agentId: "cursor" }, fallback: { limit: { agentId: "codex", percent: 75 }, threshold: 70 } });
     expect(chooseRoute("threshold", set, position("codex", 1, 69), [position("cursor", 2, 0)]).choice.agentId).toBe("codex");
   });
-});
-
-it("reads only the selected model's explicitly identified pool, including zero", () => {
-  const pools = "Cursor Models 0% used\nOther Models 98% used\nOn-Demand $100";
-  expect(cursorModelMeter(pools, "composer-2.5-fast")).toEqual({ label: "Cursor Models", percent: 0 });
-  expect(cursorModelMeter(pools, "claude-opus-4-8")).toEqual({ label: "Other Models", percent: 98 });
-  expect(cursorModelMeter(pools, "unqualified")).toBeUndefined();
-  expect(cursorModelMeter("Included 99% used\nAuto 20% used\nAPI 0% used", "composer-2.5")).toBeUndefined();
-  expect(cursorModelMeter(pools + "\nCursor Models 78% used", "composer-2.5")).toBeUndefined();
-  // A pool shown only as spend is never turned into a percentage (AC-USAGE-01).
-  expect(cursorModelMeter("Cursor Models 0% used\nOther Models $4.20", "claude-opus-4-8")).toBeUndefined();
-  expect(cursorModelMeter("Cursor Models $4.20 / $20\nOther Models 10% used", "composer-2.5")).toBeUndefined();
 });

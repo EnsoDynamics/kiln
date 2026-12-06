@@ -33,6 +33,8 @@ export interface BillingView {
   decisionId?: string;
   canLaunch: boolean;
 }
+/** One target's billing as a route reads it: everything `forTarget` gives except `pending` and `canApprove`, neither of which a route reads. */
+export type RouteBillingView = Omit<BillingView, "pending" | "next"> & { next?: Omit<NonNullable<BillingView["next"]>, "canApprove"> };
 export class BillingError extends Error {
   constructor(readonly code: string, message: string, readonly status: 400 | 409 | 500 = 409) { super(message); }
 }
@@ -60,12 +62,18 @@ const keyFor = (target: Target) => JSON.stringify([target.agentId, target.model]
 export class BillingAuthority {
   private readings = new Map<string, Reading>();
   private revisions = new Map<string, number>();
-  private requests = new Map<string, { context: string; result: Promise<Inspection> }>();
+  private requests = new Map<string, { context: string; result: Promise<Inspection>; target: Target; own: boolean }>();
   private commandBusy = false;
   constructor(private readonly options: {
     state: () => BillingState;
     generation: (agentId: AgentId) => number;
-    inspect: (cwd: string, env: NodeJS.ProcessEnv, args: string[], target: Target) => Promise<Inspection>;
+    /** `fresh`: a read that must take its own readings, as a launch's does. */
+    inspect: (cwd: string, env: NodeJS.ProcessEnv, args: string[], target: Target, fresh: boolean) => Promise<Inspection>;
+    /**
+     * The agents the run needs (the engine's `isNeeded`), asked once each time `pending` is read
+     * while a request is in flight. It reads billing only through `routeView`, never `pending`.
+     */
+    neededAgents?: () => ReadonlySet<AgentId>;
     save: () => void;
     changed: () => void;
     busy: () => boolean;
@@ -74,14 +82,29 @@ export class BillingAuthority {
     completed: () => boolean;
     now: () => string;
   }) {}
-  get pending(): boolean { return this.requests.size > 0; }
+  /**
+   * A billing read is in flight for an agent the run needs (Kiln Accounts and Usage, "The
+   * schedule"): one for an agent the run doesn't need holds nothing. False without asking which
+   * agents are needed when nothing is in flight.
+   */
+  get pending(): boolean {
+    if (this.requests.size === 0) return false;
+    const needed = this.options.neededAgents?.();
+    return [...this.requests.values()].some(request => !needed || needed.has(request.target.agentId));
+  }
+  /** Whether this target's own read is in flight. */
+  inFlight(target: Target): boolean { return this.requests.has(keyFor(target)); }
   get busy(): boolean { return this.commandBusy; }
   invalidate(clear = true): void {
     this.readings.clear();
     if (clear) this.update(state => { delete state.current; delete state.approval; });
   }
   get view(): BillingView { return this.forTarget(defaultTarget); }
-  forTarget(target: Target): BillingView {
+  /**
+   * One target's billing for the route computation, which `isNeeded`, and so `pending`, is built
+   * on: it never reads `pending`, so reading `pending` never reads `pending` again.
+   */
+  routeView(target: Target): RouteBillingView {
     const state = this.options.state();
     const reading = this.readings.get(keyFor(target));
     const inspection = reading && this.valid(reading) ? reading.inspection : undefined;
@@ -91,9 +114,22 @@ export class BillingAuthority {
     const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", "ChatGPT personal credits", "Cursor personal included pools"].includes(d.terms.route)) ?? [];
     const charge = review?.charges[0];
     const reason = scoped?.readinessError ?? review?.unavailable;
-    const next = summary && { ...summary, readingId: charge?.readingId ?? "", canApprove: charge?.required === "paid" && !charge.paidId && !reason && !this.busy && !this.options.busy() && !this.pending, canClear: false, ...(reason ? { readinessError: reason } : {}) };
+    const next = summary && { ...summary, readingId: charge?.readingId ?? "", canClear: false, ...(reason ? { readinessError: reason } : {}) };
     const lastLaunch = state.lastLaunch?.[target.agentId];
-    return { executionId: state.executionId, pending: this.pending, decisions: active, ...(next ? { next } : {}), ...(lastLaunch ? { lastLaunch } : {}), ...(state.hold ? { hold: state.hold } : {}), canLaunch: !!review?.permitted && !reason };
+    return { executionId: state.executionId, decisions: active, ...(next ? { next } : {}), ...(lastLaunch ? { lastLaunch } : {}), ...(state.hold ? { hold: state.hold } : {}), canLaunch: !!review?.permitted && !reason };
+  }
+  /**
+   * The route view with `pending` and `canApprove`. `pending` here is true while a read for a
+   * needed agent is in flight or this target's own is, so an entry for an agent the run doesn't
+   * need shows it is checking during its own read without holding anything else.
+   */
+  forTarget(target: Target): BillingView {
+    const view = this.routeView(target);
+    const pending = this.pending;
+    const charge = view.next?.spending?.charges[0];
+    const next = view.next && { ...view.next, canApprove: charge?.required === "paid" && !charge.paidId && !view.next.readinessError && !this.busy && !this.options.busy() && !pending };
+    const { executionId, decisions, lastLaunch, hold, canLaunch } = view;
+    return { executionId, pending: pending || this.inFlight(target), ...(decisions ? { decisions } : {}), ...(next ? { next } : {}), ...(lastLaunch ? { lastLaunch } : {}), ...(hold ? { hold } : {}), canLaunch };
   }
   /**
    * Whether the reason a reading can't be used is about the selected model or about the account, as
@@ -122,22 +158,23 @@ export class BillingAuthority {
   private valid(reading: Reading): boolean {
     return !this.options.cancelled() && reading.generation === this.options.generation(reading.target.agentId) && reading.executionId === this.options.state().executionId;
   }
-  async refresh(cwd: string, env: NodeJS.ProcessEnv, args: string[] = [], fresh = false, target = defaultTarget): Promise<Inspection> {
+  /** `own`: the read takes its own readings, as a fresh one does, even after it waited for one in flight. */
+  async refresh(cwd: string, env: NodeJS.ProcessEnv, args: string[] = [], fresh = false, target = defaultTarget, own = fresh): Promise<Inspection> {
     const key = keyFor(target);
     const context = JSON.stringify([target, cwd, args, env]);
     const previous = this.requests.get(key);
     if (previous) {
-      if (!fresh && previous.context === context) return previous.result;
+      if (!fresh && previous.context === context && (previous.own || !own)) return previous.result;
       // A panel refresh and a launch may need different arguments for the same payer.
       // Finish the current inspection before reading the next caller's own context.
       await previous.result.catch(() => {});
-      return this.refresh(cwd, env, args, false, target);
+      return this.refresh(cwd, env, args, false, target, own);
     }
     if (this.options.cancelled()) throw new BillingError("billing_busy", "Kiln is stopping.");
     const generation = this.options.generation(target.agentId), executionId = this.options.state().executionId;
     const serial = (this.revisions.get(key) ?? 0) + 1;
     this.revisions.set(key, serial);
-    const pending = this.options.inspect(cwd, { ...env }, args, target).then(inspection => {
+    const pending = this.options.inspect(cwd, { ...env }, args, target, own).then(inspection => {
       const reading = { cwd, generation, executionId, target, args: [...args], inspection };
       if (this.revisions.get(key) !== serial || !this.valid(reading)) throw new BillingError("execution_changed", "The selected execution or account changed. Recheck billing.");
       this.update(state => {
@@ -152,7 +189,7 @@ export class BillingAuthority {
       this.reproject(false);
       return this.forDispatch(inspection, target);
     }).finally(() => { this.requests.delete(key); this.options.changed(); });
-    this.requests.set(key, { context, result: pending }); this.options.changed();
+    this.requests.set(key, { context, result: pending, target, own }); this.options.changed();
     return pending;
   }
   async command(action: "approval" | "clear", body: Record<string, unknown>, cwd: string, env: NodeJS.ProcessEnv): Promise<BillingView> {

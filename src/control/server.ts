@@ -20,7 +20,8 @@ import type { Engine } from "../engine/engine.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 
-export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined, followsHome: () => boolean = () => false): Promise<void> {
+/** `accountRefreshWaitMs`: how long the account refresh waits for the one Refresh; 30 seconds unless a test shortens it. */
+export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined, followsHome: () => boolean = () => false, accountRefreshWaitMs = ACCOUNT_REFRESH_WAIT_MS): Promise<void> {
   const epoch = instanceEpoch(); const processTime = await processStartTime(process.pid, { timeoutMs: 2000 });
   const work = () => ({ ...readWork(dirname(dirname(current().stateDirectory)), current().stateDirectory), record: structuredClone(current().record) });
   const send = (c: Context, answer: Result) => {
@@ -81,13 +82,16 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           if (!(await reader.read()).done || expired) throw new ControlFailure("invalid_input", "Account refresh accepts no inputs and must finish within five seconds.", 2);
         } finally { clearTimeout(timeout); await reader.cancel(); reader.releaseLock(); }
       }
-      await current().refreshAgents(); await current().refreshBilling();
-      const saved = work(); const status = statusProjection(saved, current(), true);
+      // The one Refresh and nothing after it, waited for at most 30 seconds so the answer lands inside the command's 35-second limit;
+      // reads still running carry on and reach the snapshot as usual (Kiln Accounts and Usage, "Command line").
+      const engine = current();
+      const refresh = engine.beginRefresh();
+      await waitAtMost(refresh.done, accountRefreshWaitMs);
+      const saved = work(); const status = statusProjection(saved, engine, true);
       releaseResult(status);
       const facts = (status.account ?? null) as Record<string, unknown> | null;
-      // `--refresh` reads every needed agent; provider_unavailable names each whose account or usage couldn't be read.
-      const engine = current();
-      const errors = (Object.keys(engine.neededBy()) as import("../state/records.js").AgentId[]).filter(id => { const account = engine.readers[id].state.account; return !engine.installed(id) || !account || !!account.error || !!account.limitsError || !account.limitsObservedAt; })
+      // provider_unavailable names only agents the run needs; an agent it doesn't need is never a command error (AC-READ-03).
+      const errors = (Object.keys(engine.neededBy()) as import("../state/records.js").AgentId[]).filter(id => engine.refreshLeftUnread(id, refresh.startedAt))
         .map(id => ({ code: "provider_unavailable", message: `${AGENT_NAMES[id]} account refresh is unavailable.`, retryable: false, next_command: null, next_argv: null }));
       return send(c, result({ prd_path: saved.canonical, execution_id: saved.record.executionId!, data: facts }, [...status.errors, ...errors]));
     } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); }
@@ -253,4 +257,14 @@ function withProgress(answer: Result): ResponseSpool {
     return output;
   } catch (error) { output.close(); throw error; }
   finally { body.close(); }
+}
+
+/** How long `POST /api/control/v1/account/refresh` waits for the one Refresh before answering from the snapshot. */
+export const ACCOUNT_REFRESH_WAIT_MS = 30_000;
+
+/** Waits for `work` or `ms`, whichever comes first; the work carries on either way. */
+async function waitAtMost(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([work, new Promise<void>(done => { timer = setTimeout(done, ms); timer.unref(); })]);
+  clearTimeout(timer);
 }

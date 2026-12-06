@@ -10,6 +10,7 @@ import type { ReviewedCharge } from "../billing/spending.js";
 import type { AgentId } from "../state/records.js";
 import { billingCards } from "./billing-cards.js";
 import { Engine } from "./engine.js";
+import { CURSOR_POOL_LABELS, cursorPoolOf, type CursorPool } from "../models/counted-limits.js";
 
 const at = "2026-11-30T18:00:00.000Z";
 type Standing = "used" | "alternative" | "skipped";
@@ -21,6 +22,8 @@ interface Fake {
   planned?: { activity: string; started?: { agentId: AgentId; model: string }; choices: { slot: number; standing: Standing; target: { agentId: AgentId; model: string } }[] }[];
   billing?: { lastLaunch?: Partial<Record<AgentId, BillingSummary>>; spending?: { decisions: { id: string; agentId: AgentId; acceptedAt: string; withdrawnAt?: string }[] }; hold?: { observed: { agentId: AgentId } } };
   pending?: boolean;
+  /** Cursor's account reading: each pool's percent and when it was read. */
+  pools?: Partial<Record<CursorPool, { percent: number; observedAt: string }>>;
 }
 
 const charge = (payer: string, route: string, required: ReviewedCharge["required"], more: Partial<ReviewedCharge> = {}): ReviewedCharge => ({
@@ -38,6 +41,7 @@ function cards(fake: Fake) {
     plannedChoices: () => fake.planned ?? [],
     // The engine's own rule for which models are read apart: each Cursor model, and Claude Code's extended-context ones.
     billingTarget: Engine.prototype.billingTarget,
+    cursorPoolReading: (model: string) => { const pool = cursorPoolOf(model); const read = pool && fake.pools?.[pool]; return read ? { label: CURSOR_POOL_LABELS[pool!], ...read } : undefined; },
     billing: {
       pending: fake.pending ?? false,
       forTarget: (target: { agentId: AgentId; model: string }): BillingView => ({ executionId: "execution-1", pending: false, canLaunch: false, ...fake.views[`${target.agentId}:${target.model}`] }),
@@ -228,32 +232,31 @@ describe("Cursor CLI's usage on its card (AC-BILL-04)", () => {
   const account = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
   const base = charge("sam@acme-shop.dev", "Cursor Pro", "subscription");
   const unknown = "Kiln couldn't read the usage that applies to the selected model.";
-  const usageOf = (views: Fake["views"]) => cards({ targets: Object.keys(views).map((key, index) => phase("cursor", key.slice("cursor:".length), `Phase ${index + 1}`)), views })[0]!.usage;
+  const usageOf = (views: Fake["views"], pools: NonNullable<Fake["pools"]>) => cards({ targets: Object.keys(views).map((key, index) => phase("cursor", key.slice("cursor:".length), `Phase ${index + 1}`)), views, pools })[0]!.usage;
 
-  it("has one line for each pool, with the percentage and the time it was read, however old", () => {
+  it("has one line for each pool of Cursor's account reading, with the percentage and the time it was read, however old", () => {
     const old = "2026-01-02T03:04:05.000Z";
-    expect(usageOf({ "cursor:composer-2.5[fast=false]": read({ ...account, meter: { label: "Cursor Models", percent: 0, observedAt: old } }, [base]),
-      "cursor:claude-opus-4-8[thinking=true]": read({ ...account, meter: { label: "Other Models", percent: 37, observedAt: at } }, [base]) }))
-      .toEqual([{ label: "Cursor Models", percent: 0, readAt: old }, { label: "Other Models", percent: 37, readAt: at }]);
+    expect(usageOf({ "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8[thinking=true]": read(account, [base]) },
+      { cursor_models: { percent: 0, observedAt: old }, other_models: { percent: 37, observedAt: old } }))
+      .toEqual([{ label: "Cursor Models", percent: 0, readAt: old }, { label: "Other Models", percent: 37, readAt: old }]);
   });
 
-  it("keeps the latest reading of a pool two models share", () => {
-    expect(usageOf({ "cursor:composer-2.5": read({ ...account, meter: { label: "Cursor Models", percent: 10, observedAt: "2026-11-30T17:00:00.000Z" } }, [base]),
-      "cursor:composer-2.5-fast": read({ ...account, meter: { label: "Cursor Models", percent: 12, observedAt: at } }, [base]) }))
+  it("shows a pool two models share once", () => {
+    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:composer-2.5-fast": read(account, [base]) }, { cursor_models: { percent: 12, observedAt: at } }))
       .toEqual([{ label: "Cursor Models", percent: 12, readAt: at }]);
   });
 
   it("says a pool Kiln couldn't read is unknown under its own name beside one it did, and never 0%", () => {
-    expect(usageOf({ "cursor:composer-2.5": read({ ...account, meter: { label: "Cursor Models", percent: 4, observedAt: at } }, [base]), "cursor:claude-opus-4-8": read(account, [base]) }))
+    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:claude-opus-4-8": read(account, [base]) }, { cursor_models: { percent: 4, observedAt: at } }))
       .toEqual([{ label: "Cursor Models", percent: 4, readAt: at }, { label: "Other Models", percent: null, unread: unknown }]);
   });
 
   it("has one unknown line when no pool was read", () => {
-    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:claude-opus-4-8": read(account, [base]) })).toEqual([{ label: "Usage", percent: null, unread: unknown }]);
+    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:claude-opus-4-8": read(account, [base]) }, {})).toEqual([{ label: "Usage", percent: null, unread: unknown }]);
   });
 
   it("gives the other agents' cards no usage lines", () => {
-    const [card] = cards({ targets: [phase("codex", "gpt-5.5")], views: { "codex:": read(summary("codex", { email: "alex@acme-shop.dev", meter: { label: "Weekly", percent: 50, observedAt: at } }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]) } });
+    const [card] = cards({ targets: [phase("codex", "gpt-5.5")], views: { "codex:": read(summary("codex", { email: "alex@acme-shop.dev" }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]) } });
     expect(card).not.toHaveProperty("usage");
   });
 });

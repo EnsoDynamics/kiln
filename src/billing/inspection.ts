@@ -15,7 +15,6 @@ export interface WorkspaceCredits {
 export interface BillingSummary {
   agentId: "claude_code" | "codex" | "cursor";
   routedAccount?: boolean;
-  meter?: { label: string; percent: number; observedAt: string };
   fastMode?: boolean;
   firstUseModels?: string[];
   spending?: import("./spending.js").SpendingReview;
@@ -43,6 +42,8 @@ export interface Inspection {
   reasonAbout?: "model";
   /** This saved subscription conversation can proceed with an incomplete account observation. */
   canContinueSubscription?: boolean;
+  /** A launch's own bracketed Cursor panel read, on the account it inspected; never saved (Kiln Accounts and Usage, "Account Readings"). */
+  cursorUsage?: import("./cursor.js").CursorAccountReading;
 }
 /** `version` is Claude Code's as reported, or `unrecognised`; diagnostic only, never part of approval identity. */
 export interface InventoryRead { inventory: Inventory; version: string; projected: NodeJS.ProcessEnv; }

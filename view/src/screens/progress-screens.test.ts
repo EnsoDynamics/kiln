@@ -200,7 +200,8 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     expect(words).toContain("Implementing the pull request");
     expect(words).toContain("Now implementing · the pull request Final pull request");
     expect(words).toContain("A phase that has started keeps the model it started with.");
-    expect(words).toContain("Close to the limit. Weekly");
+    // The Accounts card keeps a close limit's line for the pull request, with no pause to suggest (Kiln Accounts and Usage AC-NEXT-02).
+    expect(words).toContain("5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Claude subscription.");
     expect(words).toContain("Ctrl+C there interrupts the pull-request session");
     // The final-delivery note names Pause now (Kiln Pause Now AC-PAUSE-02); no pause panel is offered.
     expect(words).toContain("Live messages and Pause now are unavailable during final delivery.");

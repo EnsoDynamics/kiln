@@ -3,13 +3,15 @@
 // KILN_CURSOR_USAGE_PANEL names a file whose text replaces the report; KILN_CURSOR_USAGE_CAPTURE_FAILS makes reading
 // the report fail; KILN_CURSOR_USAGE_SWITCH_USER names a file that reading the report writes another user into, as a
 // sign-in on another account while the panel is open (cursor-picker.mjs reads it through KILN_CURSOR_FIXTURE_USER_FILE).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// KILN_CURSOR_USAGE_COUNT names a file that gains one line for each panel read started.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const command = args[4];
 const path = ".usage-panel-stage";
 switch (command) {
   case "new-session":
     writeFileSync(path, "prompt");
+    if (process.env.KILN_CURSOR_USAGE_COUNT) appendFileSync(process.env.KILN_CURSOR_USAGE_COUNT, "read\n");
     break;
   case "send-keys": {
     const stage = readFileSync(path, "utf8");

@@ -2,7 +2,7 @@
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import ModelChanges from "../components/ModelChanges.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   // Waiting for usage (docs/changes/kiln-usage-limit-recovery/mockups/kiln-screen-waiting-for-usage.html):
   // the limit the session stopped at and its reset, counting down (usage-limit recovery
   // AC-LIMIT-01), how the session ended (v1 AC-STOP-02), how to go sooner on another account with
@@ -143,7 +143,7 @@
   </div>
   <ModelChanges {snapshot} phaseId={snapshot.waiting?.phaseId} connected={connection?.connected ?? false} />
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
-  <BillingPanels {snapshot} />
+  <AccountsCard {snapshot} connected={connection?.connected ?? false} {now} />
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
 </main>

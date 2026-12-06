@@ -17,6 +17,8 @@ describe("the run's history on the Folder missing page (AC-GONE-02)", () => {
     snapshot.phases = snapshot.phases.slice(0, 3);
     snapshot.folderMissing!.waitingResult = { phaseId: "4", checkedAt: new Date(FOLDER_MISSING_NOW - 2 * 3_600_000).toISOString(), passed: 1, failed: 2 };
     snapshot.phases.push({ ...snapshot.phases[0]!, id: "4", title: "Phase 4 work", state: "waiting" as never, doneAt: undefined });
+    // The Accounts card's limits say when they reset; this checks the history alone has no wait's words.
+    snapshot.accounts.entries = [];
     const body = page(snapshot);
     expect(body).toContain("This run’s history · 3 phases done · phase 4 was waiting for usage");
     expect(body).toMatch(/phase 4 · Phase 4 work Was waiting for usage · 2 of 3 completion checks failed · checked 6:35 AM /);

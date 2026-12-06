@@ -1167,14 +1167,23 @@ describe("the Cursor model pool reading behind a threshold decision", () => {
   });
 
   it("treats usage as unknown when another account signs in while the panel is read", async () => {
+    const { h, spec } = await cursorFirst({}, POOLS("97% used"));
+    expect(phaseRoute(h)?.meter).toMatchObject({ percent: 97 });
+    // Another account signs in while the next account reading's panel is open: that attempt gives no reading.
     const switched = join(tmpdir(), `kiln-cursor-switch-${process.pid}-${Date.now()}`);
-    const { h, spec } = await cursorFirst({ KILN_CURSOR_USAGE_SWITCH_USER: switched, KILN_CURSOR_FIXTURE_USER_FILE: switched }, POOLS("97% used"));
+    Object.assign(h.env, { KILN_CURSOR_USAGE_SWITCH_USER: switched, KILN_CURSOR_FIXTURE_USER_FILE: switched });
+    await h.engine.readers.cursor.readCursorAccount();
     expect(phaseRoute(h)?.meter).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
     expect(modelUsage(h, spec)).toMatchObject({ value: null, reason: "Applicable usage unknown." });
+    // The 97% isn't shown as current: both pools read Unknown, with when the attempt failed and when the last good reading was.
+    const reading = h.engine.accountReadings().find(one => one.agentId === "cursor")!;
+    expect(reading).toMatchObject({ status: "failed", failed: { at: reading.readAt, lastGoodAt: expect.any(String) }, plan: "Pro",
+      limits: [{ label: "Cursor Models", state: "unknown" }, { label: "Other Models", state: "unknown" }] });
+    expect(reading.limits.some(limit => limit.percent !== undefined)).toBe(false);
   });
 
-  it("shows a known reading with its time, stops using it once it is over five minutes old, and decides on a fresh one at launch", async () => {
+  it("shows a known reading with its time, stops using it once it is older than the schedule's interval plus two minutes, and decides on a fresh one at launch", async () => {
     const { h, panelFile, spec } = await cursorFirst({}, POOLS("97% used"));
     const meter = phaseRoute(h)?.meter;
     expect(meter).toMatchObject({ label: "Other Models", percent: 97, observedAt: expect.any(String) });
@@ -1182,7 +1191,10 @@ describe("the Cursor model pool reading behind a threshold decision", () => {
     expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Other Models", percent: 97 } });
     expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.parse(meter!.observedAt) + 5 * 60_000 + 1000);
+    // A panel read takes up to two minutes, so a reading is still current a minute past the five-minute interval.
+    vi.setSystemTime(Date.parse(meter!.observedAt) + 6 * 60_000);
+    expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
+    vi.setSystemTime(Date.parse(meter!.observedAt) + 7 * 60_000 + 1000);
     expect(h.engine.cursorUsage(spec)).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
     vi.useRealTimers();

@@ -373,6 +373,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
           engine.onPartial((sessionId, partial) => void stream.writeSSE({ event: "partial", data: JSON.stringify({ sessionId, ...partial }) })),
           // Exit Kiln (Kiln After Delivery AC-EXIT-02): the page shows Kiln has exited and stops reconnecting.
           engine.onExited((exit) => void stream.writeSSE({ event: "exited", data: JSON.stringify(exit) })),
+          // A connected page is what puts unneeded accounts and Cursor CLI's usage on the schedule (Kiln Accounts and Usage, "The schedule").
+          engine.pageConnected(),
         ];
         return () => { for (const off of offs) off?.(); };
       };
@@ -632,7 +634,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     return legacyControl(c, "model", { ...(change.target === "audits" ? { audits: true } : change.target === "preflight" ? { preflight: true } : change.target === "pull_request" ? { pull_request: true } : { phase: change.target.phase }), ...(choice === "default" ? { use_default: true } : { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }) });
   });
 
-  app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); return c.json({ settings: snapshot().settings, agents: snapshot().agents }); });
+  // The one Refresh (Kiln Accounts and Usage AC-ACCT-06): every installed agent read again in full, answered with the Accounts card's `accounts` as read now.
+  app.post("/api/metadata/refresh", async (c) => { await engine.refreshAgents(); const view = snapshot(); return c.json({ settings: view.settings, agents: view.agents, accounts: view.accounts }); });
   app.post("/api/billing/approval", async c => {
     try {
       const reader = c.req.raw.body?.getReader();

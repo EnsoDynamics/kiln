@@ -1,14 +1,13 @@
 <script lang="ts">
   import { PREFLIGHT_LIVE_REASON } from "../../../src/engine/preflight.js";
-  import BillingPanels from "../components/BillingPanels.svelte";
   // Running (docs/design/mockups/kiln-screen-running.html): the current phase at the top, the
-  // phase plan, the Claude account, the settings, Pause Kiln and the Kiln panel (PRD
+  // phase plan, the Accounts card, the settings, Pause Kiln and the Kiln panel (PRD
   // AC-WATCH-01 to 08, AC-VIEW-03). Once the view has lost Kiln it becomes the Disconnected
   // screen (kiln-screen-disconnected.html), and a Needs you stop seen while disconnected shows
   // this layout with no current-phase panel (UI-006; technical design, "Connection"), as does a
   // wait for usage, its phase labeled last known (live-session control AC-LIVE-02).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import AccountPanels from "../components/AccountPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   import CurrentPhase from "../components/CurrentPhase.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import KilnPanel from "../components/KilnPanel.svelte";
@@ -44,11 +43,10 @@
   <div class="columns-main">
     <div class="column-wide">{#if snapshot.requirements}<RequirementsFeedback {snapshot} {connected} />{/if}<PhasePlan {snapshot} {connected} now={shownNow} /></div>
     <div class="column-side">
-      {#if connected}<AccountPanels {snapshot} paused={false} pullRequest={isPr} {now} />{/if}
+      <AccountsCard {snapshot} {connected} now={shownNow} />
       <SettingsPanel {snapshot} {connected} />
       {#if connected && snapshot.current && !isPr && !isPreflight}<PausePanel {snapshot} />{/if}
       <KilnPanel {connected} text={kilnText} />
-      <BillingPanels {snapshot} {connected} />
     </div>
   </div>
 </main>

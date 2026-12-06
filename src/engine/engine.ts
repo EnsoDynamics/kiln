@@ -90,7 +90,9 @@ import { CodexOutputReader, CODEX_CHILD_OUTPUT_NOTICE } from "../session/codex-o
 import { CODEX_NATIVE_CLEANUP_WARNING } from "../session/codex-background-terminals.js";
 import { sleepInterruption } from "../session/run-verdict.js";
 import { ensurePrivateDirectory } from "../state/state-files.js";
-import { AgentInfo } from "../agents/metadata.js";
+import { AgentInfo, cursorAccountOf } from "../agents/metadata.js";
+import { accountReadingOf, cursorReadingCurrent, type AccountReading } from "./account-readings.js";
+import { cursorPoolOf } from "../models/counted-limits.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
 import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
@@ -707,18 +709,27 @@ export class Engine {
       save: () => this.save(), changed: () => this.changed(), busy: () => this.billingBusy(),
       cancelled: () => this.abort.signal.aborted || this.closed, readiness: () => this.billingResumesConversation ? this.readers.claude_code.state.blockers.length === 0 : !this.agentProblem("claude_code"),
       completed: () => this.currentlyComplete, now: () => this.now().toISOString(),
-      inspect: async (cwd, env, args, target) => {
+      // A billing read in flight holds only while its agent is needed (Kiln Accounts and Usage, "The schedule").
+      neededAgents: () => new Set(Object.keys(this.neededBy()) as AgentId[]),
+      inspect: async (cwd, env, args, target, fresh) => {
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
-        if (target.agentId === "cursor") return inspectCursor(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal, target.model);
+        if (target.agentId === "cursor") {
+          // A launch takes its own bracketed panel read, which then replaces the account reading when the
+          // account is unchanged; every other read shares the account reading's one terminal read.
+          const inspection = await inspectCursor(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal, target.model, fresh ? undefined : () => this.readers.cursor.readCursorAccount());
+          if (inspection.cursorUsage) this.readers.cursor.landCursorReading(inspection.cursorUsage, true);
+          return inspection;
+        }
         if (target.agentId === "codex") {
           const metadata = await readCodexMetadata({ executable: this.options.tools.codex, cwd, cwds: [cwd], env, signal: this.abort.signal, subscriptionContinuation: true });
           const summary = codexBillingSummary(metadata.account);
           const readinessError = metadata.blockers.join(" ") || (metadata.account.accountReadFailed ? "Could not read Codex account. Check codex login in a terminal." : undefined);
           return { summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: !metadata.blockers.length, ...(readinessError ? { readinessError } : {}) };
         }
+        const began = new Date().toISOString();
         const read = await readInventory({ executable: this.options.tools.claude, cwd, env, args, signal: this.abort.signal });
         this.abort.signal.throwIfAborted();
-        const auth = await this.readers.claude_code.refreshClaudeForLaunch(cwd, read.projected, this.abort.signal);
+        const auth = await this.readers.claude_code.refreshClaudeForLaunch(cwd, read.projected, this.abort.signal, began);
         const result = classify({ cwd, env, read, auth, at: this.now().toISOString() });
         result.canContinueSubscription = (!auth.error || auth.accountReadFailed === true) && read.inventory.complete
           && (!auth.authMethod || auth.authMethod === "claude.ai") && result.summary.route !== "metered";
@@ -2264,17 +2275,35 @@ export class Engine {
     return { resolved, policy, thresholds, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
   }
 
+  /**
+   * The pool row a Cursor model draws on from Cursor's account reading, however old: the pool
+   * `cursorPoolOf` names, read with a percent. A model the mapping doesn't name has none.
+   */
+  cursorPoolReading(model: string, payer?: BillingSummary): { label: string; percent: number; observedAt: string } | undefined {
+    const account = this.usageForPayer(this.readers.cursor.state.account, payer);
+    const pool = cursorPoolOf(model);
+    const limit = pool && account?.limits.find(one => one.scope?.by === "pool" && one.scope.name === pool);
+    if (!limit || limit.percent === undefined || !account?.limitsObservedAt) return undefined;
+    return { label: limit.label, percent: limit.percent, observedAt: account.limitsObservedAt };
+  }
+
+  /** The pool row a Cursor model's meter and launch read: current until older than the schedule's interval plus two minutes. */
   cursorUsage(model: string) {
-    const meter = this.billing?.forTarget(this.billingTarget("cursor", model)).next?.meter;
-    if (!meter) return;
-    const age = Date.now() - Date.parse(meter.observedAt);
-    return age >= 0 && age <= ACCOUNT_REFRESH_MS ? meter : undefined;
+    const meter = this.cursorPoolReading(model);
+    return meter && cursorReadingCurrent(meter.observedAt) ? meter : undefined;
+  }
+
+  /** Cursor's account reading while it is current, for the route preview; usage it couldn't read stays unreadable. */
+  private currentCursorAccount(): AgentAccount | undefined {
+    const account = this.readers.cursor.state.account;
+    if (!account || account.limitsObservedAt && !cursorReadingCurrent(account.limitsObservedAt)) return undefined;
+    return account;
   }
 
   private latestUsage(choice: ResolvedChoice): AgentAccount | undefined {
     if (!this.installed(choice.agentId)) return;
-    const payer = this.billing?.forTarget(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? "")).next;
-    if (choice.agentId === "cursor") return this.cursorAccount(payer);
+    const payer = this.billing?.routeView(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? "")).next;
+    if (choice.agentId === "cursor") return this.usageForPayer(this.currentCursorAccount(), payer);
     const account = choice.agentId === "codex" ? this.readers.codex.state.account
       : this.claude?.account && { ...this.claude.account, agentId: "claude_code" as const };
     return this.usageForPayer(account, payer);
@@ -2287,15 +2316,6 @@ export class Engine {
     return account;
   }
 
-  private cursorAccount(summary: BillingSummary | undefined): AgentAccount | undefined {
-    if (!summary?.meter || !summary.accountId) return;
-    const { label, percent, observedAt } = summary.meter;
-    const age = Date.now() - Date.parse(observedAt);
-    if (!(age >= 0 && age <= ACCOUNT_REFRESH_MS)) return;
-    return { agentId: "cursor", accountId: summary.accountId, ...(summary.email ? { email: summary.email } : {}),
-      ...(summary.plan ? { plan: summary.plan } : {}), startedAt: observedAt, updatedAt: observedAt, limitsObservedAt: observedAt,
-      limits: [{ kind: "allowance", label, shortLabel: label, percent, nearLimit: percent >= 95 }] };
-  }
 
   private routeCandidate(key: string, choice: ResolvedChoice & { slot: number }, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind): RouteCandidate {
     const configuration = toDecisionChoice(choice);
@@ -2335,7 +2355,8 @@ export class Engine {
       const target = this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? "");
       const inspection = this.installed(position.agentId) && (read || plan.policy === "everything" && position.slot > 0)
         ? await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true, target) : undefined;
-      const account = position.agentId === "cursor" ? this.cursorAccount(inspection?.summary) : accounts.get(position.agentId);
+      // A Cursor launch decides on the panel its own billing read took, never on the account reading.
+      const account = position.agentId === "cursor" ? inspection?.cursorUsage && cursorAccountOf(inspection.cursorUsage) : accounts.get(position.agentId);
       return this.routeCandidate(key, position, this.usageForPayer(account, inspection?.summary), endsWait, kind);
     }));
     let skill: LaunchDecision["skill"];
@@ -2472,7 +2493,7 @@ export class Engine {
     if (listError) return listError;
     if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
-    const spending = billing ? this.billing?.forTarget(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
+    const spending = billing ? this.billing?.routeView(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
     if (billing && !spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
     if (spending?.next && !spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
     // No attempt could be saved for a Codex fallback whose reading names no stable account (Kiln Phase Model Tiers, "A Wait Before the Start").
@@ -2578,21 +2599,134 @@ export class Engine {
   }
 
   /**
-   * Agent information read again (`POST /api/metadata/refresh`, `kiln account --refresh`, which
-   * then read billing): every installed agent's model list, and every needed agent's readiness,
-   * account and usage.
+   * The one Refresh (`POST /api/metadata/refresh`, `kiln account --refresh`; Kiln Accounts and
+   * Usage, "The one Refresh"): every installed agent read again in full, its sign-in and usage, its
+   * billing and its model list, all started together. Cursor's terminal read is taken once and
+   * every Cursor target reads its pool from it; a read already in flight is joined. Only billing
+   * for a route that the new model lists make reachable waits for them. Resolves when every read
+   * it started or joined has finished; failures land in the readings, never here.
    */
-  async refreshAgents(): Promise<void> {
+  async refreshAgents(): Promise<void> { await this.beginRefresh().done; }
+
+  /** Starts the one Refresh; `startedAt` tells a reading this Refresh took from one held from before. */
+  beginRefresh(): { startedAt: string; done: Promise<void> } {
+    const startedAt = new Date().toISOString();
     this.claudeCodeInstalled = executableAvailable(this.options.tools.claude, this.options.env);
     this.codexInstalled = !!this.options.tools.codex && executableAvailable(this.options.tools.codex, this.options.env);
     this.cursorInstalled = !!this.options.tools.cursor && executableAvailable(this.options.tools.cursor, this.options.env);
     this.startReaders();
-    await this.refreshBilling();
-    await Promise.all(this.installedAgents().map(id => this.isNeeded(id) ? this.readers[id].refresh() : this.readers[id].refreshModels()));
-    // Model discovery can make another route reachable. Keep the full usage observation for
-    // accounts already reviewed, including when a billing-only read would mark it stale.
-    const newlyReachable = this.spendingTargets().map(t => this.billingTarget(t.agentId, t.model)).filter(t => !this.billing.forTarget(t).next);
-    await Promise.all(newlyReachable.map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target)));
+    const agents = this.installedAgents();
+    const billing = (target: { agentId: AgentId; model: string }) => this.trackRefresh(target.agentId, this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target));
+    const first = this.accountBillingTargets();
+    // Each reader's full read is its sign-in, usage and model list; Cursor's account reading is its terminal read.
+    const lists = agents.map(id => this.trackRefresh(id, this.readers[id].refresh()));
+    const reads = [...lists, ...agents.filter(id => id === "cursor").map(id => this.trackRefresh(id, this.readers.cursor.readCursorAccount())), ...[...first.values()].map(billing)];
+    const reachable = Promise.allSettled(lists).then(() => Promise.allSettled([...this.accountBillingTargets()].filter(([key]) => !first.has(key)).map(([, target]) => billing(target))));
+    return { startedAt, done: Promise.allSettled([...reads, reachable]).then(() => undefined) };
+  }
+
+  /** The billing targets an account reading reads: each route of an agent the run needs, and an installed agent's reading for no particular model when the run doesn't need it. */
+  private accountBillingTargets(): Map<string, { agentId: AgentId; model: string }> {
+    const targets = new Map<string, { agentId: AgentId; model: string }>();
+    const add = (agentId: AgentId, model: string) => { const target = this.billingTarget(agentId, model); targets.set(JSON.stringify(target), target); };
+    for (const route of this.spendingTargets()) if (this.installed(route.agentId)) add(route.agentId, route.model);
+    for (const id of this.installedAgents()) if (!this.isNeeded(id)) add(id, "");
+    return targets;
+  }
+
+  /** Counts a read a Refresh started or joined until it finishes, for the heading's Reading usage and each entry's `reading`. */
+  private trackRefresh<T>(agentId: AgentId, read: Promise<T>): Promise<T> {
+    this.refreshReads.set(agentId, (this.refreshReads.get(agentId) ?? 0) + 1);
+    this.changed();
+    return read.finally(() => {
+      const left = (this.refreshReads.get(agentId) ?? 1) - 1;
+      if (left > 0) this.refreshReads.set(agentId, left); else this.refreshReads.delete(agentId);
+      this.changed();
+    });
+  }
+  private readonly refreshReads = new Map<AgentId, number>();
+
+  /**
+   * Whether a read a Refresh started is in flight: for one agent, or for any. A scheduled,
+   * on-connect or launch read alone never sets it (`accounts.reading`, an entry's `reading`).
+   */
+  refreshReading(agentId?: AgentId): boolean { return agentId === undefined ? this.refreshReads.size > 0 : this.refreshReads.has(agentId); }
+
+  /**
+   * Whether `kiln account --refresh` names an agent the run needs in `provider_unavailable`: its
+   * account or usage couldn't be read by the Refresh that started at `startedAt`, or its reread,
+   * or a billing read for one of its routes, is still running. A reading held from before that
+   * Refresh never counts as read by it.
+   */
+  refreshLeftUnread(agentId: AgentId, startedAt: string): boolean {
+    if (!this.installed(agentId) || this.refreshReading(agentId)) return true;
+    if (this.spendingTargets().some(route => route.agentId === agentId && this.billing.inFlight(this.billingTarget(agentId, route.model)))) return true;
+    const attempt = this.readers[agentId].accountAttempt;
+    if (!attempt || Date.parse(attempt.at) < Date.parse(startedAt) || attempt.outcome !== "read") return true;
+    return !!attempt.account.error || !!attempt.account.limitsError || !attempt.account.limitsObservedAt;
+  }
+
+  /**
+   * A page connected to this Kiln (its event stream): the accounts the run doesn't need, and Cursor
+   * CLI's usage, are read on the schedule only while one is, since a page is their only reader
+   * (Kiln Accounts and Usage, "The schedule"). Each connection reads at once every account whose
+   * reading is older than the schedule's interval. Returns the call that says the page left.
+   */
+  pageConnected(): () => void {
+    this.pagesConnected++;
+    if (!this.accountSchedule && !this.closed) {
+      this.accountSchedule = setInterval(() => this.scheduledAccountReads(), ACCOUNT_REFRESH_MS);
+      this.accountSchedule.unref();
+    }
+    for (const id of this.installedAgents()) {
+      const at = this.readers[id].accountAttempt?.at;
+      if (!this.accountReading.has(id) && (at === undefined || Date.now() - Date.parse(at) > ACCOUNT_REFRESH_MS)) void this.readAccount(id);
+    }
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      if (--this.pagesConnected === 0 && this.accountSchedule) { clearInterval(this.accountSchedule); this.accountSchedule = undefined; }
+    };
+  }
+  /** Whether a page is connected to this Kiln. */
+  get pageIsConnected(): boolean { return this.pagesConnected > 0; }
+  private pagesConnected = 0;
+  private accountSchedule: NodeJS.Timeout | undefined;
+
+  /** The schedule's reads while a page is connected: Cursor's account reading, needed or not, and each account the run doesn't need. A needed Claude Code or Codex keeps its reader's own schedule. */
+  private scheduledAccountReads(): void {
+    if (this.pagesConnected === 0 || this.closed) return;
+    for (const id of this.installedAgents()) if (id === "cursor" || !this.isNeeded(id)) void this.readAccount(id);
+  }
+
+  /**
+   * One account reading outside a Refresh: the sign-in, plan and usage, and, for an agent the run
+   * doesn't need, its billing for no particular model. Nothing it reads holds Start or moves a
+   * launch unless the run needs the agent.
+   */
+  private readAccount(agentId: AgentId): Promise<unknown> {
+    const held = this.accountReading.get(agentId);
+    if (held) return held;
+    const reads: Promise<unknown>[] = [agentId === "cursor" ? this.readers.cursor.readCursorAccount() : agentId === "codex" ? this.readers.codex.refresh() : this.claude?.refreshAccount() ?? Promise.resolve()];
+    if (!this.isNeeded(agentId)) reads.push(this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, this.billingTarget(agentId, "")));
+    const read = Promise.allSettled(reads).finally(() => this.accountReading.delete(agentId));
+    this.accountReading.set(agentId, read);
+    return read;
+  }
+  private readonly accountReading = new Map<AgentId, Promise<unknown>>();
+
+  /**
+   * Each installed agent's account reading, for the Accounts card and `kiln account` (Kiln
+   * Accounts and Usage, "Account Readings"): identity, plan, each limit with its state, the
+   * credits, extra usage or on-demand setting, when the latest attempt finished and, when it
+   * failed, when the last good one was; signed out told apart from a failed read; and whether a
+   * read a Refresh started is in flight. Shape: `AccountReading` in `account-readings.ts`.
+   *
+   *   engine.accountReadings()  // [{ agentId: "cursor", needed: false, status: "read", plan: "Pro", limits: [{ label: "Cursor Models", state: "read", percent: 4, scope: { by: "pool", name: "cursor_models" }, … }], onDemand: { state: "off" }, readAt, reading: false }]
+   */
+  accountReadings(): AccountReading[] {
+    return this.installedAgents().map(agentId => accountReadingOf(agentId, this.readers[agentId].accountAttempt, { needed: this.isNeeded(agentId), reading: this.refreshReading(agentId) }));
   }
 
   /** Puts each installed agent's reader on the existing schedule, once, including an agent installed after Kiln started. */
@@ -3018,6 +3152,11 @@ export class Engine {
     if (reading !== undefined && reading !== this.lastReading) {
       this.lastReading = reading;
       this.readingArrived(reading);
+    }
+    const cursor = this.readers.cursor.accountAttempt;
+    if (cursor && cursor !== this.lastCursorAttempt) {
+      this.lastCursorAttempt = cursor;
+      this.cursorReadingArrived(cursor.account);
     }
     // A plan read that waited for the agent's model list starts once it arrives.
     this.retryHeldPlanRead();
@@ -5053,6 +5192,7 @@ export class Engine {
     this.offClaude?.();
     this.offUsage?.();
     for (const id of AGENT_IDS) this.readers[id].close();
+    if (this.accountSchedule) clearInterval(this.accountSchedule);
     if (this.sleepTimer) clearInterval(this.sleepTimer);
     this.sleepTimer = undefined;
     this.unwatchWait();
@@ -11001,6 +11141,18 @@ export class Engine {
     if (key !== undefined && this.waitAgent(key) === "codex") void this.readers.codex.refresh();
     else void this.claude?.refreshAccount();
   }
+
+  /**
+   * A new Cursor account reading runs the same wait check as a Claude Code or Codex reading (Kiln
+   * Accounts and Usage, "The schedule"): one taken after the refusal, whose forecast names the
+   * fallback, ends the wait, under the same holds. Cursor's own reset still ends a wait on Cursor.
+   */
+  private cursorReadingArrived(reading: AgentAccount): void {
+    if (this.folderMissing || this.record.billing?.hold || this.stopping || this.checking) return;
+    const key = this.waitingPhaseKey() ?? this.limitStopKey();
+    if (key !== undefined) this.fallbackEndsWait(key, reading.startedAt);
+  }
+  private lastCursorAttempt: import("../agents/metadata.js").AccountAttempt | undefined;
 
   private codexReadingArrived(reading: AgentAccount): void {
     // A wait neither resumes nor stops while a folder is missing; it is checked again after recovery.

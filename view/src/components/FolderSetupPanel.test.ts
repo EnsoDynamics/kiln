@@ -6,9 +6,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { SetupPanel } from "../../../src/engine/folder-setup.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
-import { billingHeading } from "../../../src/billing/cards.js";
-import type { BillingSummary } from "../../../src/billing/inspection.js";
-import { folderMissingSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { accountsSample, folderMissingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import FolderSetupPanel from "./FolderSetupPanel.svelte";
 
 const config = { token: "t", base: "/invoice-evidence-collection" };
@@ -33,40 +31,31 @@ describe("the setup panel's model line (AC-SETUP-01; Kiln Phase Model Tiers AC-K
     const snapshot = withPanel({});
     claude(snapshot).modelListError = "Claude Code couldn’t list its models.";
     // The panel shows the Models block's choice in force, without its controls or Change (Kiln Model Modes AC-PRD-01): nothing changes until the run is set up again.
-    expect(text(html(snapshot))).toContain("Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults Audits Claude Code · Opus 5.5 · high The delivery audit and the test audit. Not a tier: they check the whole PRD. alex@acme-shop.dev");
+    expect(text(html(snapshot))).toContain("Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults Audits Claude Code · Opus 5.5 · high The delivery audit and the test audit. Not a tier: they check the whole PRD. Claude Code couldn’t list its models.");
     expect(text(html(snapshot))).toContain("Claude Code couldn’t list its models.");
   });
 
-  it("marks a limit at or above the fallback's threshold on the usage line, only with the fallback on (Kiln Phase Model Tiers AC-AGENTS-03)", () => {
+  it("draws the account in the Accounts card, each limit marked at its agent's threshold only while one is in force (Kiln Accounts and Usage AC-ACCT-01, AC-NEXT-01)", () => {
     const snapshot = withPanel({});
-    const account = claude(snapshot).account!;
-    claude(snapshot).account = { ...account, limits: account.limits.map((limit, index) => index === 0 ? { ...limit, overThreshold: true as const } : limit) };
-    snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 10, codex: 10, cursor: 10 } };
-    expect(text(html(snapshot))).toMatch(/Used: 5-hour \d+% \(above your 10% threshold\)/);
-    snapshot.settings.models.fallback = { use: "never", enabled: false, thresholds: { claude_code: 10, codex: 10, cursor: 10 } };
-    expect(text(html(snapshot))).not.toContain("above your");
+    snapshot.accounts = accountsSample("near_limit");
+    const page = html(snapshot);
+    expect(text(page)).toContain("Claude Code In use now sam@acme.example · Max plan");
+    expect(text(page)).toContain("Falls back at 95%");
+    expect(page).toMatch(/class="tick[^"]*" data-threshold="95"/);
+    snapshot.accounts = accountsSample("fallback_never");
+    expect(html(snapshot)).not.toContain('class="tick');
+    // The model line carries no account or usage line of its own.
+    expect(text(html(withPanel({})))).not.toMatch(/Used: 5-hour|in use now|above your/);
   });
 
-  it("marks Claude Code's account in use when two agents are shown (Kiln Phase Model Tiers AC-AGENTS-03)", () => {
-    const snapshot = withPanel({});
-    const own = claude(snapshot);
-    snapshot.agents = [{ ...own, inUse: true }, { ...own, agentId: "codex", agent: "Codex", inUse: undefined, account: undefined }] as AgentView[];
-    expect(text(html(snapshot))).toContain("Claude Code · in use now");
-    // With Codex in use, Claude Code's name is plain.
-    snapshot.agents = [{ ...own, inUse: undefined }, { ...own, agentId: "codex", agent: "Codex", inUse: true, account: undefined }] as AgentView[];
-    expect(text(html(snapshot))).not.toContain("in use now");
-  });
-
-  it("shows the account's error, or its usage error, under the model line", () => {
+  it("says in the Accounts card why a needed agent can't be used, and when a reading failed", () => {
+    const signedOut = withPanel({});
+    signedOut.accounts = { reading: false, entries: [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", tag: "in_use", usage: "none", limits: [], problem: "Claude Code isn’t signed in." }] };
+    expect(text(html(signedOut))).toContain("Claude Code In use now Claude Code isn’t signed in.");
     const failed = withPanel({});
-    claude(failed).account = { ...claude(failed).account!, error: "Claude Code isn’t signed in." };
-    const failedWords = text(html(failed));
-    expect(failedWords).toContain("Claude Code isn’t signed in.");
-    // The error replaces the account and usage lines, as on Documents found.
-    expect(failedWords).not.toContain(claude(failed).account!.email!);
-    const usage = withPanel({});
-    claude(usage).account = { ...claude(usage).account!, limitsError: "Usage couldn’t be read." };
-    expect(text(html(usage))).toContain("Usage couldn’t be read.");
+    failed.accounts = accountsSample("reading_failed");
+    failed.accounts.entries = [{ ...failed.accounts.entries[2]!, tag: "in_use" }];
+    expect(text(html(failed))).toMatch(/Other models Unknown Cursor models Unknown Usage could not be read/);
   });
 });
 
@@ -77,27 +66,17 @@ describe("the rest of Documents found's fields (Phase 5 of missing worktree reco
     claude(snapshot).readinessErrors = ["Codex needs a newer CLI."];
     const words = text(html(snapshot));
     expect(words).toMatch(/Kiln picks up where it left off afterwards\. Kiln couldn’t keep this computer awake\. Resume after a usage limit/);
-    expect(words).toMatch(/Recommended model for each phase[^]*Codex needs a newer CLI\. Refresh agent information/);
+    expect(words).toMatch(/Recommended model for each phase[^]*Codex needs a newer CLI\. Keep this computer awake/);
     expect(text(html(withPanel({})))).not.toMatch(/Kiln couldn’t keep/);
   });
 
-  it("holds Refresh agent information while agent information or billing is still loading", () => {
-    const refresh = (snapshot: Snapshot) => /<button type="button" class="button"( disabled="")?[^>]*>Refresh agent information/.exec(html(snapshot))?.[1] !== undefined;
-    expect(refresh(withPanel({}))).toBe(false);
-    const metadata = withPanel({});
-    claude(metadata).pending = true;
-    expect(refresh(metadata)).toBe(true);
-    const billing = withPanel({});
-    claude(billing).billing = { executionId: "e", pending: true, canLaunch: false };
-    expect(refresh(billing)).toBe(true);
-  });
-
-  it("shows the Codex account panel after Refresh agent information for a Codex run, and none for Claude Code", () => {
-    const codex = withPanel({});
-    codex.agents = [{ ...claude(codex), agentId: "codex", agent: "Codex", account: { ...claude(codex).account!, agentId: "codex" } }];
-    const words = text(html(codex));
-    expect(words).toMatch(/Refresh agent information Codex account[\s\S]*Keep this computer awake/);
-    expect(text(html(withPanel({})))).not.toContain("Claude account");
+  it("has the Accounts card's one Refresh in place of Refresh agent information, usable only while connected (Kiln Accounts and Usage AC-ACCT-06)", () => {
+    const page = html(withPanel({}));
+    expect(page.match(/>Refresh<\/button>/g)).toHaveLength(1);
+    expect(page).toMatch(/data-refresh(?![^>]*disabled)/);
+    expect(text(page)).not.toMatch(/Refresh agent information|Recheck billing|Refresh Codex information|Refresh Cursor information|Codex account|Claude account/);
+    const offline = render(FolderSetupPanel, { props: { snapshot: withPanel({}), config, connected: false } }).body;
+    expect(offline).toMatch(/data-refresh[^>]*disabled/);
   });
 
   it("tags a repository a session added with the phase that added it, as Documents found does", () => {
@@ -141,7 +120,7 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
 
   it("lays out How Kiln will deliver it in Documents found's order, for one repository", () => {
     const words = text(html(withPanel({})));
-    const order = ["Worktree", "Feature branch", "Branch from, and PR into", "Sessions can add a repository they find they need.", "Models", "Recommended model for each phase", "Refresh agent information", "Keep this computer awake while a session works or Kiln waits", "Resume after a usage limit", "Pushes", "Ends at"];
+    const order = ["Worktree", "Feature branch", "Branch from, and PR into", "Sessions can add a repository they find they need.", "Models", "Recommended model for each phase", "Keep this computer awake while a session works or Kiln waits", "Resume after a usage limit", "Pushes", "Ends at", "Accounts"];
     const deliver = words.slice(words.indexOf("How Kiln will deliver it"), words.indexOf("Before you start"));
     const at = order.map((label) => deliver.indexOf(label));
     expect(at.every((position) => position >= 0), JSON.stringify(at)).toBe(true);
@@ -154,10 +133,9 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
     expect(text(html(folderMissingSnapshot("multi")))).toContain(line);
   });
 
-  it("shows the agent's account and usage lines, and no agent fixed for the PRD", () => {
+  it("shows the agent's account in the Accounts card, and no agent fixed for the PRD", () => {
     const words = text(html(withPanel({})));
-    expect(words).toContain("alex@acme-shop.dev · Max plan");
-    expect(words).toContain("Used: 5-hour 82% · weekly 41% · Fable 6%");
+    expect(words).toMatch(/Claude Code In use now alex@acme-shop\.dev · Max plan 5-hour [^]*?82% Weekly [^]*?41% Weekly · Fable [^]*?6%/);
     expect(words).not.toContain("Agent fixed for this PRD.");
   });
 
@@ -220,7 +198,7 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
   });
 
   it("says Pushes and Ends at, for one repository, several and a run with early merges", () => {
-    const words = (snapshot: Snapshot) => text(html(snapshot)).match(/Pushes After every phase Ends at (.*?)(?= Before you start| Billing| Early|$)/)?.[1];
+    const words = (snapshot: Snapshot) => text(html(snapshot)).match(/Pushes After every phase Ends at (.*?)(?= Before you start| Accounts| Early|$)/)?.[1];
     expect(words(withPanel({}))).toBe("One PR, ready for review. Kiln won’t merge.");
     expect(words(folderMissingSnapshot("multi"))).toBe("One PR in each repository that changed, ready for review. Kiln won’t merge.");
     const early = withPanel({});
@@ -230,7 +208,7 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
 
 });
 
-describe("the panel's early-merges and billing panels (AC-SETUP-01)", () => {
+describe("the panel's early-merges panel and Accounts card (AC-SETUP-01)", () => {
   const earlyMerges = (snapshot: Snapshot, enabled: boolean) => {
     snapshot.settings.developmentDeployments = { enabled, targets: [] };
     snapshot.developmentDelivery = { executionId: "e", authorization: { revision: 1, enabled, grants: enabled ? [{ target: { repository: "acme/harbor-ledger", baseBranch: "develop" }, confirmedAt: "2026-10-24T13:00:00Z", source: "start" }] : [] }, checkpoints: [], repositoryResults: [] } as unknown as Snapshot["developmentDelivery"];
@@ -244,15 +222,12 @@ describe("the panel's early-merges and billing panels (AC-SETUP-01)", () => {
     expect(text(html(earlyMerges(withPanel({}), false)))).not.toContain("Early merges allowed");
   });
 
-  it("shows the billing panel with the billing the run saved", () => {
+  it("shows the Accounts card, with each account's billing line, in place of the billing panel (Kiln Accounts and Usage AC-ACCT-01)", () => {
     const snapshot = withPanel({});
-    snapshot.feature.state = "folder_missing" as Snapshot["feature"]["state"];
-    const launch: BillingSummary = { agentId: "claude_code", route: "subscription", sources: [], email: "alex@acme-shop.dev", observedAt: "2026-10-24T13:12:00Z", diagnostics: [], approved: false };
-    claude(snapshot).billing = { executionId: "e", pending: false, lastLaunch: launch, next: { ...launch, readingId: "r", canApprove: false, canClear: false }, canLaunch: true };
-    snapshot.billingCards = [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", ...billingHeading(launch), billed: "subscription", lastLaunch: launch, reading: launch, pending: false }];
+    snapshot.accounts = accountsSample("near_limit");
     const words = text(html(snapshot));
-    expect(words).toContain("Billing used to launch this session");
-    expect(words).toContain("Billing follows your Claude account settings.");
+    expect(words).toContain("Claude subscription. Usage credits apply past the plan allowance. Details");
+    expect(words).not.toMatch(/Billing used to launch this session|Billing for the next run/);
   });
 });
 

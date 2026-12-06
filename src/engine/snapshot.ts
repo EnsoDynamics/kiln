@@ -11,6 +11,8 @@ import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
 import type { BillingView } from "../billing/authority.js";
 import type { BillingCard } from "../billing/cards.js";
 import { billingCards } from "./billing-cards.js";
+import { accountsView } from "./accounts.js";
+import type { AccountsView } from "./accounts-view.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
@@ -460,6 +462,8 @@ export interface Snapshot {
    * account. The page reads these and no longer reads `agents[].spendingRoutes`.
    */
   billingCards: BillingCard[];
+  /** The Accounts card on a run's pages (Kiln Accounts and Usage, "Interfaces", Snapshot `accounts`): every signed-in account, tagged and ordered by its place in the run. */
+  accounts: AccountsView;
   activities?: PhaseView[];
   /** A preflight the next Start, Continue or Resume would run, or one due and not yet allocated (build preflight "Interfaces"). */
   preflight?: { planned?: { before: string; model?: ModelView } };
@@ -963,6 +967,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
     billingCards: billingCards(engine),
+    accounts: accountsView(engine),
     ...optional("pullRequests", record.pullRequests?.map((pull) => ({ ...pull, label: engine.labelOf(pull.repository) }))),
     ...optional("mergedBranches", record.mergedBranches),
     ...optional("deliveryHistory", record.deliveryHistory),

@@ -4,7 +4,7 @@
   import ModelChanges from "../components/ModelChanges.svelte";
   import PersonItems from "../components/PersonItems.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   // Needs you (docs/design/mockups/kiln-screen-needs-you-ended-with-message.html and
   // kiln-screen-needs-you-crashed.html): how the session ended, word for word (PRD AC-STOP-02),
   // the command that reopens it (AC-STOP-05) or a fresh-session prompt (AC-STOP-06), each check
@@ -29,7 +29,6 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
-  import AccountPanels from "../components/AccountPanels.svelte";
   import { activityAgent, billingHolds, choiceSourceLine, shortAgentName } from "../lib/agents.js";
   import CodeText from "../components/CodeText.svelte";
   import CopyButton from "../components/CopyButton.svelte";
@@ -38,7 +37,7 @@
   import OutputRow from "../components/OutputRow.svelte";
   import StateHeader from "../components/StateHeader.svelte";
   import SwitchAccountCommand from "../components/SwitchAccountCommand.svelte";
-  import { changeSettings, checkAgain, locateRepository, markComplete, refreshMetadata, resume } from "../lib/api.js";
+  import { changeSettings, checkAgain, locateRepository, markComplete, resume } from "../lib/api.js";
   import RepositoryQuestion from "../components/RepositoryQuestion.svelte";
   import RequestQuestions from "../components/RequestQuestions.svelte";
   import type { ItemChange, MarkCompleteOffer } from "../../../src/engine/waivers.js";
@@ -77,7 +76,6 @@
   // The agent the activity's next session launches on (Kiln Phase Model Tiers AC-AGENTS-04, AC-PICK-07);
   // `stop.agent` stays the session that ran.
   const next = $derived(activityAgent(snapshot, stop.phaseId));
-  const nextEntry = $derived(snapshot.agents.find((agent) => agent.agentId === next.agentId));
   const ranOn = $derived(stop.agent ?? next.agent);
   const copy = $derived(needsYouCopy(stop, snapshot.settings, nowDate, snapshot.feature.multiRepository, snapshot.developmentDelivery?.authorization.enabled, next.agent, stagePosition(snapshot, stop.phaseId)?.row.title));
   const ending = $derived(endingFact(stop));
@@ -106,7 +104,7 @@
   let reason = $state<string | undefined>(undefined);
   let note = $state("");
   let resuming = $state(false);
-  // Which press set `pressing`: Check again shows the spinner, Refresh agent information does not.
+  // Which press set `pressing`: Check again shows the spinner.
   let checkPressed = $state(false);
   let resumeReason = $state<string | undefined>(undefined);
   // Mark complete sits below Check again, usable once a recheck still fails and shown unusable
@@ -179,12 +177,6 @@
     if (!answer.ok) { markError = answer.reason; return; }
     if (answer.outcome === "check_results_changed") markChanges = (answer.changes as ItemChange[] | undefined) ?? [];
     else if (answer.outcome === "check_unavailable") markError = String(answer.reason ?? "The checks could not finish. Nothing was marked complete.");
-  }
-  async function refreshSelection() {
-    pressing = true;
-    const answer = await refreshMetadata(config);
-    pressing = false;
-    reason = answer.ok ? undefined : answer.reason;
   }
 </script>
 
@@ -323,9 +315,7 @@
           <!-- The stop's facts name the choice, where it came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           <h2 class="eyebrow">{next.agent} · Model and readiness</h2>
           <SwitchAccountCommand agentId={next.agentId} />
-          <button type="button" class="button small" disabled={busy || nextEntry?.pending} onclick={refreshSelection}>Refresh agent information</button>
         </section>
-        <AccountPanels {snapshot} paused={false} notStarted {now} />
       {:else if stop.bookkeeping}
         <section class="card lead-mark">
           <!-- Here the checks sit beside or below the card, not above it. -->
@@ -471,7 +461,7 @@
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
-  <BillingPanels {snapshot} />
+  <AccountsCard {snapshot} {connected} {now} />
 </main>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
