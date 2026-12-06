@@ -3,7 +3,7 @@
 // settings file holds only the agents the person set; an agent it doesn't hold reads Kiln's 95.
 // This module reads no file, so the page's bundle can carry it as the server does.
 
-import { AGENT_NAMES, type AgentId } from "../state/agent-ids.js";
+import type { AgentId } from "../state/agent-ids.js";
 
 /** Kiln's threshold for an agent the settings don't set (AC-THRESH-01). */
 export const DEFAULT_THRESHOLD = 95;
@@ -44,13 +44,4 @@ export function everyThreshold(held: HeldThresholds): Thresholds {
 export function sharedThreshold(thresholds: Thresholds): number | undefined {
   const values = new Set(THRESHOLD_AGENTS.map(agentId => thresholds[agentId]));
   return values.size === 1 ? [...values][0] : undefined;
-}
-
-/**
- * Each agent's threshold in a few words, as a terminal prints them.
- *
- *   thresholdWords({ claude_code: 95, codex: 95, cursor: 80 })  // "Claude Code 95% · Codex 95% · Cursor CLI 80%"
- */
-export function thresholdWords(thresholds: Thresholds): string {
-  return THRESHOLD_AGENTS.map(agentId => `${AGENT_NAMES[agentId]} ${thresholds[agentId]}%`).join(" · ");
 }
