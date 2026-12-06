@@ -572,6 +572,8 @@ export interface Snapshot {
     /** The phase's commits by repository, only those with commits, newest first. */
     repositories: RepositoryCommits[];
     reviewerWorking?: boolean;
+    /** The tool call the running session has waited on longest (Kiln Phase Progress Steps AC-PROG-02); the view shows it after a minute. */
+    runningToolCall?: { text: string; since: string };
     followUp?: boolean;
   };
   needsYou?: SessionIdentityView & {
@@ -1206,6 +1208,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...optional("latestLine", current.latestLine),
     repositories: labelled(engine, current.commits),
     ...(current.processRunning && current.reader?.reviewerWorking ? { reviewerWorking: true } : {}),
+    ...optional("runningToolCall", current.processRunning ? current.reader?.runningToolCall : undefined),
   };
 }
 
@@ -1232,7 +1235,7 @@ function stepLine(name: string): string {
     case "Refactor pass":
       return "refactor-pass skill started";
     case "Commit":
-      return "first git commit seen";
+      return "git commit after test hardening seen";
     default:
       return "git push seen";
   }

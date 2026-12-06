@@ -203,6 +203,8 @@ When documents are also missing, the drawn lines come first and these follow, be
 | Commit | **"first git commit seen"** | the time and **"Bash call"** |
 | Push | **"git push seen"** | the time and **"Bash call"** |
 
+Superseded in part by: AC-PROG-01 in `docs/changes/kiln-phase-progress-steps/kiln-phase-progress-steps-prd.md` (the Commit row is now Test & commit, whose line is "git commit after test hardening seen"; the other rows remain).
+
 **This changes one drawn line.** The mockup's Deliverable review reads "deliverable-review skill started; its reviewer subagent is reading the changed files". Kiln shows **"deliverable-review skill started; its reviewer subagent is working"**, and adds that clause **only while** the session is running, Deliverable review is the current step, and the reviewer the session started in that step hasn't finished yet. Otherwise the line is "deliverable-review skill started".
 
 **12. A phase already closed before Start** on Documents found. A phase can be done by hand before Kiln starts, so its document is already marked closed. The phase plan still lists **every phase in order**; a closed one shows the word **"closed" in green** beside its title, where a split phase shows "split into 2a and 2b". The count above the list counts only the phases **left to implement** and adds the closed ones after it:

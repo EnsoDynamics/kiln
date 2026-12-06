@@ -46,6 +46,12 @@ section to the new version.
 
 ### Changed
 
+- A phase's fourth progress step is now **Test & commit**, since it is mostly the full test
+  suite the session runs before it closes the phase. It starts at the first commit after test
+  hardening, so commits of work in progress no longer mark Deliverable review and Test
+  hardening done while they are still running. When one tool call has been running for a
+  minute or more in a Claude Code session, the current phase's card says what it is and for how long, such as
+  "Running for 40 min: Bash npm test", so a long test run no longer looks stuck.
 - Opening a run from Home shows it in Home's tab, and each run page has **All work** to go
   back, with a header counting what needs you and what is working. `kiln run` keeps its own tab.
 - When Kiln's own step fails, such as a refused push, the Needs you page is headed by that step

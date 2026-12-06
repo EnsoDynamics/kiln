@@ -13,7 +13,7 @@
     Build: { line: "implement-from-requirements skill started", seen: "skill call" },
     "Deliverable review": { line: "deliverable-review skill started", seen: "skill call" },
     "Test hardening": { line: "test-hardening skill started", seen: "skill call" },
-    Commit: { line: "first git commit seen", seen: "Bash call" },
+    "Test & commit": { line: "git commit after test hardening seen", seen: "Bash call" },
     "Refactor pass": { line: "refactor-pass skill started", seen: "skill call" },
     Push: { line: "git push seen", seen: "Bash call" },
   };
@@ -21,7 +21,7 @@
     Build: "Starts when the session calls the implement-from-requirements skill",
     "Deliverable review": "Starts when the session calls the deliverable-review skill",
     "Test hardening": "Starts when the session calls the test-hardening skill",
-    Commit: "Kiln sees the session’s first git commit",
+    "Test & commit": "Starts at the session’s first git commit after test hardening. The full test suite runs first, so it can take a while.",
     "Refactor pass": "Starts when the session calls the refactor-pass skill. It commits its own change, if it makes one; most often it makes none.",
     Push: "Kiln sees the session’s git push, which sends the feature commit and any refactor commit",
   };

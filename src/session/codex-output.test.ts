@@ -17,8 +17,8 @@ it("records only literal activity and never invents completion or fills earlier 
   expect(record.steps).toEqual([]);
   read("/bin/zsh -lc 'cat /skills/deliverable-review/SKILL.md; git commit -m proof; git push'");
   expect(record.steps.map(step => step.name)).toEqual(["Deliverable review", "Commit", "Push"]);
-  expect(stepStates(record.steps, "codex").map(step => [step.name, step.state])).toEqual([["Build", "unobserved"], ["Deliverable review", "observed"], ["Test hardening", "unobserved"], ["Commit", "observed"], ["Refactor pass", "unobserved"], ["Push", "observed"]]);
-  expect(stepStates(record.steps).find(step => step.name === "Commit")?.state).toBe("finished");
+  expect(stepStates(record.steps, "codex").map(step => [step.name, step.state])).toEqual([["Build", "unobserved"], ["Deliverable review", "observed"], ["Test hardening", "unobserved"], ["Test & commit", "observed"], ["Refactor pass", "unobserved"], ["Push", "observed"]]);
+  expect(stepStates(record.steps).find(step => step.name === "Test & commit")?.state).toBe("finished");
 });
 
 it("deduplicates replay by thread, turn, item and source while separating child text and timestamp provenance", () => {
@@ -76,5 +76,5 @@ it("observes each published method skill without claiming completion of other st
     expect(stepStates(record.steps, "codex").find(s => s.name === step)?.state).toBe("observed");
     expect(record.steps).toEqual(skills.slice(0, index + 1).map(([, name]) => ({ name, startedAt: at })));
   }
-  expect(stepStates(record.steps, "codex").filter(s => s.state === "unobserved").map(s => s.name)).toEqual(["Commit", "Push"]);
+  expect(stepStates(record.steps, "codex").filter(s => s.state === "unobserved").map(s => s.name)).toEqual(["Test & commit", "Push"]);
 });
