@@ -69,6 +69,8 @@ async function home(cwd: string, whileRunning: (page: { address: string; list():
   try {
     await waitFor(() => !!address || code !== undefined, 30_000);
     expect(address, out).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/home$/);
+    // What it is reading is said before the read, so a slow one isn't taken for a hang.
+    expect(out).toMatch(/^Kiln\b.* · reading .+…\n● Kiln's home screen for /);
     const origin = new URL(address).origin;
     const html = await (await fetch(address)).text();
     const token = /name="kiln-token" content="([^"]+)"/.exec(html)?.[1] ?? "";

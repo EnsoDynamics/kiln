@@ -63,6 +63,10 @@ section to the new version.
 
 ### Fixed
 
+- `kiln` and `kiln new` print their version and what they are reading as soon as they start,
+  so a folder of many repositories, which can take a minute or two to read before the home
+  screen's address appears, no longer looks like a hang.
+
 - Kiln no longer says "Claude Code doesn't offer Fable on this account" when a Claude Code
   version lists a model only by its full ID, with no short alias. Kiln now finds the family
   from the full ID listed among the current models.

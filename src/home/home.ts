@@ -117,6 +117,18 @@ async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string
   return hash.digest("hex");
 }
 
+/**
+ * The line `kiln new` prints before it reads the repositories, so a slow read isn't taken for a hang.
+ *
+ *   startingLine({ kind: "folder", name: "acme", repositories: [a, b], … }, "1.5.1")  // "Kiln 1.5.1 · reading 2 repositories in acme…"
+ *   startingLine({ kind: "repository", name: "acme", … })                               // "Kiln · reading acme…"
+ */
+export function startingLine(scope: HomeScope, version?: string): string {
+  const count = scope.repositories.length;
+  const what = scope.kind === "folder" ? `${count} ${count === 1 ? "repository" : "repositories"} in ${scope.name}` : scope.name;
+  return `Kiln${version ? ` ${version}` : ""} · reading ${what}…`;
+}
+
 interface Child { process: ChildProcess; item: HomeItem }
 
 /**
@@ -124,7 +136,7 @@ interface Child { process: ChildProcess; item: HomeItem }
  *
  *   await runHome(context)  // 130 after Ctrl+C
  */
-export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv } = {}): Promise<number> {
+export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string } = {}): Promise<number> {
   const git = findExecutable("git", context.env);
   if (!git) { context.stderr.write("kiln: git isn't on the PATH.\n"); return 1; }
   const scope = await homeScope(context.cwd, git, context.env);
@@ -148,6 +160,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     context.stderr.write(lock.reason === "port_in_use" ? `kiln: port ${lock.port}, kept for this home screen, is in use by another program.\n` : `kiln: every port from ${range.first} to ${range.last} is in use.\n`);
     return 1;
   }
+
+  // Reading a folder of many repositories takes a while before the address can be printed; say so first.
+  context.stdout.write(`${startingLine(scope, options.version)}\n`);
 
   const abort = new AbortController();
   const children = new Set<Child>();

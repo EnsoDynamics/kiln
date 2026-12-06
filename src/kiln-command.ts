@@ -175,7 +175,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
     return 0;
   }
   // `kiln` with nothing named, or `kiln new`, opens the home screen (Kiln Requirements Stages AC-HOME-01).
-  if (args.length === 0 || args.length === 1 && args[0] === "new") return runHome(context);
+  if (args.length === 0 || args.length === 1 && args[0] === "new") return runHome(context, { version: versionLine(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url))) });
   // Help and unknown commands are answered here from the command contracts.
   const inspection = await runInspectionCommand(args, context);
   if (inspection !== undefined) return inspection;
