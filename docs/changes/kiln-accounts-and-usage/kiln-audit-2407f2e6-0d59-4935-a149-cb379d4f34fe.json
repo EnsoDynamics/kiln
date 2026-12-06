@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "2407f2e6-0d59-4935-a149-cb379d4f34fe",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes, batch 1 of 4 (Model defaults' switch and saving), for Kiln Accounts and Usage: AC-VIEW-01, AC-VIEW-02 (high risk), AC-VIEW-03, AC-VIEW-05 and AC-VIEW-08 rose from Weak to Adequate. Six new real-Chrome tests and new assertions each failed, twice, with the behavior they prove broken. Fresh re-graders found every stated part covered. 18 criteria are now Adequate and 19 Weak; batches 2 to 4 remain in test-audit.md. Model defaults' browser tests all pass. The full suite has two failures in kiln-run-exit, which this test-only change doesn't touch, and its dependency audit is blocked by a new cross-spawn advisory.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-2",
+      "problem": "Phase 4 was built after the last whole-PRD delivery audit, and that audit found a gap, so no clean delivery audit covers the finished work. The test-audit skill hands off to a fresh delivery audit before test fixes in that case. Kiln went straight to this test audit.",
+      "action": "Decide whether this run should get a fresh whole-PRD delivery audit before the pull request. Phase 4 was a one-link change, so the risk is low."
+    },
+    {
+      "kind": "other",
+      "problem": "npm run verify:development (CI's first gate) stops at its dependency audit: a new high-severity advisory against cross-spawn 7.0.6 (GHSA-w3gc-668g-rf8f), pulled in by eslint and @modelcontextprotocol/sdk. Nothing in this PRD changed dependencies.",
+      "action": "Update cross-spawn to 7.1.1 or later in package-lock.json (for example npm update cross-spawn) on develop or this branch before the pull request's CI runs."
+    },
+    {
+      "kind": "other",
+      "problem": "Two integration tests in src/kiln-run-exit.integration.test.ts fail, and fail again when run alone: 'Exit Kiln in the finished page's header opens the run's exit page…' times out waiting for the exit page's nothing_working mode, and 'kiln exit ends kiln run from the command line…' gets available: false. This session changed only a Model defaults test file, which that suite doesn't use.",
+      "action": "Check whether these fail on develop as well, and fix them or the environment they depend on before the pull request's CI runs."
+    }
+  ],
+  "settled": [
+    { "id": "item-1", "how": "Batch 1 added tests that save the one model's effort, model and agent from the page to the view's file, each seen to fail with the save broken; a fresh re-grade found AC-VIEW-02 Adequate, 19 of 19 stated parts covered." }
+  ],
+  "changedImplementation": false,
+  "raised": ["AC-VIEW-02", "AC-VIEW-03", "AC-VIEW-01", "AC-VIEW-05", "AC-VIEW-08"],
+  "fixBatches": [
+    { "criteria": ["AC-NEXT-02", "AC-ACCT-04", "AC-ACCT-02", "AC-ACCT-03", "AC-NEXT-01", "AC-NEXT-03", "AC-ACCT-01", "AC-THRESH-04"] },
+    { "criteria": ["AC-DEFAULTS-01", "AC-DEFAULTS-02", "AC-DEFAULTS-04", "AC-DEFAULTS-03", "AC-DEFAULTS-05", "AC-THRESH-01", "AC-THRESH-05"] },
+    { "criteria": ["AC-CLI-01", "AC-ACCT-05", "AC-ACCT-06", "AC-READ-03"] }
+  ]
+}
