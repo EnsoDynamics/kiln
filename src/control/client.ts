@@ -17,6 +17,7 @@ import { commandText, ControlFailure, errorFact, failed, exitFor, result, serial
 import type { CommandContext } from "../kiln-command.js";
 import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 import { auditLoopsText, loopSettingInputs, SETTING_FLAGS, type AuditLoopsView } from "./loop-text.js";
+import { accountsText } from "./accounts-text.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
 import { modelDefaultsCommand } from "./model-defaults-command.js";
 import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
@@ -245,7 +246,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
         await output.writeTo(context.stdout); return code;
       } finally { try { await reader.cancel(); } finally { try { reader.releaseLock(); } finally { output.close(); } } }
     }
-    if (owner.state === "reachable" && name !== "settings") { const answer = await request(work, owner, name === "account" && flags.refresh ? "account/refresh" : `${name}${query.size ? `?${query}` : ""}`, name === "account" && flags.refresh || name === "handoff" ? 35000 : 5000, name === "account" && !!flags.refresh); return write(answer, name === "status" ? statusLead(answer, !!owner.features?.includes("loop_limits_move_on")) : undefined); }
+    if (owner.state === "reachable" && name !== "settings") { const answer = await request(work, owner, name === "account" && flags.refresh ? "account/refresh" : `${name}${query.size ? `?${query}` : ""}`, name === "account" && flags.refresh || name === "handoff" ? 35000 : 5000, name === "account" && !!flags.refresh); return write(answer, name === "status" ? statusLead(answer, !!owner.features?.includes("loop_limits_move_on")) : name === "account" ? accountsText((answer.data as { accounts?: Record<string, unknown>[] } | null | undefined)?.accounts) : undefined); }
     if (name === "status") { const answer = statusProjection(work, undefined, flags.detail === "full"); return write(answer, statusLead(answer)); }
     if (name === "account") {
       if (flags.refresh) throw new ControlFailure("controller_unreachable", "Fresh account reads require the matching live controller.");

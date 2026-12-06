@@ -89,7 +89,7 @@ export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { en
   if (choice.agentId === "cursor") {
     if (!choice.model) return { problem: "Choose a named Cursor model to finish setup." };
     const entry = namedCursorModel(choice.model) ? models.find(one => one.cursor && cursorKey(one.cursor) === name) : undefined;
-    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. Refresh models or choose a replacement.` };
+    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. Press Refresh in the Accounts card or choose a replacement.` };
   }
   if (choice.agentId === "claude_code") {
     const entry = models.find(one => one.value === choice.family);

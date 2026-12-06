@@ -34,7 +34,7 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions, subscripti
   const metadata = await readCodexMetadata({ subscriptionContinuation, executable: options.executable, cwd, cwds: [...new Set([cwd, ...paths])], env: options.env, ...(options.signal ? { signal: options.signal } : {}), ...(options.planRead ? { methodSkillsFor: [] } : {}) });
   if (metadata.blockers.length) throw new Error(metadata.blockers.join("\n"));
   const model = metadata.models?.find(model => model.value === options.choice.model);
-  if (!model || metadata.modelListError) throw new Error("Codex's requested model is unavailable. Refresh and confirm a valid choice.");
+  if (!model || metadata.modelListError) throw new Error("Codex's requested model is unavailable. Press Refresh in the Accounts card and confirm a valid choice.");
   if (model.supportsEffort ? !options.choice.effort || !model.supportedEffortLevels.includes(options.choice.effort) : options.choice.effort !== undefined) throw new Error("Codex's requested reasoning effort is unavailable for this model.");
   if (metadata.account.error || metadata.account.stale) throw new Error("Fresh Codex ChatGPT authentication is required before work.");
   const profile: CodexExecutionProfile = { version: metadata.version!, cwd, writableRoots, repositories: options.repositories.map((repository, i) => ({ ...repository, path: paths[i]! })), skills: metadata.skills.find(entry => entry.cwd === cwd)!.entries.filter(skill => skill.enabled).map(({ name, path }) => ({ name, path })) };

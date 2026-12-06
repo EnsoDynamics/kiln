@@ -367,8 +367,8 @@ const WITH_AGENT_METADATA = `(() => {
     select.innerHTML = '<option>Claude Code</option><option>Codex</option>';
     field.insertBefore(select, agent);
     const note = Object.assign(document.createElement('span'), {textContent: 'Listed models do not guarantee account access.', style: 'font-size: 12.5px; font-weight: 400; color: #8c8577; line-height: 1.55'});
-    const refresh = Object.assign(document.createElement('button'), {textContent: 'Refresh agent information', style: 'display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: Inter, sans-serif; font-size: 14.5px; font-weight: 600; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.28); box-sizing: border-box'});
-    pair.after(note, refresh);
+    // Kiln Accounts and Usage AC-ACCT-06 replaces Refresh agent information with the Accounts card's one Refresh.
+    pair.after(note);
   }
   for (const node of document.querySelectorAll('dd')) if (node.textContent.trim() === 'Claude Code' && node.parentElement.querySelector('dt')?.textContent === 'Model and effort') node.textContent = 'Claude Code · Agent fixed for this PRD.';
   return true;
@@ -388,13 +388,11 @@ const withModelTiers = `(() => {
   const model = document.querySelector('#model');
   if (model) {
     const pair = model.closest('div[style*="grid"]');
-    const account = pair.firstElementChild.lastElementChild;
-    for (const node of [...account.childNodes]) if (node.nodeType === 3) node.remove();
+    // Kiln Accounts and Usage AC-ACCT-01 and AC-ACCT-06 move the account lines and Refresh agent
+    // information into the Accounts card, which ACCOUNTS_CARD_APART sets aside.
     const field = el('div', undefined, 'display: flex; flex-direction: column; gap: 6px');
-    field.append(modelLines(), account, el('span', 'Listed models do not guarantee account access.', HELP));
-    const refresh = el('button', 'Refresh agent information', 'display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: Inter, sans-serif; font-size: 14.5px; font-weight: 600; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.28); box-sizing: border-box');
+    field.append(modelLines(), el('span', 'Listed models do not guarantee account access.', HELP));
     pair.replaceWith(field);
-    field.after(refresh);
     [...document.querySelectorAll('fieldset')].find(set => set.querySelector('legend')?.textContent === 'Effort')?.remove();
   }
   for (const node of document.querySelectorAll('span')) {
@@ -406,6 +404,19 @@ const withModelTiers = `(() => {
     const setting = term.parentElement.parentElement;
     setting.replaceChildren(modelLines());
   }
+  return true;
+})()`;
+
+/**
+ * Kiln Accounts and Usage AC-ACCT-01 replaces the run pages' Claude account panel, and Documents
+ * found's account lines, with the Accounts card, and supersedes these mockups' layout there. To
+ * compare the rest as drawn, the reference's account panel and the view's card are both set aside.
+ * The card is drawn from that change's mockups and proved in view/src/components/AccountsCard.test.ts
+ * and view/src/screens/accounts-card-screens.test.ts; its words on these screens are in SCREENS' copy.
+ */
+const ACCOUNTS_CARD_APART = `(() => {
+  document.querySelector('section[aria-labelledby="acct-h"]')?.remove();
+  document.querySelectorAll('[data-accounts]').forEach((element) => element.remove());
   return true;
 })()`;
 
@@ -432,6 +443,7 @@ async function mockupLayout(mockup: string, clock: number, addition?: string): P
     await drawn.evaluate(WITH_EXIT_KILN);
     await drawn.evaluate(withModelTiers);
     await drawn.evaluate(WITH_AGENT_METADATA);
+    await drawn.evaluate(ACCOUNTS_CARD_APART);
     await drawn.evaluate(USE_VIEW_FONTS);
     return await drawn.evaluate<TextBox[]>(TEXT_LAYOUT);
   } finally {
@@ -549,6 +561,8 @@ const SCREENS: {
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
       "Every phase cites its criteria Dependencies point backward Working tree is clean",
       `${SESSIONS_ADD} Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions. Audits Claude Code · Opus 5.5 · high Change The delivery audit and the test audit. Not a tier: they check the whole PRD.`,
+      // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Keep this computer awake while a session works or Kiln waits Stops idle sleep only.",
       `Kiln picks up where it left off afterwards. ${LIMIT_SETTING.label} ${LIMIT_SETTING.help}`,
       "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start",
@@ -569,6 +583,8 @@ const SCREENS: {
       "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
       `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions. Audits Claude Code · Opus 5.5 · high Change The delivery audit and the test audit. Not a tier: they check the whole PRD.`,
       "Pushes After every phase Ends at One PR in each repository that changed, ready for review. Kiln won’t merge.",
+      // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Starting lets Kiln In each repository, commit and push to feature/customer-returns In each repository, open one pull request into its base branch once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, push this PRD’s documents to main only when you press Continue on the finished page Never deploy or touch other branches Start",
     ],
   },
@@ -586,7 +602,8 @@ const SCREENS: {
       "Seen in the session: deliverable-review skill started · 2 min ago Control live session",
       "● The credit multiplier is applied before rounding; checking that against… · reviewer Details",
       "Phase plan 2 of 5 done 1 Return intake phase-1-return-intake.md 52m · pushed a1c4e09 Done Details 2 Refund routing phase-2-refund-routing.md Split into 2a, 2b 2a Card refunds phase-2a-card-refunds.md 48m · pushed 5d81b37 Done Details 2b Store credit phase-2b-store-credit.md 49m Implementing 3 Returns dashboard phase-3-returns-dashboard.md Planned 4 Restock check-in phase-4-restock-check-in.md Planned",
-      "Claude account alex@acme-shop.dev Max plan · usage updated 2 min ago 5-hour window 82% Resets in 1h 12m Close to the limit. Pause after this phase to switch accounts. Weekly 41% Resets in 4d Weekly · Fable 6% Resets in 4d",
+      // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Pause after this phase to switch accounts. Claude subscription. Details",
       "Settings for this PRD A phase that has started keeps the model it started with. Models Recommended model for each phase Wait for the limit. No fallback is switched on. Model defaults One model for this PRD Every phase, both audits, the preflight, and the pull request, merge and push sessions. Audits Claude Code · Opus 5.5 · high Change The delivery audit and the test audit. Not a tier: they check the whole PRD. Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how. On The same for every phase Worktree, feature branch, and one PR into develop, set before the first phase. Each phase builds on the one before, so they can’t change.",
       "Pause Now Stops after the command it is running, usually within seconds. Phase 2b stays open. Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command. Pause now",
       "After phase 2b Lets the phase finish. Kiln commits, pushes and runs the completion checks, then waits before starting phase 3. Pause after phase 2b",
@@ -604,8 +621,9 @@ const SCREENS: {
       "Customer returns Paused 2 of 5 phases done",
       "Paused after phase 2a Next: phase 2b, Store credit Phase 2a finished. Paused before the next activity. Phase 2a, Card refunds, finished with its commit and push at 10:57 AM. Nothing is running. Change the model or effort first if you want; they apply to phase 2b. Start phase 2b",
       "2b Store credit phase-2b-store-credit.md Next",
-      "Close to the limit. Switch accounts before you start the next phase.",
-      "To switch accounts, run claude auth login in another terminal, then press Start. The next phase uses whichever account is signed in.",
+      // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2 min ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Switch accounts before you start the next phase.",
+      "To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in. claude auth login Copy command",
       "Settings for this PRD A phase that has started keeps the model it started with.",
       "Kiln Connected Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.",
     ],
@@ -811,6 +829,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         // The added sections are covered in view/src/screens/audit-loops-screens.test.ts.
         await page.evaluate("document.querySelectorAll('fieldset.loops, .effort-default').forEach(element => element.remove())");
         await page.evaluate("document.querySelectorAll('[data-models-block]').forEach(element => element.replaceChildren())");
+        await page.evaluate(ACCOUNTS_CARD_APART);
         const decided = mockup.map((box) => ({ ...box, text: screen.decided?.[box.text] ?? box.text }));
         expect(layoutDifferences(decided, await page.evaluate<TextBox[]>(TEXT_LAYOUT))).toEqual([]);
       } finally {
@@ -836,6 +855,9 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
       await page.evaluate("document.querySelectorAll('fieldset.loops').forEach(element => element.remove())");
       // The Models block is Kiln Model Modes' (AC-PRD-01), emptied here as the mockup's region is.
       await page.evaluate("document.querySelectorAll('[data-models-block]').forEach(element => element.replaceChildren())");
+      // The Accounts card stays while disconnected, its Refresh disabled (Kiln Accounts and Usage
+      // technical design, Refresh); the mockup drew no account panel. Its region is set aside as drawn.
+      await page.evaluate(ACCOUNTS_CARD_APART);
       expect(layoutDifferences(mockup, await page.evaluate<TextBox[]>(TEXT_LAYOUT))).toEqual([]);
     } finally {
       await page.close();
@@ -863,10 +885,10 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
       await page.waitFor(`document.querySelector('[role="meter"]')`);
-      const widths = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > div')].map((fill) => (fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width).toFixed(2))`);
+      const widths = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > .fill')].map((fill) => (fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width).toFixed(2))`);
       expect(widths).toEqual(["0.82", "0.41", "0.06"]);
       // The near limit is amber; the others are drawn in the muted tone (UI-001).
-      const colors = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > div')].map((fill) => getComputedStyle(fill).backgroundColor)`);
+      const colors = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > .fill')].map((fill) => getComputedStyle(fill).backgroundColor)`);
       expect(colors).toEqual(["rgb(230, 180, 80)", "rgb(189, 182, 168)", "rgb(189, 182, 168)"]);
       expect(page.problems).toEqual([]);
     } finally {
@@ -914,7 +936,8 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       expect(await largestText(page)).toBe("Customer returns");
       // Panels that are only a control or live data are hidden; controls that inform are disabled in place.
       expect(lost).not.toContain(flat("Pause Now Stops after the command it is running"));
-      expect(lost).not.toContain(flat("Claude account"));
+      // The Accounts card informs, so it stays with its Refresh disabled in place (Kiln Accounts and Usage technical design, Refresh).
+      expect(await page.evaluate<boolean>(`document.querySelector("[data-accounts] button[data-refresh]").disabled`)).toBe(true);
       expect(lost).not.toContain(flat("Control live session"));
       // The settings have no Change button since models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01).
       // The Audits line's Change (Kiln Phase Model Tiers AC-OTHER-01) is disabled in place.
@@ -1922,11 +1945,15 @@ describe("optional Claude five-hour meter in a real browser", () => {
     const snapshot = runningSnapshot();
     inUse(snapshot).account!.limits = inUse(snapshot).account!.limits.filter(row => row.kind !== "session");
     inUse(snapshot).account!.limitsObservedAt = inUse(snapshot).account!.updatedAt;
+    // The Accounts card's entry for that reading: a Claude reading with no 5-hour row gets one Not reported (technical design, Limit names).
+    const entry = snapshot.accounts.entries[0]!;
+    entry.limits = [{ label: "5-hour", state: "not_reported", near: false }, ...entry.limits.filter(limit => limit.label !== "5-hour")];
+    delete entry.next;
     const { server, page } = await openScreen(snapshot);
     try {
-      await page.waitFor(`document.body.innerText.includes("5-hour: N/A (not reported)")`);
-      expect(await page.evaluate<string>(`document.querySelector("section.account").innerText`)).toContain("Weekly");
-      expect(await page.evaluate<number>(`document.querySelectorAll('[role="meter"][aria-label="5-hour window used"]').length`)).toBe(0);
+      await page.waitFor(`document.querySelector('[data-accounts] [data-limit="5-hour"][data-state="not_reported"]')?.innerText.includes("Not reported")`);
+      expect(await page.evaluate<string>(`document.querySelector("[data-accounts]").innerText`)).toContain("Weekly");
+      expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-accounts] [role="meter"]')].map(meter => meter.getAttribute("aria-label"))`)).toEqual(["Weekly used", "Weekly · Fable used"]);
       expect(page.problems).toEqual([]);
       const folder = process.env.KILN_SCREENSHOTS;
       if (folder) {

@@ -333,7 +333,7 @@ describe("what to do about a launch billing holds (AC-BILL-01)", () => {
   it("points at the card for anything else, and at the account's card when nothing was read", () => {
     expect(remedy(withCharge(api, charge("fixture-api-payer", "Anthropic API", "paid", { paidId: "decision-1" })), "before resuming")).toBe("Check the Anthropic API card before resuming.");
     expect(remedy(withCharge(summary("cursor", { email: "sam@acme-shop.dev" }), charge("sam@acme-shop.dev", "Cursor Pro", "subscription")), "before continuing")).toBe("Check the Cursor account card before continuing.");
-    expect(remedy(undefined, "before continuing")).toBe("Recheck billing in the account's card before continuing.");
+    expect(remedy(undefined, "before continuing")).toBe("Press Refresh in the Accounts card before continuing.");
   });
 });
 

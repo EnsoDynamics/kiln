@@ -199,7 +199,7 @@ export async function readAccount(options: AccountReadOptions): Promise<AccountV
   const after = parseAuthStatus(await call(["auth", "status", "--json"]));
   updatedAt = (options.now?.() ?? new Date()).toISOString();
   if (after.error || !(status.email || status.orgId) && !(status.plan === undefined && reading.limitsAvailable === false) || status.email !== after.email || status.orgId !== after.orgId || status.plan !== after.plan || status.authMethod !== after.authMethod || status.apiProvider !== after.apiProvider || status.apiKeySource !== after.apiKeySource) {
-    return { ...after, startedAt, updatedAt, limits: [], limitsError: "Usage could not be bound to a stable authenticated account across the reading. Refresh account information." };
+    return { ...after, startedAt, updatedAt, limits: [], limitsError: "Usage could not be bound to a stable authenticated account across the reading. Press Refresh in the Accounts card." };
   }
   account.updatedAt = updatedAt;
   if (reading.limitsAvailable === false) account.limitsUnavailable = NOT_REPORTED;

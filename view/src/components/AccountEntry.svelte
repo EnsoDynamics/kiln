@@ -57,7 +57,7 @@
       {#if !openedFromLine && who}<span class="aemail">{who}</span>{/if}
       {#if entry.problem}<p class="note problem" data-problem><CodeText text={entry.problem} /></p>{/if}
       {#if billing?.unusable}<p class="note" data-unusable><CodeText text={billing.unusable.reason} /></p>{/if}
-      {#if billing?.checking}<p class="quiet" role="status">Checking how {entry.agent} is billed…</p>{/if}
+      {#if billing?.checking || billing?.pending}<p class="quiet" role="status">Checking how {entry.agent} is billed…</p>{/if}
       {#if separate}
         <div class="warn" data-separate-charges>
           <span class="w">Charged separately from a subscription</span>
@@ -77,7 +77,7 @@
           {#each entry.limits as limit (limit.label)}
             {@const reset = limit.state === "read" ? resetWords(limit, nowDate) : ""}
             <div class="limit" data-limit={limit.label} data-state={limit.state} data-past={limit.past ? "" : undefined}>
-              <div class="lhead"><span><span class="llabel">{limit.label}</span>{#if reset}<span class="lreset">{reset}</span>{/if}</span><span class="lpct" class:near={limit.state === "read" && limit.near} class:quiet={limit.state !== "read"}>{limit.state === "read" ? `${limit.percent}%` : limit.state === "unknown" ? "Unknown" : "Not reported"}</span></div>
+              <div class="lhead"><span><span class="llabel">{limit.label}</span>{#if reset} <span class="lreset">{reset}</span>{/if}</span><span class="lpct" class:near={limit.state === "read" && limit.near} class:quiet={limit.state !== "read"}>{limit.state === "read" ? `${limit.percent}%` : limit.state === "unknown" ? "Unknown" : "Not reported"}</span></div>
               {#if limit.state === "read" && limit.percent !== undefined}
                 <span class="meter" role="meter" aria-label={meterLabel(limit)} aria-valuemin="0" aria-valuemax="100" aria-valuenow={limit.percent}><span class="fill" class:near={limit.near} style:width="{Math.min(100, Math.max(0, limit.percent))}%"></span>{#if entry.threshold !== undefined}<span class="tick" class:past={!!limit.past} data-threshold={entry.threshold} style:left="calc({entry.threshold}% - 1px)"></span>{/if}</span>
               {/if}
@@ -102,14 +102,21 @@
           {#if billing?.reading?.accountId}<span class="fact"><span>Account ID</span><span class="v">{billing.reading.accountId}</span></span>{/if}
           {#if billing?.reading?.email && billing.reading.email !== entry.identity}<span class="fact"><span>Billing account</span><span class="v">{billing.reading.email}</span></span>{/if}
           {#each billing?.reading?.credits ?? [] as credit (credit.bucketId)}
-            <span class="fact"><span>Workspace credits [{credit.bucketId}]</span><span class="v">{credit.balance ?? (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId} · read {clockTime(credit.observedAt, nowDate)}</span></span>
+            <span class="fact"><span>{connected ? "Workspace credits" : "Last known workspace credits"} [{credit.bucketId}]</span><span class="v">{credit.balance ?? (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId} · read {clockTime(credit.observedAt, nowDate)}</span></span>
           {/each}
           {#if entry.agentId === "claude_code" && billing?.reading?.overflow}<span class="fact"><span>Usage credits</span><span class="v">{billing.reading.overflow.enabled ? `On.${billing.reading.overflow.limit ? ` Monthly limit ${billing.reading.overflow.limit}.` : " Your account's spending limits apply."}` : "Off."}</span></span>{/if}
           {#if entry.agentId === "cursor"}<span class="fact"><span>Usage pools</span><span class="v">Cursor models, for Cursor's own models; Other models, for every other provider's.</span></span>{/if}
           {#if billing?.reading?.sources.length}<span class="fact"><span>Source</span><span class="v">{billing.reading.sources.join("; ")}</span></span>{/if}
+          {#if billing?.reading?.credits?.length}<span class="fact"><span>Spending</span><span class="v">Your account's spending settings apply.</span></span>{/if}
+          {#if launched && billing?.reading?.route === "metered" && !separate}<span class="fact"><span>Approval</span><span class="v">{billing.reading.approved ? "Billing approved for this PRD execution." : "Approval needed before AI work can start."}</span></span>{/if}
           {#if history}
             {@const heading = billingHeading(history)}
-            <span class="fact"><span>Billing at the last launch</span><span class="v">{[heading.title, history.plan].filter(Boolean).join(", ")}, read {clockTime(history.observedAt, nowDate, { afterWord: true })}</span></span>
+            <span class="fact" data-last-launch><span>{connected ? "Billing at the last launch" : "Last known billing at the last launch"}</span><span class="v">{[heading.title, history.plan, history.email, history.orgId ? `organization ${history.orgId}` : undefined, history.accountId ? `account ${history.accountId}` : undefined].filter(Boolean).join(", ")}, read {clockTime(history.observedAt, nowDate, { afterWord: true })}. Settings are checked before the next launch.</span></span>
+            {#each history.credits ?? [] as credit (credit.bucketId)}
+              <span class="fact"><span>{connected ? "Workspace credits at the last launch" : "Last known workspace credits at the last launch"} [{credit.bucketId}]</span><span class="v">{credit.balance ?? (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId}</span></span>
+            {/each}
+          {:else if launched}
+            <span class="fact"><span>Billing at the last launch</span><span class="v">{connected ? "Billing for the previous run is unavailable." : "Last known billing · previous run unavailable."}</span></span>
           {/if}
           {#if settingsUrl}<a href={settingsUrl} target="_blank" rel="noreferrer">{settingsName} ↗</a>{/if}
         </div>
@@ -133,7 +140,7 @@
   .limit { display: flex; flex-direction: column; gap: 6px; }
   .lhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .llabel { font-size: 13.5px; color: var(--text); }
-  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 6px; }
+  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 2px; }
   .lpct { font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text); }
   .lpct.near { color: var(--amber); }
   .lpct.quiet { color: var(--dim); font-weight: 600; }

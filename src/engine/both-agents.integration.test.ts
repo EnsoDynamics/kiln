@@ -86,7 +86,7 @@ describe("Kiln checks every agent the run can use before Start (AC-AGENTS-01)", 
     expect(h.engine.neededBy().codex).toEqual({ activities: [], fallbackOnly: true });
     expect(h.engine.modelsProblem).toBeUndefined();
     const settings = buildSnapshot(h.engine).settings.models;
-    expect(settings.fallback).toMatchObject({ enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90 }, warning: { agent: "Codex", agentId: "codex", problem: expect.stringContaining("Codex is not on PATH"), remedy: "Install Codex, then press Refresh agent information." } });
+    expect(settings.fallback).toMatchObject({ enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90 }, warning: { agent: "Codex", agentId: "codex", problem: expect.stringContaining("Codex is not on PATH"), remedy: "Install Codex, then press Refresh in the Accounts card." } });
     expect(agentEntry(h.engine, "codex")).toMatchObject({ installed: false, neededBy: { activities: [], fallbackOnly: true } });
     // With the switch off, an agent nothing needs isn't listed and blocks nothing.
     writeModelDefaults(h.env, {});

@@ -173,7 +173,7 @@ export async function readCodexMetadata(options: { executable: string | undefine
       rpc.call<{ data: { cwd: string; skills: Skill[] }[] }>("skills/list", { cwds: options.cwds, forceReload: true }),
       rpc.call<{ config: { model_provider: string | null; forced_login_method?: string | null; hooks?: unknown } }>("config/read", { includeLayers: false }),
     ]);
-    if (models.status === "fulfilled") result.models = models.value; else result.modelListError = "Could not read Codex models. Refresh before starting a session.";
+    if (models.status === "fulfilled") result.models = models.value; else result.modelListError = "Could not read Codex models. Press Refresh in the Accounts card before starting a session.";
     if (account.status === "fulfilled") result.account = account.value;
     else result.account = unavailable("Could not read Codex account. Check codex login in a terminal.");
     if (result.account.error) result.blockers.push(result.account.error);
@@ -192,7 +192,7 @@ export async function readCodexMetadata(options: { executable: string | undefine
     else {
       // In the pinned profile, unset/null uses built-in OpenAI (also verified by gate-1 effective settings).
       const provider = configuration.value.config.model_provider;
-      if (provider !== null && provider !== "openai") result.blockers.push("Kiln's Codex candidate requires the OpenAI provider and existing ChatGPT sign-in. Change the model provider in Codex settings to OpenAI, then refresh Codex information.");
+      if (provider !== null && provider !== "openai") result.blockers.push("Kiln's Codex candidate requires the OpenAI provider and existing ChatGPT sign-in. Change the model provider in Codex settings to OpenAI, then press Refresh in the Accounts card.");
       if (configuration.value.config.forced_login_method === "api") result.blockers.push("Codex is configured for API-only sign-in. Select ChatGPT authentication before starting or resuming Kiln work.");
       const hooks = configuration.value.config.hooks;
       if (hooks !== undefined && hooks !== null && (typeof hooks !== "object" || Object.keys(hooks).length > 0)) result.blockers.push("This Codex hook configuration has not been qualified for unattended work. Resolve interactive hook or trust requirements in a terminal; Kiln will not bypass them.");

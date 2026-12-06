@@ -305,7 +305,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   else { delete engine.record.settings.modelChoices.kept; writePrdSettings(engine.stateDirectory, { mode: "one_model", oneModel: automatic }); }
   engine.modelChoicesChanged(); await engine.refreshAgents();
   const start = await engine.start({ refinementConfirmed: true });
-  expect(start, JSON.stringify(start)).toMatchObject({ ok: false, reason: expect.stringContaining(`Cursor no longer offers ${model}[] on this account. Refresh models or choose a replacement.`) });
+  expect(start, JSON.stringify(start)).toMatchObject({ ok: false, reason: expect.stringContaining(`Cursor no longer offers ${model}[] on this account. Press Refresh in the Accounts card or choose a replacement.`) });
   await engine.settled();
   expect(engine.latestSession("1")).toBeUndefined();
   expect(existsSync(join(h.sandbox.root, "cursor-turns.jsonl"))).toBe(false);

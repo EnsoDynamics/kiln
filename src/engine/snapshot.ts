@@ -899,6 +899,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   const settings = record.settings;
 
   const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
+  const cards = billingCards(engine);
   const snapshot: Snapshot = {
     ...(record.continuation || record.completedPlanCheck || record.planReconciliation?.handback || record.planReconciliation?.check?.status === "failed" ? { continuation: {
       ...(record.preparation ? { preparation: engine.preparationStatus(record.executionId, record.preparation.phaseId) } : {}),
@@ -966,8 +967,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("restartReview", engine.restartReview),
     pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
-    billingCards: billingCards(engine),
-    accounts: accountsView(engine),
+    billingCards: cards,
+    accounts: accountsView(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId, state === "paused", cards),
     ...optional("pullRequests", record.pullRequests?.map((pull) => ({ ...pull, label: engine.labelOf(pull.repository) }))),
     ...optional("mergedBranches", record.mergedBranches),
     ...optional("deliveryHistory", record.deliveryHistory),

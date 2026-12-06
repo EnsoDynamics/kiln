@@ -54,7 +54,8 @@ describe("agent selection before work", () => {
     expect(h.claudeCalls()).toHaveLength(1);
     server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
     chrome = await launchChrome(); const page = await chrome.open(server.address, { width: 360 });
-    await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Refresh agent information')`);
+    // The one Refresh, in the Accounts card, replaced Refresh agent information (Kiln Accounts and Usage AC-ACCT-06).
+    await page.waitFor(`!!document.querySelector('[data-accounts] button[data-refresh]')`);
     const text = await page.evaluate<string>(`document.body.textContent`);
     expect(text).toContain("No new session has started");
     expect(text).toContain("claude auth login");
@@ -65,7 +66,8 @@ describe("agent selection before work", () => {
     expect(text).toContain("Model defaults");
     writeModelDefaults(h.env, { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "medium" } } });
     await waitFor(() => h.engine.notStartedChoice("2b").model === "sonnet");
-    await page.evaluate(`([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Refresh agent information')).click()`);
+    await page.waitFor(`!document.querySelector('[data-accounts] button[data-refresh]').disabled`);
+    await page.evaluate(`document.querySelector('[data-accounts] button[data-refresh]').click()`);
     await waitFor(() => !h.engine.readers.claude_code.state.pending);
     // Refresh now includes the independent billing reading; wait for the real control to unlock.
     await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Check again' && !b.disabled)`);
@@ -123,41 +125,55 @@ describe("agent selection before work", () => {
     expect(fixture.calls().every(c => !/^(thread|turn)\//.test(c.method))).toBe(true);
   });
   // The agent, model and effort chooser is gone (Kiln Phase Model Tiers AC-KEEP-01, replacing
-  // Codex support AC-VIEW-01/04); the Codex account warnings it sat beside remain.
-  it("renders Codex account warnings and a stale usage reading in a real browser", async () => {
+  // Codex support AC-VIEW-01/04); the Codex account warnings it sat beside remain, now in the
+  // Accounts card's Codex entry (Kiln Accounts and Usage AC-ACCT-02/03, AC-READ-02).
+  it("renders Codex account warnings and a failed usage reading in a real browser", async () => {
     const fixture = await setup();
     await runPrdOn(h.engine);
     server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
     chrome = await launchChrome(); const page = await chrome.open(server.address, { timeZone: "America/New_York" });
-    await page.waitFor(`document.body.textContent.includes('fixture@example.test')`);
+    const entry = `document.querySelector('[data-accounts] [data-account^="codex:"]')`;
+    const row = (label: string) => `${entry}.querySelector('[data-limit=${JSON.stringify(label)}]')`;
+    await page.waitFor(`${entry}?.querySelector('.aemail')?.textContent === 'fixture@example.test · pro'`);
     const successfulAt = h.engine.readers.codex.state.account!.limitsObservedAt!;
     const identityAt = h.engine.readers.codex.state.account!.updatedAt;
-    const successfulText = await page.evaluate<string>(`document.body.textContent`);
-    expect(successfulText).toContain("fixture@example.test"); expect(successfulText).toContain("pro");
-    expect(successfulText).toContain("codex · primary"); expect(successfulText).toContain("codex · secondary");
-    expect(successfulText).toContain("Another allowance [other] · primary");
-    expect(successfulText).toContain("4%"); expect(successfulText).toContain("Close to the limit. Sign in to another account before starting.");
-    expect(await page.evaluate<string>(`document.querySelector('.account').textContent`)).toContain("10/26/2026, 3:33:20 AM");
-    expect(await page.evaluate<string>(`document.body.textContent`)).toContain("82%");
-    expect(await page.evaluate<string>(`document.body.textContent`)).toContain("Unknown");
-    expect(await page.evaluate<string>(`document.body.textContent`)).toContain("codex login");
+    // Every usage row the reading holds is on the entry: the 7-day "codex · primary" under the card's name for it, Weekly.
+    expect(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.limits.map(limit => limit.label)).toEqual(["codex · primary", "codex · secondary", "Another allowance [other] · primary"]);
+    expect(await page.evaluate(`[...${entry}.querySelectorAll('[data-limit]')].map(row => row.dataset.limit)`)).toEqual(["Weekly", "codex · secondary", "Another allowance [other] · primary"]);
+    expect(await page.evaluate(`${row("Weekly")}.querySelector('.lpct').textContent`)).toBe("82%");
+    expect(await page.evaluate(`${row("Another allowance [other] · primary")}.querySelector('.lpct').textContent`)).toBe("4%");
+    expect(await page.evaluate(`${row("codex · secondary")}.dataset.state`)).toBe("unknown");
+    expect(await page.evaluate(`${row("codex · secondary")}.querySelector('.lpct').textContent`)).toBe("Unknown");
+    expect(await page.evaluate<string>(`${entry}.textContent`)).toContain("Close to the limit. Sign in to another account before starting.");
+    // The line on how to switch accounts is the Paused page's alone (technical design, "Details and separate charges").
+    expect(await page.evaluate(`${entry}.querySelector('.switch')`)).toBeNull();
     expect(await page.evaluate<boolean>(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Start' && b.disabled)`)).toBe(true);
     expect(h.engine.record.startedAt).toBeUndefined();
     expect(h.claudeCalls()).toEqual([]);
 
+    // The reset shows while it is ahead: a day before the Weekly limit resets.
+    const before = await chrome.open(server.address, { timeZone: "America/New_York", clock: Date.parse("2026-10-25T07:33:20Z") });
+    await before.waitFor(`!!${row("Weekly")}?.querySelector('.lreset')`);
+    expect(await before.evaluate(`${row("Weekly")}.querySelector('.lreset').textContent`)).toBe("resets in 1d");
+    await before.close();
+
+    // A failed attempt reads Unknown, with the time of the last good reading (AC-READ-02).
     fixture.set({ usageError: true }); await h.engine.refreshAgents();
-    await page.waitFor(`document.body.textContent.includes('Stale usage reading')`);
-    expect(await page.evaluate<string>(`document.body.textContent`)).toContain("82%");
+    await page.waitFor(`${row("Weekly")}?.dataset.state === 'unknown'`);
+    expect(await page.evaluate(`[...${entry}.querySelectorAll('[data-limit]')].map(row => row.dataset.state)`)).toEqual(["unknown", "unknown", "unknown"]);
+    expect(await page.evaluate<string>(`${entry}.textContent`)).not.toContain("82%");
     expect(h.engine.readers.codex.state.account!.limitsObservedAt).toBe(successfulAt);
     expect(Date.parse(h.engine.readers.codex.state.account!.updatedAt)).toBeGreaterThan(Date.parse(identityAt));
     expect(h.engine.readers.codex.state.account!.stale).toBeUndefined();
-    const retainedTimestamp = await page.evaluate<string>(`new Date(${JSON.stringify(successfulAt)}).toLocaleString()`);
-    expect(await page.evaluate<string>(`document.body.textContent`)).toContain(`Stale usage reading · last successful usage update ${retainedTimestamp}`);
+    const failed = h.engine.accountReadings().find(reading => reading.agentId === "codex")!.failed!;
+    expect(Date.parse(failed.lastGoodAt!)).toBeLessThan(Date.parse(failed.at));
+    const clock = (iso: string) => page.evaluate<string>(`new Date(${JSON.stringify(iso)}).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })`);
+    expect(await page.evaluate<string>(`${entry}.textContent`)).toContain(`Usage could not be read at ${await clock(failed.at)}. The last reading was at ${await clock(failed.lastGoodAt!)}.`);
     if (process.env.KILN_SCREENSHOTS) writeFileSync(`${process.env.KILN_SCREENSHOTS}/codex-agent-selection.png`, await page.screenshot());
     expect(page.problems).toEqual([]);
     await page.close();
     const narrow = await chrome.open(server.address, { width: 360, timeZone: "America/New_York" });
-    await narrow.waitFor(`document.body.textContent.includes('Stale usage reading')`);
+    await narrow.waitFor(`document.body.textContent.includes('Usage could not be read')`);
     expect(await narrow.evaluate<boolean>(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
     if (process.env.KILN_SCREENSHOTS) writeFileSync(`${process.env.KILN_SCREENSHOTS}/codex-agent-selection-narrow.png`, await narrow.screenshot());
     expect(narrow.problems).toEqual([]); await narrow.close();

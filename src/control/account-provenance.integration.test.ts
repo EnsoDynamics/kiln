@@ -216,7 +216,12 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
     expect.objectContaining({ kind: "weekly_all", percent: 42 }),
     expect.objectContaining({ kind: "weekly_scoped", percent: 0, scope: { by: "model", name: "Fable" } }),
   ]));
-  expect((await cli(["account", target()])).stdout).toContain("resumed@example.invalid");
+  // The live controller's answer carries every account as the Accounts card shows it, in its text too (Kiln Accounts and Usage AC-CLI-01).
+  expect(facts.accounts).toEqual([expect.objectContaining({ agent: "claude_code", agent_name: "Claude Code", identity: "next@example.invalid", plan: expect.any(String), read_at: expect.any(String), failed: null,
+    limits: expect.arrayContaining([expect.objectContaining({ label: "5-hour", state: "read", percent: 5 }), expect.objectContaining({ label: "Weekly · Fable", state: "read", percent: 0 })]) })]);
+  const text = (await cli(["account", target()])).stdout;
+  expect(text).toContain("resumed@example.invalid");
+  expect(text).toMatch(/^Accounts\nClaude Code · \w[^\n]* · next@example\.invalid/m);
   // Independently exercise both authenticated public routes, not only CLI formatting.
   for (const route of ["account", "status?detail=full"]) {
     const response = await fetch(`http://127.0.0.1:${port}/api/control/v1/${route}`, { headers: { "X-Kiln-Token": h.engine.record.token } });
@@ -225,6 +230,8 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   }
   await disconnect(); const before = savedBytes();
   const stale = await account({ ...expected, state: "stale" }, "stale");
+  // With no live controller, the answer comes from saved files and has no accounts.
+  expect(stale).not.toHaveProperty("accounts");
   expect(stale.next_attempt).toMatchObject({ value: { email: "next@example.invalid" }, state: "stale" });
   expect(stale.usage).toMatchObject({ observed_at: facts.usage.observed_at, state: "stale" });
   expect(savedBytes()).toEqual(before); expect(h.claudeCalls()).toHaveLength(2);

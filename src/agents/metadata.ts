@@ -240,7 +240,7 @@ export class AgentInfo {
         } catch (error) {
           if (state !== this.state || this.abort.signal.aborted) return;
           state.models = undefined;
-          state.modelListError = error instanceof Error ? error.message : "Refresh the Cursor model catalog.";
+          state.modelListError = error instanceof Error ? error.message : "Cursor's model catalog couldn't be read. Press Refresh in the Accounts card.";
           state.blockers = [state.modelListError];
         }
       } else if (state.agentId === "codex") {
@@ -320,7 +320,7 @@ export class AgentInfo {
     this.claudeVersionProblem = versionBlocker;
     state.blockers = versionBlocker ? [versionBlocker] : [];
     for (const { result } of skills) {
-      if (!result.ok) state.blockers.push("Could not inspect enabled Claude Code skills. Recheck agent information.");
+      if (!result.ok) state.blockers.push("Could not inspect enabled Claude Code skills. Press Refresh in the Accounts card.");
       else for (const required of METHOD_SKILLS) if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code.`);
     }
     const readinessBlocker = state.blockers.join(" ");

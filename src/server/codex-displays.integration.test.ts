@@ -1,4 +1,5 @@
-import { inUse, useAgent } from "../test-support/sample-snapshots.js";
+import { useAgent } from "../test-support/sample-snapshots.js";
+import type { AccountEntry } from "../engine/accounts-view.js";
 // Real browser rendering of Phase 6's presentation gaps (AC-VIEW-01/04, AC-USAGE-03).
 // Snapshot fixtures inject missing metadata; provider/protocol behavior is proved elsewhere.
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -13,6 +14,8 @@ afterAll(async () => { await chrome?.close(); });
 const codex = (snapshot: Snapshot): Snapshot => {
   return useAgent(snapshot, "codex");
 };
+/** The Accounts card's one entry, for a Codex account with what its reading held. */
+const codexEntry = (change: Partial<AccountEntry> & Pick<AccountEntry, "tag">): AccountEntry => ({ id: `codex:${change.identity ?? ""}`, agentId: "codex", agent: "Codex", usage: "unknown", limits: [], ...change });
 
 it("Complete shows the selected agent in single and multiple repositories, including when disconnected", async () => {
   for (const width of [360, 1280]) {
@@ -39,12 +42,15 @@ it("Complete shows the selected agent in single and multiple repositories, inclu
   }
 });
 
-it("Documents found and both recovery screens explicitly label each missing Codex account field", async () => {
+// Documents found shows the account in the Accounts card, which writes only the fields the reading
+// holds (Kiln Accounts and Usage AC-ACCT-02); both recovery screens' "Signed in now" still labels
+// each missing Codex field.
+it("Documents found's Accounts card shows only the Codex fields read, and both recovery screens label each missing one", async () => {
   const identities = [
-    { email: "display@example.test", expected: "display@example.test · Plan unavailable" },
-    { plan: "pro", expected: "Account identity unavailable · pro" },
-    { expected: "Account identity unavailable · Plan unavailable" },
-    { email: "display@example.test", plan: "pro", expected: "display@example.test · pro" },
+    { email: "display@example.test", expected: "display@example.test · Plan unavailable", card: "display@example.test" },
+    { plan: "pro", expected: "Account identity unavailable · pro", card: "pro" },
+    { expected: "Account identity unavailable · Plan unavailable", card: "" },
+    { email: "display@example.test", plan: "pro", expected: "display@example.test · pro", card: "display@example.test · pro" },
   ];
   for (const width of [360, 1280]) {
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: codex(documentsFoundSnapshot()) });
@@ -52,21 +58,23 @@ it("Documents found and both recovery screens explicitly label each missing Code
     try {
       await page.waitFor(`document.querySelector('.field.models')`);
       for (const make of [documentsFoundSnapshot, waitingSnapshot, needsYouUsageLimitSnapshot]) {
-        for (const { email, plan, expected } of identities) {
+        for (const { email, plan, expected, card } of identities) {
           const snapshot = codex(make());
           const account = { ...(email ? { email } : {}), ...(plan ? { plan } : {}), at: new Date(USAGE_LIMIT_NOW).toISOString() };
-          let selector: string;
           if (snapshot.feature.state === "not_started") {
-            inUse(snapshot).account = { ...account, agentId: "codex", startedAt: account.at, updatedAt: account.at, limits: [] };
-            selector = ".agent .sub";
+            snapshot.accounts.entries = [codexEntry({ tag: "first_choice", ...(email ? { identity: email } : {}), ...(plan ? { plan } : {}) })];
+            server.send("snapshot", snapshot);
+            const entry = `document.querySelector('[data-accounts] [data-account="codex:${email ?? ""}"]')`;
+            await page.waitFor(`${entry}?.querySelector('.aname')?.textContent === 'Codex' && (${entry}.querySelector('.aemail')?.textContent.trim() ?? '') === ${JSON.stringify(card)}`);
+            expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
+            expect(await page.evaluate(`${entry}.textContent`)).not.toMatch(/unavailable/);
           } else {
             const recovery = snapshot.waiting ?? snapshot.needsYou!;
             recovery.agent = "Codex"; recovery.agentId = "codex";
             recovery.limit = { ...recovery.limit!, agentId: "codex", account };
-            selector = ".account .who";
+            server.send("snapshot", snapshot);
+            await page.waitFor(`document.querySelector('.account .who')?.textContent.trim() === ${JSON.stringify(expected)}`);
           }
-          server.send("snapshot", snapshot);
-          await page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() === ${JSON.stringify(expected)}`);
           expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
         }
       }
@@ -79,7 +87,8 @@ it("Documents found and both recovery screens explicitly label each missing Code
 it("keeps Codex session facts, next choices and account guidance distinct across running, paused and disconnected screens", async () => {
   const running = codex(runningSnapshot());
   // The PRD-wide next Model and effort row and "Agent fixed for this PRD" are gone: each row shows its own model (Kiln Phase Model Tiers AC-KEEP-01).
-  inUse(running).account = { agentId: "codex", startedAt: "2026-10-17T15:40:00Z", updatedAt: "2026-10-17T15:40:00Z", email: "codex-screen@example.test", plan: "pro", limits: [] };
+  running.accounts.entries = [codexEntry({ tag: "in_use", identity: "codex-screen@example.test", plan: "pro" })];
+  const codexCard = `document.querySelector('[data-accounts] [data-account="codex:codex-screen@example.test"]')`;
   Object.assign(running.current!, { agentId: "codex", agent: "Codex", model: "GPT-6.1-Sol", effort: "high", sessionId: "codex-local-screen", providerSessionId: "codex-native-screen", requested: { model: "gpt-6.1-sol", effort: "high" }, effective: { model: "gpt-6.1-sol", effort: "high" }, observed: [{ turnId: "screen-turn", model: "gpt-6.1-sol", effort: "high", cwd: "/assigned" }], latestLine: { line: 4, at: "2026-10-17T15:46:00Z", source: "codex", text: "Codex screen final" } });
   const output = [
     { line: 1, at: "2026-10-17T15:45:00Z", source: "claude" as const, text: "Historical Claude output" },
@@ -93,7 +102,10 @@ it("keeps Codex session facts, next choices and account guidance distinct across
     try {
       await page.waitFor(`document.querySelector('.now .meta')?.textContent.includes('Codex')`);
       expect(await page.evaluate(`document.querySelector('.now .meta').textContent`)).toContain("GPT-6.1-Sol · high effort");
-      expect(await page.evaluate(`document.querySelector('[id$="-acct-h"]').textContent`)).toBe("Codex account");
+      await page.waitFor(`${codexCard}?.dataset.tag === 'in_use'`);
+      expect(await page.evaluate(`${codexCard}.querySelector('.aname').textContent`)).toBe("Codex");
+      expect(await page.evaluate(`${codexCard}.querySelector('.tag').textContent`)).toBe("In use now");
+      expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
       const detail = await chrome.open(server.address + "/phase/2b", { width, clock: USAGE_LIMIT_NOW, timeZone: "America/New_York" });
       try {
         await detail.waitFor(`document.querySelectorAll('.output [data-source]').length === 4`);
@@ -106,14 +118,15 @@ it("keeps Codex session facts, next choices and account guidance distinct across
         expect(await detail.evaluate(`Array.from(document.querySelectorAll('.output [data-source]'),e=>e.getAttribute('aria-label')).at(-1)`)).toBe("Codex entry");
         expect(detail.problems).toEqual([]);
       } finally { await detail.close(); }
-      const paused = codex(pausedSnapshot()); inUse(paused).account = inUse(running).account!;
+      const paused = codex(pausedSnapshot()); paused.accounts.entries = [codexEntry({ tag: "first_choice", subject: "2b", identity: "codex-screen@example.test", plan: "pro", switchAccount: true })];
       server.send("snapshot", paused);
       const held = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW });
       try {
-        await held.waitFor(`document.querySelector('.account .switch')`);
-        expect(await held.evaluate(`document.querySelector('.account .switch').textContent`)).toContain("codex login");
-        expect(await held.evaluate(`document.querySelector('[id$="-acct-h"]').textContent`)).toBe("Codex account");
-        expect(await held.evaluate(`document.querySelector('.account').textContent`)).not.toContain("claude auth login");
+        await held.waitFor(`${codexCard}?.querySelector('.switch')`);
+        expect(await held.evaluate(`${codexCard}.querySelector('.switch').textContent`)).toContain("codex login");
+        expect(await held.evaluate(`${codexCard}.querySelector('.aname').textContent`)).toBe("Codex");
+        expect(await held.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
+        expect(await held.evaluate(`document.querySelector('[data-accounts]').textContent`)).not.toContain("claude auth login");
         expect(await held.evaluate(`document.body.textContent`)).toContain("Nothing is running.");
         // Finish the page's asset loads before deliberately taking its server down.
         await held.evaluate(`document.fonts.ready.then(() => true)`);

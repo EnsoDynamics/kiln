@@ -259,11 +259,18 @@ describe("Details (AC-ACCT-05)", () => {
     const body = opened(claude, { details: true });
     expect(body).toMatch(/aria-expanded="true"[^>]*>Hide details/);
     const facts = words(/<div class="facts[^"]*" data-details[\s\S]*?<\/div>/.exec(body)![0]);
-    expect(facts).toBe("Organization 7c1e04b2-5d3a-4f8e-9b61-2a0d4c7e9f13 Usage credits On. Your account's spending limits apply. Billing at the last launch Claude subscription, Max plan, read 7:04 AM Claude usage settings ↗");
+    expect(facts).toBe("Organization 7c1e04b2-5d3a-4f8e-9b61-2a0d4c7e9f13 Usage credits On. Your account's spending limits apply. Billing at the last launch Claude subscription, Max plan, sam@acme.example, organization 7c1e04b2-5d3a-4f8e-9b61-2a0d4c7e9f13, read 7:04 AM. Settings are checked before the next launch. Claude usage settings ↗");
     expect(body).toContain('href="https://claude.ai/settings/usage"');
     const codex = words(opened(accountsSample("near_limit").entries[1]!, { details: true }));
     expect(codex).toContain("Workspace credits [workspace] 58,906 · workspace account ws-acme · read 11:45 AM");
     expect(codex).toContain("ChatGPT usage settings ↗");
+    // Disconnected, the billing card's facts are last known, as the card said before the Accounts card.
+    const offline = words(render(AccountEntry, { props: { entry: accountsSample("near_limit").entries[1]!, now: RUNNING_NOW, connected: false, closeToLimit: "", launched: true, details: true } }).body);
+    expect(offline).toContain("Last known workspace credits [workspace] 58,906");
+    expect(words(render(AccountEntry, { props: { entry: claude, now: RUNNING_NOW, connected: false, closeToLimit: "", launched: true, details: true } }).body)).toContain("Last known billing at the last launch Claude subscription, Max plan");
+    // A run with no billing recorded at its last launch says so rather than showing nothing.
+    const noHistory = { ...claude.billing! }; delete noHistory.lastLaunch;
+    expect(words(opened({ ...claude, billing: noHistory }, { details: true }))).toContain("Billing at the last launch Billing for the previous run is unavailable.");
     // Before Start, no launch in this run has billing to show.
     expect(words(opened(claude, { details: true }, documentsFoundSnapshot()))).not.toContain("Billing at the last launch");
   });

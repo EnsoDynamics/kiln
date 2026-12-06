@@ -375,7 +375,7 @@
         },
         "refresh": {
           "value": null,
-          "source": "Caller requests a bounded fresh provider metadata read; no inference/model request."
+          "source": "Caller requests the Accounts card's one Refresh: every installed agent's sign-in, usage, billing and model list, read again together within 30 seconds; no inference/model request. A needed agent left unread is provider_unavailable; an agent the run doesn't need never is."
         }
       },
       "required_exclusive_groups": [],
@@ -389,7 +389,7 @@
         "prd_path": "Canonical absolute PRD directory.",
         "execution_id": "Internal binding identity, not a public selector.",
         "errors": "Stable code, message, retryable, next_command and next_argv.",
-        "data": "last_attempt/original_attempt versus next_attempt; each observation has value, observed_at, state current/stale/unavailable and reason; usage preserves provider IDs/duration/resets, recovery permission and billing projection."
+        "data": "last_attempt/original_attempt versus next_attempt; each observation has value, observed_at, state current/stale/unavailable and reason; usage preserves provider IDs/duration/resets, recovery permission and billing projection. From a live controller, accounts[] lists every signed-in account, and each needed agent that can't be used, as the Accounts card shows it, in its order: agent, agent_name, tag (in_use, first_choice, fallback with slot 1 or 2, used_later, not_used), identity, plan, usage (read/unknown/separate/none), limits[] (label, state read/unknown/not_reported, percent, resets_at or resets_on, near, past_threshold), threshold (only while fallbacks are used at a threshold), billing (how the account is billed), read_at, failed (at, last_good_at), reading, problem and separate_charges. Without --refresh it reports the readings held: an account the run doesn't need that no page has read since Kiln started has usage unknown and no read_at; --refresh reads it. With no live controller, accounts is absent and the rest comes from saved files. Text output lists the same accounts."
       },
       "errors": [
         "invalid_input",

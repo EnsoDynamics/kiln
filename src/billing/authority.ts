@@ -176,7 +176,7 @@ export class BillingAuthority {
     this.revisions.set(key, serial);
     const pending = this.options.inspect(cwd, { ...env }, args, target, own).then(inspection => {
       const reading = { cwd, generation, executionId, target, args: [...args], inspection };
-      if (this.revisions.get(key) !== serial || !this.valid(reading)) throw new BillingError("execution_changed", "The selected execution or account changed. Recheck billing.");
+      if (this.revisions.get(key) !== serial || !this.valid(reading)) throw new BillingError("execution_changed", "The selected execution or account changed. Press Refresh in the Accounts card.");
       this.update(state => {
         const evidence = inspection.evidence ?? providerTerms(inspection);
         const ledger = state.spending ??= emptySpending();
@@ -207,7 +207,7 @@ export class BillingAuthority {
     this.commandBusy = true;
     const revision = state.revision;
     try {
-      if (reviewed.cwd !== cwd) throw new BillingError("stale_billing_reading", "The working directory changed. Recheck billing in the account’s card.");
+      if (reviewed.cwd !== cwd) throw new BillingError("stale_billing_reading", "The working directory changed. Press Refresh in the Accounts card.");
       const read = await this.refresh(cwd, env, reviewed.args, true, reviewed.target);
       const charge = read.summary.spending?.charges.find(c => c.readingId === body.readingId);
       if (!charge || charge.required !== "paid" || state.revision !== revision || read.readinessError || read.summary.spending?.unavailable) throw new BillingError("stale_billing_reading", "The charge terms changed. Check them in the account’s card again.");

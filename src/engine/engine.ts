@@ -92,6 +92,7 @@ import { sleepInterruption } from "../session/run-verdict.js";
 import { ensurePrivateDirectory } from "../state/state-files.js";
 import { AgentInfo, cursorAccountOf } from "../agents/metadata.js";
 import { accountReadingOf, cursorReadingCurrent, type AccountReading } from "./account-readings.js";
+import { adjustedAccount, type AccountsContext, type UsageAdjust } from "./accounts.js";
 import { cursorPoolOf } from "../models/counted-limits.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
 import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
@@ -2002,7 +2003,7 @@ export class Engine {
 
   /** What to do in an account's card about a launch its billing holds, when the reading gives no reason of its own. */
   billingRemedy(summary: BillingSummary | undefined, tail: string): string {
-    if (!summary) return `Recheck billing in the account's card ${tail}.`;
+    if (!summary) return `Press Refresh in the Accounts card ${tail}.`;
     const card = cardName(billingHeading(summary).title);
     return summary.spending?.charges.some(charge => billedSeparately(charge) && !(charge.required === "paid" ? charge.paidId : charge.warningId))
       ? `Allow separate charges in ${card} ${tail}.` : `Check ${card} ${tail}.`;
@@ -2323,9 +2324,10 @@ export class Engine {
       problem: this.fallbackReadyProblem(key, choice, account, endsWait, kind) };
   }
 
-  private previewRoute(key: string, endsWait = false, kind?: AuditKind) {
+  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust) {
     const plan = this.routesFor(key);
-    const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, this.latestUsage(choice), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
+    // `adjust`: the Accounts card's second preview, with one agent's usage taken as below, or one limit at, its threshold.
+    const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, adjustedAccount(this.latestUsage(choice), choice.agentId, adjust), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
     return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate));
   }
 
@@ -2541,6 +2543,68 @@ export class Engine {
       return { key, forecast: { ...(observedAt ? { observedAt } : {}), choice: choiceView(forecast.choice), ...(forecast.fallback.slot ? { slot: forecast.fallback.slot } : {}), ...(forecast.fallback.skipped ? { skipped: forecast.fallback.skipped } : {}), limit: limitView(forecast.fallback.limit), threshold: forecast.fallback.threshold } };
     }
     return undefined;
+  }
+
+  /**
+   * What the Accounts card's entries are built from (Kiln Accounts and Usage, "The Accounts Card";
+   * `buildAccounts` in accounts.ts): every installed agent's account reading, the agents the run
+   * needs and why one can't be used, the fallback setting and thresholds in force, the subject the
+   * tags are about with its positions (`routesFor`), the agent it runs or will run on and the place
+   * a started activity launched from, the fallback facts of its started session or the heads-up,
+   * and the first activity that hasn't started with its route preview. `currentKey`: the activity
+   * in Needs you, else waiting, else implementing, as the snapshot names it.
+   *
+   *   engine.accountsContext("3", false)
+   *   // { readings, needed: ["claude_code", "codex"], policy: "threshold", thresholds, subject: { name: "phase 3", inUse: true, agentId: "claude_code", … }, next: { name: "the next phase", preview }, … }
+   */
+  accountsContext(currentKey: string | undefined, paused: boolean): AccountsContext {
+    const needed = Object.keys(this.neededBy()) as AgentId[];
+    const problems: Partial<Record<AgentId, string>> = {};
+    for (const agentId of needed) { const problem = this.agentProblem(agentId, true); if (problem) problems[agentId] = problem; }
+    const read = this.settingsInForce.read;
+    const thresholds = this.fallbackThresholds;
+    const context: AccountsContext = {
+      readings: this.accountReadings(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
+      policy: read.ok ? fallbackInForce(read.defaults) : "never", ...(thresholds ? { thresholds } : {}), paused, refreshing: this.refreshReading(),
+    };
+    const rows = this.unfinishedActivityKeys();
+    const factsKey = currentKey === undefined ? undefined : this.factsKeyOf(currentKey);
+    const key = factsKey ?? this.current?.phaseKey ?? rows[0]?.key;
+    if (key === undefined) return context;
+    const inUse = factsKey !== undefined || this.current?.phaseKey !== undefined;
+    const rowName = (one: string) => rows.find(row => row.key === one)?.row ?? this.activityName(one);
+    const phrase = (one: string) => { const name = rowName(one).replace(/ session$/, ""); return name.charAt(0).toLowerCase() + name.slice(1); };
+    const started = this.startedSessionOf(key);
+    const decided = started ? undefined : this.decisions.get(key);
+    const recovering = started || decided ? undefined : this.recoveringAttempt(key);
+    const continuing = started ? { agentId: started.agentId ?? "claude_code" as AgentId, model: started.initModel ?? started.model, launch: started.launch }
+      : decided ? { agentId: decided.choice.agentId, model: decided.choice.model, launch: decided.launch }
+      : recovering ? { agentId: recovering.agentId ?? "claude_code" as AgentId, model: recovering.model, launch: recovering.launch } : undefined;
+    const plan = this.routesFor(key);
+    const pick = continuing ?? (inUse ? { agentId: this.notStartedChoice(key).agentId, model: this.notStartedChoice(key).model ?? "" } : this.previewRoute(key).choice);
+    const fallback = started?.launch?.fallback;
+    const headsUp = !inUse && !started ? this.headsUp() : undefined;
+    context.subject = {
+      name: phrase(key), inUse, agentId: pick.agentId, model: pick.model,
+      positions: [{ agentId: plan.first.agentId, slot: 0 }, ...plan.alternatives.map(choice => ({ agentId: choice.agentId, slot: choice.slot }))],
+      ...(continuing ? { continuing: { agentId: continuing.agentId, place: continuing.launch?.fallback?.used ? continuing.launch.fallback.slot ?? 1 : 0 } } : {}),
+      ...(started && fallback?.used && fallback.limit ? { started: { to: started.agentId ?? "claude_code", limit: fallback.limit, firstModel: fallback.first?.model ?? "" } } : {}),
+      ...(headsUp?.key === key ? { headsUp: { to: headsUp.forecast.choice.agentId, limit: { agentId: plan.first.agentId, label: headsUp.forecast.limit.label }, firstModel: plan.first.model ?? "" } } : {}),
+    };
+    const keys = [...new Set(rows.map(row => row.key))].filter(one => this.choiceActivity(one));
+    const from = keys.indexOf(key);
+    for (const one of from === -1 ? [] : keys.slice(from)) {
+      const name = /^Phase /.test(rowName(one)) && one !== key ? "the next phase" : phrase(one);
+      if (this.unknownStarts.has(one)) { context.next = { name, unknown: true }; break; }
+      if (this.startedSessionOf(one)) continue;
+      const held = this.decisions.get(one)?.choice ?? this.recoveringAttempt(one);
+      if (held) { context.next = { name, pick: { agentId: held.agentId ?? "claude_code", model: held.model } }; break; }
+      if (this.sessionBusy(one)) continue;
+      const endsWait = this.record.phases[one]?.wait !== undefined;
+      context.next = { name, preview: adjust => { const choice = this.previewRoute(one, endsWait, undefined, adjust).choice; return { agentId: choice.agentId, model: choice.model }; } };
+      break;
+    }
+    return context;
   }
 
   /** The fallback facts an activity's phase detail keeps (AC-FALLBACK-03): the decision of the session that started it, or of the latest session while none has. */
@@ -2851,14 +2915,14 @@ export class Engine {
       const problem = this.agentProblem(agentId) ?? modelList;
       if (problem) {
         if (problem.startsWith("Reading ")) continue;
-        const remedy = this.installed(agentId) ? "Fix it in a terminal, then press Refresh agent information." : `Install ${agent}, then press Refresh agent information.`;
+        const remedy = this.installed(agentId) ? "Fix it in a terminal, then press Refresh in the Accounts card." : `Install ${agent}, then press Refresh in the Accounts card.`;
         return { agent, agentId, problem, remedy };
       }
       for (const route of this.spendingTargets().filter(t => t.agentId === agentId)) {
         const view = this.billing.forTarget(this.billingTarget(agentId, route.model));
         if (!view.next || view.canLaunch || view.pending) continue;
         const card = cardName(billingHeading(view.next).title);
-        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: `Correct the account or route, then press ${agentId === "claude_code" ? "Recheck billing" : `Refresh ${agentId === "codex" ? "Codex" : "Cursor"} information`} in ${card}.` };
+        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: `Correct the account or route in ${card}, then press Refresh in the Accounts card.` };
         return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Allow separate charges in ${card}.` };
       }
     }

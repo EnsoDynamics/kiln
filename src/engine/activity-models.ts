@@ -22,7 +22,7 @@ export interface AgentNeed { activities: string[]; fallbackOnly: boolean }
 
 /** What a person does about an agent that isn't installed: today's Codex message, and Claude Code's. */
 export function installRemedy(agentId: AgentId): string {
-  if (agentId === "cursor") return "Install the Cursor CLI on PATH, sign in with agent login and refresh models.";
+  if (agentId === "cursor") return "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.";
   return agentId === "codex" ? `Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login.` : `Claude Code is not on PATH. Install ${requirement("claudeCode")} and sign in.`;
 }
 

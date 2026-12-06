@@ -354,7 +354,7 @@ describe("resuming", () => {
     expect(buildSnapshot(engine).needsYou!.resumeCommand).toBeUndefined();
     // The reason is the reading's own, and nothing sends the person to review spending (Kiln Home Status and Navigation AC-BILL-01).
     const terminalReason = buildSnapshot(engine).needsYou!.terminalSpendingReason;
-    expect(terminalReason).toContain("Could not inspect enabled Claude Code skills. Recheck agent information.");
+    expect(terminalReason).toContain("Could not inspect enabled Claude Code skills. Press Refresh in the Accounts card.");
     expect(terminalReason).not.toMatch(/spending/i);
     expect(h.claudeCalls()).toHaveLength(1);
   });

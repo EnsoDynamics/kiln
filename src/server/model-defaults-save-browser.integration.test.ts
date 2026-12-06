@@ -625,7 +625,7 @@ it("keeps a withdrawn saved Cursor preset visible with its remedy, through Refre
     await page.waitFor(`document.querySelector("[data-one-model]")?.innerText.includes("no longer offers")`);
     const text = await page.evaluate<string>(`document.querySelector("[data-one-model]").innerText.replace(/\\s+/g, " ")`);
     expect(text).toContain(withdrawn);
-    expect(text).toContain(`Cursor no longer offers ${withdrawn} on this account. Refresh models or choose a replacement.`);
+    expect(text).toContain(`Cursor no longer offers ${withdrawn} on this account. Press Refresh in the Accounts card or choose a replacement.`);
     // The editor holds the saved preset, not a substitute the account still offers.
     expect(await page.evaluate<string>(`document.querySelector("[data-one-model] select").value`)).toBe("");
     expect(await page.evaluate<boolean>(saveDisabled)).toBe(true);

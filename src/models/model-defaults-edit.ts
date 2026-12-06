@@ -43,8 +43,8 @@ export function effortToSave(entry: ModelEntry, effort: string | undefined): { e
 }
 
 function listRefusal(agentId: AgentId, list: ModelList | undefined): string | undefined {
-  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then refresh models.";
-  if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access and refresh models.";
+  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then press Refresh in the Accounts card.";
+  if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.";
   if (list?.models) return undefined;
   if (list?.pending) return `Reading ${AGENT_NAMES[agentId]} models… Try again in a moment.`;
   return list?.error ?? `${AGENT_NAMES[agentId]}'s model list can't be read.`;

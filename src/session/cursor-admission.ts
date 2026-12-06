@@ -26,7 +26,7 @@ export function cursorParent(spec: string | undefined) {
 
 export function checkCursorParent(profile: string, spec: string, event: CursorHook, roots: string[]): void {
   const parent = cursorParent(spec);
-  if (!parent || event.model !== parent.hookModel) throw new Error("Cursor did not select the qualified parent model. Refresh models and review the selection.");
+  if (!parent || event.model !== parent.hookModel) throw new Error("Cursor did not select the qualified parent model. Press Refresh in the Accounts card and review the selection.");
   const reported = event.workspace_roots;
   // The native hook reports the primary workspace. The controller supplies every
   // additional root directly in argv. Reject any unexpected reported root.
@@ -36,7 +36,7 @@ export function checkCursorParent(profile: string, spec: string, event: CursorHo
   if (!Array.isArray(selectedModel?.parameters)) throw new Error("Cursor did not report the selected parameters.");
   const pairs: [string, string | boolean][] = selectedModel.parameters.map(({ id, value }: { id: string; value: string }) => [id, value === "true" ? true : value === "false" ? false : value]);
   const actual = cursorChoice({ agentId: "cursor", model: selectedModel.modelId, parameters: Object.fromEntries(pairs) });
-  if (!actual || pairs.length !== Object.keys(actual.parameters).length || cursorKey(actual) !== cursorKey(parent.selected)) throw new Error("Cursor's effective parameters differ from the saved choice. Refresh models and review the selection.");
+  if (!actual || pairs.length !== Object.keys(actual.parameters).length || cursorKey(actual) !== cursorKey(parent.selected)) throw new Error("Cursor's effective parameters differ from the saved choice. Press Refresh in the Accounts card and review the selection.");
 }
 
 /** Resume only rejects a positively reported substitution. Older CLIs omit some or all fields. */
