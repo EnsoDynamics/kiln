@@ -592,12 +592,15 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     };
     const own = new Set([name, ...(running ? [running.repository.name] : [])]);
     const alsoChanges = [...new Set([...(running ? running.repositories.filter(entry => entry.kind !== "prd").map(entry => entry.name) : []), ...repositories.map(kilnName)])].filter(one => !own.has(one));
-    // The method's files for a refinement in progress or feedback not yet applied, in any worktree or committed.
-    const present = (file: string) => names.includes(file) || worktreePaths.some(path => existsSync(join(path, directory, file)));
+    // The method's files for a refinement in progress or feedback not yet applied: in the copy the line reads, or in another worktree
+    // by the start check's rule, so a committed file left unchanged on a branch that forked mid-round doesn't count (AC-TRACK-03, AC-BEGIN-04).
+    const anywhere = partWayFiles(folder).some(([file]) => worktreePaths.some(path => existsSync(join(path, directory, file))));
+    const notCommitted = anywhere ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
+    const present = (file: string) => names.includes(file) || notCommitted.has(file);
     const inProgress = partWayFiles(folder).some(([file]) => present(file));
     const path = running?.origin?.path ?? begun?.origin?.path ?? directory;
     // The round part-way through whose work isn't committed: `kiln run` refuses the start until it finishes or stops (AC-BEGIN-04).
-    const heldRound = inProgress && !begun ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
+    const heldRound = begun ? new Set<string>() : notCommitted;
 
     // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
     const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
