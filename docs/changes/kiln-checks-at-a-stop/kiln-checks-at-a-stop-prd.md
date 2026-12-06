@@ -1,5 +1,7 @@
 # PRD: Kiln Checks at a Stop
 
+**Closed:** 2026-11-14
+
 **Source:** Doug's report on 2026-11-12, after a finished delivery audit stopped at Needs you showing one line under its checks, and three or four once he pressed Check again.
 
 **Follow-on to:** [Kiln Completion Waivers](../kiln-completion-waivers/kiln-completion-waivers-prd.md).

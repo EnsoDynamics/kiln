@@ -61,6 +61,7 @@ Every line shows the same five steps, so a person sees how far the work has got 
 - [ ] **AC-TRACK-04 — How the work was started doesn't show.** No line says whether the work was started by hand or by Kiln. A line with a PRD or a run has one button, **Open**. Source material under Ready to start keeps **Review and start**. **Review and continue** goes away.
   - Replaces in part: AC-HOME-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (no line says whether the PRD was started by hand).
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the button names).
+- [ ] **AC-TRACK-05 — A line with a PRD says what the work is.** Under its title, the line shows the first paragraph of the PRD's Summary as plain text, cut to two lines. **More** shows the whole paragraph and **Less** cuts it back to two lines. A paragraph that fits in two lines has neither. A PRD without a Summary shows nothing there, and source material keeps the line it has.
 
 ### Group the list by what the person does next
 
@@ -71,7 +72,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   | What is true of the work | Group |
   |---|---|
   | Its run's Kiln is running but the run's state can't be read | Idle (AC-GROUP-04) |
-  | Every phase in its plan is built and merged into the shared branch, its run is neither working nor stopped at Needs you, and no round of refinement or feedback is part-way through. A stop saved in the record of a run whose Kiln isn't running doesn't count here once its own branch is merged into the shared branch, since the merge settled the work it stopped; a stop at a push of the plan, which comes after the merge, still counts | Finished, folded (AC-DONE-01) |
+  | Every phase in its plan is built (AC-DONE-02 says how a PRD built without a plan counts) and merged into the shared branch, its run is neither working nor stopped at Needs you, and no round of refinement or feedback is part-way through. A stop saved in the record of a run whose Kiln isn't running doesn't count here once its own branch is merged into the shared branch, since the merge settled the work it stopped; a stop at a push of the plan, which comes after the merge, still counts | Finished, folded (AC-DONE-01) |
   | It waits for the person, and the person hasn't set it aside: a review is ready, every phase is built and only the merge is left while its run isn't working (LIST-002), Kiln stopped at Needs you, or the folder Kiln set the run up in is missing | Needs you |
   | Its run is working | Working now |
   | The person set it aside | Set aside, folded (AC-ASIDE-01) |
@@ -103,8 +104,8 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
 
 Work that is built and merged needs nothing, so it is out of the way without anyone tidying up.
 
-- [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had, the branch it merged into and the date. These lines have every step filled and no buttons.
-- [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists.
+- [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had or that it wasn't split into phases, the branch it merged into and the date. These lines have every step filled and no buttons, apart from More and Less on a long summary (AC-TRACK-05).
+- [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists. A PRD with no phase document counts as built when the PRD itself carries a `**Closed:**` line before its first section, the line the Enso Method writes when it builds a whole PRD in one session; once the PRD has a phase document, its phase documents decide.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed, under Finished once merged and as Ready to merge before that, instead of not listed).
 
 ### Show which branches Kiln read

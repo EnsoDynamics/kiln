@@ -1,5 +1,7 @@
 # PRD: Kiln completion waivers
 
+**Closed:** 2026-11-02
+
 **Follow-on to:** [Kiln development deployments](../kiln-development-deployments/kiln-development-deployments-prd.md).
 **Source:** Doug's request, 2026-11-01, raised while Kiln refused a correct phase of another project.
 **Assumptions:** [kiln-completion-waivers-assumptions.md](kiln-completion-waivers-assumptions.md)
