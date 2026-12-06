@@ -10,6 +10,7 @@ import AccountsCard from "./AccountsCard.svelte";
 import AccountEntry from "./AccountEntry.svelte";
 import type { AccountEntry as Entry, AccountsView } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
+import { billingHeading, type BillingCard } from "../../../src/billing/cards.js";
 import { accountsSample, API_CARD, documentsFoundSnapshot, pausedSnapshot, runningSnapshot, RUNNING_NOW, type AccountsState } from "../../../src/test-support/sample-snapshots.js";
 import { defaultsEntries, failedLine, handedOverLine, headlineLine, nextLine, pickerHeadline, resetDay, tagText, thresholdLine } from "../lib/accounts.js";
 
@@ -385,6 +386,15 @@ describe("Details (AC-ACCT-05)", () => {
     const card = { ...API_CARD }; delete card.separate; delete card.held;
     const unused: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], billingLine: "Anthropic API. Billed for each request.", billing: card };
     const body = opened(unused, { opened: true, details: true });
+    expect(body).toContain('href="https://platform.claude.com/settings/limits"');
+    expect(words(body)).toContain("Anthropic API billing settings ↗");
+  });
+
+  it("links the provider's usage settings for an Anthropic API credential Kiln can't qualify", () => {
+    const reading = { ...API_CARD.reading! }; delete reading.orgId;
+    const card: BillingCard = { id: "claude_code:", agentId: "claude_code", agent: "Claude Code", ...billingHeading(reading), billed: "unknown", unusable: { reason: "Kiln cannot identify the billing organization and contract for this API or cloud credential." }, reading, pending: false };
+    const unqualified: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", usage: "unknown", limits: [], billing: card };
+    const body = opened(unqualified, { opened: true, details: true });
     expect(body).toContain('href="https://platform.claude.com/settings/limits"');
     expect(words(body)).toContain("Anthropic API billing settings ↗");
   });

@@ -1,5 +1,7 @@
 # Phase 4: Link Anthropic's usage settings in Details for an Anthropic API credential Kiln can't qualify
 
+**Closed:** 2026-12-06
+
 **Added by delivery audit:** 2026-12-06, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Accounts and Usage](kiln-accounts-and-usage-prd.md)
 **Technical design:** [Kiln Accounts and Usage technical design](kiln-accounts-and-usage-technical-design.md) — relevant sections: "The Accounts Card" (Details and separate charges)

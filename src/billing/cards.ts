@@ -6,6 +6,9 @@ import type { BillingSummary } from "./inspection.js";
 import type { ReviewedCharge } from "./spending.js";
 import { CURSOR_POOL_LABELS, cursorPoolOf } from "../models/counted-limits.js";
 
+/** Anthropic's usage and billing settings for an Anthropic API credential (AC-ACCT-05). */
+export const ANTHROPIC_API_SETTINGS_URL = "https://platform.claude.com/settings/limits";
+
 /** Whether a reading's reason is about the selected model or about the account (BILL-002). Held in memory only. */
 export type ReasonAbout = "model" | "account";
 
@@ -51,8 +54,10 @@ export function billingHeading(s: BillingSummary): Pick<BillingCard, "title" | "
   if (s.agentId === "cursor") return { title: "Cursor account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Cursor account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" };
   if (s.route === "subscription") return { title: "Claude subscription", identity: s.email ?? "Account identity unavailable", ...(s.orgId ? { organization: s.orgId } : {}), line: "Billing follows your Claude account settings." };
   if (s.route === "settings") return { title: "Claude Code settings", ...(s.email ? { identity: s.email } : {}), ...(s.orgId ? { organization: s.orgId } : {}), line: "Billing follows your Claude Code settings." };
+  // An Anthropic API credential links Anthropic's settings whether or not Kiln can identify the organization that pays (AC-ACCT-05).
   return { title: s.provider ?? "Configured provider", identity: s.orgId ?? "API payer identity unavailable",
-    line: s.provider === "Anthropic API" ? "Charged separately from Claude subscription usage. Anthropic billing settings apply." : "This provider may bill separately from your Claude subscription." };
+    line: s.provider === "Anthropic API" ? "Charged separately from Claude subscription usage. Anthropic billing settings apply." : "This provider may bill separately from your Claude subscription.",
+    ...(s.provider === "Anthropic API" ? { settingsUrl: ANTHROPIC_API_SETTINGS_URL } : {}) };
 }
 
 /** A card's key: the agent and the payer and route of the reading's base charge, so it never changes with the model. */

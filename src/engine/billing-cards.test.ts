@@ -8,6 +8,7 @@ import type { BillingView } from "../billing/authority.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import type { ReviewedCharge } from "../billing/spending.js";
 import type { AgentId } from "../state/records.js";
+import { providerTerms } from "../billing/provider-terms.js";
 import { billingCards } from "./billing-cards.js";
 import { Engine } from "./engine.js";
 import { CURSOR_POOL_LABELS, cursorPoolOf, type CursorPool } from "../models/counted-limits.js";
@@ -105,6 +106,21 @@ describe("readings with no charge (AC-BILL-06)", () => {
       views: { "cursor:composer-2.5": read(account, [base]), "cursor:other": { ...unread(account, cannot), about: "account" } } });
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", billed: "subscription", unusable: { reason: cannot } });
+  });
+
+  it("links Anthropic's usage settings on an Anthropic API credential whose organization Kiln can't identify, and no other provider's (AC-ACCT-05)", () => {
+    const why = "Kiln cannot identify the billing organization and contract for this API or cloud credential.";
+    const api = summary("claude_code", { route: "metered", provider: "Anthropic API", plan: "Anthropic API" });
+    // The case is the one Kiln's own provider terms can't qualify: a reading with no organization has no charge and is unavailable.
+    const terms = providerTerms({ summary: api, identity: {}, launchEnv: {} } as never);
+    expect(terms.charges).toEqual([]);
+    expect(terms.unavailable).toMatch(/cannot identify the billing organization/);
+    const [card] = cards({ targets: [], views: { "claude_code:": { ...unread(api, terms.unavailable!), about: "account" } } });
+    expect(card).toMatchObject({ title: "Anthropic API", billed: "unknown", unusable: { reason: terms.unavailable }, settingsUrl: "https://platform.claude.com/settings/limits" });
+    expect(card).not.toHaveProperty("separate");
+    const [other] = cards({ targets: [], views: { "claude_code:": { ...unread({ ...api, provider: "Amazon Bedrock" }, why), about: "account" } } });
+    expect(other!.title).toBe("Amazon Bedrock");
+    expect(other).not.toHaveProperty("settingsUrl");
   });
 
   it("puts an agent's readings with no charge on one card when none has a charge, billed unknown", () => {
