@@ -20,8 +20,8 @@ export interface CursorUsage {
 }
 
 /** Why a panel read gave no pool readings. Each is shown as the reason both pools read Unknown. */
-export const CURSOR_USAGE_NEEDS_TMUX = "Cursor's usage needs tmux, which isn't installed.";
-export const CURSOR_USAGE_OLDER_LAYOUT = "Cursor's usage panel is in the older layout, whose rows name no pool for a model.";
+export const CURSOR_USAGE_NEEDS_TMUX = "Reading Cursor's usage needs `tmux`, which isn't installed.";
+export const CURSOR_USAGE_OLDER_LAYOUT = "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them.";
 export const CURSOR_USAGE_UNREADABLE = "Kiln couldn't read Cursor's usage panel.";
 export const CURSOR_USAGE_ACCOUNT_CHANGED = "The signed-in Cursor account changed while its usage was read.";
 

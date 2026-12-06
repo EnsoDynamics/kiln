@@ -241,7 +241,7 @@ describe("Cursor CLI's account reading behind its launch", () => {
     writeFileSync(panel, "Monthly plan and on-demand usage\nIncluded 99% used\nAuto 20% used\nAPI 0% used\nOn-Demand $3 / $20");
     await h.engine.readers.cursor.readCursorAccount();
     expect(reading(h, "cursor")).toMatchObject({ status: "read", onDemand: { state: "on", limit: "USD 20 per month" },
-      usageProblem: "Cursor's usage panel is in the older layout, whose rows name no pool for a model.", limits: [{ state: "unknown" }, { state: "unknown" }] });
+      usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them.", limits: [{ state: "unknown" }, { state: "unknown" }] });
     expect(reading(h, "cursor")).not.toHaveProperty("failed");
   });
 });

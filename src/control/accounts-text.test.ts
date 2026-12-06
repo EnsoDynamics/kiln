@@ -1,6 +1,7 @@
 // `kiln account`'s text lines for the Accounts card (Kiln Accounts and Usage AC-CLI-01).
 import { describe, expect, it } from "vitest";
 import { accountsText } from "./accounts-text.js";
+import { publicAccountEntry } from "./projection.js";
 
 describe("kiln account's Accounts lines", () => {
   it("reports every account as the card shows it: tag, identity, plan, each limit or its state, threshold, billing and read time", () => {
@@ -27,6 +28,17 @@ describe("kiln account's Accounts lines", () => {
       "Codex · Fallback 1",
       "  Codex isn't signed in.",
     ].join("\n"));
+  });
+
+  it("says why the limits read Unknown, beneath them", () => {
+    expect(accountsText([{ agent_name: "Cursor CLI", tag: "not_used", slot: null, usage: "unknown", usage_problem: "Reading Cursor's usage needs `tmux`, which isn't installed.", limits: [{ label: "Cursor models", state: "unknown" }, { label: "Other models", state: "unknown" }] }]))
+      .toBe("Accounts\nCursor CLI · Not used by this run\n  Cursor models Unknown\n  Other models Unknown\n  Reading Cursor's usage needs `tmux`, which isn't installed.");
+  });
+
+  it("reports the reason in the entry's data as usage_problem, null when there is none", () => {
+    const base = { id: "cursor:", agentId: "cursor" as const, agent: "Cursor CLI", tag: "not_used" as const, usage: "unknown" as const, limits: [] };
+    expect(publicAccountEntry({ ...base, usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." })).toMatchObject({ usage_problem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." });
+    expect(publicAccountEntry(base)).toMatchObject({ usage_problem: null });
   });
 
   it("prints nothing without accounts, as with no live controller", () => {

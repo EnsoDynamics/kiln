@@ -18,3 +18,6 @@ Nothing later; this is the last planned phase. The account readings, the Account
 
 ## Phase-specific notes
 - The design's Open Question 3, whether the picker draws the threshold mark while the fallback setting is Never or Always, falls in this phase.
+
+## Carried forward from Phase 1
+- Messages shown on Model defaults or by the model-defaults commands still name the "Refresh models" link, which Model defaults keeps until this phase. When this phase removes that link, they switch to "Refresh in the Accounts card" (technical design, Refresh, last sentence): `listRefusal` and the `newestOfFamily` wrapper in `src/models/model-defaults-edit.ts`, which passes "Refresh models" to `newestOfFamily` in `src/models/resolver.ts`, and the fallback message in `view/src/components/ModelEditor.svelte`, which already says only "press Refresh". The browser test `src/server/model-defaults-save-browser.integration.test.ts` that expects "Refresh models or choose a replacement." changes with them.

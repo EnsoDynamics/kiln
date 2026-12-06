@@ -26,7 +26,7 @@
     const tokens = choice ? [choice.model, ...Object.entries(choice.parameters).flatMap(([key, val]) => val === false ? [] : val === true ? [key] : [String(val)])].join(" ") : "";
     return normalized(item.name).includes(query) || normalized(item.value).includes(query) || Boolean(tokens && query.split(" ").every(word => normalized(tokens).split(" ").includes(word)));
   }
-  const agent = $derived(agents.find(one => one.agentId === agentId) ?? (agentId === "cursor" ? { agentId: "cursor", agent: "Cursor", options: [], problem: "Install Cursor CLI, then press Refresh in the Accounts card." } : agents[0]));
+  const agent = $derived(agents.find(one => one.agentId === agentId) ?? (agentId === "cursor" ? { agentId: "cursor", agent: "Cursor", options: [], problem: "Install Cursor CLI, then press Refresh." } : agents[0]));
   const options = $derived(agent?.agentId === "cursor" ? [...new Map([...(agent.options ?? []), ...more].map(item => [item.value, item])).values()] : agent?.options ?? []);
   const option = $derived(options.find(one => one.value === value) ?? (agent?.agentId === "cursor" ? undefined : agent?.options[0]));
   const filtered = $derived(options.filter(item => !search || matches(item, normalized(search))));

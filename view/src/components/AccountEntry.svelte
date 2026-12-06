@@ -87,6 +87,7 @@
       {:else if entry.usage === "unknown"}
         <span class="quiet">Usage unknown</span>
       {/if}
+      {#if entry.usageProblem}<p class="quiet" data-usage-problem><CodeText text={entry.usageProblem} /></p>{/if}
       {#if entry.threshold !== undefined}<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at {entry.threshold}%</span>{/if}
       {#each notes as note (note)}<p class="note">{note}</p>{/each}
       {#if entry.switchAccount}
@@ -140,7 +141,7 @@
   .limit { display: flex; flex-direction: column; gap: 6px; }
   .lhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .llabel { font-size: 13.5px; color: var(--text); }
-  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 2px; }
+  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 4px; }
   .lpct { font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text); }
   .lpct.near { color: var(--amber); }
   .lpct.quiet { color: var(--dim); font-weight: 600; }

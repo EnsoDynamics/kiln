@@ -17,6 +17,7 @@
   import { modelDefaults, refreshMetadata, saveModelDefaults, useModelDefaults, type ModelDefaultsAnswer } from "../lib/api.js";
   import { modelDefaultsDraft as draft } from "../lib/model-defaults-draft.svelte.js";
   import { effortWord, cursorCatalogKey, familyEditorAgents, oneModelAccountLine, type EditorAgent } from "../lib/models.js";
+  import { differentThresholdsLine } from "../lib/accounts.js";
   import { routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -109,6 +110,7 @@
   const forEverything = $derived(shown?.mode === "recommended" && shown.fallback.use === "everything");
   // Until this page has a percentage for each agent, its one field shows Claude Code's and saves every agent's (Kiln Accounts and Usage, Phase 1).
   const threshold = $derived(thresholdText ?? String(shown?.fallback.thresholds.claude_code ?? ""));
+  const differentThresholds = $derived(shown ? differentThresholdsLine(shown.fallback.thresholds) : undefined);
   const oneModelAccount = $derived(shown ? oneModelAccountLine(named.agents.get(shown.oneModel.agentId) ?? shown.oneModel.agentId, agents.find(agent => agent.agentId === shown.oneModel.agentId)?.account) : "");
 
   /** The person changed something: the page no longer says where the last save went, or what it refused. */
@@ -276,7 +278,7 @@
                     <span class="number"><input type="number" aria-label="Percent of a usage limit" min="1" max="100" step="1" inputmode="numeric" value={threshold} disabled={!connected || busy} oninput={(event) => typedThreshold(event.currentTarget.value)} />% of a limit</span>{/if}</span></label>
                 {/each}
               </div>
-              {#if reasons.threshold}<p class="message">{reasons.threshold}</p>{/if}
+              {#if reasons.threshold}<p class="message">{reasons.threshold}</p>{:else if differentThresholds}<p class="help" data-different-thresholds>{differentThresholds}</p>{/if}
             </div>
             <p class="help">Kiln uses the newest version of each model family each time it launches a step of a run, and a step that has started keeps its version.</p>
           {/if}

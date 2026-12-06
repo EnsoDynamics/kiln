@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { writeSettings } from "../test-support/model-choices.js";
 import { documentsFoundSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
@@ -73,4 +74,21 @@ it("offers Never, the threshold setting and Always under the tier table, with Ne
   }
   expect(await phone.evaluate<boolean>(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
   expect(phone.problems).toEqual([]);
+});
+
+it("notes under the one threshold field that the agents' thresholds differ, and says nothing while they match (Kiln Accounts and Usage, Phase 1)", async () => {
+  h = await createHarness({ sessions: [] });
+  writeSettings(h.env, { fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } } });
+  await h.engine.refreshAgents();
+  server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
+  chrome = await launchChrome();
+  const page = await chrome.open(`${server.address}/model-defaults`, { width: 1200 });
+  await page.waitFor(`document.querySelector('input[aria-label="Percent of a usage limit"]') !== null`);
+  const note = `document.querySelector("[data-different-thresholds]")?.textContent.trim()`;
+  expect(await page.evaluate<string>(note)).toBe("Agents have different thresholds (Claude Code 95% · Codex 95% · Cursor CLI 80%). A value saved here sets every agent's.");
+  expect(await page.evaluate<string>(`document.querySelector('input[aria-label="Percent of a usage limit"]').value`)).toBe("95");
+  // Typing one value sets every agent's, so the note goes.
+  await page.evaluate(`(() => { const input = document.querySelector('input[aria-label="Percent of a usage limit"]'); input.value = "90"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await page.waitFor(`document.querySelector("[data-different-thresholds]") === null`);
+  expect(page.problems).toEqual([]);
 });

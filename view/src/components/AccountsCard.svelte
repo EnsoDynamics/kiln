@@ -45,7 +45,8 @@
 </section>
 
 <style>
-  .accounts { gap: 0; }
+  /* The mockups draw the card about 380px wide; on the Running and Paused pages the side column already sets it. */
+  .accounts { gap: 0; max-width: 400px; }
   .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding-bottom: 8px; }
   .read, .reading { display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--dim); }
   .reading { gap: 8px; min-height: 36px; color: var(--muted); }

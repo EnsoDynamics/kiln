@@ -82,14 +82,17 @@ function compareVersions(a: number[], b: number[]): number {
  * Claude Code resolves to its newest version itself, or Codex's `gpt-<version>-<family>` with the
  * greatest numeric version. A family with two models at the newest version has no single newest.
  *
+ * `refresh` names the control the page it is shown on has for rereading the models: Model defaults
+ * passes its own "Refresh models".
+ *
  *   newestOfFamily({ agentId: "codex", family: "sol" }, codexModels)  // the gpt-6.2-sol entry
  */
-export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { entry?: ModelEntry; problem?: string } {
+export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[], refresh = "Press Refresh in the Accounts card"): { entry?: ModelEntry; problem?: string } {
   const name = familyName(choice);
   if (choice.agentId === "cursor") {
     if (!choice.model) return { problem: "Choose a named Cursor model to finish setup." };
     const entry = namedCursorModel(choice.model) ? models.find(one => one.cursor && cursorKey(one.cursor) === name) : undefined;
-    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. Press Refresh in the Accounts card or choose a replacement.` };
+    return entry ? { entry } : { problem: `Cursor no longer offers ${name} on this account. ${refresh} or choose a replacement.` };
   }
   if (choice.agentId === "claude_code") {
     const entry = models.find(one => one.value === choice.family);

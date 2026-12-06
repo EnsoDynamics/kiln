@@ -17,6 +17,7 @@ export function accountsText(accounts: readonly Record<string, unknown>[] | unde
     for (const limit of limits) lines.push(`  ${limitWords(limit)}`);
     if (!limits.length && entry.usage === "separate") lines.push("  No usage limits: charged separately from a subscription.");
     if (!limits.length && entry.usage === "unknown") lines.push("  Usage unknown");
+    if (typeof entry.usage_problem === "string") lines.push(`  ${entry.usage_problem}`);
     if (typeof entry.threshold === "number") lines.push(`  Falls back at ${entry.threshold}%`);
     if (typeof entry.billing === "string") lines.push(`  ${entry.billing}`);
     const failed = entry.failed as { at: string; last_good_at: string | null } | null | undefined;

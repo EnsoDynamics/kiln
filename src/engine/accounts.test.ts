@@ -110,6 +110,18 @@ describe("limit names, marks and the headline (AC-ACCT-03, AC-ACCT-04, AC-NEXT-0
     expect(entryOf(never, "claude_code").limits.some(limit => limit.past)).toBe(false);
   });
 
+  it("carries the reason a read attempt's limits read Unknown, and none when the attempt failed (which has its own line) or the limits read", () => {
+    const unknownPools: AccountReadingLimit[] = [{ label: "Cursor Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "cursor_models" } }, { label: "Other Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "other_models" } }];
+    const reason = "Reading Cursor's usage needs `tmux`, which isn't installed.";
+    const noTmux = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { limits: unknownPools, usageProblem: reason })] }), []);
+    expect(entryOf(noTmux, "cursor")).toMatchObject({ usage: "unknown", usageProblem: reason, limits: [{ state: "unknown" }, { state: "unknown" }] });
+    expect(entryOf(noTmux, "cursor")).not.toHaveProperty("failed");
+    const failed = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { status: "failed", readAt: LATER, failed: { at: LATER }, limits: unknownPools, usageProblem: "Kiln couldn't read Cursor's usage panel." })] }), []);
+    expect(entryOf(failed, "cursor")).not.toHaveProperty("usageProblem");
+    // A reason left on a reading whose limits all read isn't drawn.
+    expect(entryOf(buildAccounts(context({ readings: [reading("claude_code", { usageProblem: "stale reason" }), reading("codex"), reading("cursor")] }), []), "claude_code")).not.toHaveProperty("usageProblem");
+  });
+
   it("reads a failed attempt Unknown with its times, keeping the last good identity, and Not reported where the provider gives no figure", () => {
     const failed = reading("cursor", { status: "failed", readAt: LATER, failed: { at: LATER, lastGoodAt: AT }, onDemand: { state: "off" },
       limits: [{ label: "Cursor Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "cursor_models" } }, { label: "Other Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "other_models" } }] });

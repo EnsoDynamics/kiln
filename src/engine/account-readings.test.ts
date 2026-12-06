@@ -91,10 +91,10 @@ describe("Cursor CLI's two pools (AC-READ-01)", () => {
   });
 
   it("reads both pools Unknown, with the reason, for the older layout and without tmux; neither is a failed read", () => {
-    const older = accountReadingOf("cursor", read({ ...panel, usage: { pools: [], onDemand: { state: "off" }, observedAt: good }, usageProblem: "Cursor's usage panel is in the older layout, whose rows name no pool for a model." }), context);
-    expect(older).toMatchObject({ status: "read", onDemand: { state: "off" }, usageProblem: expect.stringMatching(/older layout/), limits: [{ state: "unknown" }, { state: "unknown" }] });
-    const noTmux = accountReadingOf("cursor", read({ ...panel, usageProblem: "Cursor's usage needs tmux, which isn't installed." }), context);
-    expect(noTmux).toMatchObject({ status: "read", usageProblem: "Cursor's usage needs tmux, which isn't installed.", limits: [{ state: "unknown" }, { state: "unknown" }] });
+    const older = accountReadingOf("cursor", read({ ...panel, usage: { pools: [], onDemand: { state: "off" }, observedAt: good }, usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." }), context);
+    expect(older).toMatchObject({ status: "read", onDemand: { state: "off" }, usageProblem: expect.stringMatching(/doesn't name its pools/), limits: [{ state: "unknown" }, { state: "unknown" }] });
+    const noTmux = accountReadingOf("cursor", read({ ...panel, usageProblem: "Reading Cursor's usage needs `tmux`, which isn't installed." }), context);
+    expect(noTmux).toMatchObject({ status: "read", usageProblem: "Reading Cursor's usage needs `tmux`, which isn't installed.", limits: [{ state: "unknown" }, { state: "unknown" }] });
   });
 
   it("reads both pools Unknown once the reading is older than the schedule's interval plus two minutes", () => {

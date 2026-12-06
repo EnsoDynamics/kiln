@@ -12,7 +12,7 @@ import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
-import { cursorOnlyInstallation, codexFamilyOf, familyName, newestOfFamily, type ModelList } from "./resolver.js";
+import { cursorOnlyInstallation, codexFamilyOf, familyName, newestOfFamily as newestOnAnyPage, type ModelList } from "./resolver.js";
 import { carried, sameChoice, sameFallbacks, type SaveTarget, type SettingsChange } from "./settings-change.js";
 import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
@@ -42,9 +42,12 @@ export function effortToSave(entry: ModelEntry, effort: string | undefined): { e
   return { problem: `Choose an effort for ${entry.displayName}; no supported default was reported.` };
 }
 
+/** Model defaults has its own Refresh models link, so its messages name that. */
+const newestOfFamily = (choice: FamilyChoice, models: ModelEntry[]) => newestOnAnyPage(choice, models, "Refresh models");
+
 function listRefusal(agentId: AgentId, list: ModelList | undefined): string | undefined {
-  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then press Refresh in the Accounts card.";
-  if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.";
+  if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then refresh models.";
+  if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access and refresh models.";
   if (list?.models) return undefined;
   if (list?.pending) return `Reading ${AGENT_NAMES[agentId]} models… Try again in a moment.`;
   return list?.error ?? `${AGENT_NAMES[agentId]}'s model list can't be read.`;

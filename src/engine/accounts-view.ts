@@ -46,6 +46,12 @@ export interface AccountEntry {
   /** separate: billed outside a subscription; none: no account to read, as a needed agent not signed in. */
   usage: "read" | "unknown" | "separate" | "none";
   limits: AccountLimit[];
+  /**
+   * Why the limits read Unknown when the latest attempt didn't fail: Cursor's usage panel doesn't
+   * name its pools, there is no `tmux`, a reading too old to use, or no figure for a pool. A failed
+   * attempt has its own line (`failed`), so it carries none. The card draws it quietly under the limits.
+   */
+  usageProblem?: string;
   /** The highest reading, by the rule the launch decision uses to pick the limit it records: the one line of an entry not used by this run. */
   headline?: { label: string; percent: number; resetsAt?: string; resetsOn?: string };
   /**

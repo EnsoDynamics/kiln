@@ -178,6 +178,8 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   const identity = payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email : undefined;
   const plan = payer ? card?.plan : signedIn ? reading?.plan : undefined;
   const billingLine = billingLineOf(agentId, signedIn ? reading : undefined, card);
+  // A failed attempt has its own line; any other reason the limits read Unknown is told here.
+  const usageProblem = reading && !reading.failed && limits.some(limit => limit.shown.state === "unknown") ? reading.usageProblem : undefined;
   const entry: AccountEntry = {
     id: card?.id ?? `${agentId}:`, agentId, agent: AGENT_NAMES[agentId], tag: place.tag, ...(place.slot ? { slot: place.slot } : {}),
     ...(context.subject ? { subject: context.subject.name } : {}),
@@ -186,6 +188,7 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
     usage: separate ? "separate" : !signedIn ? "none" : payer ? "unknown" : read.length || limits.some(limit => limit.shown.state === "not_reported") ? "read" : "unknown",
     limits: limits.map(limit => limit.shown),
     ...(top ? { headline: { label: top.label, percent: top.percent!, ...(top.resetsAt ? { resetsAt: top.resetsAt } : {}), ...(top.resetsOn ? { resetsOn: top.resetsOn } : {}) } } : {}),
+    ...(usageProblem ? { usageProblem } : {}),
     ...(billingLine ? { billingLine } : {}),
     ...(reading?.readAt ? { readAt: reading.readAt } : {}),
     ...(reading?.failed ? { failed: reading.failed } : {}),

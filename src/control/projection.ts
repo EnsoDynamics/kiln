@@ -226,7 +226,7 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
  * threshold, how it is billed, when it was read and a failed reading's times.
  *
  *   publicAccountEntry(entry)
- *   // { agent: "codex", agent_name: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", limits: [{ label: "5-hour", state: "read", percent: 12, resets_at, resets_on: null, near: false, past_threshold: false }], threshold: 95, billing: "ChatGPT plan. …", read_at, failed: null, reading: false, problem: null, separate_charges: null }
+ *   // { agent: "codex", agent_name: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", limits: [{ label: "5-hour", state: "read", percent: 12, resets_at, resets_on: null, near: false, past_threshold: false }], threshold: 95, billing: "ChatGPT plan. …", read_at, failed: null, reading: false, problem: null, usage_problem: null, separate_charges: null }
  */
 export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number]): Record<string, unknown> {
   const separate = entry.billing?.separate;
@@ -236,7 +236,7 @@ export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number
     limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true })),
     threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
     read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
-    problem: entry.problem ?? null,
+    problem: entry.problem ?? null, usage_problem: entry.usageProblem ?? null,
     separate_charges: separate ? { terms: separate.terms, used_by: separate.usedBy, accepted_at: separate.accepted?.at ?? null } : null,
   };
 }

@@ -11,7 +11,7 @@ import AccountEntry from "./AccountEntry.svelte";
 import type { AccountEntry as Entry, AccountsView } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { accountsSample, API_CARD, documentsFoundSnapshot, pausedSnapshot, runningSnapshot, RUNNING_NOW, type AccountsState } from "../../../src/test-support/sample-snapshots.js";
-import { failedLine, handedOverLine, headlineLine, nextLine, resetDay, tagText } from "../lib/accounts.js";
+import { differentThresholdsLine, failedLine, handedOverLine, headlineLine, nextLine, resetDay, tagText } from "../lib/accounts.js";
 
 const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?: boolean } = {}) => {
   const snapshot = options.snapshot ?? runningSnapshot();
@@ -129,6 +129,26 @@ describe("a reading Kiln couldn't get (AC-READ-02)", () => {
     expect(body).not.toMatch(/role="meter"|\d%/);
     expect(words(body)).toContain("Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM.");
     expect(failedLine({ at: "2026-10-17T13:12:00Z" }, new Date(RUNNING_NOW))).toBe("Usage could not be read at 9:12 AM. Kiln has no earlier reading.");
+  });
+});
+
+describe("why a pool reads Unknown (AC-READ-01)", () => {
+  it("draws the reason quietly under the limits of a full entry, with its code in code type", () => {
+    const failed = accountsSample("reading_failed").entries[2]!;
+    const unfailed = { ...failed };
+    delete unfailed.failed;
+    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2, usageProblem: "Reading Cursor's usage needs `tmux`, which isn't installed." }] });
+    expect(words(body)).toContain("Other models Unknown Cursor models Unknown Reading Cursor's usage needs tmux , which isn't installed.");
+    expect(body).toMatch(/<p class="quiet[^"]*" data-usage-problem="">Reading Cursor's usage needs <span class="code-inline">tmux<\/span>/);
+    // An entry with no reason draws no note.
+    expect(html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2 }] })).not.toContain("data-usage-problem");
+  });
+});
+
+describe("Model defaults' one threshold field beside different thresholds (AC-THRESH-01)", () => {
+  it("notes that the agents' thresholds differ, naming each, and says nothing while they are all the same", () => {
+    expect(differentThresholdsLine({ claude_code: 95, codex: 95, cursor: 80 })).toBe("Agents have different thresholds (Claude Code 95% · Codex 95% · Cursor CLI 80%). A value saved here sets every agent's.");
+    expect(differentThresholdsLine({ claude_code: 90, codex: 90, cursor: 90 })).toBeUndefined();
   });
 });
 
