@@ -1,5 +1,7 @@
 # Phase 1: The Accounts card and a threshold for each agent
 
+**Closed:** 2026-12-06
+
 **Parent PRD:** [Kiln Accounts and Usage](kiln-accounts-and-usage-prd.md)
 **Technical design:** [Kiln Accounts and Usage technical design](kiln-accounts-and-usage-technical-design.md) — relevant sections: "Account Readings", "The Accounts Card", "Thresholds" (In force, Launching, Wording, Carried over), "Interfaces" (Settings files; Snapshot `accounts` and `settings.models.fallback.thresholds`; HTTP `POST /api/metadata/refresh` and the account routes; Command line `kiln account` and `--threshold --agent`), "Data Models", and the Design Decisions rows on readings, entries, tags, marks and the headline, thresholds, the schema and the one Refresh
 **Model tier:** standard
