@@ -184,7 +184,7 @@ In "Ran … to …", each end follows the rule on its own, and a day shared by b
 | Problem | Its line |
 |---|---|
 | A phase to implement cites no acceptance criteria | "docs/prds/gift-cards/phase-3-returns.md cites no acceptance criteria." |
-| Uncommitted changes in the checkout | "The checkout ~/devel/acme-shop has uncommitted changes in 5 files: README.md, src/cart.ts, src/gift-card.ts and 2 more." (the first three files `git status` lists) |
+| Uncommitted changes in the checkout | "The checkout ~/devel/acme-shop has uncommitted changes in 5 files: README.md, src/cart.ts, src/gift-card.ts and 2 more." (the first three files `git status` lists). Superseded by AC-DIRTY-01 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md`: before a start the line names the PRD's folder and only its files. |
 | A dependency on a later phase | "phase-2-refunds.md depends on phase 3, which comes later in the plan." |
 | A dependency on a phase with no document | "phase-2-refunds.md depends on phase 5, which has no phase document." |
 | A plan that doesn't read | "phase-2-refunds.md lists 2c, which has no file." |

@@ -323,7 +323,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(phases.find((phase) => phase.id === "3")!.repositories).toEqual(["acme/admin"]);
     // The PRD's repository shares its short name with other/product, so it is shown by its address path.
     expect(snapshot.feature).toMatchObject({ repositoryName: "product", repositoryLabel: "acme/product" });
-    expect(snapshot.documents!.checks.map((check) => check.name)).toContain("Working tree of acme/product is clean");
+    expect(snapshot.documents!.checks.map((check) => check.name)).toContain("This PRD’s documents are committed");
     kiln.signals.emit("SIGINT");
     await kiln.done;
   }, 90_000);
@@ -383,14 +383,14 @@ describe("kiln run on a plan that names repositories by their address path", () 
 
   it("reports another start check that fails as today, and asks only once it passes (AC-ASK-01)", async () => {
     const f = createFeature({ "phase-3-returns-dashboard.md": "**Repositories:** acme-labs/storefront" }, { "acme-labs/storefront": "volumes/work/storefront" });
-    writeFileSync(join(f.product, "notes.txt"), "work in progress\n");
+    writeFileSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"), "work in progress\n");
     const kiln = startKiln(f);
     expect(await kiln.done).toBe(1);
-    expect(kiln.lines().some((line) => line.includes("has uncommitted changes in 1 file: notes.txt"))).toBe(true);
+    expect(kiln.lines().some((line) => line.includes("has uncommitted changes in 1 file: notes.md"))).toBe(true);
     expect(kiln.lines().join("\n")).not.toContain("to locate");
     // Once the other check passes, Kiln asks.
     const { rmSync } = await import("node:fs");
-    rmSync(join(f.product, "notes.txt"));
+    rmSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"));
     const again = startKiln(f);
     await again.address;
     await waitFor(() => again.lines().length >= 1);
@@ -412,7 +412,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     await waitFor(async () => (await snapshotOf(address, token)).reset?.available === true, 60_000);
 
     // Another start check fails after the reset: an uncommitted file in the PRD's checkout.
-    writeFileSync(join(f.product, "notes.txt"), "work in progress\n");
+    writeFileSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"), "work in progress\n");
     const before = await snapshotOf(address, token);
     const reset = await fetch(`${new URL(address).origin}/api/reset`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: new URL(address).origin, "X-Kiln-Status": before.controlToken!, "X-Kiln-Command-Id": "reset-ask-01" } });
     expect(reset.status, await reset.clone().text()).toBe(200);
@@ -429,7 +429,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.feature.state).toBe("not_started");
     expect(snapshot.documents!.checksFailed).toBe(true);
-    expect(snapshot.documents!.checks.some((check) => !check.passed && check.name.includes("notes.txt"))).toBe(true);
+    expect(snapshot.documents!.checks.some((check) => !check.passed && check.name.includes("notes.md"))).toBe(true);
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.find((row) => row.name === "storefront")).toMatchObject({ addressPath: "acme-labs/storefront" });
     expect(snapshot.repositories.some((row) => row.question !== undefined)).toBe(false);
@@ -439,7 +439,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toEqual({ kind: "none" });
 
     // Fixed, a reload finds every check passing, and the row asks.
-    rmSync(join(f.product, "notes.txt"));
+    rmSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"));
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).documents!.checksFailed === undefined, 30_000);
     snapshot = await snapshotOf(address, token);

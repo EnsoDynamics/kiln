@@ -125,23 +125,23 @@ it("the open page resets through its confirmation, returns to Documents found wi
       await page.waitFor(`!document.querySelector("section.confirm")`);
       expect(readPrdRecord(h.stateDirectory)!.executionId).toBe(before.executionId);
 
-      // A change the start checks will refuse after the reset: an uncommitted file in the checkout.
-      writeFileSync(join(h.repository, "scratch.txt"), "not committed\n");
+      // A change the start checks will refuse after the reset: an uncommitted file in the PRD's folder (AC-DIRTY-01).
+      writeFileSync(join(h.repository, PRD, "scratch.md"), "not committed\n");
       await page.evaluate(`document.querySelector("button.open-reset").click()`);
       await page.waitFor(`document.querySelector("button.confirm-reset") && !document.querySelector("button.confirm-reset").disabled`);
       await page.evaluate(`document.querySelector("button.confirm-reset").click()`);
       // AC-RESET-04: the same page, still connected, shows Documents found with the failed check named.
-      await page.waitFor(`${text}.includes("Not started") && ${text}.includes("has uncommitted changes in 1 file: scratch.txt")`, 30_000);
+      await page.waitFor(`${text}.includes("Not started") && ${text}.includes("${PRD}/ has uncommitted changes in 1 file: scratch.md. Commit or discard them.")`, 30_000);
       expect(await page.evaluate<boolean>(`!!document.querySelector("footer.reset")`)).toBe(false);
       // Beside Start, the failed check by name and what to do (AC-FROM-06).
-      expect(await page.evaluate<string>(`document.querySelector(".cant-start").innerText`)).toMatch(/^Can’t start\s+.*has uncommitted changes in 1 file: scratch\.txt\. Fix that, then reload this page\.$/);
+      expect(await page.evaluate<string>(`document.querySelector(".cant-start").innerText`)).toMatch(/^Can’t start\s+docs\/prds\/customer-returns\/ has uncommitted changes in 1 file: scratch\.md\. Commit or discard them\. Fix that, then reload this page\.$/);
       expect(await page.evaluate<boolean>(`document.querySelector("button.start").disabled`)).toBe(true);
       expect(await page.evaluate<string>(text)).toContain("Connected to Kiln");
       expect(stdout()).toMatch(/ Reset {2}· {2}back to Documents found\n/);
       // Fixed, a reload finds every check passing.
-      rmSync(join(h.repository, "scratch.txt"));
+      rmSync(join(h.repository, PRD, "scratch.md"));
       await page.evaluate("location.reload()");
-      await page.waitFor(`${text}.includes("Working tree is clean") && !document.querySelector(".cant-start")`, 30_000);
+      await page.waitFor(`${text}.includes("This PRD’s documents are committed") && !document.querySelector(".cant-start")`, 30_000);
       expect(await page.evaluate<string>(text)).not.toContain("I understand this run can spend");
       // A fresh execution asks for refinement confirmation on the supplied subscription.
       await page.evaluate(`[...document.querySelectorAll("label")].find(l => l.innerText.includes("These documents have been through requirements refinement")).querySelector("input").click()`);
@@ -281,7 +281,7 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a step that
   expect(readdirSync(h.stateDirectory)).not.toContain("locked");
 }, 120_000);
 
-it("a reset run from Kiln's own worktree adopts it: its uncommitted files are counted, not a failed check, while a new branch fails the check", async () => {
+it("a reset run from Kiln's own worktree adopts it: its uncommitted files are counted, not a failed check, and a new branch leaves files outside the PRD's folder alone", async () => {
   const h = await stoppedPrd();
   const record = readPrdRecord(h.stateDirectory)!;
   const worktree = record.repositories[0]!.worktreePath;
@@ -296,12 +296,24 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
       // The branch that exists is chosen, its worktree is the checkout kiln run was run from: counted, and Start isn't held.
       await page.waitFor(`${text}.includes("Not started") && ${text}.includes("A branch that already exists")`, 30_000);
       await page.waitFor(`!${text}.includes("has uncommitted changes") && !document.querySelector(".cant-start")`, 30_000);
-      // Counted on the page, never reported as a clean tree.
+      // Counted on the page, never reported as a clean tree; the PRD's own documents are committed (AC-DIRTY-03).
       expect(await page.evaluate<string>(text)).not.toContain("Working tree is clean");
-      // A new branch would not adopt it, so the uncommitted files fail the check as kiln run says.
+      expect(await page.evaluate<string>(text)).toContain("This PRD’s documents are committed");
+      // A new branch doesn't adopt it, and a file outside the PRD's folder fails no check and goes unmentioned (AC-DIRTY-02).
       const changed = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "new", bringUpToDate: true } }) });
       expect(changed.status).toBe(200);
-      await page.waitFor(`${text}.includes("has uncommitted changes in 1 file: notes.txt") && ${text}.includes("Fix that, then reload this page.")`, 30_000);
+      await page.waitFor(`[...document.querySelectorAll("label.choice.selected")].some(l => l.innerText.includes("A new feature branch")) && !document.querySelector(".cant-start")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
+      // A file in the PRD's folder fails the check for a new branch, as kiln run names it (AC-DIRTY-01); a reload reruns the checks.
+      writeFileSync(join(worktree, PRD, "draft.md"), "not committed\n");
+      await page.evaluate("location.reload()");
+      await page.waitFor(`${text}.includes("${PRD}/ has uncommitted changes in 1 file: draft.md. Commit or discard them.") && !!document.querySelector(".cant-start")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
+      // Adopting the checkout instead, its own rule names the file, once (AC-DIRTY-04, Run Restart AC-FROM-03).
+      const adopted = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "existing", bringUpToDate: true } }) });
+      expect(adopted.status).toBe(200);
+      await page.waitFor(`${text}.includes("has uncommitted changes in the PRD's directory: ${PRD}/draft.md") && !${text}.includes("/ has uncommitted changes in")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("This PRD’s documents are committed");
     } finally { await page.close(); }
   }, worktree);
 }, 120_000);

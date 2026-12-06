@@ -150,7 +150,7 @@ export interface StartState {
 /**
  * The note while a start check fails: the first failed check by name, how many more there are, and what to do (run restart AC-FROM-06).
  *
- *   failedChecksNote(documents.checks)  // "The checkout ~/acme-shop has uncommitted changes in 1 file: notes.txt. Fix that, then reload this page."
+ *   failedChecksNote(documents.checks)  // "docs/prds/customer-returns/ has uncommitted changes in 1 file: notes.md. Commit or discard them. Fix that, then reload this page."
  */
 export function failedChecksNote(checks: { name: string; passed: boolean; text?: string; locate?: true }[] = []): string {
   const failed = checks.filter((check) => !check.passed && !check.locate).map((check) => check.text ?? check.name);

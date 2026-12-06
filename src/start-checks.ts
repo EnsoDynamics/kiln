@@ -8,8 +8,9 @@ import { existsSync } from "node:fs";
 import type { RequirementsOrigin } from "./requirements/stages.js";
 // The start checks `kiln run` runs for a feature not started (PRD AC-START-02): the documents
 // are where the Enso Method skills put them, the plan reads, every leaf cites criteria,
-// dependencies point backward, the checkout is clean, and the tools Kiln needs are there; and
-// each repository the phase documents name is beside the PRD's repository (multi-repo AC-REPO-02).
+// dependencies point backward, the PRD's own documents are committed (AC-DIRTY-01), and the
+// tools Kiln needs are there; and each repository the phase documents name is beside the PRD's
+// repository (multi-repo AC-REPO-02).
 
 import { readLinkedDocuments, type UnfollowedLink } from "./engine/plan-reconciliation.js";
 import { readdirSync, readFileSync } from "node:fs";
@@ -58,6 +59,11 @@ export interface StartCheckReport {
    * it give way for a selection that adopts this checkout (run restart "A reset run from the adopted worktree").
    */
   uncommitted?: string;
+  /**
+   * Set when the uncommitted-changes check ran and passed: what it covered, which decides the
+   * passed row's words (AC-DIRTY-03). Absent when it failed or Git's status couldn't be read.
+   */
+  committed?: UncommittedScope;
   /** A PRD directory with no phase documents: the branch that holds it, if one does (AC-BEGIN-04, AC-BEGIN-08). */
   startedByHand?: Pick<StartedPrd, "branch" | "holding">;
   /** A PRD with phase documents that an unmerged branch holds: the newest such branch, selected under Start from (AC-BEGIN-08). */
@@ -75,18 +81,59 @@ function documentNames(folderName: string, bareName: string): string[] {
   return [bareName, `${folderName}-${bareName}`];
 }
 
+/**
+ * What the uncommitted-changes check covers: the PRD's folder before a start (AC-DIRTY-01), or the
+ * whole worktree at the final review of a requirements run, where the build carries on (AC-DIRTY-04).
+ */
+export type UncommittedScope = "prd-folder" | "worktree";
+
 /** How many changed files the uncommitted-changes line names before "and N more". */
 const CHANGED_FILES_NAMED = 3;
+
+/** "a", "a and b", "a, b and c", or "a, b, c and 2 more". */
+function namedFiles(changed: string[]): string {
+  const named = changed.slice(0, CHANGED_FILES_NAMED);
+  const rest = changed.length - named.length;
+  return rest > 0 ? `${named.join(", ")} and ${rest} more` : named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : named[0]!;
+}
+
+const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
 
 /**
  * Names the checkout and the first few files, so the person can find what Kiln saw:
  * "The checkout ~/devel/acme-shop has uncommitted changes in 5 files: a, b, c and 2 more."
  */
 function uncommittedChangesProblem(checkoutRoot: string, changed: string[]): string {
-  const named = changed.slice(0, CHANGED_FILES_NAMED);
-  const rest = changed.length - named.length;
-  const list = rest > 0 ? `${named.join(", ")} and ${rest} more` : named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : named[0];
-  return `The checkout ${displayPath(checkoutRoot)} has uncommitted changes in ${changed.length} ${changed.length === 1 ? "file" : "files"}: ${list}.`;
+  return `The checkout ${displayPath(checkoutRoot)} has uncommitted changes in ${fileCount(changed.length)}: ${namedFiles(changed)}.`;
+}
+
+/**
+ * Names the PRD's folder and its files by their path within it (AC-DIRTY-01):
+ * "docs/prds/customer-returns/ has uncommitted changes in 2 files: customer-returns-prd.md and phase-3-labels.md. Commit or discard them."
+ */
+function uncommittedDocumentsProblem(prdDirectoryFromRoot: string, changed: string[]): string {
+  return `${prdDirectoryFromRoot}/ has uncommitted changes in ${fileCount(changed.length)}: ${namedFiles(changed)}. Commit or discard them.`;
+}
+
+/**
+ * The files under `directory` that `git status --porcelain -z` reports, by their path within it,
+ * each once: a file renamed within the directory by its new path, one renamed into or out of it
+ * by the path that is inside.
+ */
+function changedIn(stdout: string, directory: string): string[] {
+  const fields = stdout.split("\0");
+  const inside = (path: string | undefined) => path !== undefined && path.startsWith(`${directory}/`);
+  const changed: string[] = [];
+  for (let at = 0; at < fields.length; at++) {
+    const entry = fields[at]!;
+    if (entry.length < 4) continue;
+    const path = entry.slice(3);
+    // A rename or copy, in the index or the worktree, is followed by its old path as a field of its own.
+    const from = /[RC]/.test(entry.slice(0, 2)) ? fields[++at] : undefined;
+    const named = inside(path) ? path : inside(from) ? from! : undefined;
+    if (named !== undefined) changed.push(named.slice(directory.length + 1));
+  }
+  return changed;
 }
 
 /** A question about where a repository is never fails the start checks (AC-ASK-01). */
@@ -98,7 +145,8 @@ export function startChecksPassed(report: StartCheckReport): boolean {
  * Runs every start check, in the checkout the path is in, and reports all failures together
  * so the person can fix them in one pass.
  */
-export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; exclude?: ReadonlySet<string>; branch?: string } = {}): Promise<StartCheckReport> {
+export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; exclude?: ReadonlySet<string>; branch?: string; uncommittedScope?: UncommittedScope } = {}): Promise<StartCheckReport> {
+  const scope = repositoryContext.uncommittedScope ?? "prd-folder";
   const fromSource = sourcePath(location.prdDirectoryFromRoot);
   const gitContext = { git: tools.git, env };
   const holdingOptions = { ...(repositoryContext.exclude ? { exclude: repositoryContext.exclude } : {}), ...(repositoryContext.branch !== undefined ? { branch: repositoryContext.branch } : {}) };
@@ -145,6 +193,8 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
   const readDocument = (fileName: string) => branchDocuments ? branchDocuments[`${location.prdDirectoryFromRoot}/${fileName}`] ?? "" : readFileSync(join(location.prdDirectory, fileName), "utf8");
 
   if (input && "problem" in input) problems.push(input.problem);
+  // Source material and a PRD whose requirements are unfinished check their own folder, with their own line (AC-DIRTY-04).
+  const folderCheckedByRead = source && scope === "prd-folder";
   const started: StartedPrd | undefined = !fromSource && input && "origin" in input ? input as StartedPrd : undefined;
   const partWay = started?.partWay ?? [];
   problems.push(...partWay);
@@ -185,19 +235,33 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
   const repositoryProblemsAt = problems.length;
   const [gitVersion, status, originUrl, ghAuth] = await Promise.all([
     runHelper(tools.git, ["--version"], { cwd: location.checkoutRoot, env }),
-    runHelper(tools.git, ["status", "--porcelain", "--untracked-files=all"], { cwd: location.checkoutRoot, env }),
+    runHelper(tools.git, scope === "worktree"
+      ? ["status", "--porcelain", "--untracked-files=all"]
+      // Limited to the PRD's folder, Git reports a file renamed out of it as deleted there and one renamed in as added.
+      : ["--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--", `${location.prdDirectoryFromRoot}/`], { cwd: location.checkoutRoot, env }),
     runHelper(tools.git, ["remote", "get-url", "origin"], { cwd: location.checkoutRoot, env }),
     tools.gh ? runHelper(tools.gh, ["auth", "status", "--hostname", "github.com"], { cwd: location.checkoutRoot, env }) : undefined,
   ]);
 
   let uncommitted: string | undefined;
+  let committed: UncommittedScope | undefined;
   if (status.exitCode !== 0) {
     problems.push(`Couldn't read the checkout's status: ${(status.stderr || status.failure || "").trim()}`);
+  } else if (folderCheckedByRead) {
+    // Passed only when the read got as far as its folder check: a read that stopped earlier, or
+    // a stage part-way through, which stands in for it, says nothing about the folder.
+    if (input && "origin" in input && partWay.length === 0) committed = "prd-folder";
+  } else if (scope === "prd-folder") {
+    // Changes anywhere else never reach the build, and Kiln says nothing about them (AC-DIRTY-02).
+    const inFolder = changedIn(status.stdout, location.prdDirectoryFromRoot).sort();
+    if (inFolder.length > 0) { uncommitted = uncommittedDocumentsProblem(location.prdDirectoryFromRoot, inFolder); problems.push(uncommitted); }
+    else committed = "prd-folder";
   } else {
     const changed = status.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").map((line) => line.slice(3));
     // A method run part-way through gives its own line in place of the uncommitted-changes line for its directory.
     const counted = partWay.length ? changed.filter(file => !file.replace(/^"|"$/g, "").startsWith(`${location.prdDirectoryFromRoot}/`)) : changed;
     if (counted.length > 0) { uncommitted = uncommittedChangesProblem(location.checkoutRoot, counted); problems.push(uncommitted); }
+    else committed = "worktree";
   }
 
   // Node.js and Git below their minimums are start problems (AC-AGENT-05). A version Kiln can't
@@ -252,6 +316,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     named: resolved.named,
     lines,
     ...(uncommitted ? { uncommitted } : {}),
+    ...(committed ? { committed } : {}),
     ...(started ? { startedByHand: { holding: started.holding, ...(started.branch ? { branch: started.branch } : {}) } } : {}),
     ...(holdingBranch ? { holdingBranch } : {}),
     ...(branchDocuments ? { branchDocuments } : {}),

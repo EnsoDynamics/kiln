@@ -243,21 +243,22 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect((await page.list()).ready.some(item => item.title === "Store locator")).toBe(true);
     expect((await page.list()).notReady.map(item => item.title).sort()).toEqual(["Email digest", "Promo codes"]);
 
-    // kiln run needs a clean checkout. While it isn't, the reason shows under the line pressed, where the person is looking.
+    // kiln run's refusal comes back for the line, in kiln run's words: for source material, its own folder line, once
+    // (Kiln Start Uncommitted Files AC-DIRTY-01, AC-DIRTY-04). The other material uncommitted in the checkout isn't named (AC-DIRTY-02).
     {
       const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;
-      chrome ??= await launchChrome();
-      const browser = await chrome.open(page.address);
-      const line = `li[data-item=${JSON.stringify(gift.id)}]`;
-      await browser.waitFor(`document.querySelector(${JSON.stringify(`${line} button[data-open]`)})?.disabled === false`);
-      await browser.click(`${line} button[data-open]`);
-      const alert = `document.querySelector(${JSON.stringify(`${line} [role=alert]`)})?.textContent`;
-      await browser.waitFor(alert);
-      expect(await browser.evaluate(alert)).toContain("uncommitted changes");
-      await browser.close();
+      const draft = join(repo, gift.path, "draft.md");
+      writeFileSync(draft, "not committed\n");
+      const refused = await page.open(gift.id);
+      expect(refused.status).toBe(502);
+      expect(refused.body.reason).toContain(`Commit the changes under ${gift.path} on develop:`);
+      expect(refused.body.reason).toContain(`${gift.path}/draft.md`);
+      expect(refused.body.reason).not.toContain("has uncommitted changes in");
+      expect(refused.body.reason).not.toContain("email-digest");
+      rmSync(draft);
+      // The draft made the folder Not ready yet; it moves back up once the home has read it again.
+      await waitFor(async () => (await page.list()).ready.some(item => item.id === gift.id), 20_000);
     }
-    // The material still uncommitted goes.
-    rmSync(join(repo, "source-material/email-digest"), { recursive: true });
     // Review and start opens the item in a Kiln of its own, at its own address, and the home starts nothing itself (AC-HOME-05).
     const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;
     const opened = await openFromHome(page.address, gift.id, "Review and start");
@@ -269,6 +270,9 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect((await openedRun(opened).then(run => run.snapshot())).feature.state).toBe("not_started");
     expect((await page.list()).ready.some(item => item.id === gift.id)).toBe(true);
     expect(calls()).toEqual([]);
+    // Opened while other material in the checkout was uncommitted, and nothing said about it (Kiln Start Uncommitted Files AC-DIRTY-02).
+    expect(output()).not.toContain("email-digest");
+    rmSync(join(repo, "source-material/email-digest"), { recursive: true });
   });
   expect(code).toBe(130);
   expect(out).toContain("Kiln's home screen stopped.");

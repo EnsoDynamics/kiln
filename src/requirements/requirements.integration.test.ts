@@ -169,6 +169,10 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(await reopened.resume()).toMatchObject({ ok: false, reason: expect.stringContaining(phase) });
   git(h.sandbox, reopened.worktreePath, "add", dir + "/" + phase);
   git(h.sandbox, reopened.worktreePath, "commit", "-qm", "plan the work");
+  // The build carries on in this worktree, so a stray file anywhere in it still holds Start the build (Kiln Start Uncommitted Files AC-DIRTY-04).
+  writeFileSync(join(reopened.worktreePath, "stray.txt"), "left by a session\n");
+  expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("has uncommitted changes in 1 file: stray.txt.") });
+  rmSync(join(reopened.worktreePath, "stray.txt"));
   expect(h.claudeCalls()).toHaveLength(4);
   const server = await startLocalServer({ engine: reopened, folderName: folder, featureName: folder, port: 0, token: reopened.record.token });
   const chrome = await launchChrome();

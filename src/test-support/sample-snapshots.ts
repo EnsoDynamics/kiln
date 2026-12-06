@@ -52,7 +52,7 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
       checks: [
         { name: "Every phase cites its criteria", passed: true },
         { name: "Dependencies point backward", passed: true },
-        { name: "Working tree is clean", passed: true },
+        { name: "This PRD’s documents are committed", passed: true },
       ],
       ...documents,
     },
@@ -402,7 +402,7 @@ export function documentsFoundRepositoriesSnapshot(): Snapshot {
         { name: "Every phase cites its criteria", passed: true },
         { name: "Dependencies point backward", passed: true },
         { name: "Repositories found on this computer", passed: true },
-        { name: "Working tree of product is clean", passed: true },
+        { name: "This PRD’s documents are committed", passed: true },
       ],
     },
     repositories: [
