@@ -1,5 +1,7 @@
 # PRD: Kiln completion checks
 
+**Closed:** 2026-10-31
+
 **Follow-on to:** [Kiln multi-repo delivery](../kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md).
 
 ## Summary

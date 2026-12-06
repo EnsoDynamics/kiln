@@ -36,7 +36,7 @@ function env(): NodeJS.ProcessEnv {
 function shop() {
   const origin = createGithubOrigin(sandbox!, "acme", "acme-shop");
   const repo = createRepository(sandbox!, "acme-shop", origin.url);
-  commitFiles(sandbox!, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
+  commitFiles(sandbox!, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n\n## Summary\n\nCustomers keep **several** addresses.\n" });
   // Every phase built and merged into develop: Finished, which can't be set aside.
   commitFiles(sandbox!, repo, "docs/prds/shipped", { "shipped-prd.md": "# PRD: Shipped\n", "phase-1-one.md": closed("# Phase 1: One\n") });
   git(sandbox!, repo, "push", "-qu", "origin", "develop");
@@ -69,7 +69,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   expect(list.data.home).toEqual({ running: false, reason: "No home screen is running for acme-shop." });
   expect(list.data).toMatchObject({ fetch: null, exit: null, scope: { kind: "repository", name: "acme-shop" } });
   const quiet = line(list, "Saved addresses");
-  expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, steps: expect.any(Object), sentence: expect.any(String) });
+  expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, steps: expect.any(Object), sentence: expect.any(String), summary: "Customers keep several addresses." });
   // Its state, as the page words it (AC-CLI-02).
   expect((quiet as unknown as { state: unknown }).state).toEqual({ kind: "not_running", words: "Not running" });
   expect(quiet.controls).toEqual([

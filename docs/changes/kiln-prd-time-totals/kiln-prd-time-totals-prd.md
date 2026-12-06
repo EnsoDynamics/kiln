@@ -1,5 +1,7 @@
 # PRD: Kiln PRD Time Totals
 
+**Closed:** 2026-11-13
+
 **Source:** Doug's request on 2026-11-13: a PRD split into many phases, with its delivery audits and test audits, runs for a long time. Each phase row shows its own running and waiting time, but nothing shows the whole PRD's until it is complete. He asked for both totals in the header, beside the state and the phase count, and chose the drawn treatment (D, a labelled line with no bar) on 2026-11-13.
 
 **Follow-on to:** [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md)

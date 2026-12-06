@@ -77,7 +77,7 @@ Kiln opens its home screen in your browser. It lists every piece of work in the 
 | **Idle** | A PRD under way with nothing running: not started, paused, or not open in Kiln |
 | **Ready to start** | Source material Kiln can start from |
 | **Not ready yet** | Material one step from ready, with what it still needs |
-| **Finished** | A PRD with every phase built and its branch merged |
+| **Finished** | A PRD built and merged: every phase built, or, for one built in a single session, a `**Closed:**` line on the PRD |
 | **Set aside** | Work you put out of the way |
 
 Each line shows five steps, Source, PRD, Design, Plan and Build, filled in as far as the work has reached, a sentence saying where it stands and what comes next, and its branch. Kiln fetches `origin` in the background each time the home screen is shown, and **Fetch** at the top fetches again, so work that is only on origin shows too. The fetch never pulls, merges or changes a local branch, checkout or worktree.
