@@ -75,7 +75,9 @@ const typeThreshold = (page: BrowserPage, agentId: string, value: string, leave 
 it("opens on the settings the PRD runs on, saves each change at once to the view's file, and says where it went (AC-VIEW-01, AC-VIEW-02, AC-VIEW-06, AC-VIEW-07, AC-VIEW-08, AC-NAME-01)", async () => {
   const { page, defaults, own, json } = await opened();
   // The title, then the panel: Every PRD on this computer in view, as the PRD follows the defaults (mockup 5).
-  expect(await page.evaluate<string[]>(`[document.querySelector("main .eyebrow").textContent.trim(), document.querySelector("h1").textContent.trim()]`)).toEqual(["Kiln settings", "Model defaults"]);
+  const titles = `[document.querySelector("main .eyebrow").textContent.trim(), document.querySelector("h1").textContent.trim()]`;
+  expect(await page.evaluate<string[]>(titles)).toEqual(["Kiln settings", "Model defaults"]);
+  expect(await page.evaluate<boolean>(`!!(document.querySelector("h1").compareDocumentPosition(document.querySelector("[data-scope]")) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
   expect(await words(page, "[data-scope] .scope-top")).toBe("Show and save settings for Every PRD on this computer This PRD only Changes are saved as you make them");
   expect(await inView(page)).toBe("every_prd");
   expect(await words(page, "[data-scope-line]")).toBe("These are your defaults. This PRD (Customer returns) follows them.");
@@ -105,6 +107,8 @@ it("opens on the settings the PRD runs on, saves each change at once to the view
   expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("[data-scope]")).borderTopColor`)).toBe("rgb(226, 105, 79)");
   expect(await words(page, "[data-scope-line]")).toBe("This PRD (Customer returns) follows your defaults. A change made here gives it its own settings, and every other PRD keeps your defaults.");
   expect(await status(page)).toBe("Changes are saved as you make them");
+  // The title and the line above it stay as they were: the switch says which settings are in view.
+  expect(await page.evaluate<string[]>(titles)).toEqual(["Kiln settings", "Model defaults"]);
 
   // A change here gives the PRD its own settings, and Model defaults keep theirs.
   await choose(page, "fallback", "never");
@@ -136,6 +140,7 @@ it("opens on the settings the PRD runs on, saves each change at once to the view
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "everything"`);
   expect(await words(page, "[data-scope-line]")).toBe("These are your defaults. This PRD (Customer returns) has its own settings and keeps them.");
   expect(await status(page)).toBe("Changes are saved as you make them");
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-scope]").classList.contains("marked")`)).toBe(false);
 
   // The page opens on the settings the PRD runs on: its own (AC-VIEW-06).
   const reopened = await chrome!.open(`${server!.address}/model-defaults`, { width: 1200 });
@@ -244,6 +249,165 @@ it("settles the page when it is left: the Kiln mark and the buttons back wait fo
   await page.waitFor(`${button("Back to Customer returns")} !== undefined`);
   await press(page, "Back to Customer returns");
   await page.waitFor(`location.pathname === "/customer-returns"`);
+  expect(page.problems).toEqual([]);
+});
+
+it("saves the one model's effort, model and agent each as it is picked, to the file of the view in front (AC-VIEW-02)", async () => {
+  const { page, defaults, own, json } = await opened(h => {
+    const codex = installCodexMetadataFixture(h.sandbox);
+    codex.set({ models: [["gpt-6.2-sol", ["high"]]] });
+    Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA });
+    Object.assign(h.tools, { codex: codex.executable });
+    writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "medium" } });
+  });
+  const one = (path: string) => (json(path) as { oneModel: Record<string, unknown> }).oneModel;
+  const idle = `document.querySelector('[data-one-model] select')?.disabled === false`;
+  await page.waitFor(`document.querySelectorAll("[data-one-model] select").length === 2 && ${idle}`);
+  // The effort, at once.
+  await pick(page, "[data-one-model]", 1, "high");
+  await waitFor(() => one(defaults).effort === "high");
+  expect(json(defaults)).toEqual({ schemaVersion: 5, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" } });
+  await page.waitFor(statusIs("Saved for every PRD on this computer"));
+  // The model, at once.
+  await page.waitFor(idle);
+  await pick(page, "[data-one-model]", 0, "sonnet");
+  await waitFor(() => one(defaults).family === "sonnet");
+  expect(one(defaults)).toMatchObject({ agentId: "claude_code", family: "sonnet" });
+  // The agent, at once.
+  await page.waitFor(idle);
+  await page.evaluate(`document.querySelector('[data-one-model] .opt[data-agent="codex"]').click()`);
+  await waitFor(() => one(defaults).agentId === "codex");
+  expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "codex", family: "sol" } });
+  expect(existsSync(own)).toBe(false);
+  // In This PRD only, a pick goes to the PRD's own settings, and Model defaults keep theirs.
+  await switchTo(page, "this_prd");
+  await page.waitFor(`document.querySelector('[data-view="this_prd"]').getAttribute("aria-checked") === "true" && document.querySelector('[data-one-model] .opt[data-agent="claude_code"]') !== null && ${idle}`);
+  await page.evaluate(`document.querySelector('[data-one-model] .opt[data-agent="claude_code"]').click()`);
+  await waitFor(() => existsSync(own));
+  expect(json(own)).toMatchObject({ mode: "one_model", oneModel: { agentId: "claude_code" } });
+  expect(one(defaults)).toMatchObject({ agentId: "codex", family: "sol" });
+  await page.waitFor(statusIs("Saved for this PRD only (Customer returns)"));
+  expect(page.problems).toEqual([]);
+});
+
+it("keeps no threshold typed and never left through a reload, saves one being typed through the button at the foot, and drops a cell's changed pick at the switch, the Kiln mark and both buttons back (AC-VIEW-03)", async () => {
+  const { page, defaults, own, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
+  const threshold = () => (json(defaults) as { fallback: { thresholds?: Record<string, number> } }).fallback.thresholds?.claude_code;
+  const field = `document.querySelector('[data-threshold-agent="claude_code"] input')`;
+  await page.waitFor(`${field} !== null`);
+  const before = readFileSync(defaults, "utf8");
+
+  // Reloading drops a threshold typed and never left.
+  await typeThreshold(page, "claude_code", "70");
+  await page.evaluate(`(() => { setTimeout(() => location.reload(), 0); return true; })()`);
+  await page.waitFor(`${field}?.value === "95" && document.activeElement !== ${field}`);
+  expect(readFileSync(defaults, "utf8")).toBe(before);
+
+  // The button at the foot saves a threshold being typed first, then goes back.
+  await typeThreshold(page, "claude_code", "75");
+  await press(page, "Back to Customer returns");
+  await page.waitFor(`location.pathname === "/customer-returns"`);
+  expect(threshold()).toBe(75);
+
+  // A cell's editor left open with a changed pick is dropped by the switch, as Cancel does: no row is saved.
+  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")`;
+  await page.evaluate(`${link}.click()`);
+  await page.waitFor(`${cell("Standard", "First choice")}?.disabled === false`);
+  await page.evaluate(GATE);
+  const changePick = async () => {
+    await page.evaluate(`${cell("Standard", "First choice")}.click()`);
+    await page.waitFor(`document.querySelectorAll('[data-editor="standard:first"] select').length === 2`);
+    await pick(page, '[data-editor="standard:first"]', 1, "high");
+    await page.waitFor(`document.querySelectorAll('[data-editor="standard:first"] select')[1].value === "high"`);
+  };
+  await changePick();
+  await switchTo(page, "this_prd");
+  await page.waitFor(`document.querySelector('[data-view="this_prd"]').getAttribute("aria-checked") === "true" && ${cell("Standard", "First choice")}?.disabled === false`);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-editor]") === null`)).toBe(true);
+  expect(await sides(page, "standard")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · high"]);
+
+  // And by the Kiln mark, the button at the foot and the button at the top.
+  for (const leave of [`document.querySelector("header a.kiln")`, button("Back to Customer returns"), `document.querySelector("main a.back")`]) {
+    await changePick();
+    await page.evaluate(`${leave}.click()`);
+    await page.waitFor(`location.pathname === "/customer-returns"`);
+    expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
+    await page.evaluate(`${link}.click()`);
+    await page.waitFor(`${cell("Standard", "First choice")}?.disabled === false`);
+  }
+  // The button at the foot comes after everything a person changes: the switch's panel, the Accounts card and the settings.
+  expect(await page.evaluate<boolean>(`[...document.querySelectorAll("main [data-scope], main [data-accounts], main section.card")].every(part => !!(part.compareDocumentPosition(${button("Back to Customer returns")}) & Node.DOCUMENT_POSITION_FOLLOWING))`)).toBe(true);
+  expect((json(defaults) as { rows?: unknown }).rows).toBeUndefined();
+  expect(existsSync(own)).toBe(false);
+  expect(page.problems).toEqual([]);
+});
+
+it("saves a threshold being typed and drops a cell's changed pick before Use my defaults here, and keeps no threshold typed when the tab is closed (AC-VIEW-03)", async () => {
+  const { page, defaults, own, json } = await opened(h => {
+    writeSettings(h.env, { fallback: { use: "threshold" } });
+    writePrdSettings(h.stateDirectory, { fallback: { use: "threshold", thresholds: { claude_code: 80 } } });
+  });
+  expect(await inView(page)).toBe("this_prd");
+  await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input')?.value === "80" && ${button("Use my defaults here")} !== undefined`);
+  await page.evaluate(GATE);
+  // A cell's editor left open with a changed pick, and a threshold typed and never left.
+  await page.evaluate(`${cell("Standard", "First choice")}.click()`);
+  await page.waitFor(`document.querySelectorAll('[data-editor="standard:first"] select').length === 2`);
+  await pick(page, '[data-editor="standard:first"]', 1, "high");
+  await page.waitFor(`document.querySelectorAll('[data-editor="standard:first"] select')[1].value === "high"`);
+  await typeThreshold(page, "claude_code", "75");
+  await page.evaluate(`window.__gate.hold = true`);
+  await press(page, "Use my defaults here");
+  // The threshold's save goes first, and Use my defaults here waits for it.
+  await page.waitFor(`window.__gate.held.length === 1`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([{ save: { target: "this_prd", changes: { fallback: { thresholds: { claude_code: 75 } } } } }]);
+  expect(existsSync(own)).toBe(true);
+  await page.evaluate(`window.__gate.hold = false; window.__gate.held.splice(0).forEach(release => release())`);
+  await waitFor(() => !existsSync(own));
+  await page.waitFor(statusIs("Saved. This PRD (Customer returns) follows your defaults again"));
+  // No row was saved: the editor was dropped, as Cancel does.
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([{ save: { target: "this_prd", changes: { fallback: { thresholds: { claude_code: 75 } } } } }, { useDefaults: true }]);
+  expect(await page.evaluate<boolean>(`document.querySelector("[data-editor]") === null`)).toBe(true);
+  expect((json(defaults) as { rows?: unknown }).rows).toBeUndefined();
+
+  // Closing a tab drops a threshold typed there and never left.
+  const before = readFileSync(defaults, "utf8");
+  const other = await chrome!.open(`${server!.address}/model-defaults`, { width: 1200 });
+  await other.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input')?.value === "95"`);
+  await typeThreshold(other, "claude_code", "60");
+  await other.close();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  expect(readFileSync(defaults, "utf8")).toBe(before);
+  expect(page.problems).toEqual([]);
+});
+
+it("shows the thresholds and the Accounts card's marks of the view in front, and keeps where a change was saved through a redraw until the view is switched (AC-VIEW-05, AC-VIEW-08)", async () => {
+  const { h, page, own, json } = await opened(h => {
+    writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
+    writePrdSettings(h.stateDirectory, { fallback: { use: "threshold", thresholds: { claude_code: 80 } } });
+  });
+  expect(await inView(page)).toBe("this_prd");
+  const card = `document.querySelector("main [data-accounts]")`;
+  const ticks = `[...new Set([...[...${card}.querySelectorAll("[data-account]")].find(entry => entry.querySelector(".aname")?.textContent.trim() === "Claude Code").querySelectorAll(".tick")].map(tick => tick.dataset.threshold))].join(",")`;
+  const field = `document.querySelector('[data-threshold-agent="claude_code"] input')?.value`;
+  // This PRD's own threshold, in the field and on the card's meters.
+  await page.waitFor(`${field} === "80" && ${ticks} === "80"`);
+
+  // A threshold saved alone says where it went.
+  await typeThreshold(page, "claude_code", "85", true);
+  await page.waitFor(statusIs("Saved for this PRD only (Customer returns)"));
+  expect((json(own) as { fallback: { thresholds: Record<string, number> } }).fallback.thresholds.claude_code).toBe(85);
+  await page.waitFor(`${field} === "85" && ${ticks} === "85"`);
+
+  // A redraw that is no change on this page keeps the line.
+  writePrdSettings(h.stateDirectory, { fallback: { use: "threshold", thresholds: { claude_code: 86 } } });
+  await page.waitFor(`${field} === "86" && ${ticks} === "86"`);
+  expect(await status(page)).toBe("Saved for this PRD only (Customer returns)");
+
+  // Every PRD on this computer: the defaults' threshold in the field and on the meters, and the line starts again.
+  await switchTo(page, "every_prd");
+  await page.waitFor(`document.querySelector('[data-view="every_prd"]').getAttribute("aria-checked") === "true" && ${field} === "95" && ${ticks} === "95"`);
+  expect(await status(page)).toBe("Changes are saved as you make them");
   expect(page.problems).toEqual([]);
 });
 
