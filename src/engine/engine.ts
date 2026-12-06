@@ -708,7 +708,8 @@ export class Engine {
     this.billing = new BillingAuthority({
       state: () => this.record.billing!, generation: id => this.readers[id].state.generation,
       save: () => this.save(), changed: () => this.changed(), busy: () => this.billingBusy(),
-      cancelled: () => this.abort.signal.aborted || this.closed, readiness: () => this.billingResumesConversation ? this.readers.claude_code.state.blockers.length === 0 : !this.agentProblem("claude_code"),
+      // Exit Kiln writes nothing but its receipt, so a reading that lands once the run is exiting is dropped (Kiln After Delivery "Exit Kiln").
+      cancelled: () => this.abort.signal.aborted || this.closed || !!this.exiting, readiness: () => this.billingResumesConversation ? this.readers.claude_code.state.blockers.length === 0 : !this.agentProblem("claude_code"),
       completed: () => this.currentlyComplete, now: () => this.now().toISOString(),
       // A billing read in flight holds only while its agent is needed (Kiln Accounts and Usage, "The schedule").
       neededAgents: () => new Set(Object.keys(this.neededBy()) as AgentId[]),

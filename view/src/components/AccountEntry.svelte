@@ -77,7 +77,7 @@
           {#each entry.limits as limit (limit.label)}
             {@const reset = limit.state === "read" ? resetWords(limit, nowDate) : ""}
             <div class="limit" data-limit={limit.label} data-state={limit.state} data-past={limit.past ? "" : undefined}>
-              <div class="lhead"><span><span class="llabel">{limit.label}</span>{#if reset} <span class="lreset">{reset}</span>{/if}</span><span class="lpct" class:near={limit.state === "read" && limit.near} class:quiet={limit.state !== "read"}>{limit.state === "read" ? `${limit.percent}%` : limit.state === "unknown" ? "Unknown" : "Not reported"}</span></div>
+              <div class="lhead"><span><span class="llabel">{limit.label}</span>{#if reset}{" "}<span class="lreset">{reset}</span>{/if}</span><span class="lpct" class:near={limit.state === "read" && limit.near} class:quiet={limit.state !== "read"}>{limit.state === "read" ? `${limit.percent}%` : limit.state === "unknown" ? "Unknown" : "Not reported"}</span></div>
               {#if limit.state === "read" && limit.percent !== undefined}
                 <span class="meter" role="meter" aria-label={meterLabel(limit)} aria-valuemin="0" aria-valuemax="100" aria-valuenow={limit.percent}><span class="fill" class:near={limit.near} style:width="{Math.min(100, Math.max(0, limit.percent))}%"></span>{#if entry.threshold !== undefined}<span class="tick" class:past={!!limit.past} data-threshold={entry.threshold} style:left="calc({entry.threshold}% - 1px)"></span>{/if}</span>
               {/if}
@@ -141,7 +141,7 @@
   .limit { display: flex; flex-direction: column; gap: 6px; }
   .lhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .llabel { font-size: 13.5px; color: var(--text); }
-  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 4px; }
+  .lreset { font-size: 12.5px; color: var(--dim); margin-left: 3px; }
   .lpct { font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text); }
   .lpct.near { color: var(--amber); }
   .lpct.quiet { color: var(--dim); font-weight: 600; }
