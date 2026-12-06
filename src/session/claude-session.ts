@@ -211,7 +211,9 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   const files = sessionFiles(options.stateDirectory, record);
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
 
-  const reader = new SessionOutputReader(readJsonLines<OutputLine>(files.output).length);
+  const savedLines = readJsonLines<OutputLine>(files.output);
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase" });
+  reader.restoreCommits(savedLines);
   reader.steps = [...record.steps];
   reader.lastSkill = record.lastSkill;
   options.onReader?.(reader);

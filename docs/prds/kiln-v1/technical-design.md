@@ -333,11 +333,11 @@ The compact terminal viewer is bounded to 60% of the viewport height (220px mini
 | Build | Skill `implement-from-requirements` |
 | Deliverable review | Skill `deliverable-review` |
 | Test hardening | Skill `test-hardening` |
-| Commit | The first Bash call that runs `git commit`, read as below |
+| Commit (shown as Test & commit) | The first Bash call that runs `git commit` after Test hardening started, or at the push, read as below and in [Kiln Phase Progress Steps](../../changes/kiln-phase-progress-steps/kiln-phase-progress-steps-prd.md) AC-PROG-01; an audit session's at its first `git commit` |
 | Refactor pass | Skill `refactor-pass` |
-| Push | The first Bash call, after Commit, that runs `git push`, read as below |
+| Push | The first Bash call that runs `git push` once Commit has started, or that starts it, read as below |
 
-After a manual Needs you resume, the active indicator is “Follow-up”, separate from the six recorded milestones, through subsequent recovery of that same session. A manual usage-limit resume without a reply and automatic recovery do not start follow-up. During follow-up a formerly current milestone is shown as observed, never inferred complete. The original step events stay intact. Otherwise the current step is the highest step in this order that has started; started steps below it are finished, and steps never seen stay unreached. A step that starts later but sits lower, such as Refactor pass after Push, doesn't move the current step back. Only the first `git commit` starts Commit; one Bash call that runs both commit and push starts Commit, then Push.
+After a manual Needs you resume, the active indicator is “Follow-up”, separate from the six recorded milestones, through subsequent recovery of that same session. A manual usage-limit resume without a reply and automatic recovery do not start follow-up. During follow-up a formerly current milestone is shown as observed, never inferred complete. The original step events stay intact. Otherwise the current step is the highest step in this order that has started; started steps below it are finished, and steps never seen stay unreached. A step that starts later but sits lower, such as Refactor pass after Push, doesn't move the current step back. In an implementation phase, a `git commit` before Test hardening starts nothing; the first one after it starts Commit. A push before Commit has started starts it back at the first commit after the last of Build, Deliverable review and Test hardening that started, or else at the latest commit, then starts Push; steps are kept in the order they started. One Bash call that runs both commit and push starts Commit, then Push.
 
 Each started step's line on Phase detail is worded as UI-010 item 11 gives and built only from the step's start event (the step, its time, and whether a Skill or Bash call started it); its one addition, Deliverable review's "its reviewer subagent is working" (`current.reviewerWorking`), shows only while the session is running, Deliverable review is the current step, and a top-level Agent call made since that step started has no `tool_result` yet.
 
@@ -661,7 +661,9 @@ Snapshot:
                                                             entry, named as is; see Account and Usage)
   phases: [ PhaseView ]                                    (plan order; the pull-request row once every leaf is closed)
   current?: { phaseId, sessionId?, model, effort?, startedAt?, steps: [ { name, state, startedAt? } ],
-             seenInSession?: { text, at }, latestLine?, commits: [ { sha, subject } ], reviewerWorking? }
+             seenInSession?: { text, at }, latestLine?, commits: [ { sha, subject } ], reviewerWorking?,
+             runningToolCall?: { text, since } }  (runningToolCall: a Claude Code session's top-level tool call waiting longest
+                                                    for its result, while its process runs; the card shows it after a minute)
                                                            (sessionId, startedAt, seenInSession, latestLine: absent between
                                                             states, see While Kiln is busy between states)
   needsYou?: { phaseId, kind: done_check | pull_request_check | not_resumable | plan, stoppedAt, stoppedAtIsLastOutput?,
