@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "6e494dde-da97-4a2a-a2c8-d1c7ae3a8862",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Delivery audit of Kiln Accounts and Usage (whole PRD): 7 of 37 criteria are partly built (AC-NEXT-02, AC-NEXT-03, AC-ACCT-05, AC-ACCT-06, AC-CLI-01, AC-DEFAULTS-05, AC-GUIDE-01). Phase 3 added to build them. Three assessment rounds confirmed 6, 1 and 0 new gaps; no criterion amended and nothing changed outside the requirements.",
+  "completionPhases": ["3"],
+  "needsYou": [],
+  "settled": []
+}
