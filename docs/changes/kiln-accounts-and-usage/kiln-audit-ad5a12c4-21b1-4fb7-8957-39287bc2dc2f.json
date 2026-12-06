@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "ad5a12c4-21b1-4fb7-8957-39287bc2dc2f",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Batch 2 of 4 of the Kiln Accounts and Usage test fixes covered the Accounts card's tags, limits, one-line entry and its line on what happens next. Seven criteria rose from Weak to Adequate: AC-ACCT-01, AC-ACCT-03, AC-ACCT-04, AC-NEXT-01, AC-NEXT-02, AC-NEXT-03 and AC-THRESH-04. Every new test was seen to fail twice with the behavior it proves broken, and two rounds of fresh re-graders checked the result. AC-ACCT-02 stays Weak on one part the re-grade named: an account becomes Not used by this run once the activities that used it have finished. It moves to batch 4. 25 criteria are Adequate and 12 Weak, with batches 3 and 4 left in test-audit.md. Unit tests (1933), lint and typecheck pass. The integration suite had 6 failures, all in files this test-only change doesn't touch: the two known kiln-run-exit failures, and four that pass when run alone and fail only under the full run's load.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-2",
+      "problem": "Phase 4 was built after the last whole-PRD delivery audit, and that audit found a gap, so no clean delivery audit covers the finished work. The test-audit skill hands off to a fresh delivery audit before test fixes in that case. Kiln went straight to this test audit.",
+      "action": "Decide whether this run should get a fresh whole-PRD delivery audit before the pull request. Phase 4 was a one-link change, so the risk is low."
+    },
+    {
+      "id": "item-3",
+      "problem": "npm run verify:development (CI's first gate) stops at its dependency audit: a new high-severity advisory against cross-spawn 7.0.6 (GHSA-w3gc-668g-rf8f), pulled in by eslint and @modelcontextprotocol/sdk. Nothing in this PRD changed dependencies.",
+      "action": "Update cross-spawn to 7.1.1 or later in package-lock.json (for example npm update cross-spawn) on develop or this branch before the pull request's CI runs."
+    },
+    {
+      "id": "item-4",
+      "problem": "Two integration tests in src/kiln-run-exit.integration.test.ts fail, and fail again when run alone: 'Exit Kiln in the finished page's header opens the run's exit page…' times out waiting for the exit page's nothing_working mode, and 'kiln exit ends kiln run from the command line…' gets available: false. This session changed only test files that suite doesn't use, and both failed again in this session's full run.",
+      "action": "Check whether these fail on develop as well, and fix them or the environment they depend on before the pull request's CI runs."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-NEXT-02", "AC-ACCT-04", "AC-ACCT-03", "AC-NEXT-01", "AC-NEXT-03", "AC-ACCT-01", "AC-THRESH-04"],
+  "fixBatches": [
+    { "criteria": ["AC-DEFAULTS-01", "AC-DEFAULTS-02", "AC-DEFAULTS-04", "AC-DEFAULTS-03", "AC-DEFAULTS-05", "AC-THRESH-01", "AC-THRESH-05"] },
+    { "criteria": ["AC-CLI-01", "AC-ACCT-05", "AC-ACCT-06", "AC-READ-03", "AC-ACCT-02"] }
+  ]
+}
