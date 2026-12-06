@@ -26,7 +26,7 @@ describe("Documents found", () => {
       "Assumptions assumptions.md 11 assumptions, 2 not yet confirmed. They’re green lights; nothing waits on them.",
       "Phase plan 6 phase docs 5 phases to implement, in this order",
       "1 Return intake 2 Refund routing split into 2a and 2b 2a Card refunds 2b Store credit 3 Returns dashboard 4 Restock check-in",
-      "Every phase cites its criteria Dependencies point backward Working tree is clean",
+      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
     ]) {
       expect(words).toContain(line);
     }
@@ -142,7 +142,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
   it("names each phase's repositories, and the checks that name the PRD's repository", () => {
     const words = text(html(documentsFoundRepositoriesSnapshot()));
     expect(words).toContain("2 Refund routing split into 2a and 2b returns-api 2a Card refunds returns-api 2b Store credit returns-api · storefront 3 Returns dashboard storefront");
-    expect(words).toContain("Every phase cites its criteria Dependencies point backward Repositories found on this computer Working tree of product is clean");
+    expect(words).toContain("Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
   });
 
   it("asks for the workspace folder, one feature branch, and a base for each repository, the PRD's marked", () => {
@@ -192,7 +192,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
   it("state 1: each row shows its address path and the folder its checkout is in, and the check reads Repositories found on this computer (AC-SEE-01)", () => {
     const page = words(1);
     expect(page).toContain("Review what Kiln found and how it will deliver, then start.");
-    expect(page).toContain("Dependencies point backward Repositories found on this computer Working tree of product is clean");
+    expect(page).toContain("Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
     expect(page).toContain("product PRD’s repository acme/product · ~/code/acme/product main returns-api acme/returns-api · ~/code/acme/returns-api develop main storefront acme-labs/storefront · ~/code/acme-labs/storefront develop main");
     expect(page).not.toContain("You told Kiln where this is");
     expect(page).toContain("Confirm refinement to start.");
@@ -202,7 +202,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     const page = html(findRepositoriesSnapshot(2));
     const shown = text(page);
     expect(shown).toContain("Tell Kiln where one repository is, then review and start.");
-    expect(shown).toContain("Dependencies point backward 1 repository to locate Working tree of product is clean");
+    expect(shown).toContain("Dependencies point backward 1 repository to locate This PRD’s documents are committed");
     expect(shown).toContain("storefront acme-labs/storefront — Kiln couldn’t find a checkout of acme-labs/storefront . It searched outward from ~/code/acme/ , never above your home folder. Where is it on this computer? Use this folder Kiln remembers this on this computer only. Nothing is written to any repository.");
     expect(shown).toContain("Tell Kiln where acme-labs/storefront is to start.");
     // The note under Start is drawn amber while a row asks (AC-SEE-04).
@@ -229,7 +229,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     const page = html(snapshot);
     const shown = text(page);
     expect(shown).toContain("Tell Kiln where two repositories are, then review and start.");
-    expect(shown).toContain("Dependencies point backward 2 repositories to locate Working tree of product is clean");
+    expect(shown).toContain("Dependencies point backward 2 repositories to locate This PRD’s documents are committed");
     expect(shown).toContain("storefront acme-labs/storefront — Kiln couldn’t find a checkout of acme-labs/storefront . It searched outward from ~/code/acme/ , never above your home folder. Where is it on this computer?");
     expect(shown).toContain("ledger acme-labs/ledger — Kiln couldn’t find a checkout of acme-labs/ledger . It searched outward from ~/code/acme/ , as far as ~/code/ . Where is it on this computer?");
     expect(page).toMatch(/<span class="[^"]*\basks\b[^"]*">Tell Kiln where 2 repositories are to start\.<\/span>/);

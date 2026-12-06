@@ -222,7 +222,7 @@ describe("kiln run on a PRD across repositories", () => {
       "Every phase cites its criteria",
       "Dependencies point backward",
       "Repositories found on this computer",
-      "Working tree of product is clean",
+      "This PRD’s documents are committed",
     ]);
     // AC-SPACE-01: the workspace folder beside the PRD's repository, and the feature branch, by default.
     expect(snapshot.settings).toMatchObject({ workspaceFolder: displayPath(workspace), featureBranch: BRANCH, fixed: { workspaceFolder: false, featureBranch: false } });

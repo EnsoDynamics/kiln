@@ -46,6 +46,10 @@ section to the new version.
 
 ### Changed
 
+- Start is no longer refused for uncommitted files outside the PRD's folder, such as another
+  PRD's documents part-way through an edit; Kiln doesn't mention them. Uncommitted changes in the
+  PRD's own folder still stop Start, with a line naming the folder and its files, and the passed
+  check on Documents found now reads "This PRD's documents are committed".
 - Opening a run from Home shows it in Home's tab, and each run page has **All work** to go
   back, with a header counting what needs you and what is working. `kiln run` keeps its own tab.
 - When Kiln's own step fails, such as a refused push, the Needs you page is headed by that step

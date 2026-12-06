@@ -7111,7 +7111,8 @@ export class Engine {
     const dir = this.record.prdDirectory!;
     const location = await resolvePrdPath(join(this.worktreePath, dir), this.worktreePath, this.git.git, this.git.env);
     if ("problem" in location) { this.finalStartReport = undefined; this.finalStartProblems = [location.problem]; return; }
-    const report = await runStartChecks(location.location, this.options.tools, this.git.env);
+    // The build carries on in this worktree, so any uncommitted file in it holds Start the build (AC-DIRTY-04).
+    const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
     this.finalStartReport = report;
     this.finalStartProblems = [...report.missingDocuments.map(m => m.name), ...report.problems];
     return report;

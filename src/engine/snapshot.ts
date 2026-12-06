@@ -981,8 +981,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     // With an existing branch, What Kiln found is read from Git at the start commit (run restart AC-FROM-02).
     const fromGit = preview?.from === "existing" && preview.documents && preview.plan && preview.plan.problems.length === 0 ? gitDocumentsFound(preview, engine) : undefined;
     // A start check that failed on a page a reset built stays named, and holds Start, whichever documents show (AC-RESET-04).
-    // On a page a reset built, its start checks decide the check rows: a clean tree it didn't find isn't shown as passed.
-    const cleanRow = (name: string) => name.startsWith("Working tree");
+    // On a page a reset built, its start checks decide the check rows: committed documents it didn't find aren't shown as passed.
+    const cleanRow = (name: string) => name === DOCUMENTS_COMMITTED;
     const resetRows = engine.resetStart ? (fromGit?.checks ?? []).filter(check => !cleanRow(check.name) || documents.checks.some(row => row.passed && row.name === check.name)) : fromGit?.checks;
     const found = fromGit ? { ...fromGit, checks: [...resetRows!, ...documents.checks.filter(check => !check.passed)], ...(documents.checksFailed ? { checksFailed: true as const } : {}) } : documents;
     // The page says where the plan was read only over documents read there (AC-FROM-02): the start commit's, or a base the checkout matches.
@@ -1139,6 +1139,8 @@ function withRepositoriesCheck(found: DocumentsFound, engine: Engine): Documents
 
 /** The passed check once every named repository is found (find repositories anywhere AC-SEE-01). */
 export const REPOSITORIES_FOUND = "Repositories found on this computer";
+/** The passed row of the uncommitted-changes check before a start (AC-DIRTY-03). */
+export const DOCUMENTS_COMMITTED = "This PRD’s documents are committed";
 
 function documentsPhase(phase: PlannedPhase): NonNullable<DocumentsFound["plan"]>["phases"][number] {
   return { id: phase.id, title: phase.title, ...optional("splitInto", phase.splitInto), closed: phase.closed, repositories: phase.repositories, ...optional("attended", phase.attended), ...optional("earlyMerge", phase.earlyMerge), ...(phase.splitInto === undefined ? { tier: tierView(phase) } : {}) };
@@ -1929,9 +1931,9 @@ export function documentsFound(
       ...(found.repositories.length > 0 || (found.namedCount ?? 0) > 0
         ? [
             { name: REPOSITORIES_FOUND, passed: true },
-            { name: `Working tree of ${repositoryName} is clean`, passed: true },
+            { name: DOCUMENTS_COMMITTED, passed: true },
           ]
-        : [{ name: "Working tree is clean", passed: true }]),
+        : [{ name: DOCUMENTS_COMMITTED, passed: true }]),
     ],
   };
 }
@@ -1956,7 +1958,8 @@ export function startCheckDocuments(prdDirectory: string, folderName: string, re
   const assumptions = readable(report.found.assumptionsFile);
   const plan = report.plan && report.plan.problems.length === 0 ? report.plan : undefined;
   const leaves = plan ? leavesOf(plan) : [];
-  const cleanName = report.named.length > 0 ? `Working tree of ${repositoryName} is clean` : "Working tree is clean";
+  // The final review checks its whole worktree and keeps the row it has always had (AC-DIRTY-04).
+  const cleanName = report.committed === "worktree" ? report.named.length > 0 ? `Working tree of ${repositoryName} is clean` : "Working tree is clean" : DOCUMENTS_COMMITTED;
   return {
     prd: { file: prdFile, criteriaCount: criteria.count, ...optional("firstLabel", criteria.firstLabel), ...optional("lastLabel", criteria.lastLabel) },
     ...(design !== undefined ? { design: { file: report.found.designFile!, criteriaCited: countDesignCitations(design, criteria.labels) } } : {}),
@@ -1966,8 +1969,8 @@ export function startCheckDocuments(prdDirectory: string, folderName: string, re
     checks: [
       ...(plan ? [{ name: "Every phase cites its criteria", passed: true }, { name: "Dependencies point backward", passed: true }] : []),
       ...(report.named.length > 0 && !report.problems.some(problem => problem.includes("repositor")) ? [{ name: REPOSITORIES_FOUND, passed: true }] : []),
-      // Uncommitted files an adopted worktree holds are counted on the page, never shown as a clean tree.
-      ...(report.uncommitted !== undefined || report.problems.some(problem => problem.startsWith("Couldn't read the checkout's status")) ? [] : [{ name: cleanName, passed: true }]),
+      // Shown only when the check ran and passed: an adopted worktree's uncommitted PRD files are its own rule's to name.
+      ...(report.committed === undefined ? [] : [{ name: cleanName, passed: true }]),
       ...failed.map(text => ({ name: text, passed: false, text })),
     ],
     ...(failed.length ? { checksFailed: true as const } : {}),

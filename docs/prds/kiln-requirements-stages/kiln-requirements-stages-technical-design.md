@@ -90,6 +90,8 @@ Everything else Kiln learns from a session's report: the name of every stage, th
 
 ### What `kiln run` accepts (AC-BEGIN-01 to 05, AC-BEGIN-08)
 
+Superseded in part by: `docs/changes/kiln-start-uncommitted-files/technical-design.md`, §The Check (the requirements start checks no longer include a clean checkout; their own folder checks remain)
+
 ```
 kiln run <PRD directory or PRD file> [--branch <name>]
 kiln run source-material/<name>

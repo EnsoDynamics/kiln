@@ -106,6 +106,8 @@ The **named repositories** are the union of every phase document's names other t
 
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Command line (start checks for each named repository)
 
+Superseded in part by: `docs/changes/kiln-start-uncommitted-files/technical-design.md`, §The Check and §The Passed Row (the PRD's repository is checked in the PRD's folder only, and the passed row no longer names it)
+
 For each named repository, the start checks look at `<parent of the PRD's main checkout>/<name>` and fail, one line each, as the terminal mockup draws:
 
 | Check | Fails when | Line |
