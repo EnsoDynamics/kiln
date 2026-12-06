@@ -3,12 +3,9 @@
 // `snapshot.accounts`; these only put them into sentences.
 import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import type { AgentId } from "../../../src/state/records.js";
+import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../../../src/state/agent-ids.js";
 import { PR_ID } from "../../../src/engine/run-words.js";
 import { clockTime, resetsIn } from "./time.js";
-
-// The agents' names as the page says them (`AGENT_NAMES`, which the page's bundle can't carry), in the order thresholds list them.
-const THRESHOLD_NAMES: [AgentId, string][] = [["claude_code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor CLI"]];
 
 /**
  * Model defaults' note under its one threshold field while the agents' thresholds aren't all the
@@ -18,8 +15,8 @@ const THRESHOLD_NAMES: [AgentId, string][] = [["claude_code", "Claude Code"], ["
  *   // "Agents have different thresholds (Claude Code 95% · Codex 95% · Cursor CLI 80%). A value saved here sets every agent's."
  */
 export function differentThresholdsLine(thresholds: Record<AgentId, number>): string | undefined {
-  if (new Set(THRESHOLD_NAMES.map(([agentId]) => thresholds[agentId])).size < 2) return undefined;
-  return `Agents have different thresholds (${THRESHOLD_NAMES.map(([agentId, name]) => `${name} ${thresholds[agentId]}%`).join(" · ")}). A value saved here sets every agent's.`;
+  if (new Set(AGENT_IDS.map(agentId => thresholds[agentId])).size < 2) return undefined;
+  return `Agents have different thresholds (${AGENT_IDS.map(agentId => `${AGENT_NAMES[agentId]} ${thresholds[agentId]}%`).join(" · ")}). A value saved here sets every agent's.`;
 }
 
 /** An entry's tag (AC-ACCT-02's table): "In use now", "Fallback 2", "Not used by this run". */
