@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "aad47ec9-0516-4b59-b96f-f65a63bb4a06",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Batch 3 of 4 of the Kiln Accounts and Usage test fixes covered Model defaults: its Accounts card, the table, the picker and each agent's threshold. All seven criteria rose from Weak to Adequate: AC-DEFAULTS-01 to AC-DEFAULTS-05, AC-THRESH-01 and AC-THRESH-05. Every new test was seen to fail twice with the behavior it proves broken, and two rounds of fresh re-graders checked the result. One new test found a real defect: when another account signs in to an agent, the Accounts card threw a duplicate-key error because the new account's entry and the leftover billing card both took the id 'cursor:'. A two-line fix in src/engine/accounts.ts gives the leftover card its own id; deliverable-review passed it. 32 criteria are Adequate and 5 Weak, with batch 4 left in test-audit.md. Unit tests (1937), lint and typecheck pass. The integration suite had 4 failures in files this change doesn't touch: the two known kiln-run-exit failures, and two (folder-setup, home) that pass when run alone.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-3",
+      "problem": "npm run verify:development (CI's first gate) stops at its dependency audit: a new high-severity advisory against cross-spawn 7.0.6 (GHSA-w3gc-668g-rf8f), pulled in by eslint and @modelcontextprotocol/sdk. Nothing in this PRD changed dependencies.",
+      "action": "Update cross-spawn to 7.1.1 or later in package-lock.json (for example npm update cross-spawn) on develop or this branch before the pull request's CI runs."
+    },
+    {
+      "id": "item-4",
+      "problem": "Two integration tests in src/kiln-run-exit.integration.test.ts fail, and fail again when run alone: 'Exit Kiln in the finished page's header opens the run's exit page…' times out waiting for the exit page's nothing_working mode, and 'kiln exit ends kiln run from the command line…' gets available: false. Both failed again in batch 3's full run; this session changed no code that suite uses.",
+      "action": "Check whether these fail on develop as well, and fix them or the environment they depend on before the pull request's CI runs."
+    }
+  ],
+  "settled": [
+    {
+      "id": "item-2",
+      "how": "Batch 3 changed implementation code (src/engine/accounts.ts), so this report sets changedImplementation true and Kiln runs a fresh whole-PRD delivery audit, which covers Phase 4 as well."
+    }
+  ],
+  "changedImplementation": true,
+  "raised": ["AC-DEFAULTS-01", "AC-DEFAULTS-02", "AC-DEFAULTS-03", "AC-DEFAULTS-04", "AC-DEFAULTS-05", "AC-THRESH-01", "AC-THRESH-05"],
+  "fixBatches": [
+    { "criteria": ["AC-CLI-01", "AC-ACCT-05", "AC-ACCT-06", "AC-READ-03", "AC-ACCT-02"] }
+  ]
+}
