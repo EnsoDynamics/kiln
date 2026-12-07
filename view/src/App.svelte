@@ -15,7 +15,6 @@
   import { clockTime } from "./lib/time.js";
   import { newerVersion, type PageConfig } from "./lib/api.js";
   import { Connection } from "./lib/connection.svelte.js";
-  import { modelDefaultsDraft } from "./lib/model-defaults-draft.svelte.js";
   import { Router } from "./lib/router.svelte.js";
   import { setViewContext } from "./lib/view-context.js";
   import Complete from "./screens/Complete.svelte";
@@ -73,8 +72,6 @@
     const unbuilt = snapshot!.phases.some(phase => (phase.kind ?? "implementation") === "implementation" && phase.state !== "split" && phase.state !== "done");
     return unbuilt ? notice : undefined;
   });
-  // Both settings files' revision; the Model defaults page reads them again when it changes.
-  const modelsKey = $derived(snapshot?.settings.models.revision ?? "");
   const lastSeenAt = $derived(connection.lastEventAt);
   // The exit page says it itself.
   const exitWaiting = $derived(router.route.screen !== "exit" && (!!snapshot?.exit?.waiting || !!snapshot?.home?.exiting || !!snapshot?.home?.held));
@@ -99,10 +96,6 @@
     if (router.route.screen === "phase" && snapshot && connected && phaseScreen === undefined) router.replace(config.base);
   });
 
-  // Unsaved changes on Model defaults are kept in page memory, so reloading, closing the tab or
-  // leaving Kiln's address would lose them: the browser asks first (Kiln Model Modes AC-SAVE-02).
-  const beforeUnload = (event: BeforeUnloadEvent) => { if (modelDefaultsDraft.pending) { event.preventDefault(); event.returnValue = ""; } };
-
   let latest = $state<string | undefined>();
   onMount(() => {
     connection.open();
@@ -116,8 +109,6 @@
     clearInterval(ticker);
   });
 </script>
-
-<svelte:window onbeforeunload={beforeUnload} />
 
 <div class="page">
   <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
@@ -154,8 +145,8 @@
       <!-- A run's own exit page (Kiln Home Status and Navigation AC-EXIT-08). -->
       <RunExit {snapshot} {config} {router} {connected} {now} />
     {:else if router.route.screen === "model-defaults"}
-      <!-- Model defaults, a page of its own: the settings in force for this PRD, its own or every PRD's (Kiln Phase Model Tiers AC-DEFAULT-02; Kiln Model Modes AC-SAVE-05). -->
-      <ModelDefaults featureName={snapshot.feature.name} {connected} changed={modelsKey} agents={snapshot.agents} />
+      <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
+      <ModelDefaults {snapshot} {connected} {now} />
     {:else if phaseScreen !== undefined}
       {#key phaseScreen}<PhaseDetail {snapshot} phaseId={phaseScreen} {connected} {now} {lastSeenAt} />{/key}
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}

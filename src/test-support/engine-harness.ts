@@ -193,6 +193,8 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const stateDirectory = feature.stateDirectory;
 
   async function prepareFixtureAgent(engine: Engine) {
+    // The readings Kiln takes as it starts finish first, so the Refresh below reads again rather than joining them, as a person's later press would.
+    await waitFor(() => engine.installedAgents().every(id => !engine.readers[id].state.pending));
     await engine.refreshAgents();
     if (options.reviewSpending !== false && !options.claude) {
       const next = engine.billing.view.next;

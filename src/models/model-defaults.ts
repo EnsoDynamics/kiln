@@ -11,11 +11,14 @@ import { SettingsRecoveryPending, withSettingsLock } from "./settings-transactio
 import { join } from "node:path";
 import { cursorChoice, type CursorChoice } from "./cursor-choice.js";
 import { stateRoot } from "../state/state-files.js";
+import type { AgentId } from "../state/records.js";
+import { DEFAULT_THRESHOLD, everyThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 export const MODEL_DEFAULTS_FILE = "model-defaults.json";
 /** A PRD's own settings, in that PRD's state directory (Kiln Model Modes, "Storage"). */
 export const MODEL_SETTINGS_FILE = "model-settings.json";
-export const MODEL_DEFAULTS_SCHEMA = 4;
+/** Schema 5 holds a threshold for each agent (Kiln Accounts and Usage, "Settings files"). */
+export const MODEL_DEFAULTS_SCHEMA = 5;
 
 export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight" | "pull_request" | "requirements" | "refining_design";
 export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight", "pull_request", "requirements", "refining_design"];
@@ -48,7 +51,7 @@ export const SHIPPED_DEFAULTS: Record<DefaultsRow, { first: FamilyChoice; fallba
   preflight: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
   pull_request: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
 };
-export const SHIPPED_FALLBACK: { use: FallbackUse; threshold: number } = { use: "never", threshold: 95 };
+export const SHIPPED_FALLBACK: { use: FallbackUse } = { use: "never" };
 
 /**
  * The one model until the person picks one (AC-MODE-02), decided when read, never saved by itself.
@@ -62,7 +65,7 @@ export function shippedOneModel(claudeCodeInstalled: boolean): FamilyChoice {
 
 /** Only a fresh installation with no saved model settings starts in the empty Cursor picker. */
 export function modelModeOf(settings: ModelDefaults, cursorOnly: boolean): ModelMode {
-  if (!cursorOnly || settings.modeSet || settings.oneModel || settings.fallback.useSet || settings.fallback.thresholdSet) return settings.mode;
+  if (!cursorOnly || settings.modeSet || settings.oneModel || settings.fallback.useSet || Object.keys(settings.fallback.thresholds).length > 0) return settings.mode;
   return DEFAULTS_ROWS.some(row => settings.rows[row].firstSet || settings.rows[row].fallbackSet) ? settings.mode : "one_model";
 }
 
@@ -74,7 +77,8 @@ export interface ModelDefaults {
   oneModel?: FamilyChoice;
   skills: Record<string, FamilyChoice | ModelChoice>;
   rows: Record<DefaultsRow, DefaultsRowView>;
-  fallback: { use: FallbackUse; threshold: number; useSet: boolean; thresholdSet: boolean };
+  /** `thresholds` holds only the agents the file sets; `agentThreshold` reads Kiln's 95 for the rest. */
+  fallback: { use: FallbackUse; useSet: boolean; thresholds: HeldThresholds };
 }
 export type ModelDefaultsRead = { ok: true; defaults: ModelDefaults } | { ok: false; reason: string; path: string; canRestore: boolean };
 
@@ -91,7 +95,7 @@ export function prdSettingsPath(stateDirectory: string): string {
 /** Kiln's shipped choices, as a missing file reads. */
 export function shippedDefaults(): ModelDefaults {
   const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => [row, { first: { ...SHIPPED_DEFAULTS[row].first }, fallbacks: [{ ...SHIPPED_DEFAULTS[row].fallback }], firstSet: false, fallbackSet: false }])) as Record<DefaultsRow, DefaultsRowView>;
-  return { skills: Object.create(null), mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholdSet: false } };
+  return { skills: Object.create(null), mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholds: {} } };
 }
 
 /** The one model in force: the one the file holds, else Kiln's for this computer. */
@@ -101,12 +105,33 @@ export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCode
 
 /**
  * The fallback setting in force (Kiln Model Modes, "Settings in Force"): the file's, only while
- * the mode is the recommended model for each phase; one model has no fallback (AC-MODE-03).
+ * mode is Model for each kind of work; one model has no fallback (AC-MODE-03).
  *
  *   fallbackInForce({ mode: "one_model", fallback: { use: "everything", … } })  // "never"
  */
 export function fallbackInForce(settings: Pick<ModelDefaults, "mode" | "fallback">): FallbackUse {
   return settings.mode === "one_model" ? "never" : settings.fallback.use;
+}
+
+/**
+ * An agent's threshold in a settings file: the one the file holds, else Kiln's 95.
+ *
+ *   agentThreshold({ thresholds: { cursor: 80 } }, "codex")  // 95
+ */
+export function agentThreshold(fallback: Pick<ModelDefaults["fallback"], "thresholds">, agentId: AgentId): number {
+  return fallback.thresholds[agentId] ?? DEFAULT_THRESHOLD;
+}
+
+/**
+ * The one lookup of each agent's threshold from the settings in force (Kiln Accounts and Usage,
+ * "Thresholds", In force): every agent's, Kiln's 95 for one not set, and nothing while the
+ * threshold setting isn't in force: under one model, Never or For everything.
+ *
+ *   thresholdsInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { cursor: 80 } } })  // { claude_code: 95, codex: 95, cursor: 80 }
+ *   thresholdsInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: {} } })                // undefined
+ */
+export function thresholdsInForce(settings: Pick<ModelDefaults, "mode" | "fallback">): Thresholds | undefined {
+  return fallbackInForce(settings) === "threshold" ? everyThreshold(settings.fallback.thresholds) : undefined;
 }
 
 /** Which file a read is of, for its messages: what it is called, and what a person does about one that can't be read. */
@@ -142,7 +167,7 @@ function readSettingsFile(path: string, kind: FileKind): ModelDefaultsRead | "mi
  * doesn't parse, or uses an unsupported schema, is an error naming the file, never Kiln's
  * choices in its place.
  *
- *   readModelDefaults(modelDefaultsPath(process.env))  // { ok: true, defaults: { mode: "recommended", rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, … } }, fallback: { use: "never", threshold: 95, … } } }
+ *   readModelDefaults(modelDefaultsPath(process.env))  // { ok: true, defaults: { mode: "recommended", rows: { standard: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, … } }, fallback: { use: "never", useSet: false, thresholds: {} } } }
  */
 export function readModelDefaults(path: string): ModelDefaultsRead {
   try {
@@ -203,7 +228,7 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   }
   if (!isObject(raw)) return unreadable("isn't a settings object");
   if (typeof raw.schemaVersion === "number" && raw.schemaVersion > MODEL_DEFAULTS_SCHEMA) return refuse(`${noun} at ${path} was written by a newer Kiln; update Kiln.`, false);
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== MODEL_DEFAULTS_SCHEMA) return unreadable("has no schema version Kiln reads");
+  if (![1, 2, 3, 4, MODEL_DEFAULTS_SCHEMA].includes(raw.schemaVersion as number)) return unreadable("has no schema version Kiln reads");
   const legacy = raw.schemaVersion === 1;
   const fields = ["schemaVersion", "rows", "fallback"];
   if (!legacy) fields.push("mode", "oneModel");
@@ -262,16 +287,25 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   }
   if (raw.fallback !== undefined) {
     const fallback = raw.fallback;
-    const thresholdOk = (value: unknown) => value === undefined || Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100;
+    const thresholdOk = (value: unknown) => value === undefined || validThreshold(value);
+    // Schema 5 holds a threshold for each agent; 4 and older held one (Kiln Accounts and Usage, "Settings files").
+    const byAgent = raw.schemaVersion === MODEL_DEFAULTS_SCHEMA;
+    const thresholdKey = byAgent ? "thresholds" : "threshold";
     if (legacy || raw.schemaVersion === 2 && kind === "defaults" && isObject(fallback) && "enabled" in fallback) {
       if (!isObject(fallback) || Object.keys(fallback).some(one => one !== "enabled" && one !== "threshold") || fallback.enabled !== undefined && typeof fallback.enabled !== "boolean" || !thresholdOk(fallback.threshold)) return unreadable("has a fallback switch or threshold Kiln can't read");
       // AC-CARRY-01: the switch on is the threshold setting with its threshold; off, or never set, is Never.
       if (typeof fallback.enabled === "boolean") { defaults.fallback.use = fallback.enabled ? "threshold" : "never"; defaults.fallback.useSet = true; }
     } else {
-      if (!isObject(fallback) || Object.keys(fallback).some(one => one !== "use" && one !== "threshold") || fallback.use !== undefined && fallback.use !== "never" && fallback.use !== "threshold" && fallback.use !== "everything" || !thresholdOk(fallback.threshold)) return unreadable("has a fallback setting or threshold Kiln can't read");
+      if (!isObject(fallback) || Object.keys(fallback).some(one => one !== "use" && one !== thresholdKey) || fallback.use !== undefined && fallback.use !== "never" && fallback.use !== "threshold" && fallback.use !== "everything" || !byAgent && !thresholdOk(fallback.threshold)) return unreadable("has a fallback setting or threshold Kiln can't read");
       if (fallback.use !== undefined) { defaults.fallback.use = fallback.use as FallbackUse; defaults.fallback.useSet = true; }
     }
-    if (typeof fallback.threshold === "number") { defaults.fallback.threshold = fallback.threshold; defaults.fallback.thresholdSet = true; }
+    if (byAgent && fallback.thresholds !== undefined) {
+      const held = fallback.thresholds;
+      if (!isObject(held) || Object.entries(held).some(([agentId, value]) => !THRESHOLD_AGENTS.includes(agentId as AgentId) || !validThreshold(value))) return unreadable("has fallback thresholds Kiln can't read");
+      defaults.fallback.thresholds = { ...held } as HeldThresholds;
+    }
+    // AC-THRESH-03: the one threshold an older file saved becomes every agent's, set where the one was set.
+    if (!byAgent && typeof fallback.threshold === "number") defaults.fallback.thresholds = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])) as HeldThresholds;
   }
   if (legacy) carryAuditsRow(defaults);
   return { ok: true, defaults };

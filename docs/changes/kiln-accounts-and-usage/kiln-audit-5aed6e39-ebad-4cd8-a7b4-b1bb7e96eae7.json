@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "5aed6e39-ebad-4cd8-a7b4-b1bb7e96eae7",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Repair delivery audit of Kiln Accounts and Usage (whole PRD) after Phase 3: the 13 criteria the repairs touched were re-read; Phase 3's seven fixes are all in place. One criterion is still partly built: AC-ACCT-05's Details has no link to Anthropic's usage settings for a Claude Code account on an Anthropic API credential Kiln can't qualify. Phase 4 added to build it. Two assessment rounds confirmed 1 and 0 new gaps; no criterion amended and nothing changed outside the requirements.",
+  "completionPhases": ["4"],
+  "needsYou": [],
+  "settled": []
+}

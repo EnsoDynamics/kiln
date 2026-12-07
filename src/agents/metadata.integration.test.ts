@@ -104,7 +104,7 @@ describe("Claude Code enabled-skill readiness", () => {
     const { commandsFile, scenario } = setup(pluginSkills);
     writeFileSync(commandsFile, "invalid JSON");
     await info!.refresh();
-    expect(info!.state.blockers).toEqual([expect.stringContaining(`Could not inspect enabled Claude Code skills in ${sandbox.root}:`)]);
+    expect(info!.state.blockers).toEqual([`Could not inspect enabled Claude Code skills in ${sandbox.root}. Press Refresh in the Accounts card.`]);
     expect(info!.state.pending).toBe(false);
     expect(existsSync(`${scenario}.calls.jsonl`)).toBe(false);
     writeFileSync(commandsFile, JSON.stringify(pluginSkills));

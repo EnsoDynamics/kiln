@@ -8,8 +8,10 @@ import type { BillingView } from "../billing/authority.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import type { ReviewedCharge } from "../billing/spending.js";
 import type { AgentId } from "../state/records.js";
+import { providerTerms } from "../billing/provider-terms.js";
 import { billingCards } from "./billing-cards.js";
 import { Engine } from "./engine.js";
+import { CURSOR_POOL_LABELS, cursorPoolOf, type CursorPool } from "../models/counted-limits.js";
 
 const at = "2026-11-30T18:00:00.000Z";
 type Standing = "used" | "alternative" | "skipped";
@@ -21,6 +23,8 @@ interface Fake {
   planned?: { activity: string; started?: { agentId: AgentId; model: string }; choices: { slot: number; standing: Standing; target: { agentId: AgentId; model: string } }[] }[];
   billing?: { lastLaunch?: Partial<Record<AgentId, BillingSummary>>; spending?: { decisions: { id: string; agentId: AgentId; acceptedAt: string; withdrawnAt?: string }[] }; hold?: { observed: { agentId: AgentId } } };
   pending?: boolean;
+  /** Cursor's account reading: each pool's percent and when it was read. */
+  pools?: Partial<Record<CursorPool, { percent: number; observedAt: string }>>;
 }
 
 const charge = (payer: string, route: string, required: ReviewedCharge["required"], more: Partial<ReviewedCharge> = {}): ReviewedCharge => ({
@@ -38,6 +42,7 @@ function cards(fake: Fake) {
     plannedChoices: () => fake.planned ?? [],
     // The engine's own rule for which models are read apart: each Cursor model, and Claude Code's extended-context ones.
     billingTarget: Engine.prototype.billingTarget,
+    cursorPoolReading: (model: string) => { const pool = cursorPoolOf(model); const read = pool && fake.pools?.[pool]; return read ? { label: CURSOR_POOL_LABELS[pool!], ...read } : undefined; },
     billing: {
       pending: fake.pending ?? false,
       forTarget: (target: { agentId: AgentId; model: string }): BillingView => ({ executionId: "execution-1", pending: false, canLaunch: false, ...fake.views[`${target.agentId}:${target.model}`] }),
@@ -56,7 +61,7 @@ describe("one card for each account", () => {
       views: { "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8": read({ ...account, route: "settings" }, [base]) } });
     expect(more).toEqual([]);
     expect(card).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", agent: "Cursor CLI", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "subscription", pending: false,
-      line: "Billing follows your Cursor account settings." });
+      line: "Billing follows your Cursor account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" });
     expect(card).not.toHaveProperty("separate");
     expect(card).not.toHaveProperty("held");
   });
@@ -101,6 +106,21 @@ describe("readings with no charge (AC-BILL-06)", () => {
       views: { "cursor:composer-2.5": read(account, [base]), "cursor:other": { ...unread(account, cannot), about: "account" } } });
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", billed: "subscription", unusable: { reason: cannot } });
+  });
+
+  it("links Anthropic's usage settings on an Anthropic API credential whose organization Kiln can't identify, and no other provider's (AC-ACCT-05)", () => {
+    const why = "Kiln cannot identify the billing organization and contract for this API or cloud credential.";
+    const api = summary("claude_code", { route: "metered", provider: "Anthropic API", plan: "Anthropic API" });
+    // The case is the one Kiln's own provider terms can't qualify: a reading with no organization has no charge and is unavailable.
+    const terms = providerTerms({ summary: api, identity: {}, launchEnv: {} } as never);
+    expect(terms.charges).toEqual([]);
+    expect(terms.unavailable).toMatch(/cannot identify the billing organization/);
+    const [card] = cards({ targets: [], views: { "claude_code:": { ...unread(api, terms.unavailable!), about: "account" } } });
+    expect(card).toMatchObject({ title: "Anthropic API", billed: "unknown", unusable: { reason: terms.unavailable }, settingsUrl: "https://platform.claude.com/settings/limits" });
+    expect(card).not.toHaveProperty("separate");
+    const [other] = cards({ targets: [], views: { "claude_code:": { ...unread({ ...api, provider: "Amazon Bedrock" }, why), about: "account" } } });
+    expect(other!.title).toBe("Amazon Bedrock");
+    expect(other).not.toHaveProperty("settingsUrl");
   });
 
   it("puts an agent's readings with no charge on one card when none has a charge, billed unknown", () => {
@@ -162,6 +182,18 @@ describe("a route billed separately (AC-BILL-02)", () => {
     for (const key of ["spending", "readingId", "canApprove", "canClear"]) expect(card!.reading).not.toHaveProperty(key);
   });
 
+  it("links Anthropic's usage settings in Details from the route's own terms, warned or not (AC-ACCT-05)", () => {
+    const qualified = summary("claude_code", { route: "metered", provider: "Anthropic API", plan: "Anthropic API", orgId: "fixture-api-payer" });
+    const [terms] = providerTerms({ summary: qualified, identity: {}, launchEnv: {} } as never).charges;
+    expect(terms).toMatchObject({ route: "Anthropic API", settingsUrl: "https://platform.claude.com/settings/limits" });
+    const charged = read(qualified, [paid({ settingsUrl: terms!.settingsUrl })], { canApprove: true });
+    const [warned] = cards({ targets: [phase("claude_code", "claude-fable-5-2")], views: { "claude_code:": charged }, planned: [{ activity: "Phase 1", choices: [choice("used")] }] });
+    expect(warned).toMatchObject({ billed: "separate", separate: expect.any(Object), settingsUrl: "https://platform.claude.com/settings/limits" });
+    const [unwarned] = cards({ targets: [], views: { "claude_code:": charged } });
+    expect(unwarned).not.toHaveProperty("separate");
+    expect(unwarned!.settingsUrl).toBe("https://platform.claude.com/settings/limits");
+  });
+
   it("names no activity whose choice of the route is skipped, or that chose another agent", () => {
     const [card] = cards({ targets: [phase("claude_code", "claude-fable-5-2", "Phase 1", 1), phase("claude_code", "claude-fable-5-2", "Phase 2")], views: { "claude_code:": read(api, [paid()], { canApprove: true }) },
       planned: [{ activity: "Phase 1", choices: [{ slot: 0, standing: "used", target: { agentId: "codex", model: "gpt-5.5" } }, choice("skipped", 1)] }, { activity: "Phase 2", choices: [choice("used")] }] });
@@ -176,7 +208,9 @@ describe("a route billed separately (AC-BILL-02)", () => {
     ]) {
       const [card] = cards({ ...fake, views: { "claude_code:": read(api, [paid()], { canApprove: true }) } });
       expect(card).toMatchObject({ title: "Anthropic API", billed: "separate" });
-      for (const absent of ["separate", "settingsUrl"]) expect(card).not.toHaveProperty(absent);
+      expect(card).not.toHaveProperty("separate");
+      // Details still links the route's settings (AC-ACCT-05).
+      expect(card!.settingsUrl).toBe("https://example.invalid/limits");
       expect(card).not.toHaveProperty("held");
     }
   });
@@ -228,32 +262,31 @@ describe("Cursor CLI's usage on its card (AC-BILL-04)", () => {
   const account = summary("cursor", { email: "sam@acme-shop.dev", plan: "Pro" });
   const base = charge("sam@acme-shop.dev", "Cursor Pro", "subscription");
   const unknown = "Kiln couldn't read the usage that applies to the selected model.";
-  const usageOf = (views: Fake["views"]) => cards({ targets: Object.keys(views).map((key, index) => phase("cursor", key.slice("cursor:".length), `Phase ${index + 1}`)), views })[0]!.usage;
+  const usageOf = (views: Fake["views"], pools: NonNullable<Fake["pools"]>) => cards({ targets: Object.keys(views).map((key, index) => phase("cursor", key.slice("cursor:".length), `Phase ${index + 1}`)), views, pools })[0]!.usage;
 
-  it("has one line for each pool, with the percentage and the time it was read, however old", () => {
+  it("has one line for each pool of Cursor's account reading, with the percentage and the time it was read, however old", () => {
     const old = "2026-01-02T03:04:05.000Z";
-    expect(usageOf({ "cursor:composer-2.5[fast=false]": read({ ...account, meter: { label: "Cursor Models", percent: 0, observedAt: old } }, [base]),
-      "cursor:claude-opus-4-8[thinking=true]": read({ ...account, meter: { label: "Other Models", percent: 37, observedAt: at } }, [base]) }))
-      .toEqual([{ label: "Cursor Models", percent: 0, readAt: old }, { label: "Other Models", percent: 37, readAt: at }]);
+    expect(usageOf({ "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8[thinking=true]": read(account, [base]) },
+      { cursor_models: { percent: 0, observedAt: old }, other_models: { percent: 37, observedAt: old } }))
+      .toEqual([{ label: "Cursor Models", percent: 0, readAt: old }, { label: "Other Models", percent: 37, readAt: old }]);
   });
 
-  it("keeps the latest reading of a pool two models share", () => {
-    expect(usageOf({ "cursor:composer-2.5": read({ ...account, meter: { label: "Cursor Models", percent: 10, observedAt: "2026-11-30T17:00:00.000Z" } }, [base]),
-      "cursor:composer-2.5-fast": read({ ...account, meter: { label: "Cursor Models", percent: 12, observedAt: at } }, [base]) }))
+  it("shows a pool two models share once", () => {
+    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:composer-2.5-fast": read(account, [base]) }, { cursor_models: { percent: 12, observedAt: at } }))
       .toEqual([{ label: "Cursor Models", percent: 12, readAt: at }]);
   });
 
   it("says a pool Kiln couldn't read is unknown under its own name beside one it did, and never 0%", () => {
-    expect(usageOf({ "cursor:composer-2.5": read({ ...account, meter: { label: "Cursor Models", percent: 4, observedAt: at } }, [base]), "cursor:claude-opus-4-8": read(account, [base]) }))
+    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:claude-opus-4-8": read(account, [base]) }, { cursor_models: { percent: 4, observedAt: at } }))
       .toEqual([{ label: "Cursor Models", percent: 4, readAt: at }, { label: "Other Models", percent: null, unread: unknown }]);
   });
 
   it("has one unknown line when no pool was read", () => {
-    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:claude-opus-4-8": read(account, [base]) })).toEqual([{ label: "Usage", percent: null, unread: unknown }]);
+    expect(usageOf({ "cursor:composer-2.5": read(account, [base]), "cursor:claude-opus-4-8": read(account, [base]) }, {})).toEqual([{ label: "Usage", percent: null, unread: unknown }]);
   });
 
   it("gives the other agents' cards no usage lines", () => {
-    const [card] = cards({ targets: [phase("codex", "gpt-5.5")], views: { "codex:": read(summary("codex", { email: "alex@acme-shop.dev", meter: { label: "Weekly", percent: 50, observedAt: at } }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]) } });
+    const [card] = cards({ targets: [phase("codex", "gpt-5.5")], views: { "codex:": read(summary("codex", { email: "alex@acme-shop.dev" }), [charge("alex@acme-shop.dev", "ChatGPT Plus", "subscription")]) } });
     expect(card).not.toHaveProperty("usage");
   });
 });
@@ -330,7 +363,7 @@ describe("what to do about a launch billing holds (AC-BILL-01)", () => {
   it("points at the card for anything else, and at the account's card when nothing was read", () => {
     expect(remedy(withCharge(api, charge("fixture-api-payer", "Anthropic API", "paid", { paidId: "decision-1" })), "before resuming")).toBe("Check the Anthropic API card before resuming.");
     expect(remedy(withCharge(summary("cursor", { email: "sam@acme-shop.dev" }), charge("sam@acme-shop.dev", "Cursor Pro", "subscription")), "before continuing")).toBe("Check the Cursor account card before continuing.");
-    expect(remedy(undefined, "before continuing")).toBe("Recheck billing in the account's card before continuing.");
+    expect(remedy(undefined, "before continuing")).toBe("Press Refresh in the Accounts card before continuing.");
   });
 });
 

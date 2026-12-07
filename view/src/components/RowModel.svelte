@@ -10,21 +10,36 @@
   // AC-KEEP-02). While the fallback is used for everything, a row that hasn't started shows its
   // fallback with the Fallback tag, or says why it has none (AC-WHEN-02, AC-WHEN-03). A row
   // that hasn't started lists its first choice and its fallbacks in order, each used, an
-  // alternative or skipped, and why (Kiln Home Status and Navigation AC-BILL-05).
+  // alternative or skipped, and why (Kiln Home Status and Navigation AC-BILL-05). Change opens the
+  // picker Model defaults uses, each agent with its headline usage and, while the threshold setting
+  // is in force, its threshold mark (Kiln Accounts and Usage AC-DEFAULTS-04, mockup 10 G). The
+  // accounts and the settings in force are the live snapshot's unless given.
   import { parseCursorSpec, cursorKey } from "../../../src/models/cursor-choice.js";
+  import { AGENT_IDS } from "../../../src/state/agent-ids.js";
+  import type { PickerUsage } from "../lib/accounts.js";
   import type { ModelView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
-  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
+  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, thresholdInForce, type ModelTarget } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
   // `rememberSkill`: a requirements stage's skill, for Use this for {skill} on every PRD (Kiln Requirements Stages AC-MODEL-03).
-  let { model, underway, target, agents = [], connected = true, label = "Model", rememberSkill }: {
+  let { model, underway, target, agents = [], connected = true, label = "Model", rememberSkill, accounts, settings }: {
     model: ModelView; underway: boolean; target?: ModelTarget | { stage: string } | undefined; agents?: Snapshot["agents"]; connected?: boolean; label?: string; rememberSkill?: string | undefined;
+    accounts?: Snapshot["accounts"] | undefined; settings?: Pick<Snapshot["settings"]["models"], "mode" | "fallback"> | undefined;
   } = $props();
   let remember = $state(false);
-  const { config } = viewContext();
+  const { config, connection } = viewContext();
+  const shownAccounts = $derived(accounts ?? connection?.snapshot?.accounts);
+  const inForce = $derived(settings ?? connection?.snapshot?.settings.models);
+  // Each option's headline reads the chosen model's limits from the agent's own list, the one the launch reads.
+  const usage = $derived<PickerUsage>({
+    entries: shownAccounts?.entries ?? [],
+    models: Object.fromEntries(agents.map(agent => [agent.agentId, agent.models ?? []])),
+    modelOf: (agentId, value) => { const entry = agents.find(agent => agent.agentId === agentId)?.models?.find(one => one.value === value); return entry ? entry.model ?? entry.value : undefined; },
+    thresholds: inForce ? Object.fromEntries(AGENT_IDS.flatMap(agentId => { const threshold = thresholdInForce(inForce, agentId); return threshold === undefined ? [] : [[agentId, threshold]]; })) : undefined,
+  });
   const line = $derived(rowModelLine(model, underway));
   const offered = $derived(target !== undefined && model.change !== undefined);
   // The Fallback tag, the "fallback wasn't used" note and the heads-up (AC-FALLBACK-03, AC-FALLBACK-04).
@@ -66,7 +81,6 @@
     {#if model.from === "saved"}<span class="changed">Saved for every PRD{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
     {#if model.from === "changed"}<span class="changed">Changed by you{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
     {#if offered && !open}<button type="button" class="link" disabled={!connected || busy || !model.change!.available} onclick={start}>Change</button>{/if}
-    {#if offered && open}<button type="button" class="link" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button><button type="button" class="link quiet" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>{/if}
     {#if offered && model.change && !model.change.available && model.change.reason}<span class="note">{model.change.reason}</span>{/if}
     {#if model.problem}<span class="problem">{model.problem}</span>{/if}
     {#if choicesShown(model)}
@@ -83,9 +97,16 @@
       <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {choicesShown(model) ? "" : model.fallback.skipped?.join(" ") ?? ""}</span>
     {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
-    {#if open}<span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} disabled={!connected || busy} onchange={(choice) => (draft = choice)} /></span>{/if}
-    {#if open && rememberSkill}<label class="full note"><input type="checkbox" bind:checked={remember} disabled={!connected || busy} /> Use this for <code>{rememberSkill}</code> on every PRD</label>{/if}
-    {#if reason}<span class="problem">{reason}</span>{/if}
+    {#if open}
+      <span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} title={label.replace(/ model$/, "")} {usage} disabled={!connected || busy} onchange={(choice) => (draft = choice)}>
+        {#snippet actions()}
+          {#if rememberSkill}<label class="note remember"><input type="checkbox" bind:checked={remember} disabled={!connected || busy} /> Use this for <code>{rememberSkill}</code> on every PRD</label>{/if}
+          <button type="button" class="button small solid" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button>
+          <button type="button" class="button small" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>
+          {#if reason}<span class="problem">{reason}</span>{/if}
+        {/snippet}
+      </ModelEditor></span>
+    {:else if reason}<span class="problem">{reason}</span>{/if}
   </span>
 {/if}
 
@@ -102,6 +123,6 @@
   .problem { font-size: 12.5px; color: var(--amber); line-height: 1.5; }
   .link { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .changed .link { font-size: 12.5px; }
-  .link.quiet { color: var(--dim); }
+  .remember { flex-basis: 100%; }
   .link:disabled { opacity: 0.4; cursor: not-allowed; }
 </style>

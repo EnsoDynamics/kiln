@@ -9,6 +9,7 @@ import type { OutputLine } from "../session/session-output.js";
 import { outsideWorkspacePrompt } from "../session/prompts.js";
 import type { LiveTarget, TakeoverHold } from "../live/target.js";
 import type { PauseNowView } from "../live/pause-now.js";
+import type { AccountEntry, AccountsView } from "../engine/accounts-view.js";
 
 /**
  * Each agent's billing as one account card, headed from its next reading (or its last launch) as the snapshot heads it:
@@ -31,6 +32,15 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
   return {
     mergeAgent: "Claude Code",
     billingCards: [],
+    accounts: { readAt: "2026-10-17T13:15:00Z", reading: false, entries: [{
+      id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
+      billingLine: "Claude subscription.",
+      limits: [
+        { label: "5-hour", state: "read", percent: 13, near: false },
+        { label: "Weekly", state: "read", percent: 22, near: false },
+        { label: "Weekly · Fable", state: "read", percent: 0, near: false, scope: { by: "model", name: "Fable" } },
+      ],
+    }] },
     feature: { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", state: "not_started", phasesDone: 0, phasesTotal: 5 },
     documents: {
       prd: { file: "customer-returns-prd.md", criteriaCount: 14, firstLabel: "AC-RET-01", lastLabel: "AC-RET-14" },
@@ -57,7 +67,7 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
       ...documents,
     },
     settings: {
-      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" }, fallback: { use: "never", threshold: 95, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
+      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" }, fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
       keepAwake: true,
       resumeAfterUsageLimit: true,
       workspaceFolder: "~/devel/.worktrees/customer-returns",
@@ -201,8 +211,23 @@ const ACCOUNT: AccountView = {
   ],
 };
 
+/** ACCOUNT as the Accounts card's entry: its 5-hour limit close, with fallbacks off, so the line is a close limit's. */
+function accountEntry(tag: AccountEntry["tag"]): AccountEntry {
+  return {
+    id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag, identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T15:45:00Z",
+    billingLine: "Claude subscription.",
+    limits: [
+      { label: "5-hour", state: "read", percent: 82, resetsAt: "2026-10-17T16:59:00Z", near: true },
+      { label: "Weekly", state: "read", percent: 41, resetsAt: "2026-10-21T16:00:00Z", near: false },
+      { label: "Weekly · Fable", state: "read", percent: 6, resetsAt: "2026-10-21T16:00:00Z", near: false, scope: { by: "model", name: "Fable" } },
+    ],
+    next: { state: "close_to_limit", limit: "5-hour" },
+  };
+}
+
 function underway(rest: Partial<Snapshot> & Pick<Snapshot, "feature" | "phases">): Snapshot {
-  return { mergeAgent: "Claude Code", settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [], ...rest };
+  return { mergeAgent: "Claude Code", settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
+    accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [accountEntry("in_use")] }, ...rest };
 }
 
 const FEATURE = { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", phasesTotal: 5, startedAt: "2026-10-17T13:17:00Z" };
@@ -251,6 +276,8 @@ export function pausedSnapshot(): Snapshot {
     feature: { ...FEATURE, state: "paused", phasesDone: 2 },
     phases: [PHASE_1, PHASE_2, PHASE_2A, { ...PHASE_2B, state: "next" }, { ...PHASE_3, state: "planned" }, PHASE_4],
     pause: { pending: false, active: true },
+    // No activity is in use: the lead is the account phase 2b will run on, with the line on how to switch accounts.
+    accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [{ ...accountEntry("first_choice"), subject: "2b", switchAccount: true }] },
   });
 }
 
@@ -1077,4 +1104,133 @@ function heldNeedsYou(): Snapshot {
   const snapshot = needsYouMessageSnapshot();
   snapshot.needsYou = { ...snapshot.needsYou!, stoppedAt: "2026-10-17T15:45:40Z", phaseRecovery: { target: { executionId: "display-execution", phaseKey: "2b", sessionId: SESSION_2B, stoppedAt: "2026-10-17T15:45:40Z", live: PAUSE_TARGET }, completion: "incomplete" } };
   return snapshot;
+}
+
+// ---- The Accounts card in the Kiln Accounts and Usage mockups' states (fictional), read at 11:45
+// AM on the progress mockups' day (RUNNING_NOW, 11:47 AM EDT), so the heading says "Read 2 min ago".
+
+const MINUTE = 60_000;
+const at = (ms: number) => new Date(ms).toISOString();
+/** When the mockups' accounts were read. */
+export const ACCOUNTS_READ_AT = at(RUNNING_NOW - 2 * MINUTE);
+const IN_3_DAYS = at(RUNNING_NOW + 3 * 24 * 60 * MINUTE);
+const IN_5_DAYS = at(RUNNING_NOW + 5 * 24 * 60 * MINUTE);
+const IN_2H_10M = at(RUNNING_NOW + 130 * MINUTE);
+
+const CLAUDE_READING = { agentId: "claude_code" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Max plan",
+  orgId: "7c1e04b2-5d3a-4f8e-9b61-2a0d4c7e9f13", overflow: { enabled: true, observedAt: ACCOUNTS_READ_AT } };
+const CLAUDE_CARD: BillingCard = { id: "claude_code:sam@acme.example:subscription", agentId: "claude_code", agent: "Claude Code", ...billingHeading(CLAUDE_READING), billed: "subscription", reading: CLAUDE_READING, pending: false,
+  lastLaunch: { ...CLAUDE_READING, observedAt: "2026-10-17T11:04:00Z" } };
+const CODEX_READING = { agentId: "codex" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan",
+  credits: [{ bucketId: "workspace", accountId: "ws-acme", observedAt: ACCOUNTS_READ_AT, scope: "workspace" as const, balance: "58,906" }] };
+const CODEX_CARD: BillingCard = { id: "codex:sam@acme.example:subscription", agentId: "codex", agent: "Codex", ...billingHeading(CODEX_READING), billed: "subscription", reading: CODEX_READING, pending: false };
+const CURSOR_READING = { agentId: "cursor" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan" };
+const CURSOR_CARD: BillingCard = { id: "cursor:sam@acme.example:subscription", agentId: "cursor", agent: "Cursor CLI", ...billingHeading(CURSOR_READING), billed: "subscription", reading: CURSOR_READING, pending: false };
+const API_READING = { agentId: "claude_code" as const, route: "metered" as const, provider: "Anthropic API", approved: false, observedAt: ACCOUNTS_READ_AT, sources: ["ANTHROPIC_API_KEY"], diagnostics: [], orgId: "acme-engineering" };
+/** Claude Code signed in with an API key: billed for each request, with the warning and the acceptance. */
+export const API_CARD: BillingCard = { id: "claude_code:acme-engineering:metered", agentId: "claude_code", agent: "Claude Code", ...billingHeading(API_READING), billed: "separate", settingsUrl: "https://platform.claude.com/settings/limits", reading: API_READING, pending: false, held: true,
+  separate: { terms: "Anthropic bills this API account for each request, from the first one. No spending limit is known.", instructions: "The organization owner can check Anthropic Console billing.",
+    usedBy: [{ activity: "Phase 4", as: "First choice" }, { activity: "Phase 5", as: "First choice" }, { activity: "the audits", as: "First choice" }, { activity: "the pull request", as: "First choice" }],
+    executionId: "execution-1", readingId: "reading-1", canAccept: true } };
+
+/** Claude Code with its weekly limit at 84%, close to its 95% threshold (mockup 1). */
+function claudeEntry(change: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id: CLAUDE_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "sam@acme.example", plan: "Max plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    billingLine: "Claude subscription. Usage credits apply past the plan allowance.", billing: CLAUDE_CARD,
+    limits: [
+      { label: "Weekly", state: "read", percent: 84, resetsAt: IN_3_DAYS, near: true },
+      { label: "Weekly · Fable", state: "read", percent: 13, resetsAt: IN_3_DAYS, near: false, scope: { by: "model", name: "Fable" } },
+      { label: "5-hour", state: "not_reported", near: false },
+    ],
+    headline: { label: "Weekly", percent: 84, resetsAt: IN_3_DAYS },
+    ...change,
+  };
+}
+
+function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    billingLine: "ChatGPT plan. 58,906 workspace credits available.", billing: CODEX_CARD,
+    limits: [
+      { label: "5-hour", state: "read", percent: 12, resetsAt: IN_2H_10M, near: false },
+      { label: "Weekly", state: "read", percent: 31, resetsAt: IN_5_DAYS, near: false },
+    ],
+    headline: { label: "Weekly", percent: 31, resetsAt: IN_5_DAYS },
+    ...change,
+  };
+}
+
+/** Cursor CLI, signed in and not used by this run: its two pools, with Other models the highest. */
+function cursorEntry(change: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
+    billingLine: "Cursor plan. On-demand spending is off.", billing: CURSOR_CARD,
+    limits: [
+      { label: "Other models", state: "read", percent: 64, resetsOn: "2026-12-14", near: false, scope: { by: "pool", name: "other_models" } },
+      { label: "Cursor models", state: "read", percent: 21, resetsOn: "2026-12-14", near: false, scope: { by: "pool", name: "cursor_models" } },
+    ],
+    headline: { label: "Other models", percent: 64, resetsOn: "2026-12-14" },
+    ...change,
+  };
+}
+
+export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallback" | "separate_charges" | "reading_failed" | "reading" | "before_start" | "fallback_never" | "needed_signed_out";
+
+/**
+ * The Accounts card in one of the mockups' states:
+ *
+ *   accountsSample("near_limit")        // mockup 1: Claude Code in use, close to its threshold; Codex Fallback 1; Cursor CLI one line
+ *   accountsSample("fallback_in_use")   // mockup 2: phase 4 started on Codex; Claude Code past its threshold until Weekly resets
+ *   accountsSample("starts_on_fallback") // AC-NEXT-03's future tense: nothing in use, phase 4 starts on Codex
+ *   accountsSample("separate_charges")  // mockup 3: Claude Code on an API key, with the warning and the acceptance
+ *   accountsSample("reading_failed")    // mockup 4 and 10 A: Cursor CLI's reading failed, both pools Unknown
+ *   accountsSample("reading")           // mockup 10 B: a Refresh's reads in flight
+ *   accountsSample("before_start")      // mockup 10 C: Documents found, the line names the preflight
+ *   accountsSample("fallback_never")    // mockup 10 D: no threshold marks, a close limit's line, Codex one line
+ *   accountsSample("needed_signed_out") // Codex is the fallback and isn't signed in
+ */
+export function accountsSample(state: AccountsState): AccountsView {
+  const view = (entries: AccountEntry[], reading = false): AccountsView => ({ readAt: ACCOUNTS_READ_AT, reading, entries });
+  const close = { state: "close" as const, limit: "Weekly", activity: "the next phase", to: { agentId: "codex" as const, agent: "Codex" } };
+  switch (state) {
+    case "near_limit": return view([claudeEntry({ next: close }), codexEntry(), cursorEntry()]);
+    case "fallback_in_use": {
+      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
+      return view([codexEntry({ tag: "in_use", limits: [{ label: "5-hour", state: "read", percent: 22, resetsAt: IN_2H_10M, near: false }, { label: "Weekly", state: "read", percent: 34, resetsAt: IN_5_DAYS, near: false }] }), past, cursorEntry()]);
+    }
+    case "starts_on_fallback": {
+      // Nothing is in use: the lead is Codex, where phase 4 will start, keeping its own tag.
+      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
+      return view([codexEntry(), past, cursorEntry()]);
+    }
+    case "separate_charges": return view([
+      { id: API_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], readAt: ACCOUNTS_READ_AT,
+        billingLine: "Anthropic API. Billed for each request.", billing: API_CARD },
+      codexEntry(), cursorEntry(),
+    ]);
+    case "reading_failed": return view([claudeEntry({ next: close }), codexEntry(), drop(cursorEntry({
+      usage: "unknown", readAt: at(RUNNING_NOW - 155 * MINUTE),
+      failed: { at: at(RUNNING_NOW - 155 * MINUTE), lastGoodAt: "2026-10-16T19:20:00Z" },
+      limits: [{ label: "Other models", state: "unknown", near: false, scope: { by: "pool", name: "other_models" } }, { label: "Cursor models", state: "unknown", near: false, scope: { by: "pool", name: "cursor_models" } }],
+    }), "headline", "threshold")]);
+    case "reading": return view([claudeEntry({ next: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
+    case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", next: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
+    case "fallback_never": return view([
+      drop(claudeEntry({ next: { state: "close_to_limit", limit: "Weekly" } }), "threshold"),
+      drop(codexEntry({ tag: "not_used" }), "slot", "threshold"),
+      drop(cursorEntry(), "threshold"),
+    ]);
+    case "needed_signed_out": return view([claudeEntry(),
+      { id: "codex:", agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, usage: "none", limits: [], problem: "Codex isn't signed in. Run codex login in a terminal, then press Refresh." }]);
+  }
+}
+
+/** A copy without the named fields, as the snapshot leaves out what doesn't apply. */
+function drop<T extends object>(value: T, ...keys: (keyof T)[]): T {
+  const kept = { ...value };
+  for (const key of keys) delete kept[key];
+  return kept;
 }

@@ -44,16 +44,16 @@ function limitStop(change: Partial<NonNullable<Snapshot["needsYou"]>>, limit: Pa
 }
 
 describe("Claude without a reported five-hour meter (AC-USAGE-03)", () => {
-  it.each([documentsFoundSnapshot, runningSnapshot, pausedSnapshot])("shows N/A alongside the real weekly percentage", (makeSnapshot) => {
+  it.each([documentsFoundSnapshot, runningSnapshot, pausedSnapshot])("shows Not reported alongside the real weekly percentage", (makeSnapshot) => {
     const snapshot = makeSnapshot();
-    const account = snapshot.agents[0]!.account!;
-    account.limits = account.limits.filter(row => row.kind !== "session");
-    account.limitsObservedAt = account.updatedAt;
+    // The Accounts card says Not reported, with no meter, where the account panel said N/A (Kiln Accounts and Usage AC-READ-02).
+    const entry = snapshot.accounts.entries[0]!;
+    entry.limits = entry.limits.map(limit => limit.label === "5-hour" ? { label: "5-hour", state: "not_reported", near: false } : limit);
     const component = snapshot.documents ? DocumentsFound : snapshot.current ? Running : Paused;
     const words = text(render(component, { props: { snapshot, now: USAGE_LIMIT_NOW, connected: true, lastSeenAt: USAGE_LIMIT_NOW } }).body);
-    expect(words).toContain("5-hour: N/A (not reported)");
-    expect(words).toMatch(/weekly|Weekly/);
-    expect(words).not.toContain("5-hour window 0%");
+    expect(words).toContain("5-hour Not reported Weekly");
+    expect(words).toMatch(/Weekly (resets in \d+d )?\d+%/);
+    expect(words).not.toMatch(/5-hour( window)? 0%/);
   });
 
   it.each([waitingSnapshot, needsYouUsageLimitSnapshot])("shows N/A in a current usage-limit account card", (makeSnapshot) => {

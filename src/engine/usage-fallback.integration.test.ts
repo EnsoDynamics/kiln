@@ -519,7 +519,7 @@ describe("an audit whose skill doesn't resolve on the agent the decision named (
     engine.decisions.set(key, decided);
     expect(await engine.skillForDecision(key, decided)).toBe(false);
     const facts = h.engine.record.phases[key]!.stop!.checks.flatMap(check => check.facts.map(fact => typeof fact === "string" ? fact : (fact as { text: string }).text));
-    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, or the Audits line in Documents found's delivery panel or the run's settings\.$/)]);
+    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started\.$/)]);
   });
 });
 
@@ -1170,14 +1170,23 @@ describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading be
   });
 
   it("treats usage as unknown when another account signs in while the panel is read", async () => {
+    const { h, spec } = await cursorFirst({}, POOLS("97% used"));
+    expect(phaseRoute(h)?.meter).toMatchObject({ percent: 97 });
+    // Another account signs in while the next account reading's panel is open: that attempt gives no reading.
     const switched = join(tmpdir(), `kiln-cursor-switch-${process.pid}-${Date.now()}`);
-    const { h, spec } = await cursorFirst({ KILN_CURSOR_USAGE_SWITCH_USER: switched, KILN_CURSOR_FIXTURE_USER_FILE: switched }, POOLS("97% used"));
+    Object.assign(h.env, { KILN_CURSOR_USAGE_SWITCH_USER: switched, KILN_CURSOR_FIXTURE_USER_FILE: switched });
+    await h.engine.readers.cursor.readCursorAccount();
     expect(phaseRoute(h)?.meter).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
     expect(modelUsage(h, spec)).toMatchObject({ value: null, reason: "Applicable usage unknown." });
+    // The 97% isn't shown as current: both pools read Unknown, with when the attempt failed and when the last good reading was.
+    const reading = h.engine.accountReadings().find(one => one.agentId === "cursor")!;
+    expect(reading).toMatchObject({ status: "failed", failed: { at: reading.readAt, lastGoodAt: expect.any(String) }, plan: "Pro",
+      limits: [{ label: "Cursor Models", state: "unknown" }, { label: "Other Models", state: "unknown" }] });
+    expect(reading.limits.some(limit => limit.percent !== undefined)).toBe(false);
   });
 
-  it("shows a known reading with its time, stops using it once it is over five minutes old, and decides on a fresh one at launch", async () => {
+  it("shows a known reading with its time, stops using it once it is older than the schedule's interval plus two minutes, and decides on a fresh one at launch", async () => {
     const { h, panelFile, spec } = await cursorFirst({}, POOLS("97% used"));
     const meter = phaseRoute(h)?.meter;
     expect(meter).toMatchObject({ label: "Other Models", percent: 97, observedAt: expect.any(String) });
@@ -1185,7 +1194,10 @@ describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading be
     expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Other Models", percent: 97 } });
     expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.parse(meter!.observedAt) + 5 * 60_000 + 1000);
+    // A panel read takes up to two minutes, so a reading is still current a minute past the five-minute interval.
+    vi.setSystemTime(Date.parse(meter!.observedAt) + 6 * 60_000);
+    expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
+    vi.setSystemTime(Date.parse(meter!.observedAt) + 7 * 60_000 + 1000);
     expect(h.engine.cursorUsage(spec)).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
     vi.useRealTimers();
@@ -1198,5 +1210,81 @@ describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading be
     // Back at 97%, the launch reads that and turns to the fallback (whose own launch checks fail outside a run here).
     writeFileSync(panelFile, POOLS("97% used"));
     expect(await decide(h)).toMatchObject({ launch: { fallback: { limit: { agentId: "cursor", label: "Other Models", percent: 97 }, threshold: 95 } } });
+  });
+});
+
+describe("each choice is measured against its own agent's threshold (Kiln Accounts and Usage AC-THRESH-02, AC-THRESH-04)", () => {
+  type Decided = { choice: { agentId: string }; launch: { fallback?: { used: boolean; slot?: number; threshold?: number; limit?: { agentId: string; percent?: number }; skipped?: string[] } } };
+  const decide = (h: Harness, key: string) => (h.engine as unknown as { decideLaunch(key: string, endsWait: boolean): Promise<Decided> }).decideLaunch(key, false);
+
+  // Cursor execution qualifies only on macOS, so elsewhere the Cursor fallback is skipped as not ready before its threshold is read.
+  it.skipIf(process.platform !== "darwin")("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Cursor CLI at 82% under its 80, in the preview and the launch", async () => {
+    const claude = new SetClaude(weekly(90));
+    const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });
+    const bin = join(h.sandbox.root, "bin");
+    Object.assign(h.tools, { cursor: installCursorPicker(bin) });
+    installCursorUsageTerminal(bin);
+    h.env.PATH = bin + delimiter + h.env.PATH;
+    h.env.KILN_CURSOR_FIXTURE = "personal";
+    // The catalog offers the qualified Opus 4.8 Thinking High preset, which draws on Other Models.
+    h.env.KILN_CURSOR_TEST_ROOT = h.sandbox.root;
+    h.env.KILN_CURSOR_USAGE_PANEL = join(h.sandbox.root, "cursor-usage-panel.txt");
+    writeFileSync(h.env.KILN_CURSOR_USAGE_PANEL, "Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models 82% used\nOn-Demand Disabled");
+    await h.engine.refreshAgents();
+    const cursor = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } };
+    // Claude Code at Kiln's 95, which the file doesn't hold, and Cursor CLI at 80.
+    writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { cursor: 80 } },
+      rows: { standard: { fallbacks: [cursor, { agentId: "codex", family: "sol", effort: "high" }] } } }));
+    expect(await h.engine.loadCursorChoices([cursor])).toBeUndefined();
+    await applyChoices(h.engine);
+    await waitFor(() => !h.engine.billing.pending);
+    expect(h.engine.fallbackThresholds).toEqual({ claude_code: 95, codex: 95, cursor: 80 });
+
+    // Claude Code at 90% keeps the activity: no forecast, the first choice used, and the launch on it with no fallback.
+    expect(h.engine.headsUp()).toBeUndefined();
+    expect(row(h.engine, "1").model?.choices?.[0]).toMatchObject({ slot: 0, standing: "used" });
+    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, standing: "skipped", why: "Cursor CLI's Other Models read 82%, at or above the 80% threshold." });
+    const kept = await decide(h, "1");
+    expect(kept.choice.agentId).toBe("claude_code");
+    expect(kept.launch.fallback).toBeUndefined();
+
+    // Past Claude Code's own 95, the list opens; Cursor CLI at 82% is skipped on its own 80, and Codex takes the activity.
+    claude.reading = weekly(97);
+    await claude.refreshAccount();
+    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 2, choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 97 }, threshold: 95,
+      skipped: [expect.stringContaining("Cursor CLI's Other Models read 82%, at or above the 80% threshold.")] });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.startedSessionOf("1") !== undefined || h.engine.stoppedPhaseKey() !== undefined);
+    const session = h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!;
+    expect(session).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, slot: 2, limit: { agentId: "claude_code", percent: 97 }, threshold: 95,
+      skipped: [expect.stringMatching(/^Fallback 1 \(.*\): Cursor CLI's Other Models read 82%, at or above the 80% threshold\.$/)] } } });
+  });
+
+  it("records the threshold of the agent whose limit opened the list, and every line that names it says that one", async () => {
+    const claude = new SetClaude(weekly(85));
+    const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });
+    // Claude Code at 90 and Codex at Kiln's 95: a 92% reading on Claude Code is past its own threshold, not Codex's.
+    writeSettings(h.env, { fallback: { use: "threshold", thresholds: { claude_code: 90 } } });
+    await applyChoices(h.engine);
+    // Below it, the fallback in the choice list is used once Claude Code reaches its own 90%.
+    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, why: "used if Claude Code reaches 90% of its limit" });
+    claude.reading = weekly(92);
+    await claude.refreshAccount();
+    expect(h.engine.headsUp()).toMatchObject({ key: "1", forecast: { choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 92 }, threshold: 90 } });
+    expect(row(h.engine, "1").model?.forecast).toMatchObject({ threshold: 90 });
+    // The choice list names the first choice's own threshold, not Codex's.
+    expect(row(h.engine, "1").model?.choices?.[0]).toMatchObject({ slot: 0, standing: "skipped", why: "Claude Code's Weekly read 92%, at or above the 90% threshold." });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.engine.startedSessionOf("1") !== undefined || h.engine.stoppedPhaseKey() !== undefined);
+    const session = h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!;
+    // The saved decision keeps one number, that agent's threshold.
+    expect(session).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, limit: { agentId: "claude_code", percent: 92 }, threshold: 90 } } });
+    expect(h.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback"))).toEqual([{ kind: "message",
+      text: expect.stringContaining("Claude Code's Weekly read 92%, at or above the 90% threshold") }]);
+    const shown = row(h.engine, "1");
+    expect(shown.model?.fallback).toMatchObject({ used: true, threshold: 90, limit: { agent: "Claude Code", percent: 92 } });
+    expect(shown.details?.fallback).toMatchObject({ used: true, threshold: 90 });
+    // The card of the activity that started on the fallback names the same.
+    expect(buildSnapshot(h.engine).current?.fallback).toMatchObject({ used: true, threshold: 90 });
   });
 });

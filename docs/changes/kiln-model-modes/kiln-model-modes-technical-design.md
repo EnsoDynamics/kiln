@@ -39,6 +39,8 @@ Claude Code and Codex, through their existing adapters. No new call is made to e
 
 ## Design Decisions
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults ("A save for every PRD from a PRD with its own settings": a save for every PRD writes Model defaults alone; "Browser Back and Forward with a draft": the page keeps no draft, and Back and Forward act as §Model Defaults, Browser Back and Forward says; "Restore Kiln's defaults": it applies once confirmed and leaves a PRD's own settings).
+
 | Decision | Choice | Rationale |
 |---|---|---|
 | Where a PRD's own settings live (SAVE-003) | A file in the PRD's state directory, read on every resolution and watched, not a field of the PRD record | AC-CLI-01 saves for one PRD from a terminal with no Kiln running, and AC-PRD-02 changes them before Start and in a run underway. The record belongs to the running Kiln and changes through its instruction journal; a file of its own is written by the page, the Models block and the command through one module, exactly as Model defaults is. It also survives a restart and an upgrade with nothing to migrate |
@@ -134,6 +136,8 @@ Under For everything the resolver has already made the fallback the choice, so t
 
 ## Saving (AC-SAVE-01 to AC-SAVE-05, AC-PRD-02)
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving and A file that can't be read (a change is saved as it is made; the table's fourth row goes; the comparison follows every save for one PRD, and a setting the page hides goes with the PRD's own settings when they are removed; no choice is made in a Models block; a file that can't be read offers the write its view allows).
+
 Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 ```
@@ -176,6 +180,8 @@ Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-orde
 
 ### Settings files
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Settings files (schema 5 and a threshold for each agent only).
+
 `<state root>/model-defaults.json` and `<PRD state directory>/model-settings.json`:
 
 ```json
@@ -194,6 +200,8 @@ A schema 1 file is read as AC-CARRY-01's table says: `enabled: true` is `thresho
 
 ### HTTP
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, HTTP (`view` on `GET /api/model-defaults`, with `view` and `follows` in its answer; `choose` removed; a save's answer carries `saved`; the 409's one write follows the view).
+
 | Route | Contract |
 |---|---|
 | `GET /api/model-defaults` | The settings in force for this PRD: `source`, the PRD's name, the mode, the one model, the five rows and the fallback setting, each choice with its current model name and whether the person set it (for `source: "prd"`, whether the PRD's own settings hold it); each installed agent's families, efforts and readiness, as today. 409 with `{ source, reason, path, canRestore }` when the file in force can't be read. `canRestore` says whether the page's one write is allowed: Restore for `source: "defaults"`, Use my defaults here for `source: "prd"` (§Saving). It is false over a newer schema version or a file that can't be stat'd, as today. For Restore in the draft (§Saving), `kilnChoices`: the settings as an empty file reads now, shipped rows with today's Codex substitution and the one model decided when read; and `holdsSettings`: whether Model defaults or this PRD's own settings hold any field. `holdsSettings` is true while Model defaults can't be read, so Restore saved for every PRD can rewrite it |
@@ -205,6 +213,10 @@ The view sends `choose` only from a person's action on the Models block (§Savin
 The Models block is one component wherever the model lines are today. Documents found's delivery panel and the run's settings, on the running and paused pages, offer the two choices and Use my defaults here (AC-PRD-01, AC-PRD-02). Two places show the choice in force without those controls: the Models card on Needs you, the stopped-phase page and the waiting page, and the Folder missing setup panel. The Models card still offers each row's Change and the Audits line's Change, as today, and lists the planned Preflight row (`preflight.planned` in the snapshot) and the planned or allocated pull request row like phases. In every view, a row of kind `preflight` or `final_delivery` that carries `model.change` targets `"preflight_pr"`, whatever phase id it also carries: in the phase plan, on the Models card and on Documents found's Preflight row. At a preflight stop the card therefore also offers the pull request row's Change, which reaches every activity on the Preflight and pull request row that hasn't started (AC-ROW-01). Before Start, Documents found shows no pull request row, and no Preflight row where the build-preflight skill isn't found; in that case, until the run is underway, the row's choice for this PRD is changed only through This PRD only on Model defaults (AC-SAVE-04). The Folder missing panel drops the Audits Change as well, as the lines do now. Where the block shows the choice in force, it says when this PRD has its own settings and links to Model defaults, where This PRD only saves a different choice. While the fallback setting reads Never, the Recommended choice's fallback line is today's off line, "Wait for the limit. No fallback is switched on.", with the Model defaults link.
 
 ### Snapshot
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Snapshot (each agent's threshold, `settings.models.fallback.thresholds`, only).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, The Models card (a run's pages show how models are picked as a card with a link to Model defaults, in place of the Models block).
 
 ```
 phases[], activities[]  model:
@@ -235,6 +247,10 @@ A row that hasn't started under For everything carries `model.choice` as its fal
 The planned Preflight row, the preflight's own row, and the planned and allocated pull request rows gain `change` and `useDefault`, each following its own row's state as a Delivery audit row's does; once the run is complete, none of them carries `change` (the finished page's planned Preflight row for the next run included), and neither do the merge and plan push rows.
 
 ### Command line
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Command line (each agent's threshold, `--threshold` with `--agent`, only).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Command line (`--each-kind-of-work`, with `--recommended` kept as an earlier spelling; a `--prd` save can return the PRD to the defaults, and one that names the Audits row's first position while the record holds a choice for the audits goes through the live controller, so needs a running Kiln).
 
 ```
 kiln model-defaults [--prd <PRD-path>]                        print what the page shows

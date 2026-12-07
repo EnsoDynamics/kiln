@@ -8,7 +8,7 @@ import { waitingSnapshot, USAGE_LIMIT_NOW } from "../test-support/sample-snapsho
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 
 describe("automatic usage resume in the browser", () => {
-  it("counts down live, explains checks after the deadline, and places billing last at desktop and phone widths", async () => {
+  it("counts down live, explains checks after the deadline, and places the Accounts card, with Claude Code's billing, last at desktop and phone widths", async () => {
     const snapshot = waitingSnapshot();
     inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch: { agentId: "claude_code", route: "subscription", email: "fixture@example.test", observedAt: snapshot.waiting!.since, approved: true, sources: [], diagnostics: [] } };
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: withBillingCards(snapshot) });
@@ -20,7 +20,7 @@ describe("automatic usage resume in the browser", () => {
           await page.waitFor(`document.querySelector('.ended h2')?.textContent === 'Will resume automatically in 1h 13m'`);
           expect(await page.evaluate(`document.querySelector('progress').getAttribute('aria-label')`)).toBe("Elapsed wait until automatic usage check");
           expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
-          expect(await page.evaluate(`!!(document.querySelector('.settings').compareDocumentPosition(document.querySelector('[aria-label="Claude billing"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
+          expect(await page.evaluate(`!!(document.querySelector('.settings').compareDocumentPosition(document.querySelector('[data-accounts] [data-account^="claude_code:"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
           writeFileSync(`/tmp/kiln-usage-resume-${width}.png`, await page.screenshot());
           const halfway = structuredClone(snapshot);
           halfway.waiting!.since = new Date(USAGE_LIMIT_NOW - 60 * 60_000).toISOString();

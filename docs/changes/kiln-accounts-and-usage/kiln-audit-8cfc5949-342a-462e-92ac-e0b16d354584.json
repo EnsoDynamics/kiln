@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "8cfc5949-342a-462e-92ac-e0b16d354584",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test audit of Kiln Accounts and Usage (whole PRD): all 37 criteria are built and none is Missing, failing or skipped. 13 are Adequate, and red checks on 8 of them (including the three high-risk ones, AC-VIEW-07, AC-VIEW-04 and AC-PAY-01) each saw a test fail. 24 are Weak: each has a stated part no test would notice breaking, mostly boundary values, the engine paths behind the Accounts card, and Model defaults' page behaviors. The fixes are planned in test-audit.md as four batches, one per fixing session.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "kind": "test",
+      "problem": "AC-VIEW-02 (a change on Model defaults is saved at once to what is in view) is high risk and still Weak: changing the one model's agent, or its effort, is never saved from the page in any test.",
+      "action": "None now: batch 1 of the test fixes covers it. Look again only if it is still Weak at delivery.",
+      "criterion": "AC-VIEW-02"
+    },
+    {
+      "kind": "other",
+      "problem": "Phase 4 was built after the last whole-PRD delivery audit, and that audit found a gap, so no clean delivery audit covers the finished work. The test-audit skill hands off to a fresh delivery audit before test fixes in that case. Kiln went straight to this test audit.",
+      "action": "Decide whether this run should get a fresh whole-PRD delivery audit before the pull request. Phase 4 was a one-link change, so the risk is low."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-VIEW-02", "AC-VIEW-03", "AC-VIEW-01", "AC-VIEW-05", "AC-VIEW-08"] },
+    { "criteria": ["AC-NEXT-02", "AC-ACCT-04", "AC-ACCT-02", "AC-ACCT-03", "AC-NEXT-01", "AC-NEXT-03", "AC-ACCT-01", "AC-THRESH-04"] },
+    { "criteria": ["AC-DEFAULTS-01", "AC-DEFAULTS-02", "AC-DEFAULTS-04", "AC-DEFAULTS-03", "AC-DEFAULTS-05", "AC-THRESH-01", "AC-THRESH-05"] },
+    { "criteria": ["AC-CLI-01", "AC-ACCT-05", "AC-ACCT-06", "AC-READ-03"] }
+  ]
+}

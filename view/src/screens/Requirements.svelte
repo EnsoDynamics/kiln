@@ -6,12 +6,12 @@
   // (AC-FINAL-02, AC-FINAL-04, AC-FINAL-06). Laid out as Documents found is: two panels, the same
   // fields, choices and Start button.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
   import CopyButton from "../components/CopyButton.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
-  import ModelsBlock from "../components/ModelsBlock.svelte";
+  import ModelsCard from "../components/ModelsCard.svelte";
   import PhaseCircle from "../components/PhaseCircle.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import RequirementsPlan from "../components/RequirementsPlan.svelte";
@@ -160,14 +160,14 @@
         </section>
         <section class="panel settings" aria-labelledby="how-h">
           <h2 id="how-h" class="eyebrow">How Kiln will deliver it</h2>
-          <ModelsBlock {snapshot} {connected} controls />
+          <ModelsCard {snapshot} />
           <div class="set"><span class="lab">Feature branch</span><span class="mono value">{settings.featureBranch}</span><span class="help">Already holds the requirements. The build carries on from it and opens one PR into <span class="mono">{settings.baseBranch}</span>.</span></div>
           <div class="set"><span class="lab">Refined</span>
             {#if requirements.build?.refinementConfirmation === "needed"}
               <label class="refined"><input type="checkbox" bind:checked={confirmed} disabled={!connected || busy} /><span>I confirm the documents have been through requirements refinement.</span></label>
             {:else}<span class="value">By Kiln</span><span class="help">Kiln ran the refinements, so it doesn't ask you to confirm the PRD has been refined.</span>{/if}
           </div>
-          <BillingPanels {snapshot} {connected} />
+          <AccountsCard {snapshot} {connected} {now} />
           <div class="go">
             <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
@@ -181,7 +181,7 @@
     {:else}
       <div class="columns-main">
         <div class="column-wide"><RequirementsPlan {snapshot} {connected} {now} heading="Requirements" /></div>
-        <div class="column-side"><SettingsPanel {snapshot} {connected} /><BillingPanels {snapshot} {connected} /></div>
+        <div class="column-side"><SettingsPanel {snapshot} {connected} /><AccountsCard {snapshot} {connected} {now} /></div>
       </div>
     {/if}
   {:else}
@@ -208,7 +208,7 @@
 
       <section class="panel settings" aria-labelledby="how-h">
         <h2 id="how-h" class="eyebrow">How Kiln will run it</h2>
-        <ModelsBlock {snapshot} {connected} controls />
+        <ModelsCard {snapshot} />
 
         {#if settings.waitAtEarlyReview}
           <div class="field">
@@ -247,7 +247,7 @@
         <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }))} />
           <span class="check-text"><span class="check-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop's lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span></label>
 
-        <BillingPanels {snapshot} {connected} />
+        <AccountsCard {snapshot} {connected} {now} />
 
         <div class="go">
           <button type="button" class="start" class:ready={!hold} class:busy={pressing === "start"} aria-busy={pressing === "start"} data-action="start" disabled={!!hold || busy} onclick={() => act(() => start(config, false, requirements.start?.previewId), "start")}>Start</button>

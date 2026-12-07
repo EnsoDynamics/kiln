@@ -1,4 +1,4 @@
-import { inUse, useAgent, withBillingCards } from "../test-support/sample-snapshots.js";
+import { useAgent, withBillingCards } from "../test-support/sample-snapshots.js";
 // Real server, engine, Git, metadata process pipes and Chrome; no paid inference.
 import { writeFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { documentsFoundSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
+import type { Snapshot } from "../engine/snapshot.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 import { prdTreeAtHead } from "../engine/worktree-setup.js";
@@ -13,10 +14,16 @@ import { Engine } from "../engine/engine.js";
 import { readPlanAt } from "../engine/plan-reading.js";
 import { codexBillingSummary } from "../billing/codex.js";
 import { runPrdOn, writeSettings } from "../test-support/model-choices.js";
+import { limitName } from "../engine/accounts.js";
+import { buildSnapshot } from "../engine/snapshot.js";
 let h: Harness; let chrome: HeadlessChrome | undefined; let server: LocalServer | undefined;
 afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); });
-const panel = `document.querySelector('[aria-label="Codex billing"]')`;
-const claudePanel = `document.querySelector('[aria-label="Claude billing"]')`;
+// Each account is an entry in the Accounts card (Kiln Accounts and Usage AC-ACCT-01); its billing
+// card's facts are in the entry's Details (AC-ACCT-05).
+const panel = `document.querySelector('[data-accounts] [data-account^="codex:"]')`;
+const claudePanel = `document.querySelector('[data-accounts] [data-account^="claude_code:"]')`;
+/** The Codex entry's Details text, opening Details when a new entry has them closed; "" until then. */
+const details = `(() => { const entry = ${panel}; if (!entry) return ""; const open = entry.querySelector('[data-details]'); if (!open) { [...entry.querySelectorAll('button')].find(b => b.textContent.trim() === 'Details')?.click(); return ""; } return open.innerText; })()`;
 const separate = `document.querySelector('[data-separate-charges]')`;
 // Kiln Home Status and Navigation AC-BILL-01 and AC-BILL-03: a run on subscriptions shows one card for each account and no spending list.
 it("gives each signed-in subscription its own account card, with no spending card, warning or tick", async () => {
@@ -35,13 +42,13 @@ it("gives each signed-in subscription its own account card, with no spending car
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 360 });
   try {
-    await page.waitFor(`${panel}?.innerText.includes('fixture@example.test') && ${claudePanel}?.innerText.includes('alex@acme-shop.dev')`);
-    expect(await page.evaluate(`document.querySelectorAll('[data-billing-card]').length`)).toBe(2);
-    expect(await page.evaluate(`${panel}.innerText`)).toContain("Billing follows your ChatGPT account settings.");
-    expect(await page.evaluate(`${claudePanel}.innerText`)).toContain("Billing follows your Claude account settings.");
+    await page.waitFor(`${panel}?.querySelector('.aemail')?.textContent.includes('fixture@example.test') && ${claudePanel}?.querySelector('.aemail')?.textContent.includes('alex@acme-shop.dev')`);
+    expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(2);
+    expect(await page.evaluate(`${panel}.innerText`)).toContain("ChatGPT plan.");
+    expect(await page.evaluate(`${claudePanel}.innerText`)).toContain("Claude subscription.");
     expect(await page.evaluate(`document.querySelector('[aria-label="Spending review"]')`)).toBeNull();
     expect(await page.evaluate(separate)).toBeNull();
-    expect(await page.evaluate(`document.querySelectorAll('[data-billing-card] input').length`)).toBe(0);
+    expect(await page.evaluate(`document.querySelectorAll('[data-accounts] input').length`)).toBe(0);
     expect(await page.evaluate<string>(`document.body.innerText`)).not.toMatch(/Spending for this execution|Recheck spending|Charged separately|Allow separate charges|Credit draw after the included allowance/);
     expect(h.engine.billing.view.canLaunch).toBe(true);
     expect(h.claudeCalls()).toEqual([]);
@@ -59,26 +66,33 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
   for (const width of [360, 1280]) {
     const page = await chrome.open(server.address, { width });
     try {
-      await page.waitFor(`${panel}?.innerText.includes('ChatGPT account')`);
+      await page.waitFor(`${panel}?.innerText.includes('ChatGPT plan.')`);
       await page.evaluate(`document.querySelector('#refined').click()`);
       await page.waitFor(`!document.querySelector('button.start').disabled`);
-      expect(await page.evaluate(`${panel}.querySelector('.billing-title').nextElementSibling.textContent`)).toBe("fixture@example.test");
+      expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("fixture@example.test · pro");
+      await page.waitFor(`${details}.includes('ChatGPT usage settings')`);
       const text = await page.evaluate<string>(`${panel}.textContent`);
-      expect(text).toContain("Billing follows your ChatGPT account settings."); expect(text).toContain("Plan: pro");
-      expect(text).not.toMatch(/unlimited|disabled|warning|Available workspace credits/);
+      expect(text).toContain("ChatGPT plan.");
+      expect(text).not.toMatch(/unlimited|disabled|warning|Available workspace credits/i);
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
-      expect(await page.evaluate(`${panel}.classList.contains('held')`)).toBe(false);
-      expect(await page.evaluate(`${panel}.querySelector('a').href`)).toBe("https://chatgpt.com/codex/settings/usage");
+      expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")?.held).toBeFalsy();
+      expect(await page.evaluate(`${panel}.querySelector('[data-details] a').href`)).toBe("https://chatgpt.com/codex/settings/usage");
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
-      const windows = h.engine.readers.codex.state.account!.limits.map(row => row.label);
-      for (const label of windows) expect(await page.evaluate(`document.body.innerText`)).toContain(label);
+      // Every usage row the reading holds is on the entry, under the card's name for it (Kiln Accounts and Usage, "Limit names").
+      const windows = [...new Set(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.limits.map(row => limitName("codex", row)))];
+      expect(windows.length).toBeGreaterThan(0);
+      for (const label of windows) expect(await page.evaluate(`!!${panel}.querySelector('[data-limit=${JSON.stringify(label)}]')`)).toBe(true);
+      expect(await page.evaluate(`${panel}.querySelectorAll('[data-limit]').length`)).toBe(windows.length);
       expect(await page.evaluate(separate)).toBeNull();
       const usage = { accountId: "fixture-account", ordinaryUsageAllowed: false, rateLimitsByLimitId: { a: { credits: { balance: "50", hasCredits: true, unlimited: true, privateField: "credit-secret-canary" }, primary: { usedPercent: 12, windowDurationMins: 1440 } }, b: { credits: { hasCredits: false, unlimited: false }, secondary: { usedPercent: 45 } } } };
       f.set({ usage }); await h.engine.refreshAgents();
-      await page.waitFor(`${panel}.innerText.includes('credits [a]: 50')`);
-      expect(await page.evaluate(`${panel}.textContent`)).toContain("credits [b]: None reported");
-      expect(await page.evaluate(`${panel}.textContent`)).not.toMatch(/unlimited|auto-reload|enabled/);
-      expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter],input').length`)).toBe(0);
+      await page.waitFor(`/Workspace credits \\[a\\]\\s*50 ·/.test(${details})`);
+      expect(await page.evaluate<string>(details)).toMatch(/Workspace credits \[b\]\s*None reported ·/);
+      expect(await page.evaluate(`${panel}.textContent`)).not.toMatch(/unlimited|auto-reload|enabled/i);
+      // Credits are no meter: the entry's meters are its usage limits' alone.
+      expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBe(await page.evaluate(`${panel}.querySelectorAll('[data-limit][data-state=read]').length`));
+      expect(await page.evaluate(`[...${panel}.querySelectorAll('[role=meter]')].every(meter => !/credit/i.test(meter.getAttribute('aria-label')))`)).toBe(true);
+      expect(await page.evaluate(`${panel}.querySelectorAll('input').length`)).toBe(0);
       // A subscription's credit terms are no spending list on the page (AC-BILL-03).
       expect(await page.evaluate(separate)).toBeNull();
       expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Credit draw after the included allowance");
@@ -91,75 +105,93 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
       writeFileSync(`/tmp/kiln-codex-billing-${width}.png`, await page.screenshot());
       f.set({ accounts: [{ account: { type: "chatgpt" } }] }); await h.engine.refreshAgents();
-      await page.waitFor(`${panel}.textContent.includes('Account identity unavailable') && ${panel}.textContent.includes('Plan unavailable')`);
+      // An account with no identity can't be tied to the usage reading: the attempt failed, so the
+      // entry keeps the last good reading's identity, reads every limit Unknown with the failure's
+      // time (Kiln Accounts and Usage AC-READ-02), and its billing card says why it can't be used.
+      await page.waitFor(`!!${panel}?.querySelector('[data-unusable]') && ${panel}.textContent.includes('Usage could not be read')`);
+      expect(await page.evaluate(`[...${panel}.querySelectorAll('[data-limit]')].every(row => row.dataset.state === 'unknown')`)).toBe(true);
+      expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBe(0);
+      expect(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.status).toBe("failed");
+      expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")).toMatchObject({ identity: "Account identity unavailable", plan: "Plan unavailable" });
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
       f.set({ apiKey: true }); await h.engine.refreshAgents();
-      await page.waitFor(`${panel}.innerText.includes('codex login')`);
+      await page.waitFor(`${panel}?.innerText.includes('codex login')`);
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
       f.set({ provider: "other" }); await h.engine.refreshAgents();
-      await page.waitFor(`${panel}.innerText.includes('OpenAI provider')`);
+      await page.waitFor(`${panel}?.innerText.includes('OpenAI provider')`);
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
       f.set({ configError: true }); await h.engine.refreshAgents();
-      await page.waitFor(`${panel}.textContent.includes('Could not inspect Codex provider and hooks')`);
+      await page.waitFor(`${panel}?.textContent.includes('Could not inspect Codex provider and hooks')`);
       expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
       const origin = new URL(server.address).origin;
       const denied = await fetch(`${origin}/api/billing/approval`, { method: "POST", headers: { "X-Kiln-Token": record.token, origin, "Content-Type": "application/json" }, body: JSON.stringify({ approved: true }) });
       expect(denied.status).toBe(400); expect(await denied.text()).toContain("Specify the execution");
       await runPrdOn(h.engine, { agentId: "claude_code", model: "opus", effort: "medium" }); await h.engine.refreshBilling();
-      await page.waitFor(`document.querySelector('[aria-label="Claude billing"]')`);
+      await page.waitFor(`${claudePanel}`);
       expect(await page.evaluate(`document.body.innerText`)).not.toContain("ChatGPT personal credits");
       f.set({}); await runPrdOn(h.engine);
-      await page.waitFor(`${panel}?.innerText.includes('fixture@example.test')`);
+      await page.waitFor(`${panel}?.querySelector('.aemail')?.textContent.includes('fixture@example.test')`);
       expect(page.problems).toEqual([]);
     } finally { await page.close(); }
   }
   expect(f.calls().every(c => !/^(turn|thread)\//.test(c.method))).toBe(true); expect(h.claudeCalls()).toEqual([]);
 });
 
-it("keeps launched identity/credits separate from the next account and freezes them on disconnect", async () => {
+it("keeps launched billing separate from the next account in Details and freezes the entry on disconnect", async () => {
   const snapshot = runningSnapshot(); useAgent(snapshot, "codex");
   for (const phase of snapshot.phases) if (phase.details) Object.assign(phase.details, { agentId: "codex", agent: "Codex", model: "GPT-6.1-Sol" });
   Object.assign(snapshot.current!, { agentId: "codex", agent: "Codex", model: "GPT-6.1-Sol", effort: "high" });
-  // The run's Audits choice is on Codex too, as its settings' Audits line shows (Kiln Phase Model Tiers AC-OTHER-01).
+  // The run's Audits choice is on Codex too (Kiln Phase Model Tiers AC-OTHER-01).
   snapshot.settings.models.audits.choice = { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" };
   const at = new Date().toISOString();
-  inUse(snapshot).account = { agentId: "codex", startedAt: at, updatedAt: at, email: "next@example.test", accountId: "next-workspace", plan: "pro", limits: [
-    { id: "codex:primary", kind: "codex:primary", label: "Daily inference · primary", shortLabel: "Daily inference · primary", durationMinutes: 1440, percent: 31, nearLimit: false },
-    { id: "other:secondary", kind: "other:secondary", label: "Other allowance · secondary", shortLabel: "Other allowance · secondary", percent: 12, nearLimit: false },
-  ] };
   const lastLaunch = codexBillingSummary({ startedAt: at, updatedAt: at, limits: [], email: "launch@example.test", plan: "business", accountId: "launch-workspace", credits: [{ scope: "workspace", bucketId: "codex", accountId: "launch-workspace", observedAt: at, balance: "50" }] });
   const next = { ...lastLaunch }; delete next.credits;
-  inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch, next: { ...next, email: "next@example.test", accountId: "next-workspace", readingId: "", canApprove: false, canClear: false } };
-  const carded = withBillingCards;
-  carded(snapshot);
+  snapshot.agents[0]!.billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch, next: { ...next, email: "next@example.test", accountId: "next-workspace", readingId: "", canApprove: false, canClear: false } };
+  // The entry is the server's: the next account's identity and plan, its two usage rows under the card's names, and its billing card.
+  const entryOf = (shown: Snapshot) => {
+    withBillingCards(shown);
+    shown.accounts.entries = [{ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", identity: shown.agents[0]!.billing!.next!.email!, plan: "pro", usage: "read", readAt: at, billingLine: "ChatGPT plan.", billing: shown.billingCards[0]!,
+      limits: [{ label: "Daily inference · primary", state: "read", percent: 31, near: false }, { label: "Other allowance · secondary", state: "read", percent: 12, near: false }] }];
+    return shown;
+  };
+  entryOf(snapshot);
   chrome = await launchChrome();
   for (const width of [360, 1280]) {
     const fixture = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
     const page = await chrome.open(fixture.address, { width });
     try {
-      await page.waitFor(`${panel}?.innerText.includes('launch@example.test')`);
-      const text = await page.evaluate<string>(`${panel}.textContent`);
-      for (const expected of ["Billing used to launch this session", "launch@example.test", "credits [codex]: 50", "Billing for the next run", "next@example.test"]) expect(text).toContain(expected);
+      await page.waitFor(`${details}.includes('Billing at the last launch')`);
+      expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("next@example.test · pro");
+      const shown = await page.evaluate<string>(details);
+      for (const expected of ["Billing at the last launch", "ChatGPT account, business, launch@example.test, account launch-workspace", "Account ID", "next-workspace"]) expect(shown).toContain(expected);
+      expect(shown).toMatch(/Workspace credits at the last launch \[codex\]\s*50 · workspace account launch-workspace/);
+      // The next reading has no credits of its own: the launch's are never shown as the next account's.
+      expect(shown).not.toMatch(/Workspace credits \[codex\]/);
       expect(await page.evaluate(`${panel}.querySelectorAll('input').length`)).toBe(0);
-      const rendered = await page.evaluate<string>(`document.body.textContent`);
+      const rendered = await page.evaluate<string>(`${panel}.textContent`);
       expect(rendered).toContain("Daily inference · primary"); expect(rendered).toContain("Other allowance · secondary");
       expect(rendered).not.toMatch(/Fable|Opus/);
       writeFileSync(`/tmp/kiln-codex-billing-running-${width}.png`, await page.screenshot());
       const creditOnly = structuredClone(snapshot);
-      inUse(creditOnly).billing!.next = { ...lastLaunch, credits: [{ ...lastLaunch.credits![0]!, balance: "75" }], readingId: "", canApprove: false, canClear: false };
-      inUse(creditOnly).account!.email = "launch@example.test"; inUse(creditOnly).account!.accountId = "launch-workspace";
-      fixture.send("snapshot", carded(creditOnly));
-      await page.waitFor(`${panel}.textContent.includes('credits [codex]: 75')`);
-      expect(await page.evaluate(`${panel}.textContent`)).toContain("credits [codex]: 50");
-      expect(await page.evaluate(`${panel}.textContent`)).toContain("Billing for the next run");
+      creditOnly.agents[0]!.billing!.next = { ...lastLaunch, credits: [{ ...lastLaunch.credits![0]!, balance: "75" }], readingId: "", canApprove: false, canClear: false };
+      fixture.send("snapshot", entryOf(creditOnly));
+      await page.waitFor(`/Workspace credits \\[codex\\]\\s*75 ·/.test(${details})`);
+      expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("launch@example.test · pro");
+      expect(await page.evaluate<string>(details)).toContain("ChatGPT account, business");
+      // The launch's own credits stay beside the next reading's.
+      expect(await page.evaluate<string>(details)).toMatch(/Workspace credits at the last launch \[codex\]\s*50 ·/);
       fixture.send("snapshot", snapshot);
-      await page.waitFor(`${panel}.textContent.includes('next@example.test') && !${panel}.textContent.includes('credits [codex]: 75')`);
+      await page.waitFor(`${panel}.querySelector('.aemail').textContent.includes('next@example.test') && !${details}.includes('75')`);
       await page.evaluate(`document.fonts.ready.then(() => true)`);
-      await fixture.close(); await page.waitFor(`${panel}.textContent.includes('Last known billing for this session')`);
-      expect(await page.evaluate(`${panel}.textContent`)).toContain("Last known workspace credits [codex]: 50");
+      await fixture.close(); await page.waitFor(`document.body.textContent.includes('Disconnected from Kiln')`);
+      // Disconnected, the entry keeps the last known account and billing, and nothing in the card can act.
+      expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("next@example.test · pro");
+      expect(await page.evaluate<string>(details)).toContain("Last known billing at the last launch");
+      expect(await page.evaluate<string>(details)).toMatch(/Last known workspace credits at the last launch \[codex\]\s*50 ·/);
       writeFileSync(`/tmp/kiln-codex-billing-disconnected-${width}.png`, await page.screenshot());
-      expect(await page.evaluate(`${panel}.querySelectorAll('button,input').length`)).toBe(0);
+      expect(await page.evaluate(`document.querySelector('[data-accounts] button[data-refresh]').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelectorAll('[data-accounts] input').length`)).toBe(0);
       expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
     } finally { await page.close(); await fixture.close(); }
   }

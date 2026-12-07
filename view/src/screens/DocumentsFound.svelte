@@ -1,7 +1,7 @@
 <script lang="ts">
   import { mergeAllowedLine, NEVER_LINE, pushAllowedLine } from "../../../src/engine/authority-statement.js";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   // Documents found (docs/design/mockups/kiln-screen-documents-found.html): what Kiln found
   // beside the PRD (PRD AC-START-04), the PRD's settings, changeable before Start and saved as
   // they are made (AC-START-06), the refinement confirmation (AC-START-05), what Kiln may and
@@ -18,27 +18,26 @@
   // mockups/kiln-run-restart.html): a new feature branch or one that already exists; on an existing
   // branch What Kiln found reads the plan where the first session starts, Feature branch is a list,
   // the base reads PR into, and an untouched branch behind its base gets the catch-up offer.
+  // The plan ends with the Delivery audit and Test audit rows the run will have, each with its
+  // choices and their standings and no Change; the Models card says how models are picked and
+  // links to Model defaults, where they are changed (Kiln Accounts and Usage AC-MODELS-01 to 03).
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import NeedsYouThere from "../components/NeedsYouThere.svelte";
   import CatchUpOffer from "../components/CatchUpOffer.svelte";
-  import type { RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
+  import type { PhaseView, RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
   import TierTag from "../components/TierTag.svelte";
   import RowModel from "../components/RowModel.svelte";
-  import ModelsBlock from "../components/ModelsBlock.svelte";
+  import ModelsCard from "../components/ModelsCard.svelte";
   import type { ModelView, TierView } from "../../../src/engine/activity-models.js";
-  import { rowModelLine, thresholdInForce, type ModelTarget } from "../lib/models.js";
-  import AccountPanel from "../components/AccountPanel.svelte";
+  import { rowModelLine, type ModelTarget } from "../lib/models.js";
   import { inUseAgent, mergeAgent, neededAgents } from "../lib/agents.js";
-  import CodeText from "../components/CodeText.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
   import { changeRepositoryLocation, changeSettings, locateRepository, start, type PageConfig } from "../lib/api.js";
   import RepositoryQuestion from "../components/RepositoryQuestion.svelte";
   import {
-    accountHeading,
-    accountLines,
     adoptedWorktreeHelp,
     assumptionsLine,
     closedPhasesLine,
@@ -72,6 +71,8 @@
   // A fallback-only agent's problem is told by the warning instead.
   const readiness = $derived(agents.filter((agent) => agent.readinessErrors?.length && agent.agentId !== fallbackWarning?.agentId));
   const preflightModel = $derived(snapshot.preflight?.planned?.model);
+  // The audits' planned rows the server puts in `activities` before Start, in its order (AC-MODELS-03).
+  const auditRows = $derived((snapshot.activities ?? []).filter((row) => row.plannedActivity && (row.kind === "delivery_audit" || row.kind === "test_audit")));
   const baseChoices = $derived(settings.baseBranches && settings.baseBranches.length > 0 ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);
   const fixedLocked = $derived(!connected || documents.starting === true);
   const multi = $derived(snapshot.feature.multiRepository);
@@ -241,6 +242,7 @@
                   {@render phase(row)}
                 {/if}
               {/each}
+              {#each auditRows as row (row.id)}{@render audit(row)}{/each}
               {#if preflightBefore && !planHas(rows, preflightBefore)}{@render preflight()}{/if}
             </ol>
           </div>
@@ -386,19 +388,13 @@
       {/if}
 
       <div class="field models">
-        <ModelsBlock {snapshot} {connected} controls />
-        {#each agents as agent (agent.agentId)}
-          {@const account = accountLines(agent.account, thresholdInForce(settings.models))}
-          <span class="agent">{#if agents.length > 1}<span class="sub">{accountHeading(agent)}</span>{/if}{#if account.error}<span class="message"><CodeText text={account.error} /></span>{:else}{#if account.line}<span class="sub">{account.line}</span>{/if}{#if account.usageError}<span class="message">{account.usageError}</span>{:else if account.usage}<span class="sub">{account.usage}</span>{/if}{/if}</span>
-          {#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}
-        {/each}
+        <ModelsCard {snapshot} />
+        {#each agents as agent (agent.agentId)}{#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}{/each}
         {#if settings.models.problem}<span class="message">{settings.models.problem}</span>{/if}
         {#if fallbackWarning}<span class="fallback-warning"><strong>The fallback’s agent, {fallbackWarning.agent}, isn’t ready</strong><span class="message">{fallbackWarning.problem} {fallbackWarning.remedy} Until then, this run waits at a usage limit as if the fallback were off.</span></span>{/if}
         <span class="help">Listed models do not guarantee account access.</span>
       </div>
       {#each readiness as agent (agent.agentId)}<p class="message">{agent.readinessErrors!.join(" ")}</p>{/each}
-      <button type="button" class="button" disabled={!connected || agents.some((agent) => agent.pending || agent.billing?.pending)} onclick={() => fetch("/api/metadata/refresh", { method: "POST", headers: { "X-Kiln-Token": config.token } })}>Refresh agent information</button>
-      {#each agents as agent (agent.agentId)}{#if agent.account && agent.agentId === "codex"}<AccountPanel account={agent.account} agent={agent.agent} paused={false} notStarted={true} markInUse={agents.length > 1} threshold={thresholdInForce(settings.models)} {now} />{/if}{/each}
 
 
       <label for="awake" class="awake">
@@ -421,7 +417,7 @@
         <dt>Ends at</dt><dd>{settings.developmentDeployments?.enabled ? "Confirmed development deliveries and any remaining review PRs" : multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
       </dl>
       <DevelopmentDelivery {snapshot} {config} {connected} editable />
-      <BillingPanels {snapshot} {connected} />
+      <AccountsCard {snapshot} {connected} {now} />
     </section>
   </div>
 
@@ -485,6 +481,11 @@
   <li class="phase preflight-row"><span class="circle mono">PF</span><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span>{@render model(preflightModel, "preflight", "Preflight")}</li>
 {/snippet}
 
+{#snippet audit(row: PhaseView)}
+  <!-- Before Start an audit's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="title">{row.title}</span>{@render model(row.model, undefined, row.title)}</li>
+{/snippet}
+
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined })}
   {@const here = startFrom?.startAt?.id === row.id}
   <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span>{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}{@render repositories(row.repositories)}{@render model(row.model, { phase: row.id }, row.title)}</li>
@@ -521,7 +522,6 @@
 
 <style>
   .phase-model { flex-basis: 100%; min-width: 0; padding-left: 40px; }
-  .models .value { font-size: 14.5px; color: var(--text); }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }
   .lead { font-size: 14px; color: var(--muted); }
@@ -598,7 +598,6 @@
   .repos select { height: 36px; padding: 0 8px; border-radius: 8px; }
   .row-message { grid-column: 1 / -1; }
   .sessions { padding-top: 2px; }
-  .agent { min-height: 44px; display: flex; flex-direction: column; justify-content: center; font-size: 14.5px; color: var(--text); }
   .sub { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .fallback-warning { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text); }
   legend { padding: 0; margin-bottom: 8px; }

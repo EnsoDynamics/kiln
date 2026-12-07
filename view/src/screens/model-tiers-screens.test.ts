@@ -71,7 +71,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
 
   it("puts a planned Delivery audit and pull request row after the last row, each on the Audits choice", () => {
     const words = text(running(tiered()));
-    expect(words).toMatch(/Planned DA Delivery audit Will run on Claude Code · Opus 5\.5 · high Planned PR Pull request Will run on Claude Code · Opus 5\.5 · high Planned Claude account/);
+    expect(words).toMatch(/Planned DA Delivery audit Will run on Claude Code · Opus 5\.5 · high Planned PR Pull request Will run on Claude Code · Opus 5\.5 · high Planned Accounts/);
     expect(running(tiered())).toMatch(/>PR<\/span>/);
   });
 
@@ -111,7 +111,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
 
   it("drops the run's settings' Model and effort for one line saying models are chosen for each phase (AC-KEEP-01)", () => {
     const words = text(running(tiered()));
-    expect(words).toContain("Settings for this PRD A phase that has started keeps the model it started with. Models Recommended model for each phase");
+    expect(words).toContain("Settings for this PRD A phase that has started keeps the model it started with. Models Using Model for each kind of work");
     expect(words).not.toMatch(/Agent fixed for this PRD|Model and effort Opus/);
   });
 });

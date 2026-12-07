@@ -1,4 +1,5 @@
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
+import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
@@ -212,9 +213,45 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
     original_attempt: observed(lastSession?.codex?.originalAccount ? publicProvenance(lastSession.codex.originalAccount) : null, lastSession?.codex?.originalAccount?.at ?? null, lastSession?.codex?.originalAccount ? null : "Original account provenance unavailable."),
     ...facts(reported),
     other_agents: needed.filter(entry => entry !== reported).map(entry => ({ agent: entry.agentId, ...facts(entry) })),
-    ...(inForce ? { fallback: { enabled: true, ...(fallback.use === undefined ? {} : { use: fallback.use }), threshold: fallback.threshold } } : {}),
+    ...(inForce ? { fallback: { enabled: true, ...(fallback.use === undefined ? {} : { use: fallback.use }), ...publicThresholds(fallback) } } : {}),
     resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit,
+    // Every signed-in account as the Accounts card shows it, only from the live controller's snapshot (Kiln Accounts and Usage AC-CLI-01).
+    ...(reachable && snapshot ? { accounts: snapshot.accounts.entries.map(publicAccountEntry) } : {}),
   };
+}
+
+/**
+ * One Accounts card entry as `kiln account` reports it (Kiln Accounts and Usage, "Command line"):
+ * the agent, its tag, identity and plan, each limit with its percent and reset or its state, the
+ * threshold, how it is billed, when it was read and a failed reading's times.
+ *
+ *   publicAccountEntry(entry)
+ *   // { agent: "codex", agent_name: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", limits: [{ label: "5-hour", state: "read", percent: 12, resets_at, resets_on: null, near: false, past_threshold: false }], threshold: 95, billing: "ChatGPT plan. …", read_at, failed: null, reading: false, problem: null, usage_problem: null, separate_charges: null }
+ */
+export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number]): Record<string, unknown> {
+  const separate = entry.billing?.separate;
+  return {
+    agent: entry.agentId, agent_name: entry.agent, tag: entry.tag, slot: entry.slot ?? null,
+    identity: entry.identity ?? null, plan: entry.plan ?? null, usage: entry.usage,
+    limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true })),
+    threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
+    read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
+    problem: entry.problem ?? null, usage_problem: entry.usageProblem ?? null,
+    separate_charges: separate ? { terms: separate.terms, used_by: separate.usedBy, accepted_at: separate.accepted?.at ?? null } : null,
+  };
+}
+/**
+ * Each agent's threshold as a status reports it, and the one threshold only while every agent's is
+ * the same (Kiln Accounts and Usage, "`threshold` in command output"). A snapshot saved before each
+ * agent had its own threshold held one, which was every agent's.
+ *
+ *   publicThresholds({ thresholds: { claude_code: 95, codex: 95, cursor: 80 } })  // { thresholds: { claude_code: 95, codex: 95, cursor: 80 } }
+ *   publicThresholds({ threshold: 90 })                                          // { thresholds: { claude_code: 90, codex: 90, cursor: 90 }, threshold: 90 }
+ */
+export function publicThresholds(fallback: { thresholds?: Thresholds; threshold?: number }): { thresholds: Thresholds; threshold?: number } {
+  const thresholds = fallback.thresholds ?? everyThreshold(fallback.threshold === undefined ? {} : Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])));
+  const shared = sharedThreshold(thresholds);
+  return { thresholds, ...(shared === undefined ? {} : { threshold: shared }) };
 }
 function publicBilling(b: import("../billing/inspection.js").BillingSummary | undefined, stale = false): unknown {
   if (!b) return null;
@@ -275,7 +312,7 @@ function folderFacts(check: FolderCheck, canonical: string, record: SavedWork["r
 }
 export function statusProjection(work: SavedWork, engine?: Engine, full = false, deadline = Date.now() + 5000): Result {
   const folders = failingFolders(engine?.record ?? work.record, engine, deadline);
-  if (folders) return folderMissingStatus(work, engine, folders, full);
+  if (folders) return folderMissingStatus(work, engine, folders, full, deadline);
   const before = engine ? JSON.stringify(engine.record) : null;
   const cache = engine ? null : cached(work, deadline);
   const statusErrors = [];
@@ -415,11 +452,21 @@ function settingsFacts(record: SavedWork["record"]): Record<string, unknown> {
   return { keep_awake: record.settings.keepAwake, resume_after_usage_limit: record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...(record.requirements ? { wait_at_early_review: record.settings.waitAtEarlyReview !== false } : {}) };
 }
 /** `kiln status` while a folder is missing (AC-GONE-02): the state, no current activity, no stop, no phase progress. */
-function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean): Result {
+function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean, deadline: number): Result {
   const record = engine?.record ?? work.record;
   const reachable = !!engine;
   const control = engine ? engine.controlView() : undefined;
   const reset = control?.controls.find(one => one.name === "reset");
+  // The setup panel shows the Accounts card while a folder is missing, so `kiln account` reports it too (Kiln Accounts and Usage AC-CLI-01).
+  const errors = [];
+  let account: Record<string, unknown> | undefined;
+  if (full) {
+    let view: Snapshot | undefined;
+    try { view = engine ? inspectionSnapshot(engine, deadline) : undefined; }
+    catch { errors.push(errorFact("state_unavailable", "The current browser projection could not be assembled; account facts come from saved records.")); }
+    const history = readHistory(work, undefined, deadline);
+    try { account = accountFacts(work, view, reachable && !!view, history); } finally { history.dispose(); }
+  }
   return result({ prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
@@ -428,8 +475,8 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
     progress: [], started_at: record.startedAt ?? null, completion: { completed_at: null, pull_requests: [], merged_branches: [] },
     // Reset is the one control left while a folder is missing (run restart "Availability"), so a running Kiln returns its status token.
     status_token: control?.token ?? null, controls: PLANNED_CONTROLS.map(name => name === "reset" && reset ? { name, available: reset.available, reason: reset.reason, required_inputs: ["PRD-path", "--only-if-status-matches", "--command-id"], invocation: ["kiln", name, work.canonical] } : { name, available: false, reason: "This run’s folder is missing; set the run up again with kiln run.", required_inputs: requiredInputs(name), invocation: null }), unsent_replies: [],
-    ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record) } : {}),
-  });
+    ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record), account } : {}),
+  }, errors);
 }
 /** The audit store's waiver results, read through the same private, bounded reads as inspection. */
 function auditWaiverReader(root: string, stateDirectory: string, deadline: number): AuditWaiverReader {

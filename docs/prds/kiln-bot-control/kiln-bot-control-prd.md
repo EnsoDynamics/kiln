@@ -136,6 +136,7 @@ The command interface supports the common controls used after work starts. Each 
 The bot can retrieve the same account and usage information as Kiln’s browser, including which attempt an observation describes and when it was read. Account management uses the provider’s own tools outside this feature.
 
 - [ ] **AC-ACCOUNT-01 — Account facts identify the relevant attempt.** For Claude Code and Codex, show the account and plan used by the current or last attempt when known, separately from the currently authenticated account available for the next attempt. Include provider-reported five-hour, weekly and other applicable usage limits, their reset times and freshness, and the existing recovery permission or uncertainty. Unavailable identity or usage is explicit, never inferred from an intended or nearby account. Billing facts use the same rules as the browser when billing safeguards are present.
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the account report covers every signed-in account, Cursor CLI included, with its tag, threshold and billing line; the rest remains).
 
 ### Make the interface dependable for a bot
 

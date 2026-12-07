@@ -80,6 +80,8 @@ The recorded plan keeps the field for each phase (AC-TIER-01). Like the Attended
 
 ## Resolving a Choice (AC-PICK-01, AC-PICK-03, AC-PICK-04, AC-DEFAULT-01, AC-DEFAULT-03, AC-DEFAULT-04, AC-OTHER-01, AC-KEEP-02)
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving (a save for this PRD only that names the Audits row's first position sets the Audits entry to use the default).
+
 Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, requirements and design-stage choices, and the remembered choice for a stage's skill).
@@ -109,6 +111,8 @@ Because steps 2 to 4 are evaluated every time, a change to a tier line, a row or
 A phase's entry stays with that phase's id. When a session splits its phase, the child it goes on building keeps what the session started on (step 1), by the existing rule that credits that session's work to the child. Every other child resolves on its own: its own entry, the kept choice, then its own tier line. A change made to the parent before it started doesn't carry over. When a phase is split before it starts, by a person or another chat, the parent is no longer an activity and nothing reads its entry. Each child resolves on its own and offers Change until it starts.
 
 ## When an Activity Starts (AC-PICK-02, AC-PICK-04)
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, The audits before Start ("Planned rows": before Start, Documents found shows the planned Delivery audit and Test audit rows, with no Change).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Snapshot ("Planned rows" and "The planned Preflight row": the Preflight and pull request rows show their own row's choice and offer Change).
 
@@ -224,6 +228,8 @@ Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallb
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §Launching, "Agents" (an agent is needed for a fallback only while the threshold setting is in force).
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Account Readings and §The Accounts Card (the account and usage of every installed agent are read; limits are marked against their own agent's threshold).
+
 Kiln keeps one reader per installed agent, each holding what the single reader holds today: readiness problems, the model list, the account and usage reading. Whether an agent is installed is read when Kiln starts and at each refresh.
 
 An agent is **needed** when the resolver names it for an activity not yet finished, or when the fallback switch is on and an unfinished activity's fallback names it. Activities Kiln hasn't allocated yet count too: every leaf phase not finished, the preflight while `preflight.planned` is present or an allocated preflight hasn't finished, and the audits and the pull request session until the pull request session finishes, all on the Audits choice. Start's reason names the activities by their plan rows: the preflight when planned, the phases, then the audit kinds and pull request session that "Planned rows" lists. Before Start both audit kinds are open, so it names the delivery audit, the test audit and the pull request session.
@@ -273,6 +279,8 @@ Every write re-reads the file, applies one change and replaces it atomically. A 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, the two additional default rows; Interfaces, `{ stage }` targets with `remember`, and `skills` with remember and forget).
 
 Superseded in part by: `docs/changes/kiln-model-modes/kiln-model-modes-technical-design.md`, §HTTP (`POST /api/model` also takes the `"preflight_pr"` target; `GET /api/model-defaults` answers the settings in force for the PRD, its own or Model defaults, with their source; `POST /api/model-defaults` takes a save of the page's changes for every PRD or for this PRD only, or `useDefaults`, in place of `set`, `restore` and `fallback`, because the page saves on Save, not on Done; the Models block's `choose` body is built with its own phase).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, HTTP (`POST /api/metadata/refresh` rereads every installed agent in full).
 
 | Route | Contract |
 |---|---|
@@ -339,6 +347,8 @@ Start unknown adds no state: `model.state` is `will_run_on` and `change` is `{ a
 `settings.models.audits.change` isn't limited by any activity's state. A Delivery audit or Test audit row's `model.change` follows that row's own state, as a phase's does; the change it makes is the PRD's Audits entry.
 
 ### Command line
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Command line (the Model defaults commands need a running Kiln for a `--prd` save that names the Audits row's first position while the record holds a choice for the audits).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Models, selecting the two requirements defaults; Interfaces, `kiln model --stage [--remember]` and `kiln model-defaults remember` and `forget`).
 

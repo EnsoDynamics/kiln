@@ -125,7 +125,8 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   });
 
   it("say how to change Model defaults in the browser and from a terminal", () => {
-    expect(choosing).toContain("The **Model defaults** link in the Models block, named **Models for this PRD** while the PRD has its own settings, opens the page");
+    expect(choosing).toContain("It has one link, **Change in Model defaults**, and no controls of its own.");
+    expect(choosing).toContain("the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold");
     expect(choosing).toContain("**Restore Kiln's defaults**");
     expect(terminal).toContain("`kiln model-defaults` prints and saves everything the Model defaults page does, for every PRD or, with `--prd`, for one");
     for (const command of ["kiln model-defaults set --row mechanical", "kiln model-defaults restore", "kiln model-defaults fallback --at-threshold --threshold 90"]) {
@@ -144,16 +145,16 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   // Kiln Model Modes AC-GUIDE-01.
   it("say how to choose one model for everything or for one PRD, in the browser and from a terminal", () => {
     expect(choosing).toContain("- **One model for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick");
-    expect(choosing).toContain("offers **Recommended model for each phase** and **One model for this PRD**");
-    expect(choosing).toContain("A choice there applies to this PRD alone at once, with no Save");
+    expect(choosing).toContain("- **Model for each kind of work**, the default");
+    expect(choosing).toContain("How models are picked is changed in one place: the **Model defaults** page");
     expect(guideModels).toContain("kiln model-defaults mode --one-model --agent codex --model sol --effort high");
-    expect(guideModels).toContain("kiln model-defaults mode --recommended --prd <PRD-path>");
+    expect(guideModels).toContain("kiln model-defaults mode --each-kind-of-work --prd <PRD-path>");
   });
 
   it("say what the three fallback settings do and what For everything is for", () => {
-    for (const setting of ["- **Never**", "- **When the first choice's usage reaches** a threshold", "- **For everything, until you change this**"]) expect(fallback, setting).toContain(setting);
+    for (const setting of ["- **Never**", "- **When an account reaches its threshold.**", "- **Always use configured fallbacks**"]) expect(fallback, setting).toContain(setting);
     expect(fallback).toContain("- **Never**, the default: at a usage limit the run waits and picks up again.");
-    expect(fallback).toContain("- **For everything, until you change this**: every activity that hasn't started launches on its row's fallback without reading usage.");
+    expect(fallback).toContain("- **Always use configured fallbacks**: every activity that hasn't started launches on its row's fallback without reading usage.");
     expect(fallback).toContain("This is how you keep a run off an account you want to spare");
     expect(guideModels).toContain("kiln model-defaults fallback --for-everything --prd <PRD-path>");
     expect(guideModels).toContain("`--on` and `--off` still work and mean `--at-threshold` and `--never`");
@@ -175,10 +176,44 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   });
 
   it("say a change is saved for every PRD or for one PRD, in the browser and from a terminal", () => {
-    expect(choosing).toContain("Nothing there takes effect until you press **Save**, and the bar at the foot of the page asks where: **Every PRD on this computer**, the default, or **This PRD only**");
-    expect(choosing).toContain("offers **Use my defaults here**");
-    expect(guideModels).toContain("Add `--prd <PRD-path>` to read or save one PRD's own settings instead");
+    expect(choosing).toContain("chooses between **Every PRD on this computer** and **This PRD only**, the PRD you opened the page from");
+    expect(choosing).toContain("**Use my defaults here** returns it at once");
+    expect(guideModels).toContain("without `--prd`, Model defaults, as **Every PRD on this computer** does on the page; with `--prd <PRD-path>`, that PRD only, as **This PRD only** does");
     expect(guideModels).toContain("kiln model-defaults use-defaults --prd <PRD-path>");
+  });
+
+  // Kiln Accounts and Usage AC-GUIDE-01, AC-NAME-01.
+  it("describe the Accounts card, each agent's threshold and where settings are changed, under the name Model for each kind of work", () => {
+    const accounts = subsection("The Accounts card");
+    // The card, and what an account the run doesn't use shows.
+    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools.");
+    for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
+    expect(accounts).toContain("An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full.");
+    expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
+    expect(accounts).toContain("**Refresh** in the card's heading rereads every account's sign-in, usage and billing");
+    expect(guideModels).toContain("`kiln account <PRD-path>` reports the run's accounts.");
+    expect(guideModels).toContain("lists every signed-in account as the Accounts card shows it");
+    // Each agent has its own threshold, set in the browser and from a terminal.
+    expect(fallback).toContain("Each agent has its own threshold, a whole-number percent of a limit from 1 to 100, 95 until you change it.");
+    expect(fallback).toContain("The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
+    expect(fallback).toContain("measures each choice against its own agent's threshold");
+    expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
+    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor>` only that agent's");
+    // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
+    expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
+    expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");
+    expect(choosing).toContain("When a PRD's settings come to match your defaults it follows them again by itself");
+    expect(guideModels).toContain("they are removed and the PRD follows the defaults again");
+    expect(guideModels).toContain("`mode` chooses the model for each kind of work (`--each-kind-of-work`; `--recommended`, its earlier spelling, still works)");
+    // The old name, the Save button and the switch on a PRD's page are gone from both.
+    for (const text of [readme, guide]) {
+      expect(text).not.toMatch(/recommended model for each phase/i);
+      expect(text).not.toMatch(/press \*\*Save\*\*|\*\*Discard\*\*|Models block|One model for this PRD|Audits line/);
+      // The reread controls the pages no longer have: the Accounts card's Refresh replaces them (AC-ACCT-06).
+      expect(text).not.toMatch(/recheck|refresh (codex|cursor|agent) information/i);
+    }
+    expect(readme).toContain("then press Refresh in the Accounts card |");
+    expect(guide).not.toContain("goes into both");
   });
 });
 

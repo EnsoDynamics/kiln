@@ -31,7 +31,7 @@ export class MetadataRpc {
         } else if (message.id !== undefined) {
           const pending = this.pending.get(message.id);
           this.pending.delete(message.id);
-          if (message.error) pending?.reject(new Error(provider === "Cursor" ? "Cursor refused the model catalog request. Check the active team and refresh models." : `Codex ${JSON.stringify(message.error)}`));
+          if (message.error) pending?.reject(new Error(provider === "Cursor" ? "Cursor refused the model catalog request. Check the active team, then press Refresh in the Accounts card." : `Codex ${JSON.stringify(message.error)}`));
           else pending?.resolve(message.result);
         }
       } catch { this.fail(new Error(`${provider} returned malformed metadata.`)); }

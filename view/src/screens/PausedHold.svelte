@@ -11,7 +11,7 @@
   import { pausedSentence } from "../../../src/live/pause-now.js";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import AttendedCard from "../components/AttendedCard.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   import { activityAgent, billingHolds, shortAgentName } from "../lib/agents.js";
   import BusyStatus from "../components/BusyStatus.svelte";
   import CarryOnCard from "../components/CarryOnCard.svelte";
@@ -132,7 +132,7 @@
   <!-- The phase plan marks the activity Paused (AC-PAUSE-05; mockup frame 3). -->
   <PhasePlan {snapshot} {connected} {now} />
   {#if stop.sessionId}<a class="output" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined}{" "}· {stop.outputLineCount} lines{/if}</a>{/if}
-  <BillingPanels {snapshot} {connected} />
+  <AccountsCard {snapshot} {connected} {now} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}

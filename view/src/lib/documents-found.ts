@@ -2,8 +2,7 @@
 // the phase plan as drawn, and whether Start is available with the note under it (AC-START-05,
 // AC-START-06; assumptions UI-010 items 4 and 12, UI-011).
 
-import { fiveHourNotReported, FIVE_HOUR_NOT_REPORTED } from "./claude-usage.js";
-import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
+import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { neededAgents } from "./agents.js";
 import type { Effort } from "../../../src/state/records.js";
 
@@ -214,36 +213,6 @@ function heldBy(snapshot: Snapshot): { field: string; message: string }[] {
   const fields = Object.entries(snapshot.settings.fieldErrors).flatMap(([key, message]) => (message === undefined ? [] : [{ field: label(key), message }]));
   const rows = snapshot.repositories.flatMap((row) => (row.kind !== "prd" && row.fieldErrors.baseBranch !== undefined ? [{ field: `${row.label}’s base branch`, message: row.fieldErrors.baseBranch }] : []));
   return [...fields, ...rows];
-}
-
-/**
- * Documents found's account lines under Agent: the email and plan, then the usage line. With the
- * fallback on, `threshold` is its threshold, and a limit at or above it is marked (AC-AGENTS-03).
- *
- *   accountLines(account, 90)  // { usage: "Used: 5-hour 92% (above your 90% threshold) · Weekly 40%", ... }
- */
-export function accountLines(account: AgentView["account"], threshold?: number): { line?: string; usage?: string; error?: string; usageError?: string } {
-  if (account === undefined) return {};
-  if (account.error !== undefined) return { error: account.error };
-  const line = account.agentId === "codex"
-    ? `${account.email ?? "Account identity unavailable"} · ${account.plan ?? "Plan unavailable"}`
-    : [account.email, account.plan].filter((part) => part !== undefined).join(" · ") || undefined;
-  const above = (limit: NonNullable<AgentView["account"]>["limits"][number]) => (threshold !== undefined && limit.overThreshold ? ` (above your ${threshold}% threshold)` : "");
-  const parts = account.limits.map((limit) => `${limit.shortLabel} ${limit.percent === undefined ? "unknown" : `${limit.percent}%`}${above(limit)}`);
-  if (fiveHourNotReported(account)) parts.push(FIVE_HOUR_NOT_REPORTED);
-  const usage = parts.length === 0 ? undefined : `Used: ${parts.join(" · ")}`;
-  return { ...(line ? { line } : {}), ...(usage ? { usage } : {}), ...(account.limitsError ? { usageError: account.limitsError } : {}) };
-}
-
-/**
- * The name over an agent's account lines on Documents found and the Folder missing setup panel,
- * shown while two agents are: Claude Code's is marked when it is in use (AC-AGENTS-03). Codex's
- * account panel carries its own mark, so its name stays plain.
- *
- *   accountHeading({ agentId: "claude_code", agent: "Claude Code", inUse: true })  // "Claude Code · in use now"
- */
-export function accountHeading(agent: Pick<AgentView, "agentId" | "agent" | "inUse">): string {
-  return agent.inUse && agent.agentId !== "codex" ? `${agent.agent} · in use now` : agent.agent;
 }
 
 /**

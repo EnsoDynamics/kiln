@@ -86,7 +86,7 @@ describe("Kiln checks every agent the run can use before Start (AC-AGENTS-01)", 
     expect(h.engine.neededBy().codex).toEqual({ activities: [], fallbackOnly: true });
     expect(h.engine.modelsProblem).toBeUndefined();
     const settings = buildSnapshot(h.engine).settings.models;
-    expect(settings.fallback).toMatchObject({ enabled: true, threshold: 90, warning: { agent: "Codex", agentId: "codex", problem: expect.stringContaining("Codex is not on PATH"), remedy: "Install Codex, then press Refresh agent information." } });
+    expect(settings.fallback).toMatchObject({ enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90 }, warning: { agent: "Codex", agentId: "codex", problem: expect.stringContaining("Codex is not on PATH"), remedy: "Install Codex, then press Refresh in the Accounts card." } });
     expect(agentEntry(h.engine, "codex")).toMatchObject({ installed: false, neededBy: { activities: [], fallbackOnly: true } });
     // With the switch off, an agent nothing needs isn't listed and blocks nothing.
     writeModelDefaults(h.env, {});
@@ -154,7 +154,7 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     try {
       const account = status.account as { agent: string; other_agents: { agent: string; usage: { value: { over_threshold: boolean; percent?: number }[] | null }; billing: unknown }[]; fallback: unknown };
       expect(account.agent).toBe("claude_code");
-      expect(account.fallback).toEqual({ enabled: true, use: "threshold", threshold: 80 });
+      expect(account.fallback).toEqual({ enabled: true, use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80 }, threshold: 80 });
       expect(account.other_agents.map(other => other.agent)).toEqual(["codex"]);
       const usage = account.other_agents[0]!.usage.value!;
       expect(usage.find(row => row.percent === 82)?.over_threshold).toBe(true);
@@ -183,8 +183,14 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     // For everything: the setting is reported as it is, and no limit is marked as above a threshold nothing reads.
     writeSettings(h.env, { fallback: { use: "everything", threshold: 80 }, rows: { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } }, preflight: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } }, pull_request: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
     const everything = await accountNow();
-    expect(everything.fallback).toEqual({ enabled: true, use: "everything", threshold: 80 });
+    expect(everything.fallback).toEqual({ enabled: true, use: "everything", thresholds: { claude_code: 80, codex: 80, cursor: 80 }, threshold: 80 });
     expect(marked(everything)).toEqual([]);
+    // Each agent's own threshold (Kiln Accounts and Usage AC-THRESH-04, AC-CLI-01): with agents set apart the one threshold
+    // leaves the report, and Codex's 82% is read against Codex's 85, where Claude Code's 80 would have marked it.
+    writeSettings(h.env, { rows: CODEX_MECHANICAL, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 85 } } });
+    const apart = await accountNow();
+    expect(apart.fallback).toEqual({ enabled: true, use: "threshold", thresholds: { claude_code: 80, codex: 85, cursor: 95 } });
+    expect(apart.other_agents[0]!.usage.value!.find(row => row.percent === 82)?.over_threshold).toBe(false);
   });
 
   it("neither reads nor bills Claude Code while no activity or fallback needs it", async () => {

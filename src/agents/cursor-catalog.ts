@@ -9,24 +9,24 @@ import { runHelper } from "../platform/helper-process.js";
 import { MetadataRpc } from "./codex-metadata-rpc.js";
 
 const methods = new Set(["initialize", "authenticate", "cursor/list_available_models", "session/new", "session/set_config_option"]);
-const refresh = "Cannot read the Cursor model catalog. Refresh models or update Cursor CLI.";
+const refresh = "Cannot read the Cursor model catalog. Press Refresh in the Accounts card or update Cursor CLI.";
 interface Context { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }
 interface Option { id: string; currentValue: string; options: { value: string }[] }
 interface NativeModel { name: string; value: string; configOptions: Option[] }
 
 async function inspect(executable: string, args: string[], context: Context) {
   const result = await runHelper(executable, [...args, "--format", "json"], { ...context, timeoutMs: 15_000 });
-  if (result.exitCode !== 0) throw new Error(args[0] === "status" ? "Cursor sign-in failed. Run agent login and refresh models." : refresh);
+  if (result.exitCode !== 0) throw new Error(args[0] === "status" ? "Cursor sign-in failed. Run agent login, then press Refresh in the Accounts card." : refresh);
   try { return JSON.parse(result.stdout); } catch { throw new Error(refresh); }
 }
 
 async function identity(executable: string, context: Context) {
   const status = await inspect(executable, ["status"], context);
-  if (!status.isAuthenticated || !status.userInfo?.userId) throw new Error("Sign in to Cursor with agent login, then refresh models.");
+  if (!status.isAuthenticated || !status.userInfo?.userId) throw new Error("Sign in to Cursor with agent login, then press Refresh in the Accounts card.");
   const [about, team] = await Promise.all([inspect(executable, ["about"], context), inspect(executable, ["team", "list"], context)]);
   if (!about.cliVersion || !Array.isArray(team.teams)) throw new Error(refresh);
   const active = team.teams.filter((entry: { isActive: boolean }) => entry.isActive);
-  if (active.length !== (team.teams.length ? 1 : 0)) throw new Error("Select the active Cursor team, then refresh models.");
+  if (active.length !== (team.teams.length ? 1 : 0)) throw new Error("Select the active Cursor team, then press Refresh in the Accounts card.");
   return { user: String(status.userInfo.userId), version: String(about.cliVersion), team: active[0]?.id ?? null };
 }
 
@@ -113,7 +113,7 @@ export async function readCursorCatalog(executable: string, context: Context, re
     if (!sameAccount(before, await identity(executable, isolated))) throw new Error("Cursor account or team differs in the catalog reader. Check sign-in and refresh.");
     const entries = new Map<string, ModelEntry>();
     const publish = async () => {
-      if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Refresh models.");
+      if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Press Refresh in the Accounts card.");
       request.publish?.([...entries.values()]);
     };
     // Ordinary ACP returns complete native presets in one read. They can be used immediately;
@@ -139,7 +139,7 @@ export async function readCursorCatalog(executable: string, context: Context, re
     }
     await publish();
     request.scope?.(JSON.stringify(before));
-    if (!entries.size) throw new Error("Cursor offers no verified named models on this account. Check team access and refresh models.");
+    if (!entries.size) throw new Error("Cursor offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.");
     return [...entries.values()];
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

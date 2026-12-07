@@ -1,11 +1,11 @@
 // The saved settings as the pages show them in real Chrome against a real engine (Kiln Model
-// Modes AC-WHEN-03, AC-MODE-02, AC-ROW-01, AC-SAVE-03; mockup 3 and mockup 7, state B). The Model defaults
+// Modes AC-WHEN-03, AC-MODE-02, AC-ROW-01; Kiln Accounts and Usage AC-MODELS-01 and AC-VIEW-04). The Model defaults
 // page loads its settings after it mounts, so a server render never shows its table; real Chrome
 // does. The settings come from a written file, as this phase reads them.
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { documentsFoundSnapshot } from "../test-support/sample-snapshots.js";
-import { existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { writePrdSettings, writeSettings } from "../test-support/model-choices.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { readPlanAt, recordedPlan } from "../engine/plan-reading.js";
@@ -28,7 +28,8 @@ async function opened(preflight = false) {
   await page.waitFor(`document.querySelectorAll("li.phase").length > 0`);
   return { h, page };
 }
-const openModelDefaults = `([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Model defaults")).click()`;
+const openModelDefaults = `([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`;
+const modelsCard = `document.querySelector("[data-models-card]").innerText.replace(/\\s+/g, " ")`;
 const headers = `[...document.querySelectorAll('.head [role="columnheader"]')].map(header => header.innerText.replace(/\\s+/g, " ").trim())`;
 
 it("marks the First choice column as skipped and the Fallback column as in use while the saved setting uses the fallback for everything, and shows each row's fallback in the plan (AC-WHEN-03)", async () => {
@@ -36,18 +37,18 @@ it("marks the First choice column as skipped and the Fallback column as in use w
   // Before the setting: plain column headings, and each phase on its first choice.
   await page.evaluate(openModelDefaults);
   await page.waitFor(`document.querySelectorAll("[data-row]").length === 8`);
-  expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice", "Fallback 1", "Fallback 2"]);
+  expect(await page.evaluate<string[]>(headers)).toEqual(["Work", "First choice", "Fallback 1", "Fallback 2"]);
   const fallbackSetting = () => page.evaluate<string>(`document.querySelector('input[name="fallback"]:checked').value`);
   expect(await fallbackSetting()).toBe("never");
 
   // Saved to the file from elsewhere; the running Kiln reads the file's revision and the open page reads it again.
   writeSettings(h.env, { fallback: { use: "everything" } });
   await page.waitFor(`document.querySelector("[data-skipped]") !== null`);
-  expect(await page.evaluate<string[]>(headers)).toEqual(["Tier", "First choice Skipped for now", "Fallback 1 Used for everything", "Fallback 2"]);
+  expect(await page.evaluate<string[]>(headers)).toEqual(["Work", "First choice Skipped for now", "Fallback 1 Used for everything", "Fallback 2"]);
   expect(await fallbackSetting()).toBe("everything");
   // The Preflight and Pull request rows are on the page with the others (Kiln Preflight and Pull Request Models AC-SPLIT-01).
-  expect(await page.evaluate<string>(`document.querySelector('[data-row="preflight"]').innerText.replace(/\\s+/g, " ")`)).toContain("Preflight The check before the first phase. Claude Code · Opus · medium Change Codex · GPT Sol · medium");
-  expect(await page.evaluate<string>(`document.querySelector('[data-row="pull_request"]').innerText.replace(/\\s+/g, " ")`)).toContain("Pull request The pull request session at the end, and the merge and push sessions after it. Claude Code · Opus · high Change Codex · GPT Sol · high");
+  expect(await page.evaluate<string>(`document.querySelector('[data-row="preflight"]').innerText.replace(/\\s+/g, " ")`)).toContain("Preflight The check before the first phase. Claude Code Opus · medium Codex GPT Sol · medium");
+  expect(await page.evaluate<string>(`document.querySelector('[data-row="pull_request"]').innerText.replace(/\\s+/g, " ")`)).toContain("Pull request The pull request session at the end, and the merge and push sessions after it. Claude Code Opus · high Codex GPT Sol · high");
 
   // Back on the PRD's page, every row that hasn't started shows its fallback, tagged.
   await page.evaluate(`document.querySelector("a.back").click()`);
@@ -57,7 +58,8 @@ it("marks the First choice column as skipped and the Fallback column as in use w
   // The row's model is the fallback; its first choice is listed below it as skipped, with why (Kiln Home Status and Navigation AC-BILL-05).
   expect(await page.evaluate<string>(`document.querySelector('li.phase[data-phase="1"] [data-model-state]').innerText`)).not.toContain("Claude Code");
   expect(phase).toContain("First choice Claude Code · Opus 5.5 · medium · Skipped. The fallback is used for everything.");
-  expect(await page.evaluate<string>(`document.querySelector(".lines").innerText.replace(/\\s+/g, " ")`)).toContain("Recommended model for each phase Every phase runs on its fallback for now.");
+  // The Models card says how models are picked and that every phase runs on its fallback (Kiln Accounts and Usage AC-MODELS-01).
+  expect(await page.evaluate<string>(modelsCard)).toContain("Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now.");
   expect(page.problems).toEqual([]);
 });
 
@@ -65,27 +67,26 @@ it("says one model runs everything, on the plan's rows, the model lines and the 
   const { h, page } = await opened();
   writeSettings(h.env, { mode: "one_model", fallback: { use: "everything" } });
   await page.waitFor(`document.querySelector('[data-models-mode="one_model"]') !== null`);
-  // The Models block selects One model for this PRD and shows its agent, model and effort (Kiln Model Modes AC-PRD-01).
-  expect(await page.evaluate<string>(`document.querySelector('input[name="prd-mode"]:checked').value`)).toBe("one_model");
-  await page.waitFor(`document.querySelector('[role="group"][aria-label="One model for this PRD"] select') !== null`);
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="group"][aria-label="One model for this PRD"] select')].map(select => select.selectedOptions[0].textContent.trim())`)).toEqual(["Opus, latest (Opus 5.5)", "High"]);
+  // The Models card names One model for everything with its agent, model and effort, and has no control but its link (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02).
+  expect(await page.evaluate<string>(modelsCard)).toContain("Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback.");
+  expect(await page.evaluate<number>(`document.querySelectorAll("[data-models-card] input, [data-models-card] select, [data-models-card] button").length`)).toBe(0);
   // Every phase shows the one model, with no Fallback tag: one model has no fallback (AC-MODE-03).
   for (const id of ["1", "2b", "3"]) {
     const row = await page.evaluate<string>(`document.querySelector('li.phase[data-phase="${id}"]').innerText.replace(/\\s+/g, " ")`);
     expect(row, id).toContain("Claude Code · Opus 5.5 · high");
     expect(row, id).not.toContain("Fallback");
   }
-  // The Audits line is left out while one model runs everything and the audits' choice isn't changed for this PRD.
-  expect(await page.evaluate<string>(`document.querySelector(".lines").innerText.replace(/\\s+/g, " ")`)).not.toContain("Audits");
+  // The card has no Audits line.
+  expect(await page.evaluate<string>(modelsCard)).not.toContain("Audits");
   await page.evaluate(openModelDefaults);
   await page.waitFor(`document.querySelector("[data-one-model]") !== null`);
   // One model for everything is selected and shows its agent, model and effort; the tier table and the fallback setting show only under the other choice (AC-MODE-01).
   expect(await page.evaluate<string>(`document.querySelector('input[name="mode"]:checked').value`)).toBe("one_model");
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-one-model] select")].map(select => select.selectedOptions[0].textContent.trim())`)).toEqual(["Opus, latest (Opus 5.5)", "High"]);
-  expect(await page.evaluate<string>(`document.querySelector('[data-one-model] input[type="radio"]:checked').value`)).toBe("claude_code");
+  expect(await page.evaluate<string>(`document.querySelector('[data-one-model] [data-agent][aria-pressed="true"]').dataset.agent`)).toBe("claude_code");
   expect(await page.evaluate<number>(`document.querySelectorAll('[data-row], input[name="fallback"]').length`)).toBe(0);
   // One model has no fallback: at a usage limit a run waits (AC-MODE-03).
-  expect(await page.evaluate<string>(`document.querySelector("[data-one-model-account]").textContent`)).toMatch(/^Claude Code.*At a usage limit a run waits and picks up again\.$/);
+  expect(await page.evaluate<string>(`document.querySelector("[data-one-model]").innerText`)).toContain("At a usage limit a run waits and picks up again.");
   expect(page.problems).toEqual([]);
 });
 
@@ -117,34 +118,35 @@ it("changes this PRD's Preflight choice from the Preflight row's Change, reachin
   expect(page.problems).toEqual([]);
 });
 
-it("saves Restore Kiln's defaults for every PRD from a PRD whose own settings hold no field, and the PRD follows the defaults again (AC-SAVE-03)", async () => {
+it("restores Kiln's defaults for every PRD once confirmed, from a PRD with its own settings, which it keeps (Kiln Accounts and Usage AC-VIEW-04)", async () => {
   const { h, page } = await opened();
-  // An own copy left holding nothing, as Restore for this PRD only leaves it, and nothing in Model defaults.
-  const own = writePrdSettings(h.stateDirectory, {});
-  const ownLink = `[...document.querySelectorAll("a")].find(link => link.textContent.trim() === "Models for this PRD")`;
-  await page.waitFor(`${ownLink} !== undefined`);
-  await page.evaluate(`${ownLink}.click()`);
-  await page.waitFor(`document.querySelectorAll("[data-row]").length === 8 && document.querySelector('input[name="scope"]:checked').value === "this_prd"`);
-  const button = (name: string) => `[...document.querySelectorAll("button")].find(b => b.textContent.trim() === ${JSON.stringify(name)})`;
-  const saveDisabled = () => page.evaluate<boolean>(`${button("Save")}.disabled`);
-  await page.evaluate(`${button("Restore Kiln's defaults")}.click()`);
-  // Restore is pending, yet for this PRD only over a copy holding nothing it changes nothing.
-  await page.waitFor(`${button("Restore Kiln's defaults")}.disabled`);
-  expect(await saveDisabled()).toBe(true);
-  await page.evaluate(`document.querySelector('input[name="scope"][value="every_prd"]').click()`);
-  await page.waitFor(`!${button("Save")}.disabled`);
-  // A re-read while Restore is pending keeps Every PRD selected and Save available.
-  writeSettings(h.env, {});
-  await new Promise(resolve => setTimeout(resolve, 2500));
-  expect(await page.evaluate<string>(`document.querySelector('input[name="scope"]:checked').value`)).toBe("every_prd");
-  expect(await saveDisabled()).toBe(false);
-  await page.evaluate(`${button("Save")}.click()`);
-  await page.waitFor(`document.querySelector("main").textContent.includes("Model settings changed. Refresh and reapply your edits.")`);
-  expect(existsSync(own)).toBe(true);
-  await page.waitFor(`!${button("Save")}.disabled`);
-  await page.evaluate(`${button("Save")}.click()`);
-  await waitFor(() => !existsSync(own));
-  expect(h.engine.notStartedChoice("3")).not.toHaveProperty("ownSettings", true);
-  await page.waitFor(`document.querySelector('[role="status"]')?.textContent.includes("Saved for every PRD on this computer.") === true`);
-  expect(page.problems).toEqual([expect.stringMatching(/status of 409 \(Conflict\) .*\/api\/model-defaults$/)]);
+  // The PRD has its own settings, and Model defaults hold a setting to restore.
+  const own = writePrdSettings(h.stateDirectory, { fallback: { use: "everything" } });
+  const defaults = writeSettings(h.env, { mode: "one_model" });
+  await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
+  await page.evaluate(openModelDefaults);
+  // Opened from a PRD with its own settings, the page shows them, and Restore isn't offered for one PRD.
+  await page.waitFor(`document.querySelector('[data-view="this_prd"][aria-checked="true"]') !== null && document.querySelectorAll("[data-row]").length === 8`);
+  const button = (name: string) => `[...document.querySelectorAll("button")].filter(b => b.textContent.trim() === ${JSON.stringify(name)})`;
+  expect(await page.evaluate<number>(`${button("Restore Kiln's defaults")}.length`)).toBe(0);
+  await page.evaluate(`document.querySelector('[data-view="every_prd"]').click()`);
+  await page.waitFor(`document.querySelector("[data-one-model]") !== null && ${button("Restore Kiln's defaults")}.length === 1`);
+  // Pressing it asks first and writes nothing; Cancel leaves the file as it was.
+  const before = readFileSync(defaults, "utf8");
+  await page.evaluate(`${button("Restore Kiln's defaults")}[0].click()`);
+  await page.waitFor(`document.querySelector("[data-restore-confirm]") !== null`);
+  expect(await page.evaluate<string>(`document.querySelector("[data-restore-confirm]").innerText.replace(/\\s+/g, " ")`)).toContain("A PRD with its own settings keeps them.");
+  expect(readFileSync(defaults, "utf8")).toBe(before);
+  await page.evaluate(`[...document.querySelectorAll("[data-restore-confirm] button")].find(b => b.textContent.trim() === "Cancel").click()`);
+  await page.waitFor(`document.querySelector("[data-restore-confirm]") === null`);
+  expect(readFileSync(defaults, "utf8")).toBe(before);
+  // Confirmed, it applies at once: Model defaults go back to Kiln's choices and the PRD's own settings stay.
+  await page.evaluate(`${button("Restore Kiln's defaults")}[0].click()`);
+  await page.waitFor(`document.querySelector("[data-restore-confirm]") !== null`);
+  await page.evaluate(`[...document.querySelectorAll("[data-restore-confirm] button")].find(b => b.textContent.trim() === "Restore Kiln's defaults").click()`);
+  await page.waitFor(`document.querySelector("[data-status]").textContent.includes("Saved for every PRD on this computer") && document.querySelectorAll("[data-row]").length === 8`);
+  expect(JSON.parse(readFileSync(defaults, "utf8"))).toEqual({ schemaVersion: 5 });
+  expect(JSON.parse(readFileSync(own, "utf8"))).toMatchObject({ fallback: { use: "everything" } });
+  expect(h.engine.notStartedChoice("3")).toMatchObject({ ownSettings: true });
+  expect(page.problems).toEqual([]);
 });

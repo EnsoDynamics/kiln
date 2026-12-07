@@ -371,15 +371,24 @@ describe("Model defaults for every PRD (AC-DEFAULT-02, AC-DEFAULT-03, AC-FALLBAC
 
     // The threshold setting and Never behave as the switch's on and off did (AC-WHEN-01).
     expect(await save({ fallback: { use: "threshold", threshold: 90 } })).toMatchObject({ status: 200, body: { fallback: { use: "threshold", enabled: true, threshold: 90 } } });
-    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ use: "threshold", enabled: true, threshold: 90 });
+    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ use: "threshold", enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90 } });
     expect(await save({ fallback: { use: "never" } })).toMatchObject({ status: 200, body: { fallback: { use: "never", enabled: false, threshold: 90 } } });
-    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ use: "never", enabled: false, threshold: 90 });
+    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ use: "never", enabled: false, thresholds: { claude_code: 90, codex: 90, cursor: 90 } });
     expect(await save({ fallback: { use: "threshold" } })).toMatchObject({ status: 200, body: { fallback: { use: "threshold", enabled: true, threshold: 90 } } });
+    // One agent's threshold set apart (Kiln Accounts and Usage AC-THRESH-02, AC-CLI-01): only that agent changes, and the one
+    // threshold leaves the body while the agents differ.
+    const apart = await save({ fallback: { thresholds: { cursor: 80 } } });
+    expect(apart).toMatchObject({ status: 200, body: { fallback: { use: "threshold", thresholds: { claude_code: { percent: 90, set: true }, codex: { percent: 90, set: true }, cursor: { percent: 80, set: true } } } } });
+    expect((apart.body.fallback as Record<string, unknown>).threshold).toBeUndefined();
+    expect((await get("/api/model-defaults")).body).toMatchObject({ fallback: { thresholds: { cursor: { percent: 80, set: true } } } });
+    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ thresholds: { claude_code: 90, codex: 90, cursor: 80 } });
+    expect((await save({ fallback: { thresholds: { gemini: 80 } } })).status).toBe(400);
+    expect(await save({ fallback: { thresholds: { codex: 0 } } })).toEqual({ status: 422, body: { ok: false, reason: "The threshold is a whole-number percent from 1 to 100." } });
 
     // Restore returns the rows and the fallback setting with its threshold to Kiln's choices (AC-SAVE-03, SAVE-008).
     expect(await save({ restore: true })).toMatchObject({ status: 200, body: { rows: { standard: { first: { familyName: "Opus", effort: "medium", set: false } } }, fallback: { use: "never", enabled: false, threshold: 95 }, holdsSettings: false } });
     expect(shown(row(h.engine, "3"))).toEqual(["Opus 5.5", "medium", "model_defaults"]);
-    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ use: "never", enabled: false, threshold: 95 });
+    expect(buildSnapshot(h.engine).settings.models.fallback).toMatchObject({ use: "never", enabled: false, thresholds: { claude_code: 95, codex: 95, cursor: 95 } });
   });
 
   it("answers 409 over a file that doesn't parse, refuses saves, and restores it with the fallback off", async () => {

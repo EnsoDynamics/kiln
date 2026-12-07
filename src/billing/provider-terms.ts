@@ -5,6 +5,7 @@ import type { BillingSummary, Inspection } from "./inspection.js";
 import type { SpendingEvidence, ChargeObservation } from "./spending.js";
 import { reviewSpending } from "./spending.js";
 import type { BillingState } from "./authority.js";
+import { ANTHROPIC_API_SETTINGS_URL } from "./cards.js";
 
 export function providerTerms(read: Inspection, continuingSubscription = false): SpendingEvidence {
   const s = read.summary;
@@ -16,7 +17,7 @@ export function providerTerms(read: Inspection, continuingSubscription = false):
   let charge: ChargeObservation;
   if (s.agentId === "claude_code" && s.route === "metered" && s.orgId && s.plan === "Anthropic API" && s.provider === "Anthropic API" && !s.diagnostics.length) {
     charge = { payer: s.orgId, plan: s.plan, route: "Anthropic API", trigger: "API inference, including delegated work, from the first request", exposure: "Organization limit unreadable, potentially uncapped",
-      instructions: "The organization owner can check Anthropic Console billing and spend limits. Remove the API credential to use a qualified subscription.", settingsUrl: "https://platform.claude.com/settings/limits", status: "payable" };
+      instructions: "The organization owner can check Anthropic Console billing and spend limits. Remove the API credential to use a qualified subscription.", settingsUrl: ANTHROPIC_API_SETTINGS_URL, status: "payable" };
   } else if (s.agentId === "claude_code") {
     if (!subscription || (!missingPlanAllowed && !/^(pro|max) plan$/i.test(s.plan ?? "")) || s.diagnostics.length) {
       return { ...evidence, unavailable: s.route === "metered" ? "Kiln cannot identify the billing organization and contract for this API or cloud credential. Remove the override and refresh, or choose a qualified account." : "Kiln could not establish a personal Claude subscription and its payer. Check sign-in and seat type, or choose a qualified account." };

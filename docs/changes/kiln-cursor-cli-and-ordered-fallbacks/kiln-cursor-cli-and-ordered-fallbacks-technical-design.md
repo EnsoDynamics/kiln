@@ -10,6 +10,10 @@
 
 ## Choosing and saving a model
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Thresholds and §Interfaces, Settings files (a threshold for each agent in place of one; schema 5).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving (single-model mode no longer retains a PRD's rows and fallback setting once the PRD returns to the defaults; no page draft or Discard; "Atomic scope changes": no save writes two settings files).
+
 **AC-MODEL-01, AC-MODEL-02, AC-MODEL-05, AC-MODEL-07 · AC-CHOICE-01 to AC-CHOICE-04.** The provider ID identifies the agent that works and owns the conversation. A Claude model run by Cursor has provider ID `cursor`. Billing attribution is a separate contract.
 
 | Setting | Stored meaning |
@@ -34,6 +38,8 @@ The browser holds a page draft and a nested row edit. Cancel restores the row’
 Replaces in part: [Model Modes, §§ Settings in Force, Resolving a Choice, Saving and Interfaces](../kiln-model-modes/kiln-model-modes-technical-design.md) and [Phase Model Tiers, §§ Resolving a Choice and Interfaces](../kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md) for optional positions, exact Cursor choices and atomic saves.
 
 ## Forecast, dispatch and recovery
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Account Readings and §Thresholds (each choice is read against its own agent's threshold; Cursor's usage is one reading per account with both pools, read on the schedule while a page is connected, and unknown once older than the schedule's interval plus two minutes).
 
 **AC-MODEL-06 · AC-ROUTE-01 to AC-ROUTE-05 · AC-USAGE-01 to AC-USAGE-03.** Resolve a started activity from its saved launch. For upcoming work, apply its override to the first choice and omit matching fallback CLIs. Use the five existing rows for implementation, audits and fixes, preflight, PR creation, merge and plan push. The same resolver returns a forecast for the run screen and an ordered set of positions for dispatch. A forecast carries the saved primary, predicted position, reasons and observation time. It reserves neither quota nor permission.
 

@@ -36,13 +36,3 @@ describe("execution spending decisions", () => {
     expect(reviewSpending(key, state, { ...source, unavailable: "Missing delegate payer" })).toMatchObject({ permitted: false, charges: [] });
   });
 });
-
-import { legacyCursorUsage } from "./cursor-usage.js";
-it("reads the native personal spend limit independently of pool percentages and prior charges", () => {
-  const pools = "Monthly plan and on-demand usage\nIncluded 1% used\n Auto 3% used\n API 30% used\n";
-  expect(legacyCursorUsage(pools + "On-Demand $12 / $50\n$38 remaining")).toEqual({ status: "payable", exposure: "USD 50 per month" });
-  expect(legacyCursorUsage(pools + "On-Demand $12\nNo monthly limit")).toEqual({ status: "payable", exposure: "No monthly spending limit" });
-  expect(legacyCursorUsage(pools + "On-Demand $12\nOn-demand usage is off")).toEqual({ status: "overflow-off" });
-  expect(legacyCursorUsage(pools + "On-Demand Unavailable")).toEqual({ status: "overflow-unknown" });
-  expect(legacyCursorUsage("Pooled team usage\nOn-Demand Disabled")).toBeUndefined();
-});

@@ -11,6 +11,8 @@ import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
 import type { BillingView } from "../billing/authority.js";
 import type { BillingCard } from "../billing/cards.js";
 import { billingCards } from "./billing-cards.js";
+import { accountsView } from "./accounts.js";
+import type { AccountsView } from "./accounts-view.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
@@ -23,6 +25,7 @@ import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
 import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
+import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
@@ -459,6 +462,8 @@ export interface Snapshot {
    * account. The page reads these and no longer reads `agents[].spendingRoutes`.
    */
   billingCards: BillingCard[];
+  /** The Accounts card on a run's pages (Kiln Accounts and Usage, "Interfaces", Snapshot `accounts`): every signed-in account, tagged and ordered by its place in the run. */
+  accounts: AccountsView;
   activities?: PhaseView[];
   /** A preflight the next Start, Continue or Resume would run, or one due and not yet allocated (build preflight "Interfaces"). */
   preflight?: { planned?: { before: string; model?: ModelView } };
@@ -524,9 +529,11 @@ export interface Snapshot {
       /**
        * When the fallback is used, as the settings in force say, and the warning for an agent only a
        * fallback names that isn't ready (AC-AGENTS-01). `enabled` is true unless the setting is
-       * Never. The setting is in force only while `mode` is `recommended`.
+       * Never. The setting is in force only while `mode` is `recommended`. `thresholds` holds every
+       * agent's threshold from the settings in force, Kiln's 95 for one they don't set (Kiln
+       * Accounts and Usage, "Snapshot").
        */
-      fallback: { use: FallbackUse; threshold: number; enabled: boolean; warning?: { agent: string; agentId: AgentId; problem: string; remedy: string } };
+      fallback: { use: FallbackUse; thresholds: Thresholds; enabled: boolean; warning?: { agent: string; agentId: AgentId; problem: string; remedy: string } };
       /** This PRD's Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01). */
       audits: AuditsChoiceView;
       /** Changes whenever the Model defaults file is written, so the Model defaults page reads it again. */
@@ -894,6 +901,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   const settings = record.settings;
 
   const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
+  const cards = billingCards(engine);
   const snapshot: Snapshot = {
     ...(record.continuation || record.completedPlanCheck || record.planReconciliation?.handback || record.planReconciliation?.check?.status === "failed" ? { continuation: {
       ...(record.preparation ? { preparation: engine.preparationStatus(record.executionId, record.preparation.phaseId) } : {}),
@@ -961,7 +969,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("restartReview", engine.restartReview),
     pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
-    billingCards: billingCards(engine),
+    billingCards: cards,
+    accounts: accountsView(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId, state === "paused", cards),
     ...optional("pullRequests", record.pullRequests?.map((pull) => ({ ...pull, label: engine.labelOf(pull.repository) }))),
     ...optional("mergedBranches", record.mergedBranches),
     ...optional("deliveryHistory", record.deliveryHistory),
@@ -2304,14 +2313,22 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  * audit then Test audit, then the pull request session's until it is allocated. An audit's reads
  * Will run on with the Audits choice, the pull request session's with the Pull request
  * choice (Kiln Preflight and Pull Request Models AC-SPLIT-01); it has no steps, timing or details.
+ *
+ * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004) the rows are the audits' alone,
+ * in the same order: each carries its audit's model with the choices and their standings, and no
+ * model controls, since before Start the audits' choice is changed on Model defaults. The pull
+ * request row shows only in a run underway.
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
-  if (state === "not_started" || state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
+  if (state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
   const expected = engine.expectedAuditKinds();
-  const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
   // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
   const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });
+  if (state === "not_started") {
+    return expected.map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: auditModel(kind) }));
+  }
+  const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
   const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
   const planned: PhaseView[] = [];
   // A planned Delivery audit or Test audit row offers Change, which changes this PRD's Audits choice (AC-OTHER-01); the pull request row's changes its Pull request choice (AC-SPLIT-01).
@@ -2459,7 +2476,7 @@ export interface AgentView {
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
   models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
   modelListError?: string;
-  /** Today's account view, the one the current activity runs on marked in use, and each limit at or above the fallback's threshold marked. */
+  /** Today's account view, the one the current activity runs on marked in use, and each limit at or above its agent's fallback threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
   billing?: BillingView;
   spendingRoutes?: { meter?: { label: string; percent: number; observedAt: string } | undefined; slot?: number; skipped?: string; model: string; activity: string; required: boolean; billing: BillingView }[];
@@ -2507,8 +2524,8 @@ function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"
   const resolved = resolveFamily(one, engine.modelContext.lists[one.agentId] ?? { pending: true });
   const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
-  const { use, threshold } = settings.fallback;
-  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, threshold, enabled: use !== "never", ...(warning ? { warning } : {}) } };
+  const { use, thresholds } = settings.fallback;
+  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(warning ? { warning } : {}) } };
 }
 
 /**
@@ -2519,8 +2536,8 @@ function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"
 function agentViews(engine: Engine, currentKey: string | undefined): AgentView[] {
   const targets = engine.spendingTargets();
   const needs = engine.neededBy(targets);
-  // Limits are marked against the threshold only while the threshold setting is in force (Kiln Model Modes, "Launching").
-  const threshold = engine.fallbackThreshold;
+  // Limits are marked against their agent's threshold only while the threshold setting is in force (Kiln Model Modes, "Launching").
+  const thresholds = engine.fallbackThresholds;
   const inUse = engine.inUseAgent(currentKey);
   const views: AgentView[] = [];
   for (const agentId of AGENT_IDS) {
@@ -2540,6 +2557,7 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
       const problem = installed ? metadata.blockers : [engine.agentProblem(agentId)!];
       if (problem.length) view.readinessErrors = problem;
       if (installed && metadata.account) {
+        const threshold = thresholds?.[agentId];
         view.account = { ...metadata.account, ...(inUse === agentId ? { inUse: true as const } : {}), limits: metadata.account.limits.map(limit => threshold !== undefined && limit.percent !== undefined && limit.percent >= threshold ? { ...limit, overThreshold: true as const } : limit) };
       }
 

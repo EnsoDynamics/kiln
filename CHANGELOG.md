@@ -48,6 +48,20 @@ section to the new version.
 
 ### Changed
 
+- One **Accounts** card on a run's pages replaces the separate account and billing cards. It
+  lists every signed-in Claude Code, Codex and Cursor CLI account, tagged with its place in the
+  run (In use now, First choice, Fallback, Used later or Not used by this run), with its plan,
+  each limit's percent used and reset, and one billing line. **Details** holds the rest, and
+  **Refresh** rereads everything. Cursor CLI's two usage pools show as limits, and
+  `kiln account` reports every account the same way.
+- Each agent has its own fallback threshold instead of one shared percentage, so a small plan
+  can hand over earlier than a large one. Model defaults shows and sets them, as do its
+  terminal commands.
+- Model defaults is the one place to choose how models are picked: a run's pages show a summary
+  with a link to it. One switch chooses whether it shows and saves the settings for every PRD or
+  for this PRD only, changes save as you make them, the accounts show above the table, and each
+  model picker shows each agent's usage. "Recommended model for each phase" is now "Model for
+  each kind of work"; scripts using the old option keep working.
 - A phase's fourth progress step is now **Test & commit**, since it is mostly the full test
   suite the session runs before it closes the phase. It starts at the first commit after test
   hardening, so commits of work in progress no longer mark Deliverable review and Test

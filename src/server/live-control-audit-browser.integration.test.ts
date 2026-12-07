@@ -131,7 +131,7 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
   let server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: restricted });
   let page = await chrome.open(server.address, { width, height: 1400 });
   try {
-    await page.waitFor(`document.querySelector('.paused-card') && document.body.innerText.includes('Billing follows your Claude account settings.')`);
+    await page.waitFor(`document.querySelector('.paused-card') && document.querySelector('main [data-accounts] [data-account^="claude_code:"]')?.innerText.includes('Claude subscription.')`);
     expect(await page.evaluate(`${resume}.disabled`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 
@@ -146,9 +146,11 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
     const [carry, take] = await page.evaluate<{ top: number; bottom: number; left: number; right: number }[]>(`["Let Kiln carry on", "Or take it over yourself"].map(label => { const r = document.querySelector('.paused-card section[aria-label="' + label + '"]').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })`);
     if (width === 1200) { expect(carry!.top).toBe(take!.top); expect(carry!.right).toBeLessThanOrEqual(take!.left); }
     else expect(carry!.bottom).toBeLessThanOrEqual(take!.top);
-    // The full session output link, then the billing and development delivery panels, and the reset line, stay.
+    // The full session output link, then the Accounts card with the account's billing (Kiln Accounts and Usage
+    // AC-ACCT-01, in place of the billing panel) and the development delivery panel, and the reset line, stay.
+    expect(await page.evaluate(`!!document.querySelector('main [data-accounts] [data-account^="claude_code:"]')`)).toBe(true);
     const body = await page.evaluate<string>("document.body.innerText");
-    const at = ["Full session output", "Billing follows your Claude account settings.", "Reset makes Kiln forget its progress on this PRD"].map(words => body.indexOf(words));
+    const at = ["Full session output", "Claude subscription.", "Reset makes Kiln forget its progress on this PRD"].map(words => body.indexOf(words));
     expect(at.every(index => index >= 0), body).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(await page.evaluate(`!!document.querySelector('main section.delivery[aria-label="Early merges"]')`)).toBe(true);
 

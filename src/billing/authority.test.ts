@@ -171,3 +171,49 @@ describe("whether a reason Kiln can't use a reading is about one model or the ac
     expect(h.authority.reasonAbout(cursor)).toBeUndefined();
   });
 });
+
+// Kiln Accounts and Usage, "The schedule": a billing read in flight holds only while its agent is needed, asked when `pending` is read.
+describe("pending counts only the agents the run needs", () => {
+  function gated(needed: Set<"claude_code" | "codex" | "cursor">) {
+    const state = newBillingState("execution-one");
+    let asked = 0; const releases: (() => void)[] = []; const fresh: boolean[] = [];
+    const authority: BillingAuthority = new BillingAuthority({ state: () => state, generation: () => 0, save: () => {}, changed: () => {}, busy: () => false, readiness: () => true, cancelled: () => false, completed: () => false, now: () => at,
+      inspect: (_cwd, _env, _args, target, own) => { fresh.push(own); return new Promise(resolve => releases.push(() => resolve({ ...inspection(), summary: { ...inspection().summary, agentId: target.agentId } }))); },
+      // The route computation reads billing only through routeView, never pending, so asking here never asks again.
+      neededAgents: () => { asked++; authority.routeView({ agentId: "claude_code", model: "" }); return needed; } });
+    return { authority, needed, asked: () => asked, release: () => releases.splice(0).forEach(release => release()), fresh };
+  }
+  const codex = { agentId: "codex" as const, model: "" }, claude = { agentId: "claude_code" as const, model: "" };
+
+  it("is false without asking while nothing is in flight", () => {
+    const h = gated(new Set(["claude_code"]));
+    expect(h.authority.pending).toBe(false);
+    expect(h.asked()).toBe(0);
+  });
+
+  it("holds nothing for a read of an agent the run doesn't need, which its own view still reports as checking", async () => {
+    const h = gated(new Set(["claude_code"]));
+    const read = h.authority.refresh("/repo", {}, [], false, codex);
+    expect(h.authority.pending).toBe(false);
+    expect(h.asked()).toBe(1);
+    expect(h.authority.forTarget(codex).pending).toBe(true);
+    expect(h.authority.forTarget(claude).pending).toBe(false);
+    expect(h.authority.routeView(codex)).not.toHaveProperty("pending");
+    // Once the agent becomes needed, the read already in flight holds.
+    h.needed.add("codex");
+    expect(h.authority.pending).toBe(true);
+    expect(h.authority.forTarget(claude).pending).toBe(true);
+    h.release(); await read;
+    expect(h.authority.pending).toBe(false);
+  });
+
+  it("keeps a launch's read its own after it waited for one in flight", async () => {
+    const h = gated(new Set(["codex"]));
+    const shared = h.authority.refresh("/repo", {}, [], false, codex);
+    const launch = h.authority.refresh("/repo", {}, [], true, codex);
+    h.release(); await shared;
+    await new Promise(resolve => setImmediate(resolve));
+    h.release(); await launch;
+    expect(h.fresh).toEqual([false, true]);
+  });
+});

@@ -7,12 +7,14 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stateRoot } from "../state/state-files.js";
-import { fallbackInForce, modelDefaultsPath, oneModelOf, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, shippedDefaults, shippedOneModel, SHIPPED_DEFAULTS } from "./model-defaults.js";
+import { agentThreshold, fallbackInForce, thresholdsInForce, modelDefaultsPath, oneModelOf, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, shippedDefaults, shippedOneModel, SHIPPED_DEFAULTS } from "./model-defaults.js";
 
 let dir: string; let path: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "kiln-defaults-")); path = join(dir, "model-defaults.json"); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const write = (value: unknown) => writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
+/** Every agent's threshold at one percent. */
+const every = (percent: number) => ({ claude_code: percent, codex: percent, cursor: percent });
 
 describe("Model defaults", () => {
   it("ships AC-DEFAULT-01's table with the Preflight and Pull request rows (AC-SPLIT-01), the recommended mode, and the fallback never used at 95", () => {
@@ -26,7 +28,8 @@ describe("Model defaults", () => {
       preflight: { first: { agentId: "claude_code", family: "opus", effort: "medium" }, fallback: { agentId: "codex", family: "sol", effort: "medium" } },
       pull_request: { first: { agentId: "claude_code", family: "opus", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } },
     });
-    expect(shippedDefaults().fallback).toEqual({ use: "never", threshold: 95, useSet: false, thresholdSet: false });
+    expect(shippedDefaults().fallback).toEqual({ use: "never", useSet: false, thresholds: {} });
+    expect(agentThreshold(shippedDefaults().fallback, "cursor")).toBe(95);
     expect(shippedDefaults()).toMatchObject({ mode: "recommended", modeSet: false });
     expect(shippedDefaults().oneModel).toBeUndefined();
   });
@@ -43,7 +46,7 @@ describe("Model defaults", () => {
     if (!read.ok) throw new Error(read.reason);
     expect(read.defaults.rows.standard).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.standard.fallback], firstSet: true, fallbackSet: false });
     expect(read.defaults.rows.demanding.first).toEqual(SHIPPED_DEFAULTS.demanding.first);
-    expect(read.defaults.fallback).toEqual({ use: "threshold", threshold: 90, useSet: true, thresholdSet: true });
+    expect(read.defaults.fallback).toEqual({ use: "threshold", useSet: true, thresholds: every(90) });
   });
 
   it("reads the file as it is now, every time", () => {
@@ -79,7 +82,7 @@ describe("Model defaults", () => {
   });
 
   it("says a file a newer Kiln wrote needs a newer Kiln, and can't be restored over", () => {
-    write({ schemaVersion: 5, rows: {} });
+    write({ schemaVersion: 6, rows: {} });
     expect(readModelDefaults(path)).toEqual({ ok: false, reason: `Model defaults at ${path} was written by a newer Kiln; update Kiln.`, path, canRestore: false });
   });
 
@@ -100,7 +103,7 @@ describe("a schema 2 settings file (Kiln Model Modes, \"Settings files\")", () =
     write({ schemaVersion: 2, mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "low" }, rows: { preflight_pr: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } }, fallback: { use: "everything" } });
     const read = readModelDefaults(path);
     if (!read.ok) throw new Error(read.reason);
-    expect(read.defaults).toMatchObject({ mode: "one_model", modeSet: true, oneModel: { agentId: "codex", family: "sol", effort: "low" }, fallback: { use: "everything", threshold: 95, useSet: true, thresholdSet: false } });
+    expect(read.defaults).toMatchObject({ mode: "one_model", modeSet: true, oneModel: { agentId: "codex", family: "sol", effort: "low" }, fallback: { use: "everything", useSet: true, thresholds: {} } });
     // Its first choice was set and its fallback wasn't: each row takes the first choice and keeps its own shipped fallback (AC-SPLIT-03).
     expect(read.defaults.rows.preflight).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.preflight.fallback], firstSet: true, fallbackSet: false });
     expect(read.defaults.rows.pull_request).toEqual({ first: { agentId: "claude_code", family: "sonnet", effort: "low" }, fallbacks: [SHIPPED_DEFAULTS.pull_request.fallback], firstSet: true, fallbackSet: false });
@@ -117,12 +120,12 @@ describe("a schema 2 settings file (Kiln Model Modes, \"Settings files\")", () =
     expect(oneModelOf(read.defaults, true)).toEqual({ agentId: "claude_code", family: "opus", effort: "high" });
     expect(oneModelOf(read.defaults, false)).toEqual({ agentId: "codex", family: "sol", effort: "high" });
     expect(shippedOneModel(true)).toEqual({ agentId: "claude_code", family: "opus", effort: "high" });
-    expect(read.defaults.fallback).toEqual({ use: "never", threshold: 95, useSet: false, thresholdSet: false });
+    expect(read.defaults.fallback).toEqual({ use: "never", useSet: false, thresholds: {} });
   });
 
   it("reads the schema 2 fallback switch saved by a requirements-stages run", () => {
     write({ schemaVersion: 2, fallback: { enabled: true, threshold: 81 } });
-    expect(readModelDefaults(path)).toMatchObject({ ok: true, defaults: { fallback: { use: "threshold", threshold: 81 } } });
+    expect(readModelDefaults(path)).toMatchObject({ ok: true, defaults: { fallback: { use: "threshold", thresholds: every(81) } } });
   });
 
   it("is an error naming the file for a mode, a one model or a fallback setting Kiln can't read", () => {
@@ -135,14 +138,55 @@ describe("a schema 2 settings file (Kiln Model Modes, \"Settings files\")", () =
   });
 });
 
+describe("a threshold for each agent (Kiln Accounts and Usage AC-THRESH-01, AC-THRESH-03; \"Settings files\")", () => {
+  const read = (value: unknown) => { write(value); const got = readModelDefaults(path); if (!got.ok) throw new Error(got.reason); return got.defaults; };
+
+  it("reads schema 5's thresholds by agent, holding only the agents set; an agent not held reads 95", () => {
+    const fallback = read({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { cursor: 80 } } }).fallback;
+    expect(fallback).toEqual({ use: "threshold", useSet: true, thresholds: { cursor: 80 } });
+    expect(agentThreshold(fallback, "cursor")).toBe(80);
+    expect(agentThreshold(fallback, "claude_code")).toBe(95);
+  });
+
+  it("gives every agent the one threshold a schema 4 or older file saved, in the defaults and in a PRD's own settings, and changes nothing else", () => {
+    const old = { schemaVersion: 4, mode: "one_model", rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } }, fallback: { use: "threshold", threshold: 80 } };
+    const upgraded = read(old);
+    expect(upgraded.fallback).toEqual({ use: "threshold", useSet: true, thresholds: every(80) });
+    expect(upgraded).toMatchObject({ mode: "one_model", modeSet: true, rows: { standard: { first: { family: "sonnet", effort: "low" }, firstSet: true } } });
+    for (const schemaVersion of [1, 2, 3]) expect(read({ schemaVersion, fallback: { threshold: 77 } }).fallback.thresholds, String(schemaVersion)).toEqual(every(77));
+    // A schema 4 file that never set a threshold leaves every agent at Kiln's 95, held by none.
+    expect(read({ schemaVersion: 4, fallback: { use: "threshold" } }).fallback.thresholds).toEqual({});
+    const settingsPath = prdSettingsPath(join(dir, "prd-state"));
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 70 } }));
+    expect(settingsInForce({ defaultsPath: path, settingsPath })).toMatchObject({ source: "prd", read: { ok: true, defaults: { fallback: { use: "threshold", thresholds: every(70) } } } });
+  });
+
+  it("can't read an unknown agent, a value that isn't a whole percent, schema 5's one threshold, or schema 4's thresholds", () => {
+    for (const bad of [{ schemaVersion: 5, fallback: { thresholds: { gemini: 80 } } }, { schemaVersion: 5, fallback: { thresholds: { cursor: 0 } } }, { schemaVersion: 5, fallback: { thresholds: { codex: 80.5 } } }, { schemaVersion: 5, fallback: { thresholds: [80] } }, { schemaVersion: 5, fallback: { threshold: 80 } }, { schemaVersion: 4, fallback: { thresholds: { cursor: 80 } } }]) {
+      write(bad);
+      const got = readModelDefaults(path);
+      expect(got.ok, JSON.stringify(bad)).toBe(false);
+      if (!got.ok) { expect(got.reason).toContain(path); expect(got.canRestore).toBe(true); }
+    }
+  });
+
+  it("are looked up in one place, only while the threshold setting is in force", () => {
+    const held = { use: "threshold" as const, useSet: true, thresholds: { cursor: 80 } };
+    expect(thresholdsInForce({ mode: "recommended", fallback: held })).toEqual({ claude_code: 95, codex: 95, cursor: 80 });
+    expect(thresholdsInForce({ mode: "one_model", fallback: held })).toBeUndefined();
+    for (const use of ["never", "everything"] as const) expect(thresholdsInForce({ mode: "recommended", fallback: { ...held, use } }), use).toBeUndefined();
+  });
+});
+
 describe("a file saved before the upgrade keeps its meaning (AC-CARRY-01's table)", () => {
   const read = (value: unknown) => { write(value); const got = readModelDefaults(path); if (!got.ok) throw new Error(got.reason); return got.defaults; };
 
   it("reads the fallback on, with its threshold, as the threshold setting; off or never set as Never; and the mode as recommended", () => {
-    expect(read({ schemaVersion: 1, fallback: { enabled: true, threshold: 88 } })).toMatchObject({ mode: "recommended", modeSet: false, fallback: { use: "threshold", threshold: 88 } });
-    expect(read({ schemaVersion: 1, fallback: { enabled: false, threshold: 88 } }).fallback).toMatchObject({ use: "never", threshold: 88 });
-    expect(read({ schemaVersion: 1, fallback: { threshold: 70 } }).fallback).toEqual({ use: "never", threshold: 70, useSet: false, thresholdSet: true });
-    expect(read({ schemaVersion: 1 }).fallback).toEqual({ use: "never", threshold: 95, useSet: false, thresholdSet: false });
+    expect(read({ schemaVersion: 1, fallback: { enabled: true, threshold: 88 } })).toMatchObject({ mode: "recommended", modeSet: false, fallback: { use: "threshold", thresholds: every(88) } });
+    expect(read({ schemaVersion: 1, fallback: { enabled: false, threshold: 88 } }).fallback).toMatchObject({ use: "never", thresholds: every(88) });
+    expect(read({ schemaVersion: 1, fallback: { threshold: 70 } }).fallback).toEqual({ use: "never", useSet: false, thresholds: every(70) });
+    expect(read({ schemaVersion: 1 }).fallback).toEqual({ use: "never", useSet: false, thresholds: {} });
   });
 
   it("keeps a row's first choice and fallback", () => {
@@ -201,9 +245,9 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     write({ schemaVersion: 2, fallback: { use: "threshold", threshold: 80 } });
     const file = own({ schemaVersion: 2, fallback: { use: "everything" } });
     expect(file).toBe(join(dir, "prd-state", "model-settings.json"));
-    expect(settingsInForce(paths())).toMatchObject({ source: "prd", path: file, read: { ok: true, defaults: { fallback: { use: "everything", threshold: 95 } } } });
+    expect(settingsInForce(paths())).toMatchObject({ source: "prd", path: file, read: { ok: true, defaults: { fallback: { use: "everything", thresholds: {} } } } });
     unlinkSync(file);
-    expect(settingsInForce(paths())).toMatchObject({ source: "defaults", read: { ok: true, defaults: { fallback: { use: "threshold", threshold: 80 } } } });
+    expect(settingsInForce(paths())).toMatchObject({ source: "defaults", read: { ok: true, defaults: { fallback: { use: "threshold", thresholds: every(80) } } } });
   });
 
   it("are an error with the PRD's file's path when its own settings can't be read, never Model defaults in their place", () => {
@@ -213,7 +257,7 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     expect(inForce.source).toBe("prd");
     expect(inForce.read).toMatchObject({ ok: false, path: file, reason: expect.stringContaining(file) });
     expect(!inForce.read.ok && inForce.read.reason).toContain("This PRD's own settings");
-    own({ schemaVersion: 5 });
+    own({ schemaVersion: 6 });
     expect(settingsInForce(paths()).read).toMatchObject({ ok: false, canRestore: false, reason: expect.stringContaining("newer Kiln") });
   });
 

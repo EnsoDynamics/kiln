@@ -17,13 +17,6 @@ export function inUseAgent(snapshot: Snapshot): AgentView | undefined {
   return snapshot.agents.find((agent) => agent.inUse) ?? neededAgents(snapshot)[0] ?? snapshot.agents[0];
 }
 
-/** The in-use agent's account first, then each other needed agent's (AC-AGENTS-03). */
-export function accountsShown(snapshot: Snapshot): { agent: AgentView; account: NonNullable<AgentView["account"]> }[] {
-  const inUse = inUseAgent(snapshot);
-  const ordered = [...neededAgents(snapshot)].sort((a, b) => Number(b === inUse) - Number(a === inUse));
-  return ordered.flatMap((agent) => (agent.account ? [{ agent, account: agent.account }] : []));
-}
-
 /**
  * The agent an activity's next session launches on: its row's current choice, else the in-use agent.
  *

@@ -101,6 +101,7 @@ The account panel gives the same practical visibility for Codex as for Claude Co
   - Superseded in part by: AC-CODEX-01 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md` (account identity and plan gain a billing summary).
   - Replaces in part: AC-WATCH-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (account and limit information supports either agent).
   - Superseded in part by: AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (account and usage are read and shown for every agent the run can use, not only one selected agent's; the rest remains).
+  - Superseded in part by: AC-ACCT-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (in the Accounts card a Codex limit is named for its window, 5-hour or Weekly, with the model it covers when it covers only one, in place of its reported name or identifier; a window of another length keeps its reported name; the rest remains).
 - [ ] **AC-USAGE-02 — Readings stay current without model calls.** Kiln refreshes account and usage at least every five minutes while running, before starting or resuming a session, and at the additional recovery points in AC-RECOVER-03. Available live updates can refresh the view sooner. Reading account, model and usage metadata starts no model turn. Switching agents before Start cannot leave the other agent's readings displayed as current.
   - Replaces in part: AC-WATCH-09 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the selected agent supplies the readings).
   - Superseded in part by: AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (account and usage are read and shown for every agent the run can use, not only one selected agent's; the rest remains).
@@ -113,6 +114,7 @@ The account panel gives the same practical visibility for Codex as for Claude Co
   | Failed or wholly missing report | Show usage as unavailable; never claim N/A or available quota. |
 
   - Replaces in part: AC-WATCH-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (optional Claude five-hour readings).
+  - Superseded in part by: AC-READ-02 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (a limit whose reading failed shows Unknown with the time of the last good reading, not the retained percentage, and an unreported limit says Not reported; the rest remains).
 
 - [ ] **AC-USAGE-04 — Warnings and sign-in guidance name the right agent.** The existing warning at 80% used applies to reported Codex windows. Guidance for signing in or changing accounts refers to Codex's own sign-in process in a terminal. Kiln has no separate credential entry or account-switching flow. Changing the terminal sign-in is reflected on the next refresh and before a later session begins; a session's recorded account is not rewritten by that refresh.
   - Replaces in part: AC-LIMIT-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (Codex sign-in guidance uses Codex's own terminal login command).

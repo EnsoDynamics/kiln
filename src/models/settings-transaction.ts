@@ -1,7 +1,6 @@
 // A process-scoped SQLite write lock serializes settings access across Kiln controllers and
 // standalone commands. The OS releases it on process death. The durable JSON record survives
 // that death and is replayed while holding the lock, before exposing either settings file.
-import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, openSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 // Node 22 emits an experimental-module notice on first import, including in --json commands.
@@ -92,17 +91,4 @@ export function olderSettingsWriter(defaultsPath: string): string | undefined {
     if (start && start !== holder.processStartTime) continue;
     return `Close the older Kiln controller and its editors for ${directory}, update Kiln, then save again.`;
   }
-}
-export function commitSettingsPair(defaultsPath: string, defaults: unknown, settingsPath: string, settings: unknown, revision: string): void {
-  const root = dirname(resolve(defaultsPath));
-  if (!held.has(root)) throw new Error("A settings commit requires the state root lock.");
-  const commit: SettingsCommit = { revision, id: randomUUID(), defaultsPath: resolve(defaultsPath), defaults, settingsPath: resolve(settingsPath), settings };
-  validateCommit(root, commit);
-  try { writeDurableMetadata(journalPath(root), commit); }
-  catch (error) {
-    // Publication may have succeeded before the directory sync failed.
-    if (readJson<SettingsCommit>(journalPath(root))?.id === commit.id) throw new SettingsRecoveryPending(commit.id, error);
-    throw error;
-  }
-  complete(root, commit);
 }

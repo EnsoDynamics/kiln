@@ -32,9 +32,8 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 export const SCHEMA_VERSION = 31;
 
 export type Effort = string;
-export type AgentId = "claude_code" | "codex" | "cursor";
-export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI" };
-export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex", "cursor"];
+import type { AgentId } from "./agent-ids.js";
+export { AGENT_IDS, AGENT_NAMES, type AgentId } from "./agent-ids.js";
 export interface AgentChoice { model: string; effort?: string }
 export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];

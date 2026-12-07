@@ -1,13 +1,12 @@
 <script lang="ts">
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
   // Paused (docs/design/mockups/kiln-screen-paused.html): Kiln holds between phases until Start
   // (PRD AC-VIEW-03), with the next phase named, the account to switch before it (AC-WATCH-08),
   // and the settings to change first (AC-VIEW-08). Before the pull request it says "the pull
   // request" (technical design, "Paused before the pull request").
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import AccountPanels from "../components/AccountPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   import { activityAgent, billingHolds } from "../lib/agents.js";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import Icon from "../components/Icon.svelte";
@@ -66,10 +65,9 @@
   <div class="columns-main">
     <div class="column-wide"><PhasePlan {snapshot} {connected} {now} /></div>
     <div class="column-side">
-      {#if connected}<AccountPanels {snapshot} paused {now} />{/if}
+      <AccountsCard {snapshot} {connected} {now} />
       <SettingsPanel {snapshot} {connected} />
       <KilnPanel {connected} text="Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off." />
-      <BillingPanels {snapshot} {connected} />
     </div>
   </div>
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->

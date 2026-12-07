@@ -64,7 +64,8 @@ it.each([
     expect(text).toContain("Last-known state, observed at");
     expect(text).toContain("Preparing the final review pull request.");
     expect(text).not.toMatch(/Kiln isn’t running|Nothing is being worked on|Interrupted|kiln run docs/);
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).every(e => e.disabled)`)).toBe(true);
+    // Every control is disabled; the Accounts card's Details and Show usage only open and close what the page already shows (Kiln Accounts and Usage, the Accounts card).
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).filter(e => !e.matches('[data-accounts] button[aria-expanded]')).every(e => e.disabled)`)).toBe(true);
     expect(await page.evaluate(forbidden)).toBe(false);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     writeFileSync(`/tmp/kiln-final-delivery-disconnected-overview-${agent}-${width}.png`, await page.screenshot());
