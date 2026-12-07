@@ -214,7 +214,12 @@ waiting is a progress update, not a completed activity or a request for the pers
 Both providers receive this instruction on launch and resume. It adds no authority and
 does not retry a stopped activity, answer a human question or bypass completion checks.
 Intentionally persistent services are different: the session verifies readiness and ends
-services it no longer needs rather than waiting forever for them to exit.
+services it no longer needs rather than waiting forever for them to exit. The instruction
+says the same of any other background command the task no longer needs, such as a watcher
+left polling a log or a run the session has stopped waiting for: the session stops it
+before its final response. Kiln keeps a Claude session's stdin open while background work
+is reported (below) and cannot tell required work from a leftover command, so one left
+running holds a finished session open until the command's own time limit.
 
 For Claude, set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in the work process's environment.
 The default ten-minute idle-parent ceiling kills even an actively working background

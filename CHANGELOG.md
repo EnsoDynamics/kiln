@@ -113,6 +113,9 @@ section to the new version.
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.
 
+- Kiln tells each session to stop background commands it no longer needs before it
+  finishes. A leftover one, such as a watcher on a test run that had already been stopped,
+  could hold a finished session open until the command's own time limit.
 - A PRD whose documents link widely across its repository no longer fails to start with
   `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and
   no longer follows the links inside a linked document. A run already in progress keeps its
