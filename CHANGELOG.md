@@ -109,6 +109,9 @@ section to the new version.
 
 ### Fixed
 
+- In the phase plan, a long phase name now wraps beside its number instead of dropping below
+  it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
+  under its own text, and on the run's page each number and state line up with the phase name.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.

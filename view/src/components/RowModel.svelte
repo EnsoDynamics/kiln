@@ -116,9 +116,10 @@
   .note, .changed { font-size: 12.5px; color: var(--dim); }
   .tag { font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); }
   .problem, .full { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
-  .choices { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
-  .choice { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
-  .position { display: inline-block; margin-right: 4px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11.5px; white-space: nowrap; }
+  /* Each choice's tag and text share two columns across the list, so a wrapped line starts under its text. */
+  .choices { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 3px 8px; margin-top: 2px; }
+  .choice { display: contents; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .position { justify-self: start; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11.5px; white-space: nowrap; }
   .position.skipped { border-style: dashed; color: var(--dim); }
   .problem { font-size: 12.5px; color: var(--amber); line-height: 1.5; }
   .link { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
