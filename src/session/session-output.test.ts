@@ -231,3 +231,68 @@ describe("live text from partial-message deltas (AC-WATCH-05)", () => {
     expect(reader.partialText({ type: "stream_event", event: { type: "message_stop" } })).toBeUndefined();
   });
 });
+
+describe("SessionOutputReader in a phase asked to skip steps (Kiln Optional Implementation Steps AC-SHOW-05)", () => {
+  const second = (s: number) => `2026-12-07T15:00:${String(s).padStart(2, "0")}.000Z`;
+  const make = () => {
+    const reader = new SessionOutputReader(0, { askedToSkip: ["deliverable_review", "test_hardening"] });
+    const call = (id: string, name: string, input: Record<string, unknown>, s: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), second(s));
+    return { reader, call };
+  };
+
+  it("starts nothing when a skipped review's skill is opened, and keeps the last skill seen", () => {
+    const { reader, call } = make();
+    call("b", "Skill", { skill: "enso-method:implement-from-requirements" }, 1);
+    call("d", "Skill", { skill: "enso-method:deliverable-review" }, 2);
+    expect(reader.steps.map(step => step.name)).toEqual(["Build"]);
+    expect(reader.lastSkill?.name).toBe("implement-from-requirements");
+  });
+
+  it("starts a skipped review when a subagent is sent to its skill file, and tags that subagent as the reviewer", () => {
+    const { reader, call } = make();
+    call("b", "Skill", { skill: "implement-from-requirements" }, 1);
+    call("d", "Skill", { skill: "deliverable-review" }, 2);
+    call("rev", "Agent", { description: "Review", prompt: "Follow /home/p/.claude/skills/deliverable-review/SKILL.md and review the phase." }, 3);
+    expect(reader.steps.map(step => [step.name, step.startedAt])).toEqual([["Build", second(1)], ["Deliverable review", second(3)]]);
+    expect(reader.lastSkill?.name).toBe("deliverable-review");
+    expect(reader.reviewerWorking).toBe(true);
+  });
+
+  it("does not start a skipped review for a subagent that names no skill file", () => {
+    const { reader, call } = make();
+    call("b", "Skill", { skill: "implement-from-requirements" }, 1);
+    call("x", "Agent", { description: "Deliverable review", prompt: "Look over the change." }, 2);
+    expect(reader.steps.map(step => step.name)).toEqual(["Build"]);
+  });
+
+  it("still starts Test & commit at the commit after the test-hardening skill call, with test hardening skipped (AC-PROG-01)", () => {
+    const { reader, call } = make();
+    call("b", "Skill", { skill: "implement-from-requirements" }, 1);
+    call("c1", "Bash", { command: "git commit -m wip" }, 2);
+    call("t", "Skill", { skill: "test-hardening" }, 3);
+    expect(reader.steps.map(step => step.name)).toEqual(["Build"]);
+    call("c2", "Bash", { command: "git commit -m feat" }, 4);
+    expect(reader.steps.map(step => [step.name, step.startedAt])).toEqual([["Build", second(1)], ["Commit", second(4)]]);
+  });
+
+  it("starts a skipped test hardening when a subagent is sent to its skill file", () => {
+    const { reader, call } = make();
+    call("t", "Skill", { skill: "enso-method:test-hardening" }, 1);
+    expect(reader.steps).toEqual([]);
+    call("a", "Task", { description: "Assess tests", prompt: "Read /x/skills/test-hardening/SKILL.md and follow its Assessment Checklist." }, 2);
+    expect(reader.steps.map(step => [step.name, step.startedAt])).toEqual([["Test hardening", second(2)]]);
+  });
+
+  it("restores a test-hardening skill call from saved lines, so a later commit still starts Test & commit", () => {
+    const reader = new SessionOutputReader(0, { askedToSkip: ["test_hardening"] });
+    reader.restoreCommits([{ line: 1, at: second(1), source: "skill", text: "Skill enso-method:test-hardening" }]);
+    reader.readEvent(assistant([{ type: "tool_use", id: "c", name: "Bash", input: { command: "git commit -m feat" } }]), second(2));
+    expect(reader.steps.map(step => [step.name, step.startedAt])).toEqual([["Commit", second(2)]]);
+  });
+
+  it("starts the refactor pass at its skill call, since opening it is running it", () => {
+    const reader = new SessionOutputReader(0, { askedToSkip: ["refactor_pass"] });
+    reader.readEvent(assistant([{ type: "tool_use", id: "r", name: "Skill", input: { skill: "enso-method:refactor-pass" } }]), second(1));
+    expect(reader.steps.map(step => step.name)).toEqual(["Refactor pass"]);
+  });
+});

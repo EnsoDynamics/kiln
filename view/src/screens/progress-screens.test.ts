@@ -206,7 +206,8 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     // The final-delivery note names Pause now (Kiln Pause Now AC-PAUSE-02); no pause panel is offered.
     expect(words).toContain("Live messages and Pause now are unavailable during final delivery.");
     for (const absent of ["Pause after", "Stops after the command"]) expect(words).not.toContain(absent);
-    expect(words).not.toContain("Deliverable review");
+    // The settings' Each implementation phase runs section names the steps; the card and the rest of the page do not.
+    expect(text(running(snapshot).replace(/<fieldset class="steps-settings[\s\S]*?<\/fieldset>/, ""))).not.toContain("Deliverable review");
   });
 });
 

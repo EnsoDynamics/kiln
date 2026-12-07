@@ -22,7 +22,7 @@ describe("the block each description opens with (AC-LEFT-01)", () => {
   });
   it("reads the limits in force: the frozen ones once the first pull request session launched", () => {
     const record = { settings: { auditLoops: { deliveryLimit: 9, testLimit: 9 } }, auditLoops: { epochs: [], loops: [], atPullRequest: { at: "2026-11-19T10:00:00Z", deliveryLimit: 4, testLimit: 3 } } };
-    expect(closingAudits(record as Parameters<typeof closingAudits>[0])).toEqual({ delivery: { used: 0, limit: 4 }, test: { used: 0, limit: 3 } });
+    expect(closingAudits(record as Parameters<typeof closingAudits>[0])).toEqual({ delivery: { used: 0, limit: 4, skipped: false }, test: { used: 0, limit: 3, skipped: false } });
   });
 });
 

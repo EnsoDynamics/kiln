@@ -44,6 +44,7 @@ After a test audit, a person looking at the page should see how much fixing is p
 A run uses only the loops it needs. Nothing a person reads should suggest that the limit is a number of loops the run will make.
 
 - [ ] **AC-MAX-01 — A loop is named with its maximum.** Wherever a person reads a loop's name or a count of loops, it reads as the table and AC-BATCH-03's rows say, and "loop _n_ of _limit_" appears nowhere: the phase plan, the status line, the session page, the terminal, Needs you, the finished page and each pull request's description. Batch _k_ of _N_ keeps "of", because every planned batch is worked.
+  - Superseded in part by: AC-ZERO-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the loops a run used say an audit with a limit of 0 was skipped, and the settings' explanation says 0 skips an audit; the rest remains)
 
   | Where | Reads, for example |
   |---|---|
@@ -57,6 +58,7 @@ A run uses only the loops it needs. Nothing a person reads should suggest that t
   - Replaces in part: AC-LEFT-01 and AC-LEFT-02 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (the wording of the loops used; where they are shown remains)
 - [ ] **AC-MAX-02 — The settings say a run makes only the loops it needs.** The explanation beside the **Audit loops** settings, wherever they appear, says that a loop is one audit plus the work it finds, and that each limit is the most loops of that audit a run makes, not a number it always makes.
   - Replaces in part: AC-LOOP-01 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (what the settings' help text says a loop and a limit are)
+  - Superseded in part by: AC-ZERO-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the loops a run used say an audit with a limit of 0 was skipped, and the settings' explanation says 0 skips an audit; the rest remains)
 
 ### A Bot Sees the Same
 

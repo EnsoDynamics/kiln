@@ -175,6 +175,8 @@ Over a file a newer Kiln wrote, no row has a write, and the reason says to updat
 
 **The audits before Start (AC-MODELS-03, MODELS-004).** Before Start, the snapshot's planned rows include the Delivery audit and Test audit rows for each audit kind the routing expects, in the order a run underway shows them, where today they hold none until Start. Each carries its audit's `model`, with the choices and their standings that Kiln Home Status and Navigation gives every row (its AC-BILL-05), and no model controls, so it offers no Change. The planned pull request row still shows only in a run underway.
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the row of an audit at 0 says skipped in place of its choices).
+
 ## Naming (AC-NAME-01)
 
 "Model for each kind of work" replaces "Recommended model for each phase" in the view, the command output and help, the command contracts file and the guide. The stored mode, the snapshot's `mode` and the commands' `mode` field keep the value `recommended`.

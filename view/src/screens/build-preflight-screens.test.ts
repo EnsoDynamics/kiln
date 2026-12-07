@@ -90,7 +90,8 @@ describe("a running preflight (AC-PREFLIGHT-08)", () => {
     expect(text(running(snapshot))).not.toContain("Now implementing");
     expect(page).not.toContain(KEY);
     expect(page).toContain("PF");
-    expect(page).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
+    // The settings' Each implementation phase runs section names the steps; the card and the rest of the page do not.
+    expect(text(running(snapshot).replace(/<fieldset class="steps-settings[\s\S]*?<\/fieldset>/, ""))).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
     expect(page).toContain(PREFLIGHT_LIVE_REASON);
     expect(page).not.toContain("When should Kiln pause?");
     expect(page).not.toContain("Stops after the command");

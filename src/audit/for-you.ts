@@ -64,14 +64,19 @@ export function waivedTagText(ref: WaiverRef, activity: string): string {
  * during the build**. `tag` renders an item's Waived tag. Built only from saved facts, so the same
  * facts always give the same block, which is how a pull request session is known to have delivered it.
  *
+ * `skippedSteps`, when a phase of this execution skipped a step, follows the loops in **Closing
+ * audits** (Kiln Optional Implementation Steps AC-SHOW-04).
+ *
  *   deliveryBlock(forYou(dir, record), settled, tag, closingAudits(record))
  *   // "## For you\n\n- Test gap: …\n\n## Closing audits\n\nDelivery audit: 4 loops (max 4). Test audit: 2 loops (max 4)."
+ *   deliveryBlock(block, [], tag, loops, "Skipped steps: test hardening in 5 of 6 phases.")
+ *   // "## Closing audits\n\nDelivery audit: 4 loops (max 4). Test audit: 2 loops (max 4). Skipped steps: test hardening in 5 of 6 phases."
  */
-export function deliveryBlock(block: ForYou, settled: ReturnType<typeof personItems>["settled"], tag: (ref: WaiverRef) => string, loops: ClosingAudits): string {
+export function deliveryBlock(block: ForYou, settled: ReturnType<typeof personItems>["settled"], tag: (ref: WaiverRef) => string, loops: ClosingAudits, skippedSteps?: string): string {
   const lines = [...block.items.map(item => `- ${item.line}${item.waiver ? ` (Waived: ${tag(item.waiver)})` : ""}`), ...block.afterDelivery.map(action => `- ${action}`)];
   return [
     ...(lines.length ? [`## For you\n\n${lines.join("\n")}`] : []),
-    `## Closing audits\n\n${loopsUsedText(loops)}`,
+    `## Closing audits\n\n${loopsUsedText(loops)}${skippedSteps ? ` ${skippedSteps}` : ""}`,
     ...(settled.length ? [`## Settled during the build\n\n${settledLines(settled)}`] : []),
   ].join("\n\n");
 }

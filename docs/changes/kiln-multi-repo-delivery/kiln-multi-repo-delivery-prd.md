@@ -207,6 +207,7 @@ Four screens are drawn for this change. The others it touches follow the nearest
   - Superseded in part by: AC-LOOP-01 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (Documents found, the run's settings and the loop stop page gain the audit loop sections; the rest of each layout remains).
   - Superseded in part by: AC-SEE-04 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the repository rows on Documents found and in the settings while Kiln works, and the terminal's lines about locating a repository before Start)
   - Superseded in part by: AC-SEE-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the stop for a repository Kiln can't add, the terminal's lines about locating a repository after Start, and that question on the phase's other Needs you pages)
+  - Superseded in part by: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (Documents found, the PRD's settings, the current phase's step line and the plan's phase rows gain this change's section, skipped marks and row lines, as its mockups draw them; the rest of each layout remains)
 
   | Screen | Follows |
   |---|---|

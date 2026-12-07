@@ -844,8 +844,10 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         }
         // Kiln Audit Loop Limits AC-LOOP-01 and AC-EFFORT-01 supersede these layouts in part by adding
         // the Audit loops section and the effort note; the rest of each layout is compared as drawn.
-        // The added sections are covered in view/src/screens/audit-loops-screens.test.ts.
-        await page.evaluate("document.querySelectorAll('fieldset.loops, .effort-default').forEach(element => element.remove())");
+        // The added sections are covered in view/src/screens/audit-loops-screens.test.ts. Kiln Optional
+        // Implementation Steps AC-STEPS-01 adds Each implementation phase runs above Audit loops, drawn by
+        // that change's mockups and covered in view/src/screens/optional-steps-screens.test.ts.
+        await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings, .effort-default').forEach(element => element.remove())");
         await page.evaluate("document.querySelectorAll('[data-models-card]').forEach(element => element.replaceChildren())");
         await page.evaluate(ACCOUNTS_CARD_APART);
         const decided = mockup.map((box) => ({ ...box, text: screen.decided?.[box.text] ?? box.text }));
@@ -870,7 +872,8 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
       await openDetails(page, "2a");
       await page.evaluate(FONTS_LOADED);
       // The settings panel's Audit loops section is Kiln Audit Loop Limits' addition (AC-LOOP-01); the rest is compared as drawn.
-      await page.evaluate("document.querySelectorAll('fieldset.loops').forEach(element => element.remove())");
+      // So is Each implementation phase runs, Kiln Optional Implementation Steps' (AC-STEPS-01).
+      await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings').forEach(element => element.remove())");
       // The Models card is Kiln Accounts and Usage's (AC-MODELS-01), emptied here as the mockup's region is.
       await page.evaluate("document.querySelectorAll('[data-models-card]').forEach(element => element.replaceChildren())");
       // The Accounts card stays while disconnected, its Refresh disabled (Kiln Accounts and Usage

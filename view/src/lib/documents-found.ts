@@ -97,6 +97,8 @@ export interface PlanRow {
   /** A phase with no child phases: its tag and the model it will run on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02). */
   tier?: import("../../../src/engine/activity-models.js").TierView;
   model?: import("../../../src/engine/activity-models.js").ModelView;
+  /** What the phase will skip, or skipped in an earlier execution (Kiln Optional Implementation Steps AC-SHOW-03). */
+  skips?: import("../../../src/state/optional-steps.js").RowSkips;
   /** "split into 2a and 2b" for a split phase; its children follow nested under it. */
   splitNote?: string;
   children: PlanRow[];
@@ -117,6 +119,7 @@ export function planRows(phases: NonNullable<Documents["plan"]>["phases"]): Plan
       ...(phase.attended === undefined ? {} : { attended: phase.attended }),
       ...(phase.tier ? { tier: phase.tier } : {}),
       ...(phase.model ? { model: phase.model } : {}),
+      ...(phase.skips ? { skips: phase.skips } : {}),
       ...(phase.splitInto ? { splitNote: `split into ${joinAnd(phase.splitInto)}` } : {}),
       children,
     };

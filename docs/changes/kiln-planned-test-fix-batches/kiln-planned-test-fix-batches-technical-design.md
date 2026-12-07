@@ -91,6 +91,8 @@ A **chain** is a test audit and the sessions of test fixes that follow it withou
 
 ## Names (AC-BATCH-03, AC-MAX-01)
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the loops a run used say skipped at 0).
+
 Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Closing-Audit Names (the line beneath an audit, the name of a batch, and the status-line and loops-used text joining the module).
 
 Replaces in part: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §The Status Line (the wording, and `batch` in `position`) and §What a Delivered Run Says (the **Closing audits** sentence).
@@ -114,6 +116,8 @@ One module gives all of it: the row name, the status-line text and the loops-use
 On the Paused screen, a batch that has not started and reads **Next** gives the heading its sentence form, "Next: fixing tests, batch 2 of 3 from test audit loop 1", in place of the name and title the heading joins for other rows. The start button and the model line keep the name, "Start fixing tests". Allocated audit rows read as they do today.
 
 ## Settings Help (AC-MAX-02)
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (0 skips an audit).
 
 Replaces in part: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-technical-design.md`, §Display Contract (what the **Audit loops** help text says a loop and a limit are).
 

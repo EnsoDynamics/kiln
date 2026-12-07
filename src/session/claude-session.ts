@@ -1,4 +1,5 @@
 import { consumedUuids } from "../live/target.js";
+import type { OptionalStep } from "../state/optional-steps.js";
 import { LiveOwnedProcesses } from "../live/owned-processes.js";
 import { observeGate, readGate, recordStop, withGate, unsettled } from "../live/gate.js";
 import type { BillingSummary } from "../billing/inspection.js";
@@ -94,6 +95,8 @@ export function withoutLiveArguments(args: string[]): string[] {
 }
 
 export interface SessionProcessOptions {
+  /** The optional steps the phase was asked to skip, for its progress steps (Kiln Optional Implementation Steps AC-SHOW-02). */
+  askedToSkip?: readonly OptionalStep[];
   live?: SessionRun["live"];
   /** Claude Code exited before its first event naming this live argument; the attempt relaunches without live control. */
   onLiveArgumentRejected?: (argument: string) => void;
@@ -212,7 +215,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
 
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase" });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}) });
   reader.restoreCommits(savedLines);
   reader.steps = [...record.steps];
   reader.lastSkill = record.lastSkill;

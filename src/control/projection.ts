@@ -1,3 +1,8 @@
+import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
+/** A row's skips as `kiln status` gives them, with the line the page shows (Kiln Optional Implementation Steps AC-BOT-02). */
+const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, steps: skips.steps, ran_anyway: skips.ranAnyway, line: rowSkipsLine(skips) } : null;
+/** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
+const stepFacts = (steps: { name: string; state: string; startedAt?: string; askedToSkip?: true }[] | undefined) => steps?.map(step => ({ name: step.name, state: step.state, started_at: step.startedAt ?? null, asked_to_skip: step.askedToSkip === true }));
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
@@ -65,10 +70,10 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
   const fresh = task ? auditRecoveryPrompt(task, engine.deliveryAuthority())
     : session.kind === "pull_request" ? pullRequestSessionPrompt({ deliveryAuthority: engine.deliveryAuthority(), featureName: engine.paths.featureName, prdFile: engine.pathFrom(cwd, engine.prdFile()), branch: engine.record.settings.featureBranch,
       repositories: engine.pullRequestRepositories().map(r => ({ name: r.name, github: r.github, worktreePath: expandHome(r.worktreePath), baseBranch: r.baseBranch, isPrd: r.kind === "prd" })), deliveryBlock: engine.deliveryBlockNow() })
-    : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd), true) : null;
+    : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd, session.phaseId), true) : null;
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
-    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`) } : {}) }),
+    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`), skipSteps: engine.skipStepsOf(selected.phase) } : {}) }),
     fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
@@ -408,6 +413,10 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     controller: reachable ? "reachable" : "stopped", working_sessions: active ? 1 : 0, facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
     state, phases: { completed: view?.feature.phasesDone ?? leaves.filter(p => effectiveRecordedClosed(record, p)).length, total: view?.feature.phasesTotal ?? leaves.length },
     activity: activityFacts((view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? savedActivity) as Record<string, unknown>),
+    // The current activity's progress steps, a skipped one and one run though asked to skip included (Kiln Optional Implementation Steps AC-BOT-02).
+    steps: stepFacts(view?.current?.steps ?? view?.needsYou?.steps) ?? null,
+    // Which optional steps each implementation phase runs, on or off (AC-BOT-02).
+    optional_steps: Object.fromEntries(Object.entries(stepsOn(record.settings)).map(([step, on]) => [step, on ? "on" : "off"])),
     // The reported activity's agent and model: its session's recorded choice, else its row's choice (Kiln Phase Model Tiers, "Command line").
     agent: view?.current?.agentId ?? stop?.agentId ?? modelSession?.agentId ?? reportedChoice?.agentId ?? null, model: view?.current?.requested ?? view?.current?.model ?? stop?.requested ?? (reportedChoice ? { model: reportedChoice.model, ...(reportedChoice.effort ? { effort: reportedChoice.effort } : {}) } : null),
     requested_model: modelSession ? { model: modelSession.cursor?.launchSpec ?? modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.cursor?.confirmedModel ? { model: modelSession.runs.at(-1)!.cursor!.confirmedModel } : modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
@@ -426,9 +435,9 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     after_delivery: afterDeliveryFacts(record, view?.afterDelivery),
     pause: record.pause, usage_wait: view?.waiting ? { ...view.waiting, ...publicIdentity(view.waiting), limit: publicLimit(view.waiting.limit, !reachable) } : wait?.[1].wait ?? null, stop: stopDetail && { ...stopWaivers(stopDetail as Record<string, unknown>), locate: locateFacts(record, work.canonical, control) },
     // Each activity's tier and model, as the snapshot gives them (Kiln Phase Model Tiers, "Command line").
-    progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null }; }),
+    progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null, skips: skipsFacts(shown?.skips) }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
-    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null })) : null,
+    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null, skips: skipsFacts(a.skips), ...(a.skippedByLimit ? { skipped_by_limit: true } : {}) })) : null,
     // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
@@ -443,13 +452,13 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
 /** The audit loop limits and counts from the saved record, for a run with no saved snapshot; no position without one. */
 function savedAuditLoops(record: SavedWork["record"]): AuditLoopsView {
   const limits = limitsInForce(record);
-  const kind = (one: "delivery" | "test") => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), closed: kindClosed(record, one), floor: limitFloor(record, one) });
+  const kind = (one: "delivery" | "test") => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), closed: kindClosed(record, one), floor: limitFloor(record, one), skipped: limitOf(limits, one) === 0 });
   return { settings: loopSettings(record.settings), delivery: kind("delivery"), test: kind("test"), ...(record.auditLoops?.atPullRequest ? { frozen: { at: record.auditLoops.atPullRequest.at } } : {}) };
 }
 /** `--detail full`'s settings: the runtime preferences and the two audit loop limits. */
 function settingsFacts(record: SavedWork["record"]): Record<string, unknown> {
   const loops = loopSettings(record.settings);
-  return { keep_awake: record.settings.keepAwake, resume_after_usage_limit: record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...(record.requirements ? { wait_at_early_review: record.settings.waitAtEarlyReview !== false } : {}) };
+  return { keep_awake: record.settings.keepAwake, resume_after_usage_limit: record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(record.settings), ...(record.requirements ? { wait_at_early_review: record.settings.waitAtEarlyReview !== false } : {}) };
 }
 /** `kiln status` while a folder is missing (AC-GONE-02): the state, no current activity, no stop, no phase progress. */
 function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean, deadline: number): Result {

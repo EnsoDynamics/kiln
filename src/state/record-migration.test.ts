@@ -91,7 +91,7 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBe(32);
   });
 
   it("retires legacy spending permission while retaining launch evidence and the execution", () => {
@@ -249,10 +249,12 @@ describe("schema 22: audit loop limits (Kiln Audit Loop Limits AC-LOOP-07)", () 
     expect(migrated.schemaVersion).toBe(SCHEMA_VERSION);
   });
 
-  it("refuses malformed loop settings rather than clamping them", () => {
+  it("refuses malformed loop settings rather than clamping them, and reads a limit of 0 (Kiln Optional Implementation Steps AC-ZERO-01)", () => {
     const record = migrateRecord(schemaOne({}));
-    record.settings.auditLoops = { deliveryLimit: 0, testLimit: 3 };
+    record.settings.auditLoops = { deliveryLimit: -1, testLimit: 3 };
     expect(() => migrateRecord(record)).toThrow("Malformed audit loop settings.");
+    record.settings.auditLoops = { deliveryLimit: 0, testLimit: 3 };
+    expect(migrateRecord(record).settings.auditLoops).toEqual({ deliveryLimit: 0, testLimit: 3 });
   });
 });
 

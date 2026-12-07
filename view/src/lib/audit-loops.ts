@@ -12,16 +12,16 @@ import { defaultLoopSettings, type AuditLoopSettings } from "../../../src/state/
 
 export { LOOP_STOP_LINE } from "../../../src/state/audit-loops.js";
 
-export const LIMIT_ERROR = "Enter a whole number of 1 or more.";
+export const LIMIT_ERROR = "Enter a whole number of 0 or more.";
 
 /** The settings a snapshot shows: the snapshot's, or the defaults before it carries any. */
 export const shownLoopSettings = (snapshot: Snapshot): AuditLoopSettings => snapshot.auditLoops?.settings ?? defaultLoopSettings();
 
-/** A limit typed into its field: the whole number, or undefined when it is not one of 1 or more. */
+/** A limit typed into its field: the whole number, or undefined when it is not one of 0 or more (Kiln Optional Implementation Steps AC-ZERO-01). */
 export function parsedLimit(text: string): number | undefined {
   if (!/^\s*\d+\s*$/.test(text)) return undefined;
   const value = Number(text.trim());
-  return Number.isSafeInteger(value) && value >= 1 ? value : undefined;
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 /** The mockup's two sentences, word for word, on both forms of the help (AC-MAX-02). */
@@ -34,24 +34,29 @@ export interface LoopSettingsHelp {
   changeable: string;
 }
 
+/** The explanation's sentence on a limit of 0 (Kiln Optional Implementation Steps AC-ZERO-03). */
+export const ZERO_SKIPS = "Set either limit to 0 to skip that audit.";
+
 /**
  * Each limit's help text from the values shown (AC-CHOICE-01): Documents found's full words
- * (mockup screen 1), or the run's settings panel's short ones.
+ * (mockup screen 1), or the run's settings panel's short ones. Under a limit at 0 the help says
+ * the audit is skipped and what is then left unchecked, in place of the sentence on its last loop
+ * (Kiln Optional Implementation Steps AC-ZERO-03).
  */
 export function loopSettingsHelp(settings: AuditLoopSettings, short = false): LoopSettingsHelp {
   const { deliveryLimit: d, testLimit: t } = settings;
-  const afterDelivery = `If a run reaches loop ${d}, Kiln builds the phases from it and goes on to the test audit.`;
-  const afterTest = `If a run reaches loop ${t}, Kiln finishes the work from it and opens the pull request, after a delivery audit if one is left.`;
+  const afterDelivery = d === 0 ? "At 0 the delivery audit is skipped, so nothing checks afterwards that every criterion was built." : `If a run reaches loop ${d}, Kiln builds the phases from it and goes on to the test audit.`;
+  const afterTest = t === 0 ? "At 0 the test audit is skipped, so nothing checks afterwards that the tests would notice a broken criterion." : `If a run reaches loop ${t}, Kiln finishes the work from it and opens the pull request, after a delivery audit if one is left.`;
   if (short) {
     return {
-      intro: LOOP_SENTENCES,
+      intro: `${LOOP_SENTENCES} ${ZERO_SKIPS}`,
       delivery: afterDelivery,
       test: afterTest,
       changeable: "A change applies from Kiln’s next decision whether to run that audit.",
     };
   }
   return {
-    intro: `After the planned phases close, two audits check the work. ${LOOP_SENTENCES}`,
+    intro: `After the planned phases close, two audits check the work. ${LOOP_SENTENCES} ${ZERO_SKIPS}`,
     delivery: `The delivery audit checks that every acceptance criterion is built, and Kiln builds the phases it adds. ${afterDelivery}`,
     test: `The test audit checks that the tests would notice if a criterion broke, and Kiln builds or fixes what it finds. ${afterTest}`,
     changeable: "Both can be changed while Kiln runs, from the page or the command line.",

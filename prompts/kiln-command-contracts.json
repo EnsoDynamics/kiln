@@ -55,10 +55,12 @@
         "unsent_replies": "Current stop-bound unsent command IDs and literal text, marked not_sent; inspect receipts before explicitly advancing.",
         "compatibility": "Agent compatibility notices from the saved record, present with the controller stopped: [{feature (live_messages, takeover or codex_history), agent, agent_version, detail, attempt_id, observed_at}], at most one per feature; empty when none. A listed feature is unavailable on that agent version; the rest of the run keeps working.",
         "live_control": "Exact live target, activity label/audit round, observedAt, input availability/reason, message receipts and reviewRequired IDs, takeover checkpoint/release progress. state current/stale; disconnected actions disabled. pause_status distinguishes takeover from an independent deferred pause.",
-        "audit_loops": "Audit loop limits: settings {deliveryLimit, testLimit}, the limits saved in the run's settings; delivery and test {used, limit, closed, floor}, each kind's runs against its limit in force, whether no further audit of that kind runs, and the lowest value kiln settings accepts; frozen {at} once the first pull request session launched or the run completed, after which a change applies only to a continuation; position {audit delivery | test, loop, limit, fixing, batch {number, of}} naming the audit loop running, the latest test loop while a session of test fixes runs with batch k of the plan's current count when that session is a planned batch, or the latest loop at a Needs you stop. A loop is one audit plus the work it finds, and each limit is the most loops of that audit a run makes; Kiln never stops at a limit.",
-        "delivered": "On a finished run, null otherwise: loops {delivery, test} each {used, limit}, the runs of each audit against its limit in force at delivery; forYou {items, afterDelivery}, each item {id, kind, words, line, problem, action, waits_on, criterion, waived, waived_tag} in the order the finished page lists them, line word for word as each pull request's description has it, and the person actions the requirements place after delivery; pullRequests [{repository, number, url}].",
+        "audit_loops": "Audit loop limits: settings {deliveryLimit, testLimit}, the limits saved in the run's settings; delivery and test {used, limit, closed, floor, skipped}, each kind's runs against its limit in force, whether no further audit of that kind runs, the lowest value kiln settings accepts, and whether its limit in force is 0, which skips that audit; frozen {at} once the first pull request session launched or the run completed, after which a change applies only to a continuation; position {audit delivery | test, loop, limit, fixing, batch {number, of}} naming the audit loop running, the latest test loop while a session of test fixes runs with batch k of the plan's current count when that session is a planned batch, or the latest loop at a Needs you stop. A loop is one audit plus the work it finds, and each limit is the most loops of that audit a run makes; Kiln never stops at a limit.",
+        "optional_steps": "Each implementation phase runs: deliverable_review, test_hardening and refactor_pass, each on or off, as the PRD's settings have them now. A change applies to each implementation phase Kiln starts afterwards.",
+        "steps": "The current activity's progress steps as its card shows them: [{name, state finished | current | unreached | observed | unobserved | skipped, started_at, asked_to_skip}]. skipped is a step the phase was asked to skip; asked_to_skip marks a step that started though the phase was asked to skip it. null with no current activity.",
+        "delivered": "On a finished run, null otherwise: loops {delivery, test} each {used, limit, skipped}, the runs of each audit against its limit in force at delivery, skipped at a limit of 0; forYou {items, afterDelivery}, each item {id, kind, words, line, problem, action, waits_on, criterion, waived, waived_tag} in the order the finished page lists them, line word for word as each pull request's description has it, and the person actions the requirements place after delivery; pullRequests [{repository, number, url}].",
         "continuation": "On a finished run whose finished page has checked for new phases, null otherwise: check {status, attemptedAt, lastSuccessfulAt, errors} and, when new phases were found, proposal {id, readiness, phases, problems}; proposal.id is what continue-with-phases takes.",
-        "plan_models": "Every row of the plan as the browser shows it, rows Kiln hasn't allocated and planned audit and pull request rows included: id, title, kind, planned, tier (value and reason, phases only) and model (state will_run_on | running_on | ran_on | none_recorded, choice with agentId, model, modelName and effort, from model_defaults | changed, problem, and where Change is offered change { available, reason } and use_default as useDefault). null while no snapshot was saved. kiln model takes the phase id and the model values shown here."
+        "plan_models": "Every row of the plan as the browser shows it, rows Kiln hasn't allocated and planned audit and pull request rows included: id, title, kind, planned, tier (value and reason, phases only) and model (state will_run_on | running_on | ran_on | none_recorded, choice with agentId, model, modelName and effort, from model_defaults | changed, problem, and where Change is offered change { available, reason } and use_default as useDefault). null while no snapshot was saved. kiln model takes the phase id and the model values shown here. skips on an implementation phase's row: {when skipped | skipping | will_skip, steps, ran_anyway, line}, the optional steps it skipped, is skipping or will skip and any it ran though asked to skip, line as the page words it; null when there is nothing to name. skipped_by_limit true on an audit's row whose limit in force is 0."
       },
       "errors": [
         "invalid_input",
@@ -447,7 +449,7 @@
         "settings"
       ],
       "group": "inspect",
-      "purpose": "Read runtime settings, or explicitly change keep-awake, automatic usage-limit recovery, the two audit loop limits and, for a PRD Kiln writes, Wait for me at the early review.",
+      "purpose": "Read runtime settings, or explicitly change keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, Wait for me at the early review.",
       "side_effect": "read",
       "implemented": true,
       "availability": "executable",
@@ -480,13 +482,25 @@
           "value": "on|off",
           "source": "For a PRD whose requirements Kiln writes: whether Kiln waits at the early review. On by default; changeable until the PRD's refinement finishes. Changing it requires command ID and current status token."
         },
+        "deliverable-review": {
+          "value": "on|off",
+          "source": "Whether each implementation phase Kiln starts from now on runs deliverable review; on for every PRD until turned off. off asks nothing and takes effect at once. Deliverable review is the only check inside a phase that the build does what the requirements ask. While a delivery audit can still run, a missed criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase; with Max delivery audit loops at 0, nothing in the run checks the phases still to come against the acceptance criteria. The phase under way keeps the steps it started with. Changing it requires command ID and current status token."
+        },
+        "test-hardening": {
+          "value": "on|off",
+          "source": "Whether each implementation phase Kiln starts from now on runs test hardening; on until turned off. Each phase still writes its tests and the full suite must pass before it commits. While a test audit can still run, the test audit after the last phase finds the gaps and fixes them then; with Max test audit loops at 0, nothing strengthens the tests later. The phase under way keeps the steps it started with. Changing it requires command ID and current status token."
+        },
+        "refactor-pass": {
+          "value": "on|off",
+          "source": "Whether each implementation phase Kiln starts from now on runs the refactor pass; on until turned off. Nothing tidies this code later. The phase under way keeps the steps it started with. Changing it requires command ID and current status token."
+        },
         "delivery-audit-loops": {
           "value": "N",
-          "source": "Max delivery audit loops: A loop is one audit plus the work it finds. The most delivery audits the run makes, a whole number of 1 or more and never below the delivery audits already made, the one under way included. Applies from Kiln's next decision whether to run a delivery audit; once the pull request session has started it applies only to a continuation. Changing it requires command ID and current status token."
+          "source": "Max delivery audit loops: A loop is one audit plus the work it finds. The most delivery audits the run makes, a whole number of 0 or more, 0 skipping that audit, and never below the delivery audits already made, the one under way included. Applies from Kiln's next decision whether to run a delivery audit; once the pull request session has started it applies only to a continuation. Changing it requires command ID and current status token."
         },
         "test-audit-loops": {
           "value": "N",
-          "source": "Max test audit loops: A loop is one audit plus the work it finds. The most test audits the run makes, a whole number of 1 or more and never below the test audits already made, the one under way included. Applies from Kiln's next decision whether to run a test audit; once the pull request session has started it applies only to a continuation. Changing it requires command ID and current status token."
+          "source": "Max test audit loops: A loop is one audit plus the work it finds. The most test audits the run makes, a whole number of 0 or more, 0 skipping that audit, and never below the test audits already made, the one under way included. Applies from Kiln's next decision whether to run a test audit; once the pull request session has started it applies only to a continuation. Changing it requires command ID and current status token."
         },
         "only-if-status-matches": {
           "value": "status_token",
@@ -502,7 +516,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Without setting flags this is a read of every setting, both audit loop limits included, and requires no command ID/token. With any setting flag, both safety flags are required; requested values apply atomically. An audit loop limit that is not a whole number of 1 or more, or is below the runs of that audit already made, is invalid_input; nothing is clamped. Raising a limit after that kind's last loop runs that audit again, once the work under way ends, when there is work it has not checked. --after-last-test-audit-loop was removed and is refused as removed_command."
+        "Without setting flags this is a read of every setting, both audit loop limits included, and requires no command ID/token. With any setting flag, both safety flags are required; requested values apply atomically. An audit loop limit that is not a whole number of 0 or more, or is below the runs of that audit already made, is invalid_input; nothing is clamped. 0 skips that audit: it can be set only while no run of that audit has started, and raising it from 0 before the pull request session starts brings that audit back. A step option or a limit of 0 sent to a controller without the optional steps is instance_incompatible. Raising a limit after that kind's last loop runs that audit again, once the work under way ends, when there is work it has not checked. --after-last-test-audit-loop was removed and is refused as removed_command."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -511,7 +525,7 @@
         "prd_path": "Canonical absolute PRD directory.",
         "execution_id": "Internal binding identity, not a public selector.",
         "errors": "Stable code, message, retryable, next_command and next_argv.",
-        "data": "keep_awake, resume_after_usage_limit, delivery_audit_loops, test_audit_loops and, with a requirements side, wait_at_early_review, with saved observation freshness.",
+        "data": "keep_awake, resume_after_usage_limit, delivery_audit_loops, test_audit_loops, deliverable_review, test_hardening and refactor_pass (true for on) and, with a requirements side, wait_at_early_review, with saved observation freshness.",
         "command_id": "Caller-generated instruction ID; reuse unchanged only for identical retries. Query with command-status.",
         "operation": "Durable receipt with id, command_id, execution_id, target, source, sequence, version, accepted_at, updated_at, state, stage, outcome, reason and effects. Acceptance is separate from effects/completion. States: accepted | in_progress | completed | refused | failed | indeterminate.",
         "operation.state": "accepted | in_progress | completed | refused | failed | indeterminate. Null outcome/reason means not yet known or not applicable; failed/completed is not inferred from exit 0.",

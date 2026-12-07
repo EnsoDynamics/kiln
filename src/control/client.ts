@@ -16,7 +16,8 @@ import { commandHelp, parseCommand } from "./help.js";
 import { commandText, ControlFailure, errorFact, failed, exitFor, result, serialize, type Result } from "./result.js";
 import type { CommandContext } from "../kiln-command.js";
 import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
-import { auditLoopsText, loopSettingInputs, SETTING_FLAGS, type AuditLoopsView } from "./loop-text.js";
+import { stepsOn } from "../state/optional-steps.js";
+import { auditLoopsText, loopSettingInputs, optionalStepsText, SETTING_FLAGS, STEP_FLAGS, stepSettingInputs, stepsSettingLine, type AuditLoopsView } from "./loop-text.js";
 import { accountsText } from "./accounts-text.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
 import { modelDefaultsCommand } from "./model-defaults-command.js";
@@ -125,7 +126,7 @@ const INCOMPATIBLE_LOOPS = "This controller does not support the new audit loop 
 /** `kiln settings`' line for the two limits; once the pull request session has started, a change applies to a continuation (AC-CHOICE-02). */
 function loopLimitsLead(record: SavedWork["record"]): string {
   const loops = loopSettings(record.settings);
-  return `Max delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? "\nThe limits are held for the rest of this run: a change to either limit applies to a continuation of it." : ""}`;
+  return `${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? "\nThe limits are held for the rest of this run: a change to either limit applies to a continuation of it." : ""}`;
 }
 
 /** Returns undefined only for the existing execution helpers, whose contracts remain unchanged. */
@@ -149,7 +150,8 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const items = personItemsText(answer.items as Record<string, unknown>[] | null | undefined);
     const offer = current ? continuationText(answer.continuation as Parameters<typeof continuationText>[0]) : undefined;
     const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
-    const lead = [requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), locateText(answer.stop as Record<string, unknown> | null | undefined, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
+    const steps = current ? optionalStepsText(answer as Parameters<typeof optionalStepsText>[0]) : undefined;
+    const lead = [requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), locateText(answer.stop as Record<string, unknown> | null | undefined, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
     return lead ? `${lead}\n` : undefined;
   };
   const receiptLead = (answer: Result, record: SavedWork["record"] | undefined, waive = false) => receiptLines(answer, record, waive)?.join("\n");
@@ -176,9 +178,10 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if (name === "reply" || name === "message" || name === "carry-on" && (flags["message-file"] || flags["message-from-stdin"])) message = await readMessage(typeof flags["message-file"] === "string" ? flags["message-file"] : undefined, context.cwd, name === "message" ? "message" : "reply");
       // Feedback is the literal text given, or a file of up to 32 KiB, such as a pasted review reply (Kiln Requirements Stages, "Command line").
       if (name === "feedback") message = typeof flags.text === "string" ? flags.text : await readMessage(String(flags.file), context.cwd, "feedback");
-      for (const key of ["keep-awake", "resume-after-usage-limit", "wait-at-early-review"]) if (flags[key] && !["on", "off"].includes(String(flags[key]))) throw new ControlFailure("invalid_input", "Settings accept on or off.", 2);
+      for (const key of ["keep-awake", "resume-after-usage-limit", "wait-at-early-review", ...Object.keys(STEP_FLAGS)]) if (flags[key] && !["on", "off"].includes(String(flags[key]))) throw new ControlFailure("invalid_input", "Settings accept on or off.", 2);
     }
     const loopInputs = name === "settings" ? loopSettingInputs(flags) : {};
+    const stepInputs = name === "settings" ? stepSettingInputs(flags) : {};
     // Model defaults are a setting for this computer, not a run: no PRD path, controller or safety flags (Kiln Phase Model Tiers, "Command line").
     if (name === "model-defaults") { const { answer, lead } = await modelDefaultsCommand(parsed, context.env, context.cwd, saveThroughController); return write(answer, answer.ok ? lead : undefined); }
     // The home screen's commands act on the home screen of the folder they are run in, not a run (Kiln Home Status and Navigation, "Command line").
@@ -226,9 +229,11 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if ((exitMode || name === "cancel-exit") && !owner.features?.includes("home")) throw new ControlFailure("instance_incompatible", `This controller does not support ${exitMode ? `kiln exit --${exitMode === "now" ? "now" : "after-current-step"}` : "kiln cancel-exit"}. Restart the run with updated Kiln.`);
       // The loop limits and continuing with new phases need a controller that moves on at the limits (AC-BOT-01).
       if ((name === "continue-with-phases" || Object.keys(loopInputs).length) && !owner.features?.includes("loop_limits_move_on")) throw new ControlFailure("instance_incompatible", INCOMPATIBLE_LOOPS);
+      // A step option or a limit of 0 needs a controller with the optional steps (Kiln Optional Implementation Steps, "Command line").
+      if ((Object.keys(stepInputs).length || Object.values(loopInputs).includes(0)) && !owner.features?.includes("optional_steps")) throw new ControlFailure("instance_incompatible", "This controller does not support the optional implementation steps or a loop limit of 0. Restart it with updated Kiln.");
       const token = String(flags["only-if-status-matches"]);
       const instruction = { command_id: String(flags["command-id"]), execution_id: token.split(":")[0], status_token: token, action: name as Action,
-        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...loopInputs } : name === "continue-with-phases" ? { proposal_id: flags.proposal } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
+        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...loopInputs, ...stepInputs } : name === "continue-with-phases" ? { proposal_id: flags.proposal } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
       if (flags["message-reviewed"]) Object.assign(instruction.inputs, { reviewed_receipt_ids: flags["message-reviewed"] });
       // Run restart AC-CURRENT-01: the session-starting commands catch an untouched branch up unless told not to.
       if (flags["leave-branch-as-is"]) Object.assign(instruction.inputs, { leave_branch: true });
@@ -242,7 +247,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
         const answer = await response.json() as Result;
         if (answer.schema_version !== "1" || answer.prd_path !== work.canonical || answer.command_id !== instruction.command_id || !Array.isArray(answer.errors)) throw new Error("Invalid command receipt");
         if (name === "exit") await homeExitNextStep(answer);
-        return write(answer, waive || name === "locate-repository" ? receiptLead(answer, freshRecord(work), true) : Object.keys(loopInputs).length && answer.ok ? loopLimitsLead(freshRecord(work)) : undefined);
+        return write(answer, waive || name === "locate-repository" ? receiptLead(answer, freshRecord(work), true) : (Object.keys(loopInputs).length || Object.keys(stepInputs).length) && answer.ok ? loopLimitsLead(freshRecord(work)) : undefined);
       } catch { return write(result({ prd_path: work.canonical, execution_id: instruction.execution_id, command_id: instruction.command_id }, [errorFact("operation_indeterminate", "The command response was lost. Inspect its receipt before retrying.", ["kiln", "command-status", work.canonical, "--command-id", instruction.command_id, "--json"])])); }
     }
     if (owner.state === "incompatible" || owner.state === "unreachable") {
@@ -273,7 +278,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       const history = readHistory(work);
       try { return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: accountFacts(work, undefined, false, history) }, history.errors)); } finally { history.dispose(); }
     }
-    if (name === "settings") { const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
+    if (name === "settings") { const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
     if (name === "handoff") return write(await handoffProjection(work, typeof flags["session-id"] === "string" ? flags["session-id"] : undefined, context.env));
     const history = readHistory(work); const selector = typeof flags["session-id"] === "string" ? flags["session-id"] : undefined;
     try {

@@ -45,6 +45,13 @@ section to the new version.
   as soon as the audit ends, so you can see how many fixing sessions are coming. The audit's
   row says how many test gaps it found and how many batches it planned, each batch row names
   its batch and its number of gaps.
+- A PRD's settings have a section, **Each implementation phase runs**, where you can turn off
+  deliverable review, test hardening or the refactor pass for the PRD's phases. Every step is on
+  until you turn it off. A phase is asked to skip what is off when it starts; a change made
+  during a phase applies from the next phase. Skipped steps show on the phase's card, on the
+  plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
+  `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
+  or later in each agent.
 
 ### Changed
 
@@ -106,6 +113,9 @@ section to the new version.
 - When Start can't go ahead, a **Can't start** message beside the button says what is wrong and
   what to do, naming the setting or the failed check.
 - Pressing Start while Kiln is still checking the base branch now waits for the check.
+- Each audit loop limit accepts 0, which skips that audit for the PRD. Its row stays on the plan
+  saying it is skipped. Restart any Kiln still running an earlier version: it refuses a run this
+  version has opened.
 
 ### Fixed
 

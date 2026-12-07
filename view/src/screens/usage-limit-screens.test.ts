@@ -266,8 +266,10 @@ describe("Resume after a usage limit, beside keep-awake (AC-AUTO-04, AC-AUTO-03)
 
   it("sits under keep-awake on Documents found", () => {
     const words = text(strip(render(DocumentsFound, { props: { snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: true, now: USAGE_LIMIT_NOW } }).body));
-    // The Audit loops section follows it, before the fixed facts (Kiln Deliver When Audit Loops Run Out mockup screen 1).
-    expect(words).toContain(`Kiln picks up where it left off afterwards. ${ROW} Audit loops`);
+    // Each implementation phase runs and the Audit loops section follow it, before the fixed facts (Kiln Deliver When Audit
+    // Loops Run Out mockup screen 1; Kiln Optional Implementation Steps AC-STEPS-01).
+    expect(words).toContain(`Kiln picks up where it left off afterwards. ${ROW} Each implementation phase runs`);
+    expect(words).toContain("Push Always runs Audit loops");
     expect(words).toMatch(/ from the page or the command line\. Pushes After every phase/);
   });
 

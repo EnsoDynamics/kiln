@@ -85,11 +85,21 @@ Neither reopens the earlier conversation. Each receipt's `operation.effects.sess
 
 Each loop is one audit plus the work it finds. A run makes only the loops it needs; these are the most it will make. Kiln builds whatever each audit finds, and once a kind of audit has used its last loop it runs no more audits of that kind and goes on: from the delivery audit to the test audit, and from the test audit to the pull request. It never stops to ask at a limit.
 
-`kiln settings <PRD-path>` with no flags prints every setting, including **Max delivery audit loops** and **Max test audit loops** (each 4 by default). During a run, `--delivery-audit-loops N` and `--test-audit-loops N` change them, with the command ID and status-token flags above. A limit is a whole number of 1 or more and never below the audits of that kind already run, the one under way included; a lower value is refused as `invalid_input`, naming the lowest allowed. A change applies from Kiln's next decision whether to run an audit of that kind. Once the pull request session has started, a change applies only to a continuation of the run. `kiln status` prints the audit loop the run is on, such as `Delivery audit loop 2 · max 4`, then the loop counts; `--json` carries the same as `audit_loops`.
+`kiln settings <PRD-path>` with no flags prints every setting, including **Max delivery audit loops** and **Max test audit loops** (each 4 by default). During a run, `--delivery-audit-loops N` and `--test-audit-loops N` change them, with the command ID and status-token flags above. A limit is a whole number of 0 or more and never below the audits of that kind already run, the one under way included; a lower value is refused as `invalid_input`, naming the lowest allowed. 0 skips that audit: the run goes on as if it had passed, and `kiln status` shows it as `skipped (max 0)`. Once the pull request session has started, any limit of 0 or more is accepted. A change applies from Kiln's next decision whether to run an audit of that kind. Once the pull request session has started, a change applies only to a continuation of the run. `kiln status` prints the audit loop the run is on, such as `Delivery audit loop 2 · max 4`, then the loop counts; `--json` carries the same as `audit_loops`.
 
 When a test audit plans its test fixes as batches, one for each later session, `kiln status` lists each batch that has not started after the activities reached, with the state `planned`. A batch row's `fixing.batch` carries its `number`, `of`, the plan's current count, and `gaps`; its state says whether it has started or finished, and `audit_loops.position.batch` names the batch running.
 
 `kiln allow-more-loops`, `kiln accept-and-deliver` and `kiln settings --after-last-test-audit-loop` were removed; each is refused as `removed_command`.
+
+## Optional implementation steps
+
+`kiln settings <PRD-path>` with no flags opens with **Each implementation phase runs**, saying whether each optional step is on: deliverable review, test hardening and the refactor pass. Every step is on for each PRD until turned off. `--deliverable-review on|off`, `--test-hardening on|off` and `--refactor-pass on|off` change them, with the command ID and status-token flags above; a flag left out leaves its step as it is. The page asks before deliverable review is turned off; the command doesn't, so check `kiln status` first if you want the same caution. A phase is asked to skip what is off when Kiln starts it and keeps that request; a change made during a phase applies from the next phase to start.
+
+`kiln status` names the steps that are off, the current phase's steps when one is skipped or ran though the phase was asked to skip it, and each plan row's skipped steps. `--json` carries `optional_steps` (each `on` or `off`), `steps` with a `skipped` state and `asked_to_skip`, and each `plan_models` row's `skips` and `skipped_by_limit`.
+
+A step flag or a limit of 0 sent to a Kiln started on an earlier version is refused as `instance_incompatible`; restart that Kiln with the updated version.
+
+A skip request needs the section **Steps the User Can Skip**, added to the Enso Method on 5 December 2026, in the implement skill of each agent's copy of the method. [Update the method](https://github.com/EnsoDynamics/enso-method#get-started) in every agent you use. An older method may run a skipped step anyway, or skip test hardening together with the full test suite run before the commit.
 
 ## New phases after a run finished
 

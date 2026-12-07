@@ -29,7 +29,8 @@ import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
-import { readSessionRecord } from "../state/records.js";
+import { readSessionRecord, STEP_LABELS, type StepName } from "../state/records.js";
+import { optionalStepOf, stepsOffOf, stepsOn, type OptionalStep, type RowSkips } from "../state/optional-steps.js";
 import type { FallbackView, ModelView, TierView } from "./activity-models.js";
 // The Snapshot every screen renders from (technical design, "Snapshot"), built from the
 // engine's record, the plan as last read, what the engine is doing, and the account and model
@@ -52,7 +53,7 @@ import { isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../st
 import { readAcceptance } from "./continuation-state.js";
 import { applyWaivers, AUDIT_WARNING, checkCounts, effectiveRecordedClosed, KNOWN_PROBLEM_CHECKS, NO_REPORT_WARNING, PLAN_WARNING, type AuditWaiverResult, type MarkCompleteOffer, type WaivedItem, type Waiver, type WaiverSource } from "./waivers.js";
 import { activityLoops, auditLoopsView } from "./loop-view.js";
-import { closedKinds, closingAudits, LOOP_STOP_LINE } from "../state/audit-loops.js";
+import { closedKinds, closingAudits, limitOf, limitsInForce, LOOP_STOP_LINE } from "../state/audit-loops.js";
 import { PR_PHASE_KEY, type CheckRun, type CheckResult, type PrdRecord, type Effort, type PullRequestFacts, type MergedBranchFacts, type DeliveryHistory, type RecordedPlanPhase, type RepositoryKind, type SessionRecord, type StopKind, type StopLimit } from "../state/records.js";
 import type { Engine, RepositoryCommits } from "./engine.js";
 import type { ExecutionSummary } from "./continuation-state.js";
@@ -109,7 +110,12 @@ export interface LimitView {
   account?: { email?: string; plan?: string; error?: string; percent?: number; at: string; atLimitUntil?: string };
   blockingLimit?: { label: string; resetsAt?: string };
 }
-type StepView = { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved"; startedAt?: string };
+/**
+ * A progress step as shown. `skipped`: a step the phase skips, from the phase's record, on every
+ * agent; `askedToSkip`: a step that started in a phase asked to skip it (Kiln Optional
+ * Implementation Steps AC-SHOW-01, AC-SHOW-02).
+ */
+type StepView = { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved" | "skipped"; startedAt?: string; askedToSkip?: true };
 
 export interface SessionIdentityView {
   agentId?: AgentId;
@@ -167,7 +173,9 @@ export interface DocumentsFound {
      */
     phases: { id: string; title: string; splitInto?: string[]; closed: boolean; repositories: string[]; attended?: string; earlyMerge?: string;
       /** A phase with no child phases: its tag and the model it will run on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02). */
-      tier?: TierView; model?: ModelView }[];
+      tier?: TierView; model?: ModelView;
+      /** What the phase will skip, or skipped in an earlier execution (Kiln Optional Implementation Steps AC-SHOW-03). */
+      skips?: RowSkips }[];
   };
   /** Links in the requirements Kiln won't follow, when there are any: neither a passed nor a failed check (Kiln Linked Documents AC-LINK-04). */
   unfollowedLinks?: { target: string; from: string; reason: string }[];
@@ -258,6 +266,10 @@ export interface PhaseView {
   loops?: import("./loop-view.js").ActivityLoopView[];
   /** Skipped under a waived plan problem (AC-WAIVE-04): not built, counted as closed. */
   skippedByWaiver?: true;
+  /** An implementation phase's skipped steps, skipping or to skip, and those it ran though asked to skip (Kiln Optional Implementation Steps AC-SHOW-03). */
+  skips?: RowSkips;
+  /** An audit's planned row whose limit in force is 0: it says skipped in place of its model (AC-ZERO-03). */
+  skippedByLimit?: true;
   /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"): it reads Interrupted. */
   interrupted?: true;
   details?: SessionIdentityView & Pick<ModelView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> & {
@@ -538,6 +550,12 @@ export interface Snapshot {
       audits: AuditsChoiceView;
       /** Changes whenever the Model defaults file is written, so the Model defaults page reads it again. */
       revision: string };
+    /**
+     * Each implementation phase runs (Kiln Optional Implementation Steps, "Snapshot"): the three
+     * optional steps, true for on, and the unfinished implementation phase Kiln has started, which
+     * keeps the steps it started with.
+     */
+    steps: { deliverableReview: boolean; testHardening: boolean; refactorPass: boolean; underWay?: { id: string; title: string } };
     keepAwake: boolean;
     keepAwakeError?: string;
     /** Usage-limit recovery AC-AUTO-04. */
@@ -947,6 +965,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
+      // Each implementation phase runs: the three optional steps, true for on, and the phase under way, which keeps the steps it started with (AC-STEPS-01, AC-STEPS-05).
+      steps: { ...stepsView(settings), ...optional("underWay", engine.phaseUnderWay()) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
       resumeAfterUsageLimit: settings.resumeAfterUsageLimit,
@@ -999,7 +1019,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     // The page says where the plan was read only over documents read there (AC-FROM-02): the start commit's, or a base the checkout matches.
     const readAtStart = preview?.from === "existing" ? fromGit !== undefined : preview !== undefined && engine.baseDocumentsMatched === preview.previewId;
     const checked = withRepositoriesCheck(found, engine);
-    const withModels = checked.plan ? { ...checked, plan: { ...checked.plan, phases: checked.plan.phases.map(phase => phase.splitInto === undefined ? { ...phase, model: documentsModel(engine, phase) } : phase) } } : checked;
+    // Each leaf Kiln will start says what it will skip; a closed one finished in an earlier execution what it skipped (AC-SHOW-03).
+    const withModels = checked.plan ? { ...checked, plan: { ...checked.plan, phases: checked.plan.phases.map(phase => phase.splitInto === undefined ? { ...phase, model: documentsModel(engine, phase), ...optional("skips", engine.rowSkips(phase.id, engine.record.phases[phase.id] ? phase.id : undefined, phase.closed)) } : phase) } } : checked;
     snapshot.documents = { ...withModels, ...(preview ? { start: startView(engine, preview, readAtStart) } : {}), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) };
   }
   if (state !== "complete" && state !== "folder_missing") placeHeadsUp(engine, snapshot);
@@ -1049,12 +1070,24 @@ function addFallbackDetails(engine: Engine, snapshot: Snapshot): void {
  */
 function withPlannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const batches = batchRows(engine, state);
-  const planned = plannedRows(engine, state, rows).filter(row => !batches.length || row.id !== "planned-test-audit");
-  if (!batches.length) return [...rows, ...planned];
-  const at = rows.findIndex(row => (row.id === PR_PHASE_KEY || row.kind === "merge" || row.kind === "plan_push") && row.state !== "done");
-  const [before, after] = at === -1 ? [rows, []] : [rows.slice(0, at), rows.slice(at)];
-  const delivery = planned.filter(row => row.id === "planned-delivery-audit");
-  return [...before, ...delivery, ...batches, ...after, ...planned.filter(row => row.id !== "planned-delivery-audit")];
+  const all = plannedRows(engine, state, rows);
+  const planned = all.filter(row => !row.skippedByLimit && (!batches.length || row.id !== "planned-test-audit"));
+  let result: PhaseView[];
+  if (!batches.length) result = [...rows, ...planned];
+  else {
+    const at = rows.findIndex(row => (row.id === PR_PHASE_KEY || row.kind === "merge" || row.kind === "plan_push") && row.state !== "done");
+    const [before, after] = at === -1 ? [rows, []] : [rows.slice(0, at), rows.slice(at)];
+    const delivery = planned.filter(row => row.id === "planned-delivery-audit");
+    result = [...before, ...delivery, ...batches, ...after, ...planned.filter(row => row.id !== "planned-delivery-audit")];
+  }
+  // An audit skipped at a limit of 0 keeps its row in its usual place (Kiln Optional Implementation Steps AC-ZERO-03):
+  // Delivery audit's above every audit row, Test audit's above the pull request and what follows it.
+  for (const skipped of all.filter(row => row.skippedByLimit)) {
+    const later = (row: PhaseView) => row.id === PR_PHASE_KEY || row.id === "planned-pull-request" || row.kind === "final_delivery" || row.kind === "merge" || row.kind === "plan_push" || skipped.kind === "delivery_audit" && (row.kind === "delivery_audit" || row.kind === "test_audit");
+    const at = result.findIndex(later);
+    result.splice(at === -1 ? result.length : at, 0, skipped);
+  }
+  return result;
 }
 
 /**
@@ -1153,6 +1186,12 @@ export const REPOSITORIES_FOUND = "Repositories found on this computer";
 /** The passed row of the uncommitted-changes check before a start (AC-DIRTY-03). */
 export const DOCUMENTS_COMMITTED = "This PRD’s documents are committed";
 
+/** The settings' optional steps as the snapshot names them, true for on. */
+function stepsView(settings: { stepsOff?: OptionalStep[] }): { deliverableReview: boolean; testHardening: boolean; refactorPass: boolean } {
+  const on = stepsOn(settings);
+  return { deliverableReview: on.deliverable_review, testHardening: on.test_hardening, refactorPass: on.refactor_pass };
+}
+
 function documentsPhase(phase: PlannedPhase): NonNullable<DocumentsFound["plan"]>["phases"][number] {
   return { id: phase.id, title: phase.title, ...optional("splitInto", phase.splitInto), closed: phase.closed, repositories: phase.repositories, ...optional("attended", phase.attended), ...optional("earlyMerge", phase.earlyMerge), ...(phase.splitInto === undefined ? { tier: tierView(phase) } : {}) };
 }
@@ -1194,7 +1233,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   if (!session) {
     // Until its session exists, the card takes the row's choice (Kiln Phase Model Tiers, "Snapshot").
     const choice = engine.activityModel(current.phaseKey, { finished: false }).choice;
-    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey)), repositories: [] };
+    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : withSkippedSteps(engine, current.phaseKey, stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey))), repositories: [] };
   }
   const followUp = session.runs.some((run, index) => run.cause === "person_resume" && (run.note !== undefined || session.runs[index - 1]?.limitRefusal === undefined));
   const steps = sessionSteps(engine, current.phaseKey, session).map(step => followUp && step.state === "current" ? { ...step, state: "observed" as const } : step);
@@ -1321,7 +1360,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
             })),
             deliveryBlock: engine.deliveryBlockNow(),
           })
-        : freshSessionPrompt(engine.phasePromptValues(engine.fileOf(judged) ?? "", folder), ran);
+        : freshSessionPrompt(engine.phasePromptValues(engine.fileOf(judged) ?? "", folder, phaseKey), ran);
 
   // The fresh-session command and its prompt name the agent the activity's next session runs on:
   // what it started on, or for one that hasn't started its current choice (Kiln Phase Model Tiers AC-PICK-07).
@@ -1413,7 +1452,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
         agentId: session.agentId ?? "claude_code",
         endedOnItsOwn: interrupted === undefined,
         time: interrupted?.at ?? endedAt,
-        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`) }),
+        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`), skipSteps: engine.skipStepsOf(phaseKey) }),
         multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== engine.worktreePath,
       }) } : {}),
     } : {}),
@@ -1739,6 +1778,9 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     view.tier = engine.tierOf(phase.id);
     // A phase finished in an earlier execution has no facts in this one: its row reads the retained executions.
     view.model = key === undefined && view.state === "done" ? engine.earlierExecutionModel(phase.id) : rowModel(engine, key ?? phase.id, view.state === "done");
+    // What the phase skipped, is skipping or will skip, and any step it ran though asked to skip (AC-SHOW-03).
+    const skips = engine.rowSkips(phase.id, key, view.state === "done");
+    if (skips) view.skips = skips;
     // A leaf that hasn't started offers Change, and Use the default once changed (AC-PICK-03).
     if (phase.splitInto === undefined) Object.assign(view.model, engine.modelControls(key ?? phase.id, `Phase ${phase.id}`, view.model));
     return view;
@@ -2152,12 +2194,33 @@ function sessionSteps(engine: Engine, key: string, session: SessionRecord): Step
   // A preflight session runs build-preflight alone: it has none of a phase's build steps.
   if (isPreflightKey(key)) return [];
   const audit = engine.auditActivity(key);
-  if (!audit) return stepStates(session.steps, session.agentId);
+  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId));
   return [
     ...(audit.skill && session.lastSkill?.name.endsWith(audit.skill.name) ? [{ name: "Assessment", state: "observed" as const, startedAt: session.lastSkill.at }] : []),
     ...session.steps.filter(s => s.name === "Commit" || s.name === "Push").map(s => ({ ...s, state: "observed" as const })),
     ...(audit.acceptedResult ? [{ name: "Audit result recorded", state: "observed" as const }] : []),
   ];
+}
+
+/**
+ * A phase's steps with each it skips marked `skipped`, and each that started though the phase was
+ * asked to skip it marked `askedToSkip` (Kiln Optional Implementation Steps, "Showing a Skipped
+ * Step"). A started phase's record governs; one not yet started skips what is off now.
+ */
+function withSkippedSteps(engine: Engine, key: string, steps: StepView[]): StepView[] {
+  if (activityKeyKind(key) !== "phase" || key === PR_PHASE_KEY) return steps;
+  const facts = engine.record.phases[key];
+  const asked = engine.phaseStarted(key) ? facts?.steps?.askedToSkip ?? [] : stepsOffOf(engine.record.settings);
+  if (!asked.length) return steps;
+  const ranAnyway = facts?.steps?.ranAnyway ?? [];
+  return steps.map(step => {
+    const stored = (Object.keys(STEP_LABELS) as StepName[]).find(name => STEP_LABELS[name] === step.name);
+    const optionalStep = stored && optionalStepOf(stored);
+    if (!optionalStep || !asked.includes(optionalStep)) return step;
+    const started = step.state !== "unreached" && step.state !== "unobserved";
+    if (started || ranAnyway.includes(optionalStep)) return { ...step, askedToSkip: true as const };
+    return { name: step.name, state: "skipped" as const };
+  });
 }
 
 function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[], includeTiming: boolean, inspectionStore?: Pick<AuditStore, "read">): PhaseView[] {
@@ -2321,7 +2384,18 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
-  if (state === "complete" || state === "folder_missing" || engine.finished || record.completedAt) return [];
+  if (state === "folder_missing") return [];
+  // An audit whose limit in force is 0, with no audit of it in this execution, keeps a row saying it is skipped, with no model or Change, through the run and on the finished page (AC-ZERO-03).
+  const limits = limitsInForce(record);
+  const skippedRows: PhaseView[] = (["delivery_audit", "test_audit"] as const)
+    .filter(kind => limitOf(limits, kind === "delivery_audit" ? "delivery" : "test") === 0 && !(record.completionAudits?.activities ?? []).some(activity => activity.kind === kind))
+    .map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, skippedByLimit: true as const }));
+  if (state === "complete" || engine.finished || record.completedAt) return skippedRows;
+  return [...skippedRows, ...plannedAuditRows(engine, state, rows)];
+}
+
+function plannedAuditRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
+  const { record } = engine;
   const expected = engine.expectedAuditKinds();
   // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
   const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });

@@ -21,6 +21,9 @@
   // The plan ends with the Delivery audit and Test audit rows the run will have, each with its
   // choices and their standings and no Change; the Models card says how models are picked and
   // links to Model defaults, where they are changed (Kiln Accounts and Usage AC-MODELS-01 to 03).
+  // Each phase Kiln will start says what it will skip, and an audit at a limit of 0 says it is
+  // skipped for this PRD in place of its choices (Kiln Optional Implementation Steps AC-SHOW-03,
+  // AC-ZERO-03, mockup 3).
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import NeedsYouThere from "../components/NeedsYouThere.svelte";
   import CatchUpOffer from "../components/CatchUpOffer.svelte";
@@ -52,7 +55,11 @@
   } from "../lib/documents-found.js";
   import { addedLabel, countWord, repositoryLabel } from "../lib/progress.js";
   import AuditLoopSettings from "../components/AuditLoopSettings.svelte";
+  import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
+  import { auditsCanRun } from "../lib/optional-steps.js";
   import { shownLoopSettings } from "../lib/audit-loops.js";
+  import { rowSkipsLine, type RowSkips } from "../../../src/state/optional-steps.js";
+  import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
 
   /** What sessions may do in a repository they add (multi-repo AC-ADD-01, AC-PRS-04), on both Documents found screens. */
   const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
@@ -410,6 +417,8 @@
         <span class="awake-text"><span class="awake-label">Resume after a usage limit</span><span class="help">Switch off to finish the phase yourself; Needs you then shows how.</span></span>
       </label>
 
+      <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01). -->
+      <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected || documents.starting === true} />
       <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} disabled={!connected || documents.starting === true} />
 
       <dl class="fixed">
@@ -483,12 +492,12 @@
 
 {#snippet audit(row: PhaseView)}
   <!-- Before Start an audit's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
-  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="title">{row.title}</span>{@render model(row.model, undefined, row.title)}</li>
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="title">{row.title}</span>{#if row.skippedByLimit}<span class="phase-model skipped-model">{SKIPPED_FOR_PRD}</span>{:else}{@render model(row.model, undefined, row.title)}{/if}</li>
 {/snippet}
 
-{#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined })}
+{#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined; skips?: RowSkips | undefined })}
   {@const here = startFrom?.startAt?.id === row.id}
-  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span>{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}{@render repositories(row.repositories)}{@render model(row.model, { phase: row.id }, row.title)}</li>
+  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span>{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}{@render repositories(row.repositories)}{@render model(row.model, { phase: row.id }, row.title)}{#if row.skips && rowSkipsLine(row.skips)}<span class="phase-model skips">{rowSkipsLine(row.skips)}</span>{/if}</li>
 {/snippet}
 
 {#snippet tag(tier: TierView | undefined)}
@@ -522,6 +531,8 @@
 
 <style>
   .phase-model { flex-basis: 100%; min-width: 0; padding-left: 40px; }
+  .skipped-model { font-size: 13.5px; color: var(--muted); }
+  .skips { font-size: 12.5px; color: var(--dim); }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }
   .lead { font-size: 14px; color: var(--muted); }

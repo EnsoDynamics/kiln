@@ -110,6 +110,7 @@ The command interface supports the common controls used after work starts. Each 
   - Superseded in part by: AC-PICK-05 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (more commands join the controls for a run already started, and run detail lists them).
   - Superseded in part by: AC-STAGE-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (status and commands accept the start path, Continue releases the early review, and start-build releases the final review).
   - Superseded in part by: AC-STAGE-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (`kiln feedback` joins the controls, and `kiln settings` takes the early review setting).
+  - Superseded in part by: AC-BOT-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the settings control also sets the three optional steps, and a loop limit of 0; the rest remains)
 
   | Person's intention | Observable behavior |
   |---|---|

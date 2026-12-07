@@ -69,7 +69,8 @@ describe("Ctrl+C while a session works", () => {
     // No Claude Code process is left behind (AC-KEEP-02).
     expect(await isProcessLive(run!.pid!, run!.processStartTime)).toBe(false);
     // Nothing was judged: no Needs you, no Done (technical design, "Once a stop begins").
-    expect(onDisk(h).phases["1"]).toEqual({ sessionIds: [session.sessionId], startedSessionId: session.sessionId, finishedByPerson: false, repositories: { "acme-shop": { startCommit: expect.any(String) } } });
+    // The skip request fixed before its first prompt stays (Kiln Optional Implementation Steps AC-PASS-03).
+    expect(onDisk(h).phases["1"]).toEqual({ sessionIds: [session.sessionId], startedSessionId: session.sessionId, finishedByPerson: false, repositories: { "acme-shop": { startCommit: expect.any(String) } }, steps: { askedToSkip: [], ranAnyway: [] } });
     // The work in progress stays exactly as it was (AC-KEEP-03), staged and unstaged alike.
     expect(workState()).toEqual(workBefore);
 

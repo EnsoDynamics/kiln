@@ -29,10 +29,10 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import type { CommandResult, Engine, ExitNotice } from "../engine/engine.js";
+import type { CommandResult, Engine, ExitNotice, SettingsChange as RunSettingsChange } from "../engine/engine.js";
 import { buildSnapshot, labelledExecution, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
-import { NewerSchemaError, type Settings } from "../state/records.js";
+import { NewerSchemaError } from "../state/records.js";
 import { cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { DEFAULTS_ROWS, type DefaultsRow, type FamilyChoice, type ModelChoice } from "../models/model-defaults.js";
 import type { ModelTarget } from "../engine/engine.js";
@@ -557,7 +557,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       if (Object.keys(fieldErrors).length) return c.json({ ok: false, status: 422, reason: "The audit loop settings don't pass their checks.", fieldErrors }, 422);
     }
     // During a run they change through the settings control, as keep-awake does; before Start they are a draft field.
-    if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
+    if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
     return result.ok ? c.json({ settings: snapshot().settings }) : commandRefused(c, result);
@@ -1101,8 +1101,8 @@ function branchInputs(bringUpToDate: boolean | undefined): Record<string, boolea
   return bringUpToDate === true ? { bring_up_to_date: true } : { leave_branch: true };
 }
 
-function settingsChange(body: Record<string, unknown>): Partial<Settings> | string {
-  const change: Partial<Settings> = {};
+function settingsChange(body: Record<string, unknown>): RunSettingsChange | string {
+  const change: RunSettingsChange = {};
   if (body.developmentDeployments !== undefined) {
     const raw = body.developmentDeployments as DevelopmentSettings;
     if (!raw || typeof raw !== "object" || typeof raw.enabled !== "boolean" || !Array.isArray(raw.targets)) return "Development deployments need enabled and target rows.";
@@ -1126,6 +1126,14 @@ function settingsChange(body: Record<string, unknown>): Partial<Settings> | stri
     for (const key of ["deliveryLimit", "testLimit"]) if (loops[key] !== undefined && typeof loops[key] !== "number") return `auditLoops.${key} must be a number.`;
     change.auditLoops = loops as Partial<AuditLoopSettings> as AuditLoopSettings;
   }
+  if (body.steps !== undefined) {
+    // The optional steps, naming only those being changed, each true for on (Kiln Optional Implementation Steps, "Interfaces").
+    const steps = body.steps as Record<string, unknown> | null;
+    const names = { deliverableReview: "deliverable_review", testHardening: "test_hardening", refactorPass: "refactor_pass" } as const;
+    if (!steps || typeof steps !== "object" || Array.isArray(steps) || !Object.keys(steps).length || Object.keys(steps).some(key => !(key in names))) return "steps takes deliverableReview, testHardening and refactorPass.";
+    if (Object.values(steps).some(value => typeof value !== "boolean")) return "Each step is true or false.";
+    change.steps = Object.fromEntries(Object.entries(steps).map(([key, value]) => [names[key as keyof typeof names], value]));
+  }
   for (const field of ["keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview"] as const) {
     const value = body[field];
     if (value === undefined) continue;
@@ -1143,7 +1151,7 @@ function settingsChange(body: Record<string, unknown>): Partial<Settings> | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }

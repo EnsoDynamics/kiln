@@ -142,6 +142,7 @@ A run's pages say how models are picked in two labelled settings. The choice its
   - Replaces in part: AC-OTHER-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the audits' choice for one PRD is no longer changed in Documents found's delivery panel or the run's settings; it is changed on Model defaults with This PRD only in view, which also undoes an audits choice marked Changed by you, and before Start that is the only way to undo it; the rest remains).
   - Replaces in part: AC-PICK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (at a preflight stop the audits' choice is changed on Model defaults or with Change on an audit's row in the plan, not with the Models card's Change; the rest remains).
   - Added in refinement.
+  - Superseded in part by: AC-ZERO-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the row of an audit whose limit is 0 says it is skipped in place of its choices; the rest remains)
 
 ### See and save the settings for every PRD, or for this one
 

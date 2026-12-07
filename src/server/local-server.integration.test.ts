@@ -260,6 +260,13 @@ describe("the local server", () => {
     expect(await post("/api/settings", { resumeAfterUsageLimit: false })).toMatchObject({ status: 200, body: { settings: { resumeAfterUsageLimit: false } } });
     expect(h.engine.record.settings.resumeAfterUsageLimit).toBe(false);
     await post("/api/settings", { resumeAfterUsageLimit: true });
+    // The page's optional steps: each change names only its step, saved at once (Kiln Optional Implementation Steps AC-STEPS-04, AC-STEPS-05).
+    expect(await post("/api/settings", { steps: { testHardening: false } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
+    expect(await post("/api/settings", { steps: { tests: false } })).toMatchObject({ status: 400, body: { reason: "steps takes deliverableReview, testHardening and refactorPass." } });
+    expect(await post("/api/settings", { steps: { refactorPass: "no" } })).toMatchObject({ status: 400, body: { reason: "Each step is true or false." } });
+    expect(await post("/api/settings", { steps: { testHardening: true } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toBeUndefined();
     const taken = await post("/api/settings", { featureBranch: "develop" });
     expect(taken.body.settings.fieldErrors.featureBranch).toBe("That branch already exists. Choose a name no branch has; a new name starts this PRD over from develop.");
     expect(await post("/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { fieldErrors: { featureBranch: expect.any(String) } } });

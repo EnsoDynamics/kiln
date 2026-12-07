@@ -32,7 +32,7 @@ function batchRunning(): Snapshot {
   snapshot.activities = [...snapshot.phases.map(phase => ({ ...phase, ...done })), ...audits("planned")];
   snapshot.current = { ...snapshot.current!, phaseId: "audit-ta1-2" };
   snapshot.feature = { ...snapshot.feature, currentPhaseId: "audit-ta1-2" };
-  snapshot.auditLoops = auditLoopsView({ test: { used: 1, limit: 4, closed: false, floor: 1 }, position: { audit: "test", loop: 1, limit: 4, fixing: true, batch: { number: 1, of: 2 } } });
+  snapshot.auditLoops = auditLoopsView({ test: { used: 1, limit: 4, closed: false, floor: 1, skipped: false }, position: { audit: "test", loop: 1, limit: 4, fixing: true, batch: { number: 1, of: 2 } } });
   return snapshot;
 }
 

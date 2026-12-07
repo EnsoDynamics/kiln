@@ -62,17 +62,19 @@ export async function auditNext(context: AdmissionContext): Promise<AuditKind | 
   const closed = context.closed ?? { delivery: false, test: false };
   const testAudit = (): "test_audit" | "continue_test" | "final_delivery" => !closed.test ? "test_audit" : latestTestContinues(context) ? "continue_test" : "final_delivery";
   const delivery = state.activities.findLast(a => a.kind === "delivery_audit");
-  if (!delivery) return closed.delivery ? testAudit() : "delivery_audit";
-  const settled = effectiveAudit(context.stateDirectory, delivery);
-  if (!closed.delivery && (!settled || settled.outcome !== "passed" || !context.record.phases[auditKey(delivery)]?.doneAt)) return "delivery_audit";
-  const tests = state.activities.findLast(a => a.kind === "test_audit" && a.sequence > delivery.sequence);
+  // With the delivery kind closed and no delivery audit, as at a limit of 0, the test audits are judged
+  // as after a delivery audit that passed and is current (Kiln Optional Implementation Steps, "A Limit of 0").
+  if (!delivery && !closed.delivery) return "delivery_audit";
+  const settled = delivery && effectiveAudit(context.stateDirectory, delivery);
+  if (delivery && !closed.delivery && (!settled || settled.outcome !== "passed" || !context.record.phases[auditKey(delivery)]?.doneAt)) return "delivery_audit";
+  const tests = state.activities.findLast(a => a.kind === "test_audit" && a.sequence > (delivery?.sequence ?? 0));
   const testResult = tests && effectiveAudit(context.stateDirectory, tests);
   const testSettled = !!testResult && !!context.record.phases[auditKey(tests)]?.doneAt;
   // The test audit's own statement decides whether its changes need a fresh delivery audit (AC-NEUTRAL-06):
   // one that says it changed only tests and records is judged from its own snapshot, not the delivery audit's.
   // A test audit marked complete with no usable report counts as having changed only tests (AC-WAIVE-12).
   if (!closed.delivery && testSettled && testResult.changedImplementation) return "delivery_audit";
-  if (!closed.delivery) {
+  if (delivery && !closed.delivery) {
     // Trusted only when nothing changed between one audit's acceptance and the next one's start, such as a person's edit during a stop.
     const vouchedTests = testSettled && testResult.changedImplementation !== undefined && untouchedBetweenAudits(context, [delivery, ...state.activities.filter(a => a.kind === "test_audit" && a.sequence > delivery.sequence && hasEffectiveResult(a))]);
     if (!vouchedTests && !(await auditCurrentness(context, delivery)).deliveryCurrent) return "delivery_audit";
