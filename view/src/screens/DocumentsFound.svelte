@@ -230,7 +230,7 @@
                 {#if preflightBefore === row.id}{@render preflight()}{/if}
                 {#if row.children.length > 0 || row.splitNote}
                   <li class="split">
-                    <span class="phase"><span class="circle dashed mono">{row.id}</span><span class="title split-title">{row.title}</span>{@render attended(row.attended)}<span class="note">{row.splitNote}</span>{@render repositories(row.repositories)}</span>
+                    <span class="phase"><span class="circle dashed mono">{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title split-title">{row.title}</span>{@render attended(row.attended)}<span class="note">{row.splitNote}</span></span>{@render repositories(row.repositories)}</span></span></span>
                     <ol class="phases">
                       {#each row.children as child (child.id)}
                         {#if preflightBefore === child.id}{@render preflight()}{/if}
@@ -478,17 +478,17 @@
 {/snippet}
 
 {#snippet preflight()}
-  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span>{@render model(preflightModel, "preflight", "Preflight")}</li>
+  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span></span></span>{@render model(preflightModel, "preflight", "Preflight")}</span></li>
 {/snippet}
 
 {#snippet audit(row: PhaseView)}
   <!-- Before Start an audit's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
-  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="title">{row.title}</span>{@render model(row.model, undefined, row.title)}</li>
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">{row.title}</span></span></span>{@render model(row.model, undefined, row.title)}</span></li>
 {/snippet}
 
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined })}
   {@const here = startFrom?.startAt?.id === row.id}
-  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span>{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}{@render repositories(row.repositories)}{@render model(row.model, { phase: row.id }, row.title)}</li>
+  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name">{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}</span>{@render repositories(row.repositories)}</span>{@render model(row.model, { phase: row.id }, row.title)}</span></li>
 {/snippet}
 
 {#snippet tag(tier: TierView | undefined)}
@@ -521,7 +521,7 @@
 {/snippet}
 
 <style>
-  .phase-model { flex-basis: 100%; min-width: 0; padding-left: 40px; }
+  .phase-model { min-width: 0; }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }
   .lead { font-size: 14px; color: var(--muted); }
@@ -545,9 +545,14 @@
   .link-target { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   .link-from { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   .link-from .mono { font-size: 12.5px; }
-  .phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
   .split { display: flex; flex-direction: column; gap: 8px; }
-  .phase { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  /* The circle keeps its own column, so a long title wraps beside it and the tier tag follows its last word. */
+  .phase { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+  .phase-body { display: flex; flex-direction: column; min-width: 0; padding-top: 3px; }
+  .phase-head { display: flex; align-items: baseline; gap: 4px 12px; }
+  .name { flex: 1 1 auto; min-width: 0; }
+  .name > :global(*:not(:last-child)) { margin-right: 8px; }
   .circle { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--line-stronger); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); box-sizing: border-box; }
   .circle.dashed { border-style: dashed; color: var(--dim); }
   .title { font-size: 14.5px; color: var(--text); }
