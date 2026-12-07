@@ -11,6 +11,7 @@ import { auditLoopsView, documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } 
 import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
 import ProgressSteps from "../components/ProgressSteps.svelte";
 import DocumentsFound from "./DocumentsFound.svelte";
+import Requirements from "./Requirements.svelte";
 import Running from "./Running.svelte";
 
 const config = { token: "t", base: "/customer-returns" };
@@ -146,6 +147,25 @@ describe("a phase's row in the plan says what it skips (AC-SHOW-03)", () => {
     const html = documentsFound(snapshot);
     expect(text(planRow(html, "1"))).toContain("Will skip deliverable review, test hardening and the refactor pass");
     expect(text(planRow(html, "3"))).not.toContain("Will skip");
+  });
+});
+
+describe("the requirements final review's phase plan says what each phase will skip (AC-SHOW-03)", () => {
+  it("shows each phase row's line there, and none on a row with nothing to name", () => {
+    const base = runningSnapshot();
+    const requirements: Snapshot["requirements"] = {
+      origin: { kind: "brief", path: "source-material/count-boxes", title: "Count boxes", files: ["source-material/count-boxes/count-boxes-brief.md"], commit: "a".repeat(40), committedAt: "2026-11-27T13:00:00Z" },
+      plan: { status: "read", agent: "Claude Code", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true },
+      rows: [], feedback: [],
+      review: { kind: "final", file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 0, freshSessionCommand: "claude" },
+      build: { refinementConfirmation: "not_needed" },
+    };
+    const phases = base.phases.filter(row => ["1", "2"].includes(row.id)).map(row => ({ ...row, state: "planned" as const, ...(row.id === "1" ? { skips: { when: "will_skip" as const, steps: ["test_hardening" as const, "refactor_pass" as const], ranAnyway: [] } } : { skips: undefined }) }));
+    const html = strip(render(Requirements, { props: { snapshot: { ...base, requirements, phases, preflight: { planned: { before: "1" } } }, config, connected: true } }).body);
+    expect(text(planRow(html, "1"))).toContain("Will skip test hardening and the refactor pass");
+    expect(text(planRow(html, "2"))).not.toMatch(/skip/i);
+    expect(text(planRow(html, "preflight-planned"))).toContain("Preflight");
+    expect(text(planRow(html, "preflight-planned"))).not.toMatch(/skip/i);
   });
 });
 

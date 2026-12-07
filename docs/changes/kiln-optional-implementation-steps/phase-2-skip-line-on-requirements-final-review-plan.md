@@ -1,5 +1,7 @@
 # Phase 2: Show what each phase will skip in the requirements final review's phase plan
 
+**Closed:** 2026-12-07
+
 **Added by delivery audit:** 2026-12-07, after every planned phase closed. It builds what earlier phases left out of the criterion below.
 **Parent PRD:** docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md
 **Technical design:** docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md — relevant sections: "Showing a Skipped Step", "The plan row"

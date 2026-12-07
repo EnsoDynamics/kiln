@@ -23,6 +23,7 @@
   import { changeSettings, continueReview, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
   import { agentsHoldStart, plural } from "../lib/documents-found.js";
   import { withPlannedPreflight } from "../lib/progress.js";
+  import { rowSkipsLine } from "../../../src/state/optional-steps.js";
   import { stageRows } from "../lib/requirements.js";
   import { clockTime, shortDuration } from "../lib/time.js";
 
@@ -153,7 +154,8 @@
                 <PhaseCircle id={phase.kind === "preflight" ? "PF" : phase.id} tone="planned" />
                 <span class="names"><span class="title-line"><span class="title">{phase.title}</span>{#if phase.tier}<TierTag tier={phase.tier} models={settings.models} />{/if}</span>
                   {#if phase.file}<span class="mono file">{phase.file}</span>{/if}
-                  {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? "preflight" : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}</span>
+                  {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? "preflight" : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}
+                  {#if phase.skips && rowSkipsLine(phase.skips)}<span class="skips">{rowSkipsLine(phase.skips)}</span>{/if}</span>
               </li>
             {/each}</ol>
           {/if}
@@ -344,4 +346,5 @@
   .names { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .title { font-size: 16px; font-weight: 500; color: var(--text); }
+  .skips { font-size: 12.5px; color: var(--dim); }
 </style>
