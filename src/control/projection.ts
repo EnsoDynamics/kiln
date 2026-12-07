@@ -236,7 +236,7 @@ export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number
     limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true })),
     threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
     read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
-    problem: entry.problem ?? null, usage_problem: entry.usageProblem ?? null,
+    problem: entry.problem ?? null, no_account: entry.noAccount ? { reason: entry.noAccount.reason, remedy: entry.noAccount.remedy } : null, usage_problem: entry.usageProblem ?? null,
     separate_charges: separate ? { terms: separate.terms, used_by: separate.usedBy, accepted_at: separate.accepted?.at ?? null } : null,
   };
 }

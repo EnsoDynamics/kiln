@@ -49,6 +49,14 @@ describe("kiln account's Accounts lines", () => {
       .toEqual([{ label: "Other models", state: "read", percent: 64, resets_at: null, resets_on: "2026-12-14", near: false, past_threshold: false }]);
   });
 
+  it("says an agent the run doesn't need isn't installed or isn't signed in, with how to fix it, in the entry's data and its line (AC-ACCT-01)", () => {
+    const noAccount = { reason: "signed_out" as const, remedy: "Run `agent login` in a terminal, then press Refresh in the Accounts card." };
+    const data = publicAccountEntry({ id: "cursor:", agentId: "cursor", agent: "Cursor CLI", tag: "not_used", usage: "none", limits: [], noAccount });
+    expect(data).toMatchObject({ no_account: noAccount, problem: null });
+    expect(accountsText([data])).toBe("Accounts\nCursor CLI · Not used by this run\n  Not signed in. Run `agent login` in a terminal, then press Refresh in the Accounts card.");
+    expect(publicAccountEntry({ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", usage: "read", limits: [] })).toMatchObject({ no_account: null });
+  });
+
   it("prints nothing without accounts, as with no live controller", () => {
     expect(accountsText(undefined)).toBeUndefined();
   });

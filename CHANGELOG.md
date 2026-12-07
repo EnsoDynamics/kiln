@@ -112,6 +112,9 @@ section to the new version.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below
   it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
   under its own text, and on the run's page each number and state line up with the phase name.
+- The Accounts card always lists Claude Code, Codex and Cursor CLI. An agent the run doesn't
+  need that isn't installed or isn't signed in now shows one line saying so, with how to install
+  it or sign in, instead of disappearing; after you sign in, pressing Refresh shows its account.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.

@@ -10,7 +10,7 @@
 
 ## Summary
 
-A run's pages show every signed-in agent account in one **Accounts** card: Claude Code, Codex and Cursor CLI, whether or not the run uses them. Each account shows who is signed in, every usage limit with how much is used and when it resets, and one line on how it is billed. The card says which account is in use, which are fallbacks, and what happens next when a limit is close. It replaces the separate account cards and billing cards, and one Refresh rereads all of it.
+A run's pages show every agent account in one **Accounts** card: Claude Code, Codex and Cursor CLI, whether or not the run uses them, and say how to install or sign in to one that has none. Each account shows who is signed in, every usage limit with how much is used and when it resets, and one line on how it is billed. The card says which account is in use, which are fallbacks, and what happens next when a limit is close. It replaces the separate account cards and billing cards, and one Refresh rereads all of it.
 
 Model defaults, where the fallback order is chosen, shows the same accounts above its table, and the picker for a cell shows each agent's usage. Each agent gets its own fallback threshold in place of one percentage for everything, so an account on a small plan can hand over earlier than one on a large plan.
 
@@ -43,11 +43,11 @@ Terms used below:
 
 ## Acceptance Criteria
 
-### See every signed-in account in one card
+### See every account in one card
 
 A person sees all their accounts in one place on a run's pages, the one in use first. The detail they rarely need is one press away, and one control rereads everything.
 
-- [ ] **AC-ACCT-01 — One Accounts card replaces the account cards and billing cards.** Every page of a run that today shows an account card, the account lines of Documents found, or a billing card shows one card headed **Accounts** in their place. It has one entry for each account that is signed in, whether or not the run's plan uses it. An agent the run needs that isn't signed in, or can't be used, still has an entry, which says why as its card does today.
+- [ ] **AC-ACCT-01 — One Accounts card replaces the account cards and billing cards.** Every page of a run that today shows an account card, the account lines of Documents found, or a billing card shows one card headed **Accounts** in their place. It has an entry for each of Claude Code, Codex and Cursor CLI, whether or not the run's plan uses it. An agent the run needs that isn't signed in, or can't be used, says why as its card does today. One the run doesn't need that isn't installed or isn't signed in is one line saying **Not installed** or **Not signed in**, with how to install it or sign in, and a Not signed in line says **Reading** while a Refresh reads it (mockup 10 K).
   - Replaces in part: AC-AGENTS-02 and AC-AGENTS-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (each agent's account and billing summary are shown as one entry in one card; what is checked and approved is unchanged).
   - Replaces in part: AC-MODE-03 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (while one model is in force the card still lists every signed-in account; what Kiln checks and bills is unchanged).
   - Replaces: AC-BILL-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (Cursor CLI has an entry like the others whenever it is signed in, with its usage as AC-READ-01 says).
@@ -72,7 +72,7 @@ A person sees all their accounts in one place on a run's pages, the one in use f
   - Replaces in part: AC-USAGE-01 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (in the Accounts card a Codex limit is named for its window, 5-hour or Weekly, with the model it covers when it covers only one, in place of its reported name or identifier; a window of another length keeps its reported name; the rest remains).
   - Replaces in part: AC-LIMIT-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (the waiting screen and a usage-limit Needs you keep today's labels, such as "5-hour window", which are no longer the names the Accounts card shows; the rest remains).
 
-- [ ] **AC-ACCT-04 — An account the run doesn't use is one line.** An entry tagged Not used by this run shows the agent's name, its tag, and its highest reading with that limit's reset, as in "Other models 64% used, resets Dec 14". **Show usage** opens the full entry in place, and **Hide usage** closes it. With no reading the line says the usage is unknown, or that the account is charged separately (AC-PAY-01).
+- [ ] **AC-ACCT-04 — An account the run doesn't use is one line.** An entry tagged Not used by this run shows the agent's name, its tag, and its highest reading with that limit's reset, as in "Other models 64% used, resets Dec 14". **Show usage** opens the full entry in place, and **Hide usage** closes it. With no reading the line says the usage is unknown, or that the account is charged separately (AC-PAY-01). With no account to read, it says Not installed or Not signed in (AC-ACCT-01), and has no Show usage.
 
 - [ ] **AC-ACCT-05 — Details hold what a person rarely needs.** Each full entry has **Details**, closed until pressed. It holds the account's identifiers, what its credits or pools are, the billing recorded at its last launch in this run, and the link to the provider's usage settings. The line a paused page shows today on how to switch accounts stays, in the card's first entry (AC-ACCT-02).
   - Replaces in part: AC-WATCH-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (on Paused, the line on how to switch accounts shows only in the Accounts card's first entry, the account the next activity will run on; the rest remains).
@@ -190,7 +190,7 @@ Model defaults holds two sets of settings: the defaults every PRD follows, and o
 
 A person choosing which agent takes over should see how much each account has left, on the page where they choose and in the picker itself.
 
-- [ ] **AC-DEFAULTS-01 — Model defaults shows every account above the table.** The page has the Accounts card below the panel of AC-VIEW-01 and above the table, with every signed-in account in full: its identity and plan, every limit, its threshold mark and line (AC-NEXT-01), and what AC-READ-02 and AC-PAY-01 say of an account with no usage to show. It has the card's one Refresh (AC-ACCT-06), which also rereads the models each account offers, so the page's Refresh models link goes. The entries there carry no tag, billing line or Details.
+- [ ] **AC-DEFAULTS-01 — Model defaults shows every account above the table.** The page has the Accounts card below the panel of AC-VIEW-01 and above the table, with every signed-in account in full: its identity and plan, every limit, its threshold mark and line (AC-NEXT-01), and what AC-READ-02 and AC-PAY-01 say of an account with no usage to show; an agent with no account to read is the one line of AC-ACCT-01. It has the card's one Refresh (AC-ACCT-06), which also rereads the models each account offers, so the page's Refresh models link goes. The entries there carry no tag, billing line or Details.
 
 - [ ] **AC-DEFAULTS-02 — The table has two groups.** Under **Phases**, with the line "Each phase document recommends one of these tiers", are Demanding, Standard and Mechanical. Under **Other work** are the rows that have no tier: Audits, Preflight, Pull request, Requirements stages and Refining the design. The rows, their order and what each runs are unchanged.
 
@@ -244,7 +244,7 @@ The mockups start from a prototype the owner approved on 2026-12-04 and carry th
 
 **Design.** These are built in the mockups' arrangement, on the screens named:
 
-- The Accounts card: every page of a run that AC-ACCT-01 covers (mockups 1 to 4, and 10 A to D).
+- The Accounts card: every page of a run that AC-ACCT-01 covers (mockups 1 to 4, and 10 A to D and K).
 - The Accounts card with every account in full: Model defaults (mockups 5 to 8).
 - The Models card with its two labelled settings and its one link: every page of a run that AC-MODELS-01 names (mockups 1 to 4, and 10 E and F).
 - The Model defaults table's two groups and one-button cells, the agent options in the editor with their usage, Remove inside the editor, and the threshold option with one percentage for each installed agent: Model defaults (mockups 5 to 9, and 10 H).
