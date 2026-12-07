@@ -257,11 +257,14 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
   expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
   await page.evaluate(`window.__gate.hold = false; window.__gate.held.splice(0).forEach(release => release())`);
   await page.waitFor(`document.querySelector("[data-one-model]") !== null && ${card}.querySelectorAll(".tick").length === 0`);
+  // The card stays above the one model's choice (AC-DEFAULTS-05).
+  expect(await page.evaluate<boolean>(`!!(${card}.compareDocumentPosition(document.querySelector("[data-one-model]")) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
   expect(await page.evaluate<number>(`document.querySelectorAll("[data-one-model] .tick").length`)).toBe(0);
   // Its options still show each account's reading (AC-DEFAULTS-05, mockup 11).
   const heads = await page.evaluate<string[]>(`[...document.querySelectorAll("[data-one-model] .opt")].map(opt => opt.querySelector(".ohead")?.textContent.trim() ?? "")`);
   expect(heads).toHaveLength(2);
-  for (const head of heads) expect(head).toMatch(/% used$|^Usage is unknown$|^Charged separately$/);
+  expect(heads[0]).toMatch(/^Weekly \d+% used$/);
+  expect(heads[1]).toBe("5-hour 10% used");
   expect(page.problems).toEqual([]);
 });
 

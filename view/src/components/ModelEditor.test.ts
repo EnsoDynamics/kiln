@@ -38,6 +38,13 @@ describe("the picker's options (AC-DEFAULTS-04)", () => {
     // An agent not chosen shows its account's headline, as the Accounts card's one line does.
     expect(text(option(body, "codex"))).toBe("Codex Weekly 31% used");
     expect(text(body)).toMatch(/^Standard · Fallback 1 Claude Code/);
+    // Each headline sits on a meter filled to its reading.
+    expect(option(body, "claude_code")).toMatch(/class="fill[^"]*" style="width: 84%;"/);
+    expect(option(body, "codex")).toMatch(/class="fill[^"]*" style="width: 31%;"/);
+    // The chosen agent carries the selected mark, as a selected radio button does; the others don't.
+    expect(option(body, "claude_code")).toMatch(/class="opt\b[^"]*\bon\b/);
+    expect(option(body, "codex")).not.toMatch(/class="opt\b[^"]*\bon\b/);
+    expect(option(body, "cursor")).not.toMatch(/class="opt\b[^"]*\bon\b/);
   });
 
   it("gives the chosen agent the headline of the model chosen: a Codex limit with a modelSlug only for that model", () => {
@@ -67,6 +74,16 @@ describe("the picker's options (AC-DEFAULTS-04)", () => {
     const separate = accountsSample("separate_charges").entries;
     expect(text(option(picker("codex", "sol", { entries: separate }), "claude_code"))).toBe("Claude Code Charged separately");
     expect(text(option(picker("codex", "sol", { entries: [] }), "claude_code"))).toBe("Claude Code Usage is unknown");
+  });
+
+  it("says a signed-in account whose reading failed has unknown usage, never 0%, chosen or not", () => {
+    // Cursor CLI is signed in, and its usage panel couldn't be read: both pools Unknown.
+    const failed = accountsSample("reading_failed").entries;
+    expect(failed[2]!.usage).toBe("unknown");
+    const notChosen = option(picker("claude_code", "opus", { entries: failed }), "cursor");
+    expect(text(notChosen)).toBe("Cursor CLI Usage is unknown");
+    expect(notChosen).not.toMatch(/\d%|aria-valuenow/);
+    expect(text(option(picker("cursor", "composer-2.5", { entries: failed }), "cursor"))).toBe("Cursor CLI Usage is unknown");
   });
 });
 

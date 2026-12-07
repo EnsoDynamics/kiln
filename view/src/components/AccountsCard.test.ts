@@ -195,6 +195,27 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     expect(words(entry(onDefaults(accountsSample("reading_failed"), { claude_code: 95, codex: 95, cursor: 80 }), "Cursor CLI"))).toMatch(/Usage could not be read at .*The last reading was/);
   });
 
+  it("pins every limit of every agent, each with its reset and percent, and its threshold line (AC-DEFAULTS-01)", () => {
+    const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
+    expect(words(entry(body, "Claude Code"))).toBe("Claude Code sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
+    expect(words(entry(body, "Codex"))).toBe("Codex sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI sam@acme.example · Pro plan Other models resets Dec 14 64% Cursor models resets Dec 14 21% Falls back at 80%");
+    expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
+    expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(2);
+  });
+
+  it("says a limit the provider doesn't report is Not reported, and each pool of a failed reading Unknown, with no meter and no percent (AC-DEFAULTS-01, AC-READ-02)", () => {
+    const thresholds = { claude_code: 95, codex: 95, cursor: 80 };
+    const claude = entry(onDefaults(accountsSample("near_limit"), thresholds), "Claude Code");
+    const fiveHour = /<div class="limit[^"]*" data-limit="5-hour"[\s\S]*?<\/div>\s*<\/div>/.exec(claude)![0];
+    expect(words(fiveHour)).toBe("5-hour Not reported");
+    expect(fiveHour).not.toMatch(/role="meter"|%/);
+    const cursor = entry(onDefaults(accountsSample("reading_failed"), thresholds), "Cursor CLI");
+    expect(words(cursor)).toContain("Other models Unknown Cursor models Unknown");
+    expect(cursor).not.toMatch(/role="meter"|\d%/);
+    expect(cursor).not.toMatch(/class="tick/);
+  });
+
   it("disables its Refresh while a save is in flight", () => {
     expect(onDefaults(accountsSample("near_limit"), undefined, true)).toMatch(/data-refresh[^>]*disabled/);
   });
@@ -230,6 +251,8 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
 
   it("gives the plan and reading beside a threshold, and says the next launch may go to a fallback once the threshold is at or below it", () => {
     expect(thresholdLine(claude, 95)).toBe("Max plan · Weekly at 84% now");
+    // The first percentage above the reading says nothing of a fallback; the reading itself does.
+    expect(thresholdLine(claude, 85)).toBe("Max plan · Weekly at 84% now");
     expect(thresholdLine(claude, 84)).toBe("Max plan · Weekly at 84% now, so its next launch may go to a fallback");
     expect(thresholdLine(claude, 50)).toBe("Max plan · Weekly at 84% now, so its next launch may go to a fallback");
     expect(thresholdLine({ usage: "separate", plan: "Anthropic API key" }, 95)).toBe("Anthropic API key · no usage limit to read");

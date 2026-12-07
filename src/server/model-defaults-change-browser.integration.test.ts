@@ -63,6 +63,8 @@ it("opens the picker on each of the eight rows' positions: each agent with its h
   const { page } = await opened();
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-row]")].map(row => row.dataset.row)`)).toEqual(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request", "requirements", "refining_design"]);
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-group]")].map(group => group.innerText.replace(/\\s+/g, " ").trim())`)).toEqual(["Phases Each phase document recommends one of these tiers.", "Other work"]);
+  // Each row sits under its own heading: the headings and rows in the order the page draws them.
+  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-group],[data-row]")].map(one => one.dataset.group ?? one.dataset.row)`)).toEqual(["Phases", "demanding", "standard", "mechanical", "Other work", "audits", "preflight", "pull_request", "requirements", "refining_design"]);
 
   // No Save bar, and the table offers nothing outside an editor but each position's cell; a cell shows no usage (AC-VIEW-02, AC-DEFAULTS-03).
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main button")].filter(b => !b.closest("[data-editor]")).map(b => b.textContent.trim()).filter(label => /^(Save|Discard)$|^Remove/.test(label))`)).toEqual([]);
@@ -115,6 +117,9 @@ it("opens the picker on each of the eight rows' positions: each agent with its h
 it("saves a cell's Done at once, swapping with the position that holds the agent picked, and keeps a refused cell's editor open with the reason inside, but for an Audits row saved without its record (AC-DEFAULTS-02, AC-DEFAULTS-03)", async () => {
   const { page } = await opened();
   expect(await sides(page, "standard")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · high"]);
+  // One button per filled cell, reading the agent, then the model and effort (AC-DEFAULTS-03).
+  expect(await page.evaluate<string>(`${cell("Standard", "First choice")}.innerText.replace(/\\s+/g, " ").trim()`)).toBe("Claude Code Opus · medium");
+  expect(await page.evaluate<number>(`document.querySelectorAll('[data-row="standard"] .side')[0].querySelectorAll("button").length`)).toBe(1);
 
   // Codex picked for the first choice, which Fallback 1 holds: the two trade places in one save.
   await page.evaluate(`${cell("Standard", "First choice")}.click()`);

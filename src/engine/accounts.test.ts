@@ -91,6 +91,21 @@ describe("tags and order (AC-ACCT-02)", () => {
     expect(cards.map(entry => [entry.id, entry.tag, entry.limits.length, entry.usage])).toEqual([[own.id, "in_use", 3, "read"], [other.id, "in_use", 0, "unknown"]]);
   });
 
+  it("keeps each entry's id its own when another account signs in and the agent's card still names the last one (AC-ACCT-01, AC-DEFAULTS-01)", () => {
+    // Cursor CLI's card, read before the switch with no charge yet, takes the agent's plain id, as the account's own entry does without a card.
+    const stale: BillingCard = { id: "cursor:", agentId: "cursor", agent: "Cursor CLI", title: "Cursor CLI", line: "Checking how Cursor CLI is billed…", billed: "unknown", pending: true,
+      reading: { agentId: "cursor", route: "subscription", approved: false, observedAt: AT, sources: [], diagnostics: [], email: "cursor@example.test" } };
+    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { email: "other-user@example.test" })] }), [stale]);
+    const cursor = view.entries.filter(entry => entry.agentId === "cursor");
+    // The new account's entry, with its limits, then the card that still names the last account.
+    expect(cursor.map(entry => [entry.identity, entry.limits.length])).toEqual([["other-user@example.test", 2], [undefined, 0]]);
+    expect(cursor[1]!.billing).toBe(stale);
+    // A page lists the entries by id, so no two share one.
+    const ids = view.entries.map(entry => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(cursor.every(entry => entry.id.startsWith("cursor:"))).toBe(true);
+  });
+
   it("gives an agent the run needs that can't be used an entry that says why, and none to one signed out that isn't needed", () => {
     const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex", { status: "signed_out", limits: [] }), reading("cursor", { status: "signed_out", limits: [] })], problems: { codex: "Codex isn't signed in." } }), []);
     expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1"]);

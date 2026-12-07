@@ -109,6 +109,8 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
     const card = own.find(one => !conflicts(one, reading));
     const { entry, limits } = accountEntry(context, agentId, reading, card, place, signedIn);
     const followers = own.filter(one => one !== card).map(one => cardEntry(one, place));
+    // A card left from the last account signed in can hold the agent's plain id, as the entry does without a card: a page lists entries by id.
+    for (const follower of followers) if (follower.id === entry.id) follower.id = `${follower.id}:card`;
     groups.push({ agentId, entries: [entry, ...followers], limits });
   }
   const lead = groups.find(group => group.agentId === leadAgent);
