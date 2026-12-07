@@ -1217,7 +1217,8 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
   type Decided = { choice: { agentId: string }; launch: { fallback?: { used: boolean; slot?: number; threshold?: number; limit?: { agentId: string; percent?: number }; skipped?: string[] } } };
   const decide = (h: Harness, key: string) => (h.engine as unknown as { decideLaunch(key: string, endsWait: boolean): Promise<Decided> }).decideLaunch(key, false);
 
-  it("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Cursor CLI at 82% under its 80, in the preview and the launch", async () => {
+  // Cursor execution qualifies only on macOS, so elsewhere the Cursor fallback is skipped as not ready before its threshold is read.
+  it.skipIf(process.platform !== "darwin")("keeps a first choice on Claude Code at 90% under its 95, and skips a fallback on Cursor CLI at 82% under its 80, in the preview and the launch", async () => {
     const claude = new SetClaude(weekly(90));
     const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });
     const bin = join(h.sandbox.root, "bin");
