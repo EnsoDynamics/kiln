@@ -915,7 +915,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       await engine.commands.settled();
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "operation_indeterminate", reason: op.reason }, op.state === "indeterminate" ? 500 : 409);
-      return c.json({ ok: true, outcome: op.outcome });
+      // The token of the state this exit or Keep Kiln open left, as every control answers, so the page's next choice isn't refused as stale before its next snapshot arrives.
+      return c.json({ ok: true, outcome: op.outcome, controlToken: engine.controlView().token });
     } catch (error) {
       if (error instanceof ControlFailure && ["invalid_input", "command_id_conflict"].includes(error.code)) return c.json({ ok: false, code: error.code, reason: error.message }, 400);
       return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500);

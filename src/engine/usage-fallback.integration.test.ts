@@ -5,7 +5,7 @@
 // to the threshold on demand, and the session the decision names runs for real on the stand-ins.
 
 import { installCursorPicker, installCursorUsageTerminal } from "../test-support/cursor-picker-fixture.js";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1118,7 +1118,8 @@ describe("exhausting the configured fallbacks (AC-ROUTE-02)", () => {
 // AC-USAGE-01 and AC-USAGE-02: a Cursor first choice at Opus 4.8 Thinking High 300K with a Codex fallback under the
 // threshold policy. The controlled /usage panel reads Other Models at 97% unless the test changes it; anything Kiln can't
 // tie to this account, this model's pool and the last five minutes is unknown, which keeps the first choice.
-describe("the Cursor model pool reading behind a threshold decision", () => {
+// Cursor execution qualifies only on macOS (the test supplies its own tmux), so elsewhere every Cursor route is skipped.
+describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading behind a threshold decision", () => {
   const FIRST = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } };
   const POOLS = (other: string) => `Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models ${other}\nOn-Demand Disabled`;
   afterEach(() => { vi.useRealTimers(); });
@@ -1130,7 +1131,9 @@ describe("the Cursor model pool reading behind a threshold decision", () => {
     installCursorUsageTerminal(bin);
     const panelFile = join(h.sandbox.root, "usage-panel.txt");
     if (panel !== undefined) writeFileSync(panelFile, panel);
-    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panelFile, ...env });
+    // Cursor's skills are read from HOME: point it at the sandbox, whose .claude holds the fixture's skills, not the developer's own.
+    symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(h.sandbox.root, ".claude"));
+    Object.assign(h.env, { HOME: h.sandbox.root, PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panelFile, ...env });
     await h.engine.refreshAgents();
     writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 },
       rows: { standard: { first: FIRST, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));

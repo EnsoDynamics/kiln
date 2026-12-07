@@ -203,6 +203,7 @@ When nothing on the page fixes the situation, the person can make Kiln forget it
   - Superseded in part by: AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the held page's header and layout for a Pause now hold).
   - Superseded in part by: AC-SEE-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (a stopped phase's page gains the question about a repository a session asked for, below the card for how its session ended)
   - Superseded in part by: AC-PLAN-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the screens it changes follow its mockups).
+  - Superseded in part by: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` (the passed row of the uncommitted-changes check on Documents found with **Start from**).
 
 ## Out of Scope
 

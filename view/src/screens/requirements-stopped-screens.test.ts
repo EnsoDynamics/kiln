@@ -1,6 +1,7 @@
 // The screens a run still in its requirements stops or waits on (Kiln Requirements Stages
 // AC-STAGE-03, AC-STAGE-04, AC-TALK-02): Running, Paused, paused partway, and Waiting name the
 // stage by its place and title, never as a phase or by its key, and each keeps the feedback card.
+process.env.TZ = "America/New_York";
 
 import { render } from "svelte/server";
 import { expect, it } from "vitest";

@@ -247,7 +247,7 @@ describe("kiln run on a feature not started", () => {
     expect(snapshot.documents!.checks).toEqual([
       { name: "Every phase cites its criteria", passed: true },
       { name: "Dependencies point backward", passed: true },
-      { name: "Working tree is clean", passed: true },
+      { name: "This PRD’s documents are committed", passed: true },
     ]);
     expect(snapshot.agents.find(entry => entry.inUse)?.agent).toBe("Claude Code");
     expect(snapshot.settings).toMatchObject({

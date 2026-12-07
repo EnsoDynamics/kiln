@@ -547,8 +547,9 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   // A working line names its branch: the shared branch unmarked, or a branch that hasn't merged, marked (AC-BRANCH-02).
   expect(line("live")!.branch).toEqual({ name: "develop", marks: [] });
   expect(line("branched")!.branch).toEqual({ name: "feature/x", marks: ["not_merged"] });
-  // Set aside is offered on Idle lines and never on a working line or one that needs the person (AC-ASIDE-01).
-  expect(of(scan, "workingNow", "needsYou").map(item => item.canSetAside)).toEqual([false, false, false, false, false]);
+  // Set aside is offered on Idle lines and lines that need the person, never on a working line (AC-ASIDE-01).
+  expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false]);
+  expect(of(scan, "needsYou").map(item => item.canSetAside)).toEqual([true]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
   expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true, sentence: "1 of 3 phases built. Next: phase 3.", built: { done: 1, of: 3 }, steps: { build: "current" } });
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
@@ -609,4 +610,38 @@ it("places built work by its phase documents and Git, whatever the record says a
   expect(line("refining").group).toBe("idle");
   // The documents, not the record, say how much is built: neither Finished nor Ready to merge.
   expect(line("claimed")).toMatchObject({ group: "idle", built: { done: 1, of: 2 }, steps: { build: "current" } });
+});
+
+// A refinement state file committed on a branch that forked mid-round, unchanged in that branch's
+// worktree, says nothing about the copy the line reads: other worktrees count by the start check's
+// rule, untracked or modified (AC-TRACK-03; Kiln Requirements Stages technical design, "A method run part-way through").
+it("counts a round part-way through in another worktree only when its file there is untracked or modified (AC-TRACK-03, AC-BEGIN-04)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const directory = "docs/changes/steps";
+  commitFiles(sandbox, repo, directory, { "steps-prd.md": "# PRD: Steps\n", "technical-design.md": "# Design\n", "steps-design-refinement-state.md": "round 2\n" });
+  // Merged with its one phase closed: a round part-way through keeps it out of Finished (AC-GROUP-01).
+  commitFiles(sandbox, repo, "docs/changes/done", { "done-prd.md": "# PRD: Done\n", "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "done-design-refinement-state.md": "round 2\n" });
+  // The PRD refinement's file is never committed, so it counts wherever it is, committed or not.
+  commitFiles(sandbox, repo, "docs/changes/drafting", { "drafting-prd.md": "# PRD: Drafting\n", "drafting-prd-refinement-state.md": "round 1\n" });
+  // A branch forks during the refinement, with work of its own elsewhere, in a worktree of its own.
+  const side = join(sandbox.root, "side");
+  git(sandbox, repo, "worktree", "add", "-q", "-b", "feature/side", side);
+  commitFiles(sandbox, side, "src", { "side.ts": "export {};\n" });
+  // The refinement finishes on develop: its state file is deleted and the phase plan written.
+  git(sandbox, repo, "rm", "-q", `${directory}/steps-design-refinement-state.md`, "docs/changes/done/done-design-refinement-state.md", "docs/changes/drafting/drafting-prd-refinement-state.md");
+  commitFiles(sandbox, repo, directory, { "phase-1-one.md": "# Phase 1: One\n" });
+  const scanned = async () => { const items = (await scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }), setAside: { schemaVersion: 1, repositories: {} } })).items; return (title: string) => items.find(item => item.title === title)!; };
+
+  const before = await scanned();
+  expect(before("Steps").sentence).toBe("Phase plan of 1 written. Kiln continues from there.");
+  expect(before("Done").group).toBe("finished");
+  expect(before("Drafting").sentence).toBe("PRD written, no technical design yet, with the PRD refinement part-way through. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
+  // Changed in that worktree, the round has work since its last checkpoint there.
+  writeFileSync(join(side, directory, "steps-design-refinement-state.md"), "round 3\n");
+  writeFileSync(join(side, "docs/changes/done/done-design-refinement-state.md"), "round 3\n");
+  const after = await scanned();
+  expect(after("Steps").sentence).toBe("Phase plan of 1 written, with the design refinement part-way through. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
+  expect(after("Done").group).not.toBe("finished");
 });

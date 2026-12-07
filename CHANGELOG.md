@@ -14,9 +14,12 @@ section to the new version.
 
 - Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
   Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
-  documents are on. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
-  start and Not ready yet. Finished work and work you set aside fold away; set aside is
-  remembered on this machine and can be put back.
+  documents are on. A line with a PRD opens with its Summary cut to two lines, with More to
+  read the rest. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
+  start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
+  without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
+  you can be set aside too; set aside is remembered on this
+  machine and can be put back.
 - Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
   read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
   list back.
@@ -45,6 +48,30 @@ section to the new version.
 
 ### Changed
 
+- One **Accounts** card on a run's pages replaces the separate account and billing cards. It
+  lists every signed-in Claude Code, Codex and Cursor CLI account, tagged with its place in the
+  run (In use now, First choice, Fallback, Used later or Not used by this run), with its plan,
+  each limit's percent used and reset, and one billing line. **Details** holds the rest, and
+  **Refresh** rereads everything. Cursor CLI's two usage pools show as limits, and
+  `kiln account` reports every account the same way.
+- Each agent has its own fallback threshold instead of one shared percentage, so a small plan
+  can hand over earlier than a large one. Model defaults shows and sets them, as do its
+  terminal commands.
+- Model defaults is the one place to choose how models are picked: a run's pages show a summary
+  with a link to it. One switch chooses whether it shows and saves the settings for every PRD or
+  for this PRD only, changes save as you make them, the accounts show above the table, and each
+  model picker shows each agent's usage. "Recommended model for each phase" is now "Model for
+  each kind of work"; scripts using the old option keep working.
+- A phase's fourth progress step is now **Test & commit**, since it is mostly the full test
+  suite the session runs before it closes the phase. It starts at the first commit after test
+  hardening, so commits of work in progress no longer mark Deliverable review and Test
+  hardening done while they are still running. When one tool call has been running for a
+  minute or more in a Claude Code session, the current phase's card says what it is and for how long, such as
+  "Running for 40 min: Bash npm test", so a long test run no longer looks stuck.
+- Start is no longer refused for uncommitted files outside the PRD's folder, such as another
+  PRD's documents part-way through an edit; Kiln doesn't mention them. Uncommitted changes in the
+  PRD's own folder still stop Start, with a line naming the folder and its files, and the passed
+  check on Documents found now reads "This PRD's documents are committed".
 - Opening a run from Home shows it in Home's tab, and each run page has **All work** to go
   back, with a header counting what needs you and what is working. `kiln run` keeps its own tab.
 - When Kiln's own step fails, such as a refused push, the Needs you page is headed by that step
@@ -81,6 +108,10 @@ section to the new version.
 - Pressing Start while Kiln is still checking the base branch now waits for the check.
 
 ### Fixed
+
+- `kiln` and `kiln new` print their version and what they are reading as soon as they start,
+  so a folder of many repositories, which can take a minute or two to read before the home
+  screen's address appears, no longer looks like a hang.
 
 - A PRD whose documents link widely across its repository no longer fails to start with
   `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and

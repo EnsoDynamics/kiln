@@ -212,12 +212,16 @@ describe("the snapshot while a phase works", () => {
     const working = [
       { skill: "enso-method:implement-from-requirements" },
       { write: { path: "src/intake.txt", content: "wip\n" } },
+      { commit: "wip: intake" },
+      { write: { path: "src/intake.txt", content: "intake\n" } },
+      { skill: "enso-method:test-hardening" },
       { commit: "feat: intake, first part" },
       // Kiln reads the phase's commits from Git at most every 5 seconds while its session works.
       { sleepFor: 5_100 },
       { text: "Carrying on with the intake form." },
       { touch: reached },
-      { waitForFile: release },
+      // The full suite before the phase closes: a tool call with no result until release appears.
+      { runUntil: { command: "npm run build && vitest run", file: release } },
       { close: true },
       { commit: "feat: intake" },
       { push: true },
@@ -225,7 +229,7 @@ describe("the snapshot while a phase works", () => {
     ];
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: working }, { actions: [{ result: "Stop here." }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(reached) && buildSnapshot(h.engine).current?.repositories[0]?.commits.length === 1, 15_000);
+    await waitFor(() => existsSync(reached) && buildSnapshot(h.engine).current?.repositories[0]?.commits.length === 2 && buildSnapshot(h.engine).current?.runningToolCall !== undefined, 15_000);
 
     const snapshot = buildSnapshot(h.engine);
     const session = h.engine.latestSession("1")!;
@@ -250,19 +254,25 @@ describe("the snapshot while a phase works", () => {
       model: "Opus 5.5",
       effort: "medium",
       startedAt,
-      seenInSession: { text: "first git commit seen" },
-      latestLine: { text: "Carrying on with the intake form." },
-      repositories: [{ name: "acme-shop", commits: [{ sha: head, subject: "feat: intake, first part" }] }],
+      seenInSession: { text: "git commit after test hardening seen" },
+      latestLine: { text: "Bash npm run build && vitest run" },
+      repositories: [{ name: "acme-shop", commits: [{ sha: head, subject: "feat: intake, first part" }, { subject: "wip: intake" }] }],
+      // Kiln Phase Progress Steps AC-PROG-02: the call the running session is waiting on, for the card's Running line.
+      runningToolCall: { text: "Bash npm run build && vitest run" },
     });
-    // AC-WATCH-04: Build is finished and Commit current; the steps the session never called stay unreached.
+    expect(Date.parse(snapshot.current!.runningToolCall!.since)).toBeGreaterThanOrEqual(Date.parse(startedAt));
+    // AC-WATCH-04 and Kiln Phase Progress Steps AC-PROG-01: the commit made during Build starts nothing; the one after
+    // test-hardening starts Test & commit; the step the session never called stays unreached.
     expect(snapshot.current!.steps.map((step) => [step.name, step.state])).toEqual([
       ["Build", "finished"],
       ["Deliverable review", "unreached"],
-      ["Test hardening", "unreached"],
-      ["Commit", "current"],
+      ["Test hardening", "finished"],
+      ["Test & commit", "current"],
       ["Refactor pass", "unreached"],
       ["Push", "unreached"],
     ]);
+    const startOf = (name: string) => Date.parse(snapshot.current!.steps.find((step) => step.name === name)!.startedAt!);
+    expect(startOf("Test & commit")).toBeGreaterThan(startOf("Test hardening"));
 
     // A model choice changed mid-run reaches the next phase; the working phase keeps what it started with
     // (Kiln Phase Model Tiers AC-PICK-01; the PRD-wide setting of AC-WATCH-07 was replaced by AC-KEEP-01).

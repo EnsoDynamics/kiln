@@ -1,5 +1,7 @@
 # PRD: Kiln Newer Version Notice
 
+**Closed:** 2026-11-13
+
 **Source:** Doug's request on 2026-11-13: the browser view shows the running version, so it should also say when a newer Kiln is on npm and give the command to install it.
 
 **Follow-on to:** [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md)

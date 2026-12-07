@@ -257,7 +257,7 @@ describe("the README's guide to the home screen (Kiln Home Status and Navigation
   it("says a run opens in the same tab with All work to return, and describes Set aside and Exit Kiln from the header", () => {
     expect(start).toContain("**Open**, or **Review and start** on source material, shows the run in the same tab.");
     expect(start).toContain("**All work** at the top of every page of the run returns to the home screen");
-    expect(start).toContain("**Set aside** moves a line under Idle, Ready to start or Not ready yet to the Set aside group");
+    expect(start).toContain("**Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group");
     expect(start).toContain("**Put back** returns it");
     expect(start).toContain("**Exit Kiln** is in the header of every page.");
     for (const choice of ["**Exit after the current step**", "**Exit now**", "**Keep Kiln open**"]) expect(start).toContain(choice);

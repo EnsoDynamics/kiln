@@ -32,11 +32,11 @@ function env(): NodeJS.ProcessEnv {
   return { ...sandbox!.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, PATH: [bin, sandbox!.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: ports };
 }
 
-/** A repository with a quiet PRD (Idle, can be set aside) and one built on an unmerged branch (Needs you, can't). */
+/** A repository with a quiet PRD (Idle, can be set aside) and one built on an unmerged branch (Needs you, can too). */
 function shop() {
   const origin = createGithubOrigin(sandbox!, "acme", "acme-shop");
   const repo = createRepository(sandbox!, "acme-shop", origin.url);
-  commitFiles(sandbox!, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
+  commitFiles(sandbox!, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n\n## Summary\n\nCustomers keep **several** addresses.\n" });
   // Every phase built and merged into develop: Finished, which can't be set aside.
   commitFiles(sandbox!, repo, "docs/prds/shipped", { "shipped-prd.md": "# PRD: Shipped\n", "phase-1-one.md": closed("# Phase 1: One\n") });
   git(sandbox!, repo, "push", "-qu", "origin", "develop");
@@ -69,7 +69,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   expect(list.data.home).toEqual({ running: false, reason: "No home screen is running for acme-shop." });
   expect(list.data).toMatchObject({ fetch: null, exit: null, scope: { kind: "repository", name: "acme-shop" } });
   const quiet = line(list, "Saved addresses");
-  expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, steps: expect.any(Object), sentence: expect.any(String) });
+  expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, steps: expect.any(Object), sentence: expect.any(String), summary: "Customers keep several addresses." });
   // Its state, as the page words it (AC-CLI-02).
   expect((quiet as unknown as { state: unknown }).state).toEqual({ kind: "not_running", words: "Not running" });
   expect(quiet.controls).toEqual([
@@ -77,7 +77,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
     { name: "put-back", available: false, reason: "This line isn't set aside.", invocation: ["kiln", "home", "put-back", join(repo, "docs/changes/saved-addresses")] },
   ]);
   expect(line(list, "Data viewer")).toMatchObject({ group: "needs_you", branch: { name: "prd/data-viewer" } });
-  expect(line(list, "Data viewer").controls[0]).toMatchObject({ name: "set-aside", available: false, reason: "A line that needs you can't be set aside." });
+  expect(line(list, "Data viewer").controls[0]).toMatchObject({ name: "set-aside", available: true, reason: null });
   expect(line(list, "Shipped")).toMatchObject({ group: "finished", controls: [{ name: "set-aside", available: false, reason: "A finished line can't be set aside." }, { name: "put-back", available: false }] });
   // The home's controls: Fetch works without a home; the exits and Keep Kiln open have nothing to act on.
   const controls = list.data.controls as { name: string; mode?: string; available: boolean; reason: string | null }[];
@@ -98,11 +98,11 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   const linked = join(sandbox.root, "linked", "acme-shop-side");
   git(sandbox, repo, "worktree", "add", "-q", "-b", "side", linked, "develop");
   expect(line((await kiln(linked, ["home", "list", "--json"], environment)).json(), "Saved addresses").group).toBe("set_aside");
-  // Again succeeds; a line that needs you is refused with the home's reason; a path the list doesn't have is not found.
+  // Again succeeds; a finished line is refused with the home's reason; a path the list doesn't have is not found.
   expect((await kiln(repo, ["home", "set-aside", "docs/changes/saved-addresses", "--json"], environment)).code).toBe(0);
-  const refused = await kiln(repo, ["home", "set-aside", "docs/prds/data-viewer", "--json"], environment);
+  const refused = await kiln(repo, ["home", "set-aside", "docs/prds/shipped", "--json"], environment);
   expect(refused.code).toBe(3);
-  expect(refused.json().errors[0]).toMatchObject({ code: "control_unavailable", message: "A line that needs you can't be set aside." });
+  expect(refused.json().errors[0]).toMatchObject({ code: "control_unavailable", message: "A finished line can't be set aside." });
   expect((await kiln(repo, ["home", "set-aside", "docs/prds/nothing-here", "--json"], environment)).code).toBe(2);
   // Put back, by its PRD file this time.
   expect((await kiln(repo, ["home", "put-back", "docs/changes/saved-addresses/saved-addresses-prd.md", "--json"], environment)).code).toBe(0);
@@ -180,9 +180,9 @@ it("asks the home screen running for the folder: its list, Set aside, Fetch, and
     expect(line((await kiln(repo, ["home", "list", "--json"], environment)).json(), "Saved addresses").group).toBe("set_aside");
     expect((await kiln(repo, ["home", "put-back", "docs/changes/saved-addresses", "--json"], environment)).code).toBe(0);
     expect(line((await kiln(repo, ["home", "list", "--json"], environment)).json(), "Saved addresses").group).toBe("idle");
-    const refused = await kiln(repo, ["home", "set-aside", "docs/prds/data-viewer", "--json"], environment);
+    const refused = await kiln(repo, ["home", "set-aside", "docs/prds/shipped", "--json"], environment);
     expect(refused.code).toBe(3);
-    expect(refused.json().errors[0]).toMatchObject({ code: "control_unavailable", message: "A line that needs you can't be set aside." });
+    expect(refused.json().errors[0]).toMatchObject({ code: "control_unavailable", message: "A finished line can't be set aside." });
 
     // Fetch through the home: the answer is the home's fetch once it finished after the request.
     git(sandbox, bare, "branch", "prd/gift-wrap", "develop");

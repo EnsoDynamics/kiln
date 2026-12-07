@@ -3,6 +3,7 @@ import type { History } from "./history.js";
 import { recentSavedOutput } from "./logs.js";
 import { deadlineCheck, type SavedWork } from "./private-state.js";
 import { errorFact, type ControlError } from "./result.js";
+import { STEP_LABELS } from "../state/records.js";
 
 export interface ActivityObservation {
   observed_at: string | null;
@@ -28,7 +29,7 @@ export function latestActivity(work: SavedWork, history: History, view?: Snapsho
       observe(run.endedAt, run.result?.text ?? "Session attempt ended.");
       observe(run.interruptedAt, "Session attempt interrupted.");
     }
-    for (const step of session.steps) observe(step.startedAt, `${step.name} started.`);
+    for (const step of session.steps) observe(step.startedAt, `${session.kind === "phase" ? STEP_LABELS[step.name] : step.name} started.`);
     observe(session.lastSkill?.at, session.lastSkill ? `${session.lastSkill.name} skill started.` : null);
     try {
       deadlineCheck(deadline);

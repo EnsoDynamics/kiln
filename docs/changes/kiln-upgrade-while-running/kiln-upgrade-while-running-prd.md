@@ -1,5 +1,7 @@
 # PRD: Kiln Upgrade While Running
 
+**Closed:** 2026-11-10
+
 **Source:** Doug's report on 2026-11-10 of a run that crashed at the start of its fourth delivery audit round with `Prompt placeholder {{outstanding}} has no value.` Kiln 1.1.1 had been installed over 1.1.0 at 11:57 AM EST, while that run was still going on 1.1.0.
 
 **Follow-on to:** [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md)

@@ -623,6 +623,20 @@ export interface StepStart {
 export const STEP_NAMES = ["Build", "Deliverable review", "Test hardening", "Commit", "Refactor pass", "Push"] as const;
 export type StepName = (typeof STEP_NAMES)[number];
 
+/**
+ * The name each step is shown by. The stored `Commit` step is shown as Test & commit: before the
+ * phase closes the session runs the full test suite, then commits (Kiln Phase Progress Steps
+ * AC-PROG-01). Saved records keep `Commit`, so no saved data changes.
+ */
+export const STEP_LABELS: Record<StepName, string> = {
+  Build: "Build",
+  "Deliverable review": "Deliverable review",
+  "Test hardening": "Test hardening",
+  Commit: "Test & commit",
+  "Refactor pass": "Refactor pass",
+  Push: "Push",
+};
+
 export interface SessionRecord {
   cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };
   /** Changes before any replacement of saved output; ordinary appends retain the generation. */

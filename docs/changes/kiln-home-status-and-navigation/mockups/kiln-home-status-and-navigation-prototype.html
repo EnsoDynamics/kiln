@@ -38,6 +38,9 @@ a{color:#e2694f}a:hover{color:#f0866e}
 .where b{color:#ede8dd;font-weight:500}
 .br{display:inline-flex;align-items:center;gap:5px;color:#bdb6a8}
 .detail{font-size:13.5px;color:#bdb6a8}
+.about{font-size:13px;line-height:1.45;color:#a39c8e}
+.about.cut{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.more{align-self:flex-start;margin-top:-3px;padding:0;border:0;background:none;font:inherit;font-size:12.5px;color:#e2694f;cursor:pointer}
 .age{color:#8c8577}
 .track{flex:0 1 300px;min-width:250px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 .st{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -195,6 +198,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <li class="item">
 <span class="names">
 <span class="title">{{ item.title }}</span>
+<sc-if value="{{ item.hasAbout }}" hint-placeholder-val="{{ false }}"><span class="about {{ item.aboutCls }}">{{ item.about }}</span><sc-if value="{{ item.long }}" hint-placeholder-val="{{ false }}"><button type="button" class="more" onClick="{{ item.toggleAbout }}" aria-expanded="{{ item.aboutOpen }}">{{ item.moreLabel }}</button></sc-if></sc-if>
 <span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if></span>
 <span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
 </span>
@@ -216,6 +220,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <li class="item">
 <span class="names">
 <span class="title">{{ item.title }}</span>
+<sc-if value="{{ item.hasAbout }}" hint-placeholder-val="{{ false }}"><span class="about {{ item.aboutCls }}">{{ item.about }}</span><sc-if value="{{ item.long }}" hint-placeholder-val="{{ false }}"><button type="button" class="more" onClick="{{ item.toggleAbout }}" aria-expanded="{{ item.aboutOpen }}">{{ item.moreLabel }}</button></sc-if></sc-if>
 <span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if></span>
 <span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
 </span>
@@ -240,6 +245,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <li class="item">
 <span class="names">
 <span class="title">{{ item.title }}</span>
+<sc-if value="{{ item.hasAbout }}" hint-placeholder-val="{{ false }}"><span class="about {{ item.aboutCls }}">{{ item.about }}</span><sc-if value="{{ item.long }}" hint-placeholder-val="{{ false }}"><button type="button" class="more" onClick="{{ item.toggleAbout }}" aria-expanded="{{ item.aboutOpen }}">{{ item.moreLabel }}</button></sc-if></sc-if>
 <span class="where mono"><b>{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if></span>
 <span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
 </span>
@@ -310,6 +316,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <li class="item" style="padding: 14px 0">
 <span class="names">
 <span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
+<sc-if value="{{ item.hasAbout }}" hint-placeholder-val="{{ false }}"><span class="about {{ item.aboutCls }}">{{ item.about }}</span><sc-if value="{{ item.long }}" hint-placeholder-val="{{ false }}"><button type="button" class="more" onClick="{{ item.toggleAbout }}" aria-expanded="{{ item.aboutOpen }}">{{ item.moreLabel }}</button></sc-if></sc-if>
 <span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span>{{ item.detail }}</span></span>
 </span>
 <span class="track" role="img" aria-label="{{ item.trackLabel }}">
@@ -331,6 +338,7 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <li class="item" style="padding: 14px 0">
 <span class="names">
 <span class="title" style="font-size: 15px; color: #bdb6a8">{{ item.title }}</span>
+<sc-if value="{{ item.hasAbout }}" hint-placeholder-val="{{ false }}"><span class="about {{ item.aboutCls }}">{{ item.about }}</span><sc-if value="{{ item.long }}" hint-placeholder-val="{{ false }}"><button type="button" class="more" onClick="{{ item.toggleAbout }}" aria-expanded="{{ item.aboutOpen }}">{{ item.moreLabel }}</button></sc-if></sc-if>
 <span class="where mono"><b style="color: #bdb6a8">{{ item.repo }}</b><span class="br"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.75"></circle><circle cx="4" cy="12.5" r="1.75"></circle><circle cx="12" cy="5.5" r="1.75"></circle><path d="M4 5.25v5.5M12 7.25c0 2.5-3 2.75-6 3.25"></path></svg>{{ item.branch }}</span><sc-if value="{{ item.unmerged }}" hint-placeholder-val="{{ false }}"><span class="tag">Not merged</span></sc-if><sc-if value="{{ item.originOnly }}" hint-placeholder-val="{{ false }}"><span class="tag">On origin only</span></sc-if><sc-if value="{{ item.uncommitted }}" hint-placeholder-val="{{ false }}"><span class="tag warn">Not committed</span></sc-if></span>
 <span class="detail">{{ item.detail }} <span class="age">{{ item.age }}</span></span>
 </span>
@@ -526,15 +534,15 @@ items: [
 { id: 'purchase-approvals', kind: 'run', title: 'Purchase approvals', repo: 'acme-admin', branch: 'prd/purchase-approvals', unmerged: true, path: 'docs/prds/purchase-approvals/', at: 3, state: 'waiting', detail: 'PRD refined. The early stakeholder review has been ready since 12:47 PM.', age: '' },
 { id: 'data-audit-viewer', kind: 'run', title: 'Data audit viewer', repo: 'acme-shop', branch: 'prd/data-audit-viewer', unmerged: true, path: 'docs/prds/data-audit-viewer/', at: 8, state: 'waiting', detail: 'Phase plan of 4 written. The final stakeholder review has been ready since yesterday, 6:32 PM.', age: '' },
 { id: 'saved-carts', kind: 'run', title: 'Saved carts', repo: 'acme-shop', branch: 'prd/saved-carts', unmerged: true, path: 'docs/changes/saved-carts/', at: 9, done: 2, total: 4, state: 'missing', detail: 'Build stopped with 2 of 4 phases built. The folder Kiln set this run up in is gone.', age: '' },
-{ id: 'tax-rule-editor', kind: 'run', title: 'Tax rule editor', repo: 'acme-admin', branch: 'prd/tax-rule-editor', unmerged: true, path: 'docs/changes/tax-rule-editor/', at: 9, done: 1, total: 3, state: 'stopped', detail: 'Build stopped in phase 2, with 1 of 3 phases built. Kiln could not confirm the phase was done.', age: '' },
-{ id: 'customer-returns', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3', since: '42 min on this phase' },
+{ id: 'tax-rule-editor', about: 'Staff edit sales tax rules for each region from the admin, with a preview of the tax on a sample order before a change goes live. Changes are recorded with who made them and when, and a rule can be rolled back to any earlier version.', kind: 'run', title: 'Tax rule editor', repo: 'acme-admin', branch: 'prd/tax-rule-editor', unmerged: true, path: 'docs/changes/tax-rule-editor/', at: 9, done: 1, total: 3, state: 'stopped', detail: 'Build stopped in phase 2, with 1 of 3 phases built. Kiln could not confirm the phase was done.', age: '' },
+{ id: 'customer-returns', about: 'Customers start a return from their order history, choose a reason for each item and get a prepaid label by email. The warehouse sees each return before it arrives and refunds once it is checked in.', kind: 'run', title: 'Customer returns', repo: 'acme-shop', branch: 'prd/customer-returns', unmerged: true, path: 'docs/prds/customer-returns/', at: 9, done: 2, total: 5, state: 'working', detail: '2 of 5 phases built. Next: phase 4. Also changes acme-admin.', age: '', doing: 'Implementing phase 3', since: '42 min on this phase' },
 { id: 'staff-schedule-import', kind: 'run', title: 'Staff schedule import', repo: 'acme-admin', branch: 'prd/staff-schedule-import', unmerged: true, path: 'docs/changes/staff-schedule-import/', at: 2, state: 'working', ownTerminal: true, detail: 'PRD draft done. Next: early stakeholder review.', age: '', doing: 'Running PRD refinement', since: '18 min on this stage' },
-{ id: 'push-notification-settings', kind: 'run', title: 'Push notification settings', repo: 'acme-mobile', branch: 'prd/push-notification-settings', unmerged: true, path: 'docs/changes/push-notification-settings/', at: 4, state: 'idle', detail: 'PRD written and refined. Next: technical design.', age: 'Changed 2 days ago.' },
+{ id: 'push-notification-settings', about: 'Customers choose which push notifications the app sends them.', kind: 'run', title: 'Push notification settings', repo: 'acme-mobile', branch: 'prd/push-notification-settings', unmerged: true, path: 'docs/changes/push-notification-settings/', at: 4, state: 'idle', detail: 'PRD written and refined. Next: technical design.', age: 'Changed 2 days ago.' },
 { id: 'return-labels', kind: 'run', title: 'Return labels', repo: 'acme-shop', branch: 'prd/return-labels', unmerged: true, path: 'docs/changes/return-labels/', at: 9, done: 3, total: 3, built: true, state: 'idle', detail: 'All 3 phases built and both audits done. Its branch is not merged yet.', age: '' },
-{ id: 'wishlist-sharing', kind: 'run', title: 'Wishlist sharing', repo: 'acme-shop', branch: 'develop', path: 'docs/prds/wishlist-sharing/', at: 6, state: 'idle', detail: 'Design refinement is part-way through. Next: phase plan.', age: 'Changed 4 days ago.' },
+{ id: 'wishlist-sharing', about: 'A customer can share a wishlist by link, and anyone with the link sees the items and what is already bought, without signing in. The owner can turn the link off at any time, and items bought from a shared list are hidden from the owner until the order ships.', kind: 'run', title: 'Wishlist sharing', repo: 'acme-shop', branch: 'develop', path: 'docs/prds/wishlist-sharing/', at: 6, state: 'idle', detail: 'Design refinement is part-way through. Next: phase plan.', age: 'Changed 4 days ago.' },
 { id: 'refund-matcher-correction', kind: 'run', title: 'Refund matcher correction', repo: 'acme-shop', branch: 'feature/refund-matcher-correction', unmerged: true, originOnly: true, path: 'docs/changes/refund-matcher-correction/', at: 2, state: 'idle', detail: 'PRD written. Next: PRD refinement.', age: 'Changed 3 weeks ago.' },
 { id: 'review-moderation', kind: 'run', title: 'Product review moderation for marketplace sellers and partner storefronts', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/review-moderation/', at: 9, done: 11, total: 12, state: 'idle', detail: '11 of 12 phases built. Next: phase 12.', age: 'Changed 5 weeks ago.' },
-{ id: 'order-export', kind: 'run', title: 'Order export', repo: 'acme-admin', branch: 'main', path: 'docs/prds/order-export/', at: 9, done: 5, total: 6, state: 'idle', detail: '5 of 6 phases built. Next: phase 6.', age: 'Changed 9 weeks ago.' },
+{ id: 'order-export', about: 'Admins export orders for any date range as a spreadsheet, with the columns accounting uses.', kind: 'run', title: 'Order export', repo: 'acme-admin', branch: 'main', path: 'docs/prds/order-export/', at: 9, done: 5, total: 6, state: 'idle', detail: '5 of 6 phases built. Next: phase 6.', age: 'Changed 9 weeks ago.' },
 { id: 'bulk-price-update', kind: 'run', title: 'Bulk price update', repo: 'acme-admin', branch: 'prd/bulk-price-update', unmerged: true, path: 'docs/changes/bulk-price-update/', at: 5, state: 'unread', detail: 'Technical design written. Kiln could not read this run\'s state. Its Kiln is at http://127.0.0.1:4714/bulk-price-update.', age: '' },
 { id: 'gift-card-balance', kind: 'ready', kindLabel: 'Brief', title: 'Gift card balance lookup', repo: 'acme-shop', branch: 'develop', path: 'source-material/gift-card-balance/', at: 1, state: 'idle', detail: 'A brief of 1,240 words, with a prototype of 6 screens beside it.', age: '' },
 { id: 'wholesale-price-lists', kind: 'ready', kindLabel: 'Intake record', title: 'Wholesale price lists', repo: 'acme-admin', branch: 'main', path: 'source-material/wholesale-price-lists/', at: 1, state: 'idle', detail: '38 decisions recorded from 4 meeting transcripts.', age: '' },
@@ -544,10 +552,11 @@ items: [
 { id: 'tablet-checkout', kind: 'notready', kindLabel: 'Intake record', title: 'Tablet checkout', repo: 'acme-mobile', branch: 'main', originOnly: true, path: 'source-material/tablet-checkout/', at: 0, state: 'idle', detail: 'Pull main on this machine and it moves up.', age: '' },
 { id: 'printable-packing-slips', kind: 'run', title: 'Printable packing slips', repo: 'acme-shop', branch: 'develop', path: 'docs/changes/printable-packing-slips/', at: 4, state: 'idle', detail: 'PRD and technical design written. Kiln continues from there.', age: 'Changed 8 weeks ago.' },
 { id: 'login-rate-limit', kind: 'run', title: 'Login rate limit', repo: 'acme-admin', branch: 'main', path: 'docs/changes/login-rate-limit/', at: 2, state: 'idle', detail: 'PRD written. Kiln continues from there.', age: 'Changed 11 weeks ago.' },
-{ id: 'order-history-filters', kind: 'finished', title: 'Order history filters', repo: 'acme-shop', detail: '5 phases, merged to develop on Nov 28' },
+{ id: 'order-history-filters', about: 'Customers filter their order history by date, status and item.', kind: 'finished', title: 'Order history filters', repo: 'acme-shop', detail: '5 phases, merged to develop on Nov 28' },
 { id: 'tax-exemption-certificates', kind: 'finished', title: 'Tax exemption certificates', repo: 'acme-admin', detail: '9 phases, merged to main on Nov 24' },
-{ id: 'guest-checkout', kind: 'finished', title: 'Guest checkout', repo: 'acme-shop', detail: '7 phases, merged to develop on Nov 16' },
+{ id: 'guest-checkout', about: 'Shoppers can check out without an account, and are offered one after the order is placed.', kind: 'finished', title: 'Guest checkout', repo: 'acme-shop', detail: '7 phases, merged to develop on Nov 16' },
 { id: 'staff-roles', kind: 'finished', title: 'Staff roles', repo: 'acme-admin', detail: '4 phases, merged to main on Nov 9' },
+{ id: 'coupon-stacking-fix', kind: 'finished', title: 'Coupon stacking fix', repo: 'acme-shop', about: 'Only one percentage coupon applies to an order; a second is refused with the reason.', detail: 'Not split, merged to develop on Nov 5' },
 { id: 'barcode-search', kind: 'finished', title: 'Barcode search', repo: 'acme-mobile', detail: '2 phases, merged to main on Nov 2' },
 { id: 'address-validation', kind: 'finished', title: 'Address validation', repo: 'acme-shop', detail: '6 phases, merged to develop on Oct 21' },
 { id: 'low-stock-alerts', kind: 'finished', title: 'Low stock alerts', repo: 'acme-shop', detail: '3 phases, merged to develop on Oct 14' }
@@ -565,7 +574,7 @@ this.fetchTimer = setTimeout(() => this.setState({ fetching: false }), 1600);
 // The row of links at the top: each resets the page, then shows one state the criteria describe.
 jumpList() {
 return [
-['home', 'Home', 'The home screen: five steps on every line, grouped by what the person does next (AC-TRACK-01 to 04, AC-GROUP-01 to 05, AC-BRANCH-01 and 02).'],
+['home', 'Home', 'The home screen: five steps on every line, grouped by what the person does next (AC-TRACK-01 to 05, AC-GROUP-01 to 05, AC-BRANCH-01 and 02).'],
 ['fetching', 'Fetching origin', 'The top line while Kiln fetches origin by itself (AC-FETCH-01, AC-FETCH-02).'],
 ['unreachable', 'Origin not reached', 'One repository\'s origin could not be reached; its local work is still listed (AC-FETCH-04).'],
 ['bring', 'Bring in something new', 'The panel for bringing source material in, opened from its button (AC-NAV-06).'],
@@ -703,7 +712,13 @@ isWorking: it.state === 'working',
 unmerged: !!it.unmerged,
 originOnly: !!it.originOnly,
 uncommitted: !!it.uncommitted,
-canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused' || it.state === 'held')),
+hasAbout: !!it.about,
+aboutOpen: !!it.aboutOpen,
+aboutCls: it.aboutOpen ? '' : 'cut',
+long: (it.about || '').length > 150,
+moreLabel: it.aboutOpen ? 'Less' : 'More',
+toggleAbout: () => this.change(it.id, { aboutOpen: !it.aboutOpen }),
+canSetAside: it.kind === 'ready' || it.kind === 'notready' || (it.kind === 'run' && (it.state === 'waiting' || it.state === 'missing' || it.state === 'stopped' || (it.built && it.state !== 'working'))) || (it.kind === 'run' && !it.built && (it.state === 'idle' || it.state === 'paused' || it.state === 'held')),
 doing: it.doing || '',
 sinceText: this.state.exiting && it.state === 'working' && !it.ownTerminal ? 'Home screen exits after this' : (it.since || ''),
 doingLine: it.state === 'unread' ? 'Kiln can\'t read its state' : (it.doing || '') + (it.since ? ' · ' + it.since : ''),

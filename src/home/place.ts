@@ -35,11 +35,15 @@ export interface PlaceFacts {
 export function placeWork(facts: PlaceFacts): Group {
   if (facts.unreadable) return "idle";
   if (facts.everyPhaseBuilt && facts.merged && !facts.working && !facts.stoppedAtNeedsYou && !facts.roundPartWay) return "finished";
-  if (facts.reviewReady || facts.onlyMergeLeft && !facts.working || facts.stoppedAtNeedsYou || facts.folderMissing) return "needsYou";
+  // A line that waits for the person can be set aside (AC-ASIDE-01); one that is working can't.
+  if (waitsForPerson(facts) && !facts.setAside) return "needsYou";
   if (facts.working) return "workingNow";
   if (facts.setAside) return "setAside";
   return facts.source ?? "idle";
 }
+
+/** Whether the work waits for the person, the Needs you row's facts, whether or not it is set aside. */
+export const waitsForPerson = (facts: PlaceFacts): boolean => facts.reviewReady || facts.onlyMergeLeft && !facts.working || facts.stoppedAtNeedsYou || facts.folderMissing;
 
 /** Which Needs you row fits first (AC-GROUP-02). */
 export function needsYouRow(facts: PlaceFacts): "folder_missing" | "review" | "needs_you" | "ready_to_merge" {

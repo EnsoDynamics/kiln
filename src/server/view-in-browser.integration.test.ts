@@ -96,6 +96,22 @@ const AT_A_STOP = `(() => {
   if (finish) finish.textContent = finish.textContent.replace(/ Kiln only looks at the (three|four) checks on the right, so it doesn’t matter how/, " It doesn’t matter how");
   return true;
 })()`;
+/**
+ * Documents found's passed check as Kiln Start Uncommitted Files AC-DIRTY-03 words it, in the place
+ * and style the mockup draws "Working tree is clean" or "Working tree of product is clean".
+ */
+const COMMITTED_ROW = `(() => {
+  const words = "This PRD’s documents are committed";
+  // The innermost span with those words: the one around them, not the row that also holds the check mark.
+  const named = [...document.querySelectorAll("span")].filter((e) => e.textContent.trim() === "Working tree of product is clean").at(-1);
+  // Beside its check mark, as the single-repository mockup draws it: the row names no repository now.
+  if (named) { named.replaceWith(document.createTextNode(words)); return true; }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.data.trim() === "Working tree is clean") { node.data = node.data.replace("Working tree is clean", words); return true; }
+  }
+  return false;
+})()`;
 /** Two additions to a mockup, in order. */
 const both = (first: string, second: string) => `(${first}) && (${second})`;
 /**
@@ -556,11 +572,11 @@ const SCREENS: {
       pair.replaceWith(field);
       field.append(pair, Object.assign(document.createElement("span"), { style: "font-size: 12.5px; color: #8c8577", textContent: ${JSON.stringify(SESSIONS_ADD)} }));
       return true;
-    })() && ${WITH_LIMIT_CHECKBOX}`,
+    })() && ${WITH_LIMIT_CHECKBOX} && ${COMMITTED_ROW}`,
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
-      "Every phase cites its criteria Dependencies point backward Working tree is clean",
+      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
       `${SESSIONS_ADD} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
@@ -575,11 +591,12 @@ const SCREENS: {
     snapshot: documentsFoundRepositoriesSnapshot,
     // Find repositories anywhere AC-SEE-01, AC-SEE-04: each row gains its address path and checkout
     // folder, and the passed check its new words, as that change's mockup state 1 draws them.
-    addition: `${WITH_LIMIT_CHECKBOX} && ${ROWS_WITH_ADDRESS}`,
+    // Kiln Start Uncommitted Files AC-DIRTY-03: the passed check says what Kiln checked, and names no repository.
+    addition: `${WITH_LIMIT_CHECKBOX} && ${ROWS_WITH_ADDRESS} && ${COMMITTED_ROW}`,
     copy: [
       "Repository product PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "Phase plan 6 phase docs 5 phases to implement, in this order 1 Return intake returns-api 2 Refund routing split into 2a and 2b returns-api 2a Card refunds returns-api 2b Store credit returns-api · storefront 3 Returns dashboard storefront 4 Restock check-in returns-api",
-      "Every phase cites its criteria Dependencies point backward Repositories found on this computer Working tree of product is clean",
+      "Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed",
       "Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn.",
       "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
       `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
@@ -599,7 +616,7 @@ const SCREENS: {
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Implementing phase 2b 2 of 5 phases done",
       "2b Now implementing · phase 2b of 5 Store credit Claude Code · Opus 5.5 · high effort Started 10:58 AM · 49 min",
-      "Build Deliverable review Test hardening Commit Refactor pass Push",
+      "Build Deliverable review Test hardening Test & commit Refactor pass Push",
       "Seen in the session: deliverable-review skill started · 2 min ago Control live session",
       "● The credit multiplier is applied before rounding; checking that against… · reviewer Details",
       "Phase plan 2 of 5 done 1 Return intake phase-1-return-intake.md 52m · pushed a1c4e09 Done Details 2 Refund routing phase-2-refund-routing.md Split into 2a, 2b 2a Card refunds phase-2a-card-refunds.md 48m · pushed 5d81b37 Done Details 2b Store credit phase-2b-store-credit.md 49m Implementing 3 Returns dashboard phase-3-returns-dashboard.md Planned 4 Restock check-in phase-4-restock-check-in.md Planned",

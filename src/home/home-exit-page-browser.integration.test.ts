@@ -1,7 +1,8 @@
 // The home screen's exit page with a long list of runs it stops (Kiln Home Status and Navigation
 // AC-EXIT-02): in headless Chrome at a laptop-sized window, which fifteen rows would overrun, the list scrolls by itself and the choices under
-// it stay in view; and a working line's moving mark and live step, still for a person who asked for
-// reduced motion (AC-GROUP-03). The built view, served as the home process serves it, with a fixture home list.
+// it stay in view; a working line's moving mark and live step, still for a person who asked for
+// reduced motion (AC-GROUP-03); and a line's Summary cut to two lines with More and Less (AC-TRACK-05).
+// The built view, served as the home process serves it, with a fixture home list.
 
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { HomeList } from "./home.js";
@@ -67,4 +68,46 @@ it("moves the working line's mark and step, and nothing for a person who asked f
       else expect(names.every(name => !!name && name !== "none"), String(names)).toBe(true);
     } finally { await page.close(); }
   }
+}, 60_000);
+
+// Catches a Summary shown whole or not at all, a More offered where nothing is hidden, and a Less that doesn't cut it back (AC-TRACK-05).
+it("cuts a line's Summary to two lines with More, shows it whole until Less, and offers neither when it fits (AC-TRACK-05)", async () => {
+  const list = longList();
+  const long = "Customers start a return from their order history, choose a reason for each item and get a prepaid label by email. ".repeat(4).trim();
+  const base: HomeItem = { ...list.workingNow[0]! };
+  delete base.startedHere;
+  const idle = (title: string, summary: string): HomeItem => ({ ...base, id: `acme-shop:${title}`, title, group: "idle", state: { kind: "not_running", words: "Not running" }, summary });
+  list.idle = [idle("Long", long), idle("Short", "Customers choose which notifications they get.")];
+  list.workingNow = [];
+  // A Finished line as the scan gives it: no button and no state.
+  const whole: HomeItem = { ...idle("Whole", long), group: "finished", finished: { phases: 0, mergedInto: "develop", mergedAt: "2026-11-02T10:00:00Z" } };
+  delete whole.button;
+  delete whole.state;
+  list.finished = [whole];
+  list.counts = { needsYou: 0, working: 0 };
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list });
+  const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 900 });
+  const state = (title: string) => page.evaluate<{ lines: number; hidden: boolean; button: string | null; expanded: string | null }>(`(() => {
+    const row = document.querySelector('li[data-item="acme-shop:${title}"]'); const text = row.querySelector("[data-summary]"); const button = row.querySelector("button.more");
+    return { lines: Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)), hidden: text.scrollHeight > text.clientHeight + 1, button: button && button.innerText, expanded: button && button.getAttribute("aria-expanded") };
+  })()`);
+  try {
+    await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Long"] button.more')`, 15_000);
+    expect(await state("Long")).toEqual({ lines: 2, hidden: true, button: "More", expanded: "false" });
+    expect(await state("Short")).toEqual({ lines: 1, hidden: false, button: null, expanded: null });
+    await page.click('li[data-item="acme-shop:Long"] button.more');
+    await page.waitFor(`document.querySelector('li[data-item="acme-shop:Long"] button.more').innerText === "Less"`);
+    const opened = await state("Long");
+    expect(opened).toMatchObject({ hidden: false, button: "Less", expanded: "true" });
+    expect(opened.lines).toBeGreaterThan(2);
+    await page.click('li[data-item="acme-shop:Long"] button.more');
+    await page.waitFor(`document.querySelector('li[data-item="acme-shop:Long"] button.more').innerText === "More"`);
+    expect(await state("Long")).toEqual({ lines: 2, hidden: true, button: "More", expanded: "false" });
+    // A PRD built whole says so on its Finished line (AC-DONE-01).
+    await page.click('section[data-group="finished"] button.fold');
+    await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Whole"]')`);
+    expect(await page.evaluate<string>(`document.querySelector('li[data-item="acme-shop:Whole"] .where').textContent`)).toContain("Not split · merged into develop");
+    // A Finished line's only button is its long summary's More (AC-DONE-01).
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Whole"] button')].map(button => button.innerText)`)).toEqual(["More"]);
+  } finally { await page.close(); }
 }, 60_000);

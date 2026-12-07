@@ -75,15 +75,89 @@ describe("SessionOutputReader", () => {
     ]);
   });
 
-  it("starts Commit at the first git commit, and Push only after Commit, both from one call", () => {
+  it("starts Test & commit at the first commit after test-hardening, not at a commit of work in progress (Kiln Phase Progress Steps AC-PROG-01)", () => {
     const reader = new SessionOutputReader();
-    reader.readEvent(assistant([{ type: "tool_use", id: "p", name: "Bash", input: { command: "git push" } }]), "2026-10-17T18:00:01.000Z");
+    const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:${String(second).padStart(2, "0")}.000Z`);
+    call("b", "Skill", { skill: "enso-method:implement-from-requirements" }, 1);
+    call("c1", "Bash", { command: "git commit -m wip" }, 2);
+    call("d", "Skill", { skill: "enso-method:deliverable-review" }, 3);
+    call("c2", "Bash", { command: "git commit -m review-fixes" }, 4);
+    call("t", "Skill", { skill: "enso-method:test-hardening" }, 5);
+    expect(reader.steps.map((step) => step.name)).toEqual(["Build", "Deliverable review", "Test hardening"]);
+    expect(stepStates(reader.steps).find((step) => step.state === "current")?.name).toBe("Test hardening");
+    call("c3", "Bash", { command: "git commit -m tests && git push -u origin f" }, 6);
+    expect(reader.steps.map((step) => [step.name, step.startedAt])).toEqual([
+      ["Build", "2026-10-17T18:00:01.000Z"], ["Deliverable review", "2026-10-17T18:00:03.000Z"], ["Test hardening", "2026-10-17T18:00:05.000Z"],
+      ["Commit", "2026-10-17T18:00:06.000Z"], ["Push", "2026-10-17T18:00:06.000Z"],
+    ]);
+    expect(stepStates(reader.steps).map((step) => step.name)).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"]);
+  });
+
+  it("at a push with no test-hardening call, starts Test & commit from the first commit after the last of Build and Deliverable review, and Push after it", () => {
+    const reader = new SessionOutputReader();
+    const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:${String(second).padStart(2, "0")}.000Z`);
+    call("p0", "Bash", { command: "git push" }, 1);
     expect(reader.steps).toEqual([]);
-    reader.readEvent(assistant([{ type: "tool_use", id: "c", name: "Bash", input: { command: "git commit -m x && git push -u origin f" } }]), "2026-10-17T18:00:02.000Z");
-    expect(reader.steps.map((step) => step.name)).toEqual(["Commit", "Push"]);
-    reader.readEvent(assistant([{ type: "tool_use", id: "r", name: "Skill", input: { skill: "refactor-pass" } }]), "2026-10-17T18:00:03.000Z");
-    // Refactor pass starts later but sits lower, so Push stays current.
+    call("b", "Skill", { skill: "implement-from-requirements" }, 2);
+    call("c1", "Bash", { command: "git commit -m wip" }, 3);
+    call("d", "Skill", { skill: "deliverable-review" }, 4);
+    call("c2", "Bash", { command: "git commit -m done" }, 5);
+    expect(reader.steps.map((step) => step.name)).toEqual(["Build", "Deliverable review"]);
+    call("r", "Skill", { skill: "refactor-pass" }, 6);
+    call("p", "Bash", { command: "git push -u origin f" }, 7);
+    expect(reader.steps.filter((step) => step.name === "Commit" || step.name === "Push").map((step) => [step.name, step.startedAt])).toEqual([["Commit", "2026-10-17T18:00:05.000Z"], ["Push", "2026-10-17T18:00:07.000Z"]]);
+    // Refactor pass starts before Push but sits lower, so Push is current.
     expect(stepStates(reader.steps).find((step) => step.state === "current")?.name).toBe("Push");
+  });
+
+  it("at a push after test-hardening with no commit since, starts Test & commit back at the latest commit, then Push", () => {
+    const reader = new SessionOutputReader();
+    const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:${String(second).padStart(2, "0")}.000Z`);
+    call("b", "Skill", { skill: "implement-from-requirements" }, 1);
+    call("c1", "Bash", { command: "git commit -m one" }, 2);
+    call("c2", "Bash", { command: "git commit -m two" }, 3);
+    call("t", "Skill", { skill: "test-hardening" }, 4);
+    call("p", "Bash", { command: "git push" }, 5);
+    expect(reader.steps.map((step) => [step.name, step.startedAt])).toEqual([
+      ["Build", "2026-10-17T18:00:01.000Z"], ["Commit", "2026-10-17T18:00:03.000Z"], ["Test hardening", "2026-10-17T18:00:04.000Z"], ["Push", "2026-10-17T18:00:05.000Z"],
+    ]);
+  });
+
+  it("in a resumed run, starts Test & commit back at a commit the earlier run made, restored from its saved lines", () => {
+    const earlier = new SessionOutputReader();
+    const saved = [
+      ...earlier.readEvent(assistant([{ type: "tool_use", id: "b", name: "Skill", input: { skill: "implement-from-requirements" } }]), "2026-10-17T18:00:01.000Z"),
+      ...earlier.readEvent(assistant([{ type: "tool_use", id: "c", name: "Bash", input: { command: "git commit -m done" } }]), "2026-10-17T18:00:02.000Z"),
+    ];
+    const resumed = new SessionOutputReader(saved.length);
+    resumed.steps = [...earlier.steps];
+    resumed.restoreCommits(saved);
+    resumed.readEvent({ type: "system", subtype: "init" }, "2026-10-17T19:00:00.000Z");
+    resumed.readEvent(assistant([{ type: "tool_use", id: "p", name: "Bash", input: { command: "git push" } }]), "2026-10-17T19:00:01.000Z");
+    expect(resumed.steps.map((step) => [step.name, step.startedAt])).toEqual([["Build", "2026-10-17T18:00:01.000Z"], ["Commit", "2026-10-17T18:00:02.000Z"], ["Push", "2026-10-17T19:00:01.000Z"]]);
+  });
+
+  it("keeps the first-commit rule for a session that isn't an implementation phase, such as an audit's", () => {
+    const reader = new SessionOutputReader(0, { phaseSteps: false });
+    reader.readEvent(assistant([{ type: "tool_use", id: "c", name: "Bash", input: { command: "git commit --allow-empty -m audit" } }]), "2026-10-17T18:00:01.000Z");
+    expect(reader.steps.map((step) => step.name)).toEqual(["Commit"]);
+  });
+
+  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Phase Progress Steps AC-PROG-02)", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "tool_use", id: "s", name: "Skill", input: { skill: "enso-method:test-hardening" } }]), "2026-10-17T18:00:00.000Z");
+    expect(reader.runningToolCall).toBeUndefined();
+    reader.readEvent(assistant([{ type: "tool_use", id: "gate", name: "Bash", input: { command: "npm run build && npx vitest run" } }, { type: "tool_use", id: "r", name: "Read", input: { file_path: "a.ts" } }]), "2026-10-17T18:00:01.000Z");
+    reader.readEvent(assistant([{ type: "tool_use", id: "sub", name: "Bash", input: { command: "ls" } }], "agent"), "2026-10-17T18:00:02.000Z");
+    expect(reader.runningToolCall).toEqual({ text: "Bash npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
+    reader.readEvent(user([{ type: "tool_result", tool_use_id: "gate", content: "ok" }]), "2026-10-17T18:40:00.000Z");
+    expect(reader.runningToolCall).toEqual({ text: "Read a.ts", since: "2026-10-17T18:00:01.000Z" });
+    reader.readEvent({ type: "system", subtype: "init" }, "2026-10-17T19:00:00.000Z");
+    expect(reader.runningToolCall).toBeUndefined();
+    // A turn's result ends whatever it left open, as when a session waits for a live reply.
+    reader.readEvent(assistant([{ type: "tool_use", id: "w", name: "Bash", input: { command: "npm test" } }]), "2026-10-17T19:00:01.000Z");
+    reader.readEvent({ type: "result", subtype: "success" }, "2026-10-17T19:00:02.000Z");
+    expect(reader.runningToolCall).toBeUndefined();
   });
 
   it("starts no step for a subagent's own skill calls or git commands, only the session's", () => {

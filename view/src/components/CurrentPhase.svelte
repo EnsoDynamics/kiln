@@ -32,6 +32,11 @@
   const isStage = $derived(activityKeyKind(current.phaseId) === "requirements");
   const stage = $derived(isStage ? stagePosition(snapshot, current.phaseId) : undefined);
   const nowDate = $derived(new Date(now));
+  // A tool call the session has waited on for a minute or more (Kiln Phase Progress Steps AC-PROG-02).
+  const runningFor = $derived.by(() => {
+    const since = current.runningToolCall ? Date.parse(current.runningToolCall.since) : NaN;
+    return now - since >= 60_000 ? elapsed(now - since) : undefined;
+  });
   const link = $derived(phasePath(config.base, current.phaseId));
   const commits = $derived(current.repositories.flatMap((repository) => repository.commits));
   const details = $derived.by((): DetailRow[] => {
@@ -70,6 +75,7 @@
       {#if connected}<a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>{isPr ? "Watch live" : "Control live session"}<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
     </div>
   {/if}
+  {#if connected && runningFor}<p class="running seen-text" data-running-tool-call>Running for {runningFor}: <span class="mono call">{current.runningToolCall?.text}</span></p>{/if}
   {#if current.deliveryActivity}<p class="seen-text">{current.deliveryActivity.label}{#if current.deliveryActivity.repository} · {current.deliveryActivity.repository} · {current.deliveryActivity.environment}{/if}</p>{/if}
   {#if current.latestLine}<div class="latest mono"><TerminalOutputRow line={current.latestLine} now={nowDate} previewOnly /></div>{/if}
   <DetailsList rows={details} />
@@ -90,6 +96,8 @@
   .seen { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
   .seen-text { font-size: 14px; color: var(--muted); }
   strong { color: var(--text); font-weight: 600; }
+  .running { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .call { font-size: 12.5px; color: var(--text); }
   .watch { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--red); text-decoration: none; }
   .latest { font-size: 12.5px; line-height: 1.65; height: calc(4.95em + 13px); box-sizing: border-box; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; overflow-wrap: anywhere; overflow: hidden; }
 </style>

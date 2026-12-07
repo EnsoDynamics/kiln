@@ -77,13 +77,13 @@ Kiln opens its home screen in your browser. It lists every piece of work in the 
 | **Idle** | A PRD under way with nothing running: not started, paused, or not open in Kiln |
 | **Ready to start** | Source material Kiln can start from |
 | **Not ready yet** | Material one step from ready, with what it still needs |
-| **Finished** | A PRD with every phase built and its branch merged |
+| **Finished** | A PRD built and merged: every phase built, or, for one built in a single session, a `**Closed:**` line on the PRD |
 | **Set aside** | Work you put out of the way |
 
 Each line shows five steps, Source, PRD, Design, Plan and Build, filled in as far as the work has reached, a sentence saying where it stands and what comes next, and its branch. Kiln fetches `origin` in the background each time the home screen is shown, and **Fetch** at the top fetches again, so work that is only on origin shows too. The fetch never pulls, merges or changes a local branch, checkout or worktree.
 
 - **Open**, or **Review and start** on source material, shows the run in the same tab. **All work** at the top of every page of the run returns to the home screen, and the header counts the runs that need you and the runs working.
-- **Set aside** moves a line under Idle, Ready to start or Not ready yet to the Set aside group at the end, and **Put back** returns it. It is remembered on this machine only: nothing in the repository changes, and work that starts or comes to need you returns to its group.
+- **Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group at the end, and **Put back** returns it. Use it for work you have already dealt with outside Kiln. It is remembered on this machine only: nothing in the repository changes, and work whose run starts or works again returns to its group.
 - **Exit Kiln** is in the header of every page. It opens a page that lists what exiting would interrupt. From the home screen it ends the runs the home screen started; a run started with `kiln run` in its own terminal exits alone. While a run is working, choose **Exit after the current step**, which lets it finish the step it is on, or **Exit now**, which interrupts it. **Keep Kiln open** cancels.
 
 To go straight to one piece of work, name it:

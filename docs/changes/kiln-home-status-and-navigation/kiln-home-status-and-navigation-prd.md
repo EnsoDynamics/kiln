@@ -61,6 +61,7 @@ Every line shows the same five steps, so a person sees how far the work has got 
 - [ ] **AC-TRACK-04 — How the work was started doesn't show.** No line says whether the work was started by hand or by Kiln. A line with a PRD or a run has one button, **Open**. Source material under Ready to start keeps **Review and start**. **Review and continue** goes away.
   - Replaces in part: AC-HOME-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (no line says whether the PRD was started by hand).
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the button names).
+- [ ] **AC-TRACK-05 — A line with a PRD says what the work is.** Under its title, the line shows the first paragraph of the PRD's Summary as plain text, cut to two lines. **More** shows the whole paragraph and **Less** cuts it back to two lines. A paragraph that fits in two lines has neither. A PRD without a Summary shows nothing there, and source material keeps the line it has.
 
 ### Group the list by what the person does next
 
@@ -71,8 +72,8 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   | What is true of the work | Group |
   |---|---|
   | Its run's Kiln is running but the run's state can't be read | Idle (AC-GROUP-04) |
-  | Every phase in its plan is built and merged into the shared branch, its run is neither working nor stopped at Needs you, and no round of refinement or feedback is part-way through | Finished, folded (AC-DONE-01) |
-  | It waits for the person: a review is ready, every phase is built and only the merge is left while its run isn't working (LIST-002), Kiln stopped at Needs you, or the folder Kiln set the run up in is missing | Needs you |
+  | Every phase in its plan is built (AC-DONE-02 says how a PRD built without a plan counts) and merged into the shared branch, its run is neither working nor stopped at Needs you, and no round of refinement or feedback is part-way through. A stop saved in the record of a run whose Kiln isn't running doesn't count here once its own branch is merged into the shared branch, since the merge settled the work it stopped; a stop at a push of the plan, which comes after the merge, still counts | Finished, folded (AC-DONE-01) |
+  | It waits for the person, and the person hasn't set it aside: a review is ready, every phase is built and only the merge is left while its run isn't working (LIST-002), Kiln stopped at Needs you, or the folder Kiln set the run up in is missing | Needs you |
   | Its run is working | Working now |
   | The person set it aside | Set aside, folded (AC-ASIDE-01) |
   | Any other PRD, or a Kiln run from source material whose PRD isn't written yet | Idle |
@@ -103,8 +104,8 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
 
 Work that is built and merged needs nothing, so it is out of the way without anyone tidying up.
 
-- [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had, the branch it merged into and the date. These lines have every step filled and no buttons.
-- [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists.
+- [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had or that it wasn't split into phases, the branch it merged into and the date. These lines have every step filled and no buttons, apart from More and Less on a long summary (AC-TRACK-05).
+- [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists. A PRD with no phase document counts as built when the PRD itself carries a `**Closed:**` line before its first section, the line the Enso Method writes when it builds a whole PRD in one session; once the PRD has a phase document, its phase documents decide.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed, under Finished once merged and as Ready to merge before that, instead of not listed).
 
 ### Show which branches Kiln read
@@ -134,11 +135,11 @@ The list is current without the person thinking about it, and Kiln never changes
 
 Kiln can't know that unfinished work was abandoned. The person can move it out of the way, and get it back.
 
-- [ ] **AC-ASIDE-01 — A line known not to be working or waiting for the person can be set aside.** Each line under Idle, Ready to start and Not ready yet has **Set aside**. Pressed, the line moves to a Set aside group, folded shut at the end of the page. Lines under Needs you and Working now, Finished lines, and a line whose run's state can't be read have none.
+- [ ] **AC-ASIDE-01 — A line known not to be working can be set aside.** Each line under Needs you, Idle, Ready to start and Not ready yet has **Set aside**, so work the person has already dealt with outside Kiln can leave Needs you. Pressed, the line moves to a Set aside group, folded shut at the end of the page. Lines under Working now, Finished lines, and a line whose run's state can't be read have none.
 - [ ] **AC-ASIDE-02 — Setting aside can be undone at once, and later.** Right after a line is set aside the page offers **Undo**. Each line in the Set aside group has only **Put back**. Either returns the line to its group.
 - [ ] **AC-ASIDE-03 — Set aside is remembered on this machine only.** It holds after Kiln restarts, on every home screen on the machine that lists the work. Kiln writes nothing into a repository for it and changes no run.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Kiln also reads the set-aside record kept on this machine; the rest remains).
-- [ ] **AC-ASIDE-04 — Work that becomes active comes back.** A set-aside line that starts working, or comes to need the person, is listed in that group and is no longer set aside.
+- [ ] **AC-ASIDE-04 — Work that becomes active comes back.** A set-aside line whose run starts working, or has worked since it was set aside, is listed in the group its facts give and is no longer set aside; a run that comes to need the person again has worked since, so it is listed under Needs you. Otherwise it stays set aside, even while it waits for the person.
 
 ### Move between runs in one tab
 

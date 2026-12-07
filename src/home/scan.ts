@@ -15,6 +15,7 @@ import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js
 import { recordedName } from "../engine/plan-repositories.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
+import { prdClosed, summaryOf } from "./prd-facts.js";
 import { documentsStand, holdingByDirectory, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
 import { briefName, initiativeRows, MissingContractsFile, type InitiativeRow } from "../requirements/source.js";
 import { reviewDue, type Milestone } from "../requirements/stages.js";
@@ -29,7 +30,7 @@ import { deliveryEnabled } from "../engine/development-delivery.js";
 import { recordedAuditName } from "../audit/audit-names.js";
 import { limitSentence } from "../session/usage-limit.js";
 import { readSessionRecord, type OwnStep, type PrdRecord } from "../state/records.js";
-import { needsYouRow, placeWork, stepsOf, type Group, type PlaceFacts, type StepFacts, type Steps } from "./place.js";
+import { needsYouRow, placeWork, stepsOf, waitsForPerson, type Group, type PlaceFacts, type StepFacts, type Steps } from "./place.js";
 import { isSetAside, setAsideAt, type SetAsideFile } from "./set-aside.js";
 
 export type HomeKind = "brief" | "intake" | "planned_prd";
@@ -53,6 +54,8 @@ export interface HomeItem {
   steps: Steps;
   /** Leaf phase documents closed out of how many, while Build is the step the work is on. */
   built?: { done: number; of: number };
+  /** The first paragraph of its PRD's Summary as plain text, on a line with a PRD that has one (AC-TRACK-05). */
+  summary?: string;
   /** The stage reached and what comes next, or what a Needs you line needs (AC-TRACK-03, AC-GROUP-02). */
   sentence: string;
   state?: { kind: LineStateKind; words: string; since?: string; resetsAt?: string; address?: string };
@@ -73,6 +76,7 @@ export interface HomeItem {
   button?: "open" | "review_and_start";
   canSetAside: boolean;
   canPutBack: boolean;
+  /** `phases` is 0 for a PRD built whole, closed with no phase document (AC-DONE-01, AC-DONE-02). */
   finished?: { phases: number; mergedInto: string; mergedAt?: string };
   alsoChanges: string[];
   buildWaitsFor?: string[];
@@ -521,6 +525,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const names = (await filesAt(git, cwd, tip, directory)).filter(file => posix.dirname(file) === directory).map(file => posix.basename(file)).filter(isPhaseFileName);
     return names.length ? leavesOf(readPhasePlan(await Promise.all(names.map(async fileName => ({ fileName, markdown: await showAt(git, cwd, tip, `${directory}/${fileName}`) }))))) : [];
   };
+  // A PRD built whole in one session: no phase document, and the PRD itself closed (AC-DONE-02).
+  const closedWholeAt = async (tip: string, directory: string): Promise<boolean> => prdClosed(await showAt(git, cwd, tip, `${directory}/${posix.basename(directory)}-prd.md`));
 
   for (const directory of directories) {
     const folder = posix.basename(directory);
@@ -537,7 +543,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
     // When work counts as merged: either copy of the base holds the directory with every leaf closed, and no branch carries phase work the base lacks (AC-DONE-02).
     let mergedCopy: string | undefined;
-    for (const tip of baseTips) { const leaves = await leavesAt(tip, directory); if (leaves.length && leaves.every(leaf => leaf.closed)) { mergedCopy = tip; break; } }
+    for (const tip of baseTips) { const leaves = await leavesAt(tip, directory); if (leaves.length ? leaves.every(leaf => leaf.closed) : await closedWholeAt(tip, directory)) { mergedCopy = tip; break; } }
     const sharedBlobs = await Promise.all(baseTips.map(tip => blobsAt(git, cwd, tip, directory)));
     const held = shared ? holding.get(directory) ?? [] : ownHolding(directory, (await heldFor(base)).get(directory) ?? []);
     const phaseWork: HoldingBranch[] = [];
@@ -560,7 +566,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const names = fromWorktree ? readdirSync(join(worktree!, directory)) : commit ? await listAt(commit) : [];
     if (!names.includes(`${folder}-prd.md`) && !running) continue;
     const read = (fileName: string) => fromWorktree ? (existsSync(join(worktree!, directory, fileName)) ? readFileSync(join(worktree!, directory, fileName), "utf8") : "") : commit ? showAt(git, cwd, commit, `${directory}/${fileName}`) : "";
-    const title = titleOf(await read(`${folder}-prd.md`), /^PRD:\s*/i) ?? featureNameFor(folder);
+    const prd = await read(`${folder}-prd.md`);
+    const title = titleOf(prd, /^PRD:\s*/i) ?? featureNameFor(folder);
+    const summary = summaryOf(prd);
     const phaseNames = names.filter(isPhaseFileName);
     let leaves: PlannedPhase[] = [];
     let repositories: string[] = [];
@@ -570,8 +578,11 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       // Every phase document's **Repositories:** line, split records included (AC-HOME-10).
       repositories = plan.phases.flatMap(phase => phase.repositories);
     }
-    const closed = leaves.filter(leaf => leaf.closed).length;
-    const everyPhaseBuilt = leaves.length > 0 && closed === leaves.length;
+    // A PRD built whole, with no phase document, counts as one phase closed of one (AC-DONE-02, technical design "Steps").
+    const builtWhole = !phaseNames.length && prdClosed(prd);
+    const closed = builtWhole ? 1 : leaves.filter(leaf => leaf.closed).length;
+    const phaseCount = builtWhole ? 1 : leaves.length;
+    const everyPhaseBuilt = phaseCount > 0 && closed === phaseCount;
     // Each name as Kiln names the repository, as the engine does, so the PRD's own and a repository written two ways drop out (AC-HOME-10).
     const kilnName = (written: string) => {
       if (running) return recordedName(running, written);
@@ -581,18 +592,23 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     };
     const own = new Set([name, ...(running ? [running.repository.name] : [])]);
     const alsoChanges = [...new Set([...(running ? running.repositories.filter(entry => entry.kind !== "prd").map(entry => entry.name) : []), ...repositories.map(kilnName)])].filter(one => !own.has(one));
-    // The method's files for a refinement in progress or feedback not yet applied, in any worktree or committed.
-    const present = (file: string) => names.includes(file) || worktreePaths.some(path => existsSync(join(path, directory, file)));
+    // The method's files for a refinement in progress or feedback not yet applied: in the copy the line reads, or in another worktree
+    // by the start check's rule, so a committed file left unchanged on a branch that forked mid-round doesn't count (AC-TRACK-03, AC-BEGIN-04).
+    const anywhere = partWayFiles(folder).some(([file]) => worktreePaths.some(path => existsSync(join(path, directory, file))));
+    const notCommitted = anywhere ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
+    const present = (file: string) => names.includes(file) || notCommitted.has(file);
     const inProgress = partWayFiles(folder).some(([file]) => present(file));
     const path = running?.origin?.path ?? begun?.origin?.path ?? directory;
     // The round part-way through whose work isn't committed: `kiln run` refuses the start until it finishes or stops (AC-BEGIN-04).
-    const heldRound = inProgress && !begun ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
+    const heldRound = begun ? new Set<string>() : notCommitted;
 
-    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !base });
+    // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
+    const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
+    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !base, mergedFromRunBranch });
     const group = placeWork(placed.place);
-    const steps = stepsOf(stepFacts({ record: begun, names, folder, leaves, finished: group === "finished" }));
+    const steps = stepsOf(stepFacts({ record: begun, names, folder, leaves, builtWhole, finished: group === "finished" }));
     const building = steps.build === "current";
-    const built = building || group === "finished" ? { done: closed, of: leaves.length } : undefined;
+    const built = building || group === "finished" ? { done: closed, of: phaseCount } : undefined;
 
     // The branch the line reads, and its marks (AC-BRANCH-02).
     // A started run whose branch isn't made yet, in a folder with no copy of the documents, still names the run's branch.
@@ -612,7 +628,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     let sentence = "";
     let state: HomeItem["state"];
     // How far the work has got: during the build, phases built out of how many; else the stage reached (AC-TRACK-03).
-    const builtCount = `${closed} of ${leaves.length} ${leaves.length === 1 ? "phase" : "phases"} built`;
+    const builtCount = builtWhole ? "Built whole, not split into phases" : `${closed} of ${leaves.length} ${leaves.length === 1 ? "phase" : "phases"} built`;
     const stand = (() => {
       if (building) return builtCount;
       // Where Kiln can't tell the stage reached, the documents that exist (AC-TRACK-03).
@@ -622,7 +638,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const documents = leaves.length ? `Phase plan of ${leaves.length} written` : documentsStand(names, folder);
       return standsWithRound(documents, heldRound.size ? file => heldRound.has(file) : present, folder);
     })();
-    if (group === "needsYou") {
+    // A Needs you line set aside still says what it waits for (AC-GROUP-02).
+    if (group === "needsYou" || group === "setAside" && waitsForPerson(placed.place)) {
       const row = needsYouRow(placed.place);
       if (row === "folder_missing") { state = { kind: row, words: "Folder missing" }; sentence = `The folder Kiln set this run up in is gone. ${sentenceEnd(stand)} Open it to set the run up again.`; }
       else if (row === "review") {
@@ -633,12 +650,12 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         const stop = begun ? recordedStop(begun) : undefined;
         const which = stop ? activityName(begun!, stop.key) : "The run";
         // During the build every stop gives the count: a phase, the preflight, an audit, the pull request, the merge or a billing hold (AC-TRACK-03).
-        const count = building ? `, with ${builtCount}` : "";
+        const count = building && !builtWhole ? `, with ${builtCount}` : "";
         const where = building && stop && activityKeyKind(stop.key) === "phase" ? `Build stopped in phase ${stop.key}${count}.` : stop?.ownStep ? `${which} is committed${count}.` : `${which} stopped${count}.`;
         sentence = `${where}${stopWords(stop)}`;
       } else {
         state = { kind: row, words: "Ready to merge" };
-        sentence = `${leaves.length === 1 ? "Its 1 phase is built" : `All ${leaves.length} phases are built`}${begun?.completedAt ? " and its audits are done" : ""}. ${readName && readName !== base ? `${readName} isn't` : "Its branch isn't"} merged into ${base} yet.`;
+        sentence = `${builtWhole ? "It is built whole, not split into phases" : leaves.length === 1 ? "Its 1 phase is built" : `All ${leaves.length} phases are built`}${begun?.completedAt ? " and its audits are done" : ""}. ${readName && readName !== base ? `${readName} isn't` : "Its branch isn't"} merged into ${base} yet.`;
       }
     } else if (group !== "finished") {
       const next = (() => {
@@ -655,12 +672,12 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       if (placed.state) state = placed.state;
     }
 
-    const finished = group === "finished" ? { phases: leaves.length, mergedInto: base!, ...(await mergedAtOf(mergedCopy!, directory, phaseNames)) } : undefined;
-    const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, steps, ...(built ? { built } : {}), sentence,
+    const finished = group === "finished" ? { phases: leaves.length, mergedInto: base!, ...(await mergedAtOf(mergedCopy!, directory, phaseNames, builtWhole ? `${folder}-prd.md` : undefined)) } : undefined;
+    const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, steps, ...(built ? { built } : {}), ...(summary ? { summary } : {}), sentence,
       ...(state ? { state } : {}), ...(branch ? { branch } : {}), ...(holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
-      canSetAside: !!asideFile && (group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside",
+      canSetAside: !!asideFile && (group === "needsYou" || group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside",
       ...(finished ? { finished } : {}), alsoChanges };
     scan.items.push(item);
   }
@@ -675,7 +692,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const steps = stepsOf(stepFacts({ record, names: [], folder: "", leaves: [], finished: false }));
     let sentence: string;
     let state = placed.state;
-    if (group === "needsYou") {
+    if (group === "needsYou" || group === "setAside" && waitsForPerson(placed.place)) {
       const row = needsYouRow(placed.place);
       const stop = recordedStop(record);
       state = { kind: row, words: row === "folder_missing" ? "Folder missing" : row === "review" ? "Waiting for your review" : "Needs you" };
@@ -696,7 +713,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       ...(state ? { state } : {}), ...(lastChanged ? { lastChanged } : {}), branch: { name: record.settings.featureBranch, marks },
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "setAside" ? {} : { button: "open" as const }),
-      canSetAside: !!asideFile && group === "idle" && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside", alsoChanges: [] });
+      canSetAside: !!asideFile && (group === "needsYou" || group === "idle") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside", alsoChanges: [] });
   }
   scan.items.sort(newestFirst);
   return scan;
@@ -709,7 +726,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
 
   /** The facts that place a line with a record or a live run, and the state an Idle or Working now line carries (technical design, "Placing"; AC-GROUP-03, AC-GROUP-04). */
-  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
+  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean; mergedFromRunBranch?: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
     const { record, running } = input;
     // Opening a line moves nothing: while the run this home is starting can't answer yet, the line keeps the placing its record and files give (AC-GROUP-05).
     const startingHere = input.probe?.state === "unreadable" && !!input.work && !!starting?.(input.work);
@@ -721,7 +738,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const working = live ? live.line ? live.line.working : feature === "implementing" || feature === "waiting" : false;
     const hold = pauseNowHold(record);
     const paused = live ? live.line ? live.line.paused : feature === "paused" : !!hold?.releasedAt;
-    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" : !!record && !hold && !!recordedStop(record));
+    // A stop saved by a run that isn't running, from before its branch was merged into the shared branch, is settled by that merge; a plan push comes after the merge, so its stop still counts (AC-GROUP-01).
+    const saved = !live && !!record && !hold ? recordedStop(record) : undefined;
+    const settled = !!saved && input.mergedFromRunBranch && activityKeyKind(saved.key) !== "plan_push";
+    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" : !!saved && !settled);
     const reviewReady = live ? feature === "early_review" || feature === "final_review" : !!running && (running.requirements?.phase === "early_review" || running.requirements?.phase === "final_review");
     let folderMissing = live ? feature === "folder_missing" : false;
     if (!live && !unreadable && running?.setupCompletedAt !== undefined) {
@@ -750,8 +770,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
 
   /** The date on a Finished line: the newest commit on the shared branch's first-parent line that changes a phase document (Design Decisions, "The date on a Finished line"). */
-  async function mergedAtOf(tip: string, directory: string, phases: string[]): Promise<{ mergedAt?: string }> {
-    const at = await cached(`merged\0${cwd}\0${tip}\0${directory}`, async () => (await text(git, cwd, ["--literal-pathspecs", "log", "-1", "--first-parent", "--format=%cI", tip, "--", ...phases.map(file => `${directory}/${file}`)]))?.trim() || undefined);
+  // A PRD built whole has no phase document: its date is the newest such commit that adds or removes a line starting with the PRD's Closed mark.
+  async function mergedAtOf(tip: string, directory: string, phases: string[], closedPrd?: string): Promise<{ mergedAt?: string }> {
+    const paths = closedPrd ? ["-G^\\*\\*Closed:\\*\\*", "--", `${directory}/${closedPrd}`] : ["--", ...phases.map(file => `${directory}/${file}`)];
+    const at = await cached(`merged\0${cwd}\0${tip}\0${directory}`, async () => (await text(git, cwd, ["--literal-pathspecs", "log", "-1", "--first-parent", "--format=%cI", tip, ...paths]))?.trim() || undefined);
     return at ? { mergedAt: at } : {};
   }
 }
@@ -774,8 +796,8 @@ export function latestActivity(work: SavedWork): string {
 }
 
 /** Whether each step's own row holds (technical design, "Steps"). */
-function stepFacts(input: { record: PrdRecord | undefined; names: string[]; folder: string; leaves: PlannedPhase[]; finished: boolean }): StepFacts {
-  const { record, names, folder, leaves } = input;
+function stepFacts(input: { record: PrdRecord | undefined; names: string[]; folder: string; leaves: PlannedPhase[]; builtWhole?: boolean; finished: boolean }): StepFacts {
+  const { record, names, folder, leaves, builtWhole = false } = input;
   const requirements = record?.requirements;
   const milestones = recordedMilestones(record);
   const hasDesign = names.some(file => file === "technical-design.md" || file === `${folder}-technical-design.md`);
@@ -784,9 +806,9 @@ function stepFacts(input: { record: PrdRecord | undefined; names: string[]; fold
   const phaseStarted = !!record && Object.entries(record.phases).some(([key, facts]) => activityKeyKind(key) === "phase" && (facts.sessionIds.length > 0 || !!facts.doneAt));
   return {
     source: true,
-    prd: prdRefined || hasDesign,
-    design: has("design_ready") || names.some(isPhaseFileName),
-    plan: requirements?.phase === "closed" || leaves.some(leaf => leaf.closed) || phaseStarted,
+    prd: prdRefined || hasDesign || builtWhole,
+    design: has("design_ready") || names.some(isPhaseFileName) || builtWhole,
+    plan: requirements?.phase === "closed" || leaves.some(leaf => leaf.closed) || builtWhole || phaseStarted,
     build: input.finished,
   };
 }

@@ -75,6 +75,8 @@ async function home(cwd: string, whileRunning: (page: { address: string; list():
   try {
     await waitFor(() => !!address || code !== undefined, 30_000);
     expect(address, out).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/home$/);
+    // What it is reading is said before the read, so a slow one isn't taken for a hang.
+    expect(out).toMatch(/^Kiln\b.* · reading .+…\n● Kiln's home screen for /);
     const origin = new URL(address).origin;
     const html = await (await fetch(address)).text();
     const token = /name="kiln-token" content="([^"]+)"/.exec(html)?.[1] ?? "";
@@ -243,21 +245,22 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect((await page.list()).ready.some(item => item.title === "Store locator")).toBe(true);
     expect((await page.list()).notReady.map(item => item.title).sort()).toEqual(["Email digest", "Promo codes"]);
 
-    // kiln run needs a clean checkout. While it isn't, the reason shows under the line pressed, where the person is looking.
+    // kiln run's refusal comes back for the line, in kiln run's words: for source material, its own folder line, once
+    // (Kiln Start Uncommitted Files AC-DIRTY-01, AC-DIRTY-04). The other material uncommitted in the checkout isn't named (AC-DIRTY-02).
     {
       const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;
-      chrome ??= await launchChrome();
-      const browser = await chrome.open(page.address);
-      const line = `li[data-item=${JSON.stringify(gift.id)}]`;
-      await browser.waitFor(`document.querySelector(${JSON.stringify(`${line} button[data-open]`)})?.disabled === false`);
-      await browser.click(`${line} button[data-open]`);
-      const alert = `document.querySelector(${JSON.stringify(`${line} [role=alert]`)})?.textContent`;
-      await browser.waitFor(alert);
-      expect(await browser.evaluate(alert)).toContain("uncommitted changes");
-      await browser.close();
+      const draft = join(repo, gift.path, "draft.md");
+      writeFileSync(draft, "not committed\n");
+      const refused = await page.open(gift.id);
+      expect(refused.status).toBe(502);
+      expect(refused.body.reason).toContain(`Commit the changes under ${gift.path} on develop:`);
+      expect(refused.body.reason).toContain(`${gift.path}/draft.md`);
+      expect(refused.body.reason).not.toContain("has uncommitted changes in");
+      expect(refused.body.reason).not.toContain("email-digest");
+      rmSync(draft);
+      // The draft made the folder Not ready yet; it moves back up once the home has read it again.
+      await waitFor(async () => (await page.list()).ready.some(item => item.id === gift.id), 20_000);
     }
-    // The material still uncommitted goes.
-    rmSync(join(repo, "source-material/email-digest"), { recursive: true });
     // Review and start opens the item in a Kiln of its own, at its own address, and the home starts nothing itself (AC-HOME-05).
     const gift = (await page.list()).ready.find(item => item.title === "Gift card balance lookup")!;
     const opened = await openFromHome(page.address, gift.id, "Review and start");
@@ -269,6 +272,9 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect((await openedRun(opened).then(run => run.snapshot())).feature.state).toBe("not_started");
     expect((await page.list()).ready.some(item => item.id === gift.id)).toBe(true);
     expect(calls()).toEqual([]);
+    // Opened while other material in the checkout was uncommitted, and nothing said about it (Kiln Start Uncommitted Files AC-DIRTY-02).
+    expect(output()).not.toContain("email-digest");
+    rmSync(join(repo, "source-material/email-digest"), { recursive: true });
   });
   expect(code).toBe(130);
   expect(out).toContain("Kiln's home screen stopped.");
@@ -613,7 +619,7 @@ it("shows the reason the plan read it just made failed, never an older method's 
   });
 });
 
-it("sets a line aside and puts it back from the page, keeps the choice in the state root, refuses lines that need the person, and drops the choice once a line needs them (AC-ASIDE-01 to 04)", async () => {
+it("sets a line aside and puts it back from the page, keeps the choice in the state root, sets aside a line that needs the person, and drops the choice once a line finishes or its run works again (AC-ASIDE-01 to 04)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
   commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
@@ -627,17 +633,16 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   sandbox.env.GIT_COMMITTER_DATE = "2026-11-25T12:00:00Z";
   commitFiles(sandbox, repo, "docs/prds/earlier-merge", { "earlier-merge-prd.md": "# PRD: earlier-merge\n\nEdited.\n" });
   delete sandbox.env.GIT_COMMITTER_DATE;
-  // Every phase built on a branch not merged: Needs you, which can't be set aside.
+  // Every phase built on a branch not merged: Needs you, which can be set aside.
   git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer");
   commitFiles(sandbox, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "phase-1-one.md": closed("# Phase 1: One\n") });
   git(sandbox, repo, "switch", "-q", "develop");
   const root = stateRoot(sandbox.env);
-  // An entry left for a line that now needs the person is dropped when the list is built.
   mkdirSync(root, { recursive: true });
   // A PRD whose run worked after it was set aside, with no home screen open, and is quiet again (AC-ASIDE-04).
   commitFiles(sandbox, repo, "docs/prds/worked-since", { "worked-since-prd.md": "# PRD: Worked since\n", "phase-1-one.md": "# Phase 1: One\n" });
   saveRun(repo, "worked-since", "Worked since", record => { record.settings.featureBranch = "develop"; record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, doneAt: "2026-12-02T00:00:00Z" } as unknown as PrdRecord["phases"][string]; });
-  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/data-viewer": { at: "2026-12-01T00:00:00Z" }, "docs/prds/earlier-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
+  writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/earlier-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
   await home(repo, async page => {
     const first = await page.list();
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
@@ -647,12 +652,21 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
       ["earlier-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-10T12:00:00Z" }],
     ]);
     expect(brief.canSetAside).toBe(true);
-    expect(viewer.canSetAside).toBe(false);
+    expect(viewer.canSetAside).toBe(true);
     expect(first.idle.map(item => item.title)).toContain("Worked since");
-    // Entries for a line that needs the person, is finished or worked since it was set aside are dropped (AC-ASIDE-04).
+    // Entries for a line that is finished or worked since it was set aside are dropped (AC-ASIDE-04).
     const read = readSetAside(root);
     expect(read.ok && read.file.repositories).toEqual({});
-    expect(await page.post("set-aside", viewer.id)).toEqual({ status: 409, body: { ok: false, reason: "A line that needs you can't be set aside." } });
+    // A line that needs the person can be set aside, stays set aside while it still waits, and is put back to Needs you (AC-ASIDE-01, AC-ASIDE-04).
+    expect(await page.post("set-aside", viewer.id)).toEqual({ status: 200, body: { ok: true } });
+    const viewerAside = await page.list();
+    expect(viewerAside.setAside.map(item => [item.title, item.sentence])).toEqual([["Data viewer", viewer.sentence]]);
+    expect(viewerAside.needsYou.map(item => item.title)).not.toContain("Data viewer");
+    expect(viewerAside.counts.needsYou).toBe(viewerAside.needsYou.length);
+    const kept = readSetAside(root);
+    expect(kept.ok && Object.keys(kept.file.repositories[repo] ?? {})).toEqual(["docs/prds/data-viewer"]);
+    expect(await page.post("put-back", viewer.id)).toEqual({ status: 200, body: { ok: true } });
+    expect((await page.list()).needsYou.map(item => item.title)).toContain("Data viewer");
 
     // Set aside from the page: the line folds into Set aside, and Undo puts it back (AC-ASIDE-01, AC-ASIDE-02).
     chrome = await launchChrome();
