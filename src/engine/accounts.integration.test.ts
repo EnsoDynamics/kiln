@@ -54,8 +54,8 @@ const codexUsage = (percent: number) => ({ accountId: "proof-account", ordinaryU
 const weekly = (percent: number) => signedIn([usageRow("session", 20), usageRow("weekly_all", percent)]);
 
 /** A run of the fixture PRD on Claude Code, with Codex installed at `codexPercent`. */
-async function fixture(sessions: ScenarioSession[], claude: SetClaude, codexPercent = 10): Promise<Harness> {
-  harness = await createHarness({ sessions, files: prdDirectoryFiles(), engineOptions: { claude } });
+async function fixture(sessions: ScenarioSession[], claude: SetClaude, codexPercent = 10, files = prdDirectoryFiles()): Promise<Harness> {
+  harness = await createHarness({ sessions, files, engineOptions: { claude } });
   const h = harness;
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
@@ -147,6 +147,33 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     expect(entry(h, "codex")).toMatchObject({ usage: "read", limits: [{ label: "5-hour", percent: 10 }, { label: "Weekly", percent: 10 }], headline: { label: "5-hour", percent: 10 } });
     // One model has no fallback, so no threshold is named (AC-NEXT-01).
     expect(accounts(h).entries.some(one => one.threshold !== undefined || one.limits.some(limit => limit.past))).toBe(false);
+  });
+
+  it("tags an account only a later activity can use Used later, and Not used by this run once the activities that can use it finish", async () => {
+    const claude = new SetClaude(weekly(40));
+    // Phase 2b is mechanical work, whose row alone lists Codex, as its fallback.
+    const files = prdDirectoryFiles();
+    files["phase-2b-store-credit.md"] = files["phase-2b-store-credit.md"]!.replace(/\n\n/, "\n\n**Model tier:** mechanical - repeats the card refund flow.\n\n");
+    const { session: held, release } = heldLanding();
+    held.actions.splice(2, 1, { write: { path: "src/four.txt", content: "work\n" } });
+    const h = await fixture([landingSession("src/one.txt"), landingSession("src/two.txt"), landingSession("src/three.txt"), held], claude, 10, files);
+    const claudeChoice = { agentId: "claude_code", family: "opus", effort: "medium" };
+    const rows = Object.fromEntries(["demanding", "standard", "mechanical", "requirements", "refining_design", "audits", "preflight", "pull_request"]
+      .map(row => [row, { first: claudeChoice, fallbacks: row === "mechanical" ? [{ agentId: "codex", family: "sol", effort: "high" }] : [] }]));
+    const path = modelDefaultsPath(h.env);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ schemaVersion: MODEL_DEFAULTS_SCHEMA, rows, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } }));
+    await applied(h);
+    expect(order(h)).toEqual(["claude_code first_choice", "codex used_later"]);
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => buildSnapshot(h.engine).phases.find(row => row.id === "1")!.state === "implementing");
+    expect(order(h)).toEqual(["claude_code in_use", "codex used_later"]);
+    // Phases 1, 2a and 2b land on Claude Code; Phase 3 is under way, and no activity left can use Codex.
+    await waitFor(() => h.claudeCalls().length === 4, 60_000);
+    expect(buildSnapshot(h.engine).phases.filter(row => ["1", "2a", "2b"].includes(row.id)).map(row => row.state)).toEqual(["done", "done", "done"]);
+    expect(order(h)).toEqual(["claude_code in_use", "codex not_used"]);
+    writeFileSync(release, "");
+    await h.engine.settled();
   });
 
   it("tags the agent of an activity waiting for usage In use now, leading", async () => {
@@ -343,6 +370,10 @@ describe("the first choice's entry says when an activity will start on a fallbac
     expect(view.entries.map(one => [one.agentId, one.tag, one.slot ?? null])).toEqual([["codex", "fallback", 1], ["claude_code", "first_choice", null]]);
     expect(view.entries[1]!.handedOver).toEqual({ started: false, activity: "phase 2b", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt });
     expect(view.entries[0]!.handedOver).toBeUndefined();
+    // On the Paused page the lead entry says how to switch accounts; no other entry does (AC-ACCT-05).
+    expect(buildSnapshot(h.engine).feature.state).toBe("paused");
+    expect(view.entries[0]!.switchAccount).toBe(true);
+    expect(view.entries[1]!.switchAccount).toBeUndefined();
   });
 });
 
@@ -366,7 +397,8 @@ describe("the heading's read time and Refresh (AC-ACCT-06)", () => {
 
 describe("the account routes answer with the entries (AC-CLI-01)", () => {
   it("`kiln account` from the live controller carries every entry as the card shows it", async () => {
-    const claude = new SetClaude(weekly(84));
+    const weeklyReset = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const claude = new SetClaude(signedIn([usageRow("session", 20), usageRow("weekly_all", 84, weeklyReset)]));
     const h = await fixture([landingSession("src/three.txt")], claude);
     writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
     await applied(h);
@@ -376,8 +408,17 @@ describe("the account routes answer with the entries (AC-CLI-01)", () => {
     // Today's fields stay.
     expect(answer.data.agent).toBe("claude_code");
     expect(answer.data.accounts.map(one => [one.agent, one.tag, one.slot])).toEqual([["claude_code", "first_choice", null], ["codex", "fallback", 1]]);
-    expect(answer.data.accounts[0]).toMatchObject({ agent_name: "Claude Code", identity: expect.any(String), threshold: 95, billing: "Claude subscription.", read_at: expect.any(String), failed: null,
-      limits: [{ label: "5-hour", state: "read", percent: 20, resets_at: null }, { label: "Weekly", state: "read", percent: 84, resets_at: null }] });
+    expect(answer.data.accounts[0]).toMatchObject({ agent_name: "Claude Code", identity: "alex@acme-shop.dev", plan: "Max plan", threshold: 95, billing: "Claude subscription.", read_at: expect.any(String), failed: null,
+      limits: [{ label: "5-hour", state: "read", percent: 20, resets_at: null }, { label: "Weekly", state: "read", percent: 84, resets_at: weeklyReset }] });
+    // An account the run doesn't use is reported too, with its tag and its limits.
+    writeSettings(h.env, { fallback: { use: "never", threshold: 95 } });
+    await applied(h);
+    const unused = await (await app.request("http://localhost/api/control/v1/account")).json() as { data: { accounts: Record<string, unknown>[] } };
+    expect(unused.data.accounts.map(one => [one.agent, one.tag])).toEqual([["claude_code", "first_choice"], ["codex", "not_used"]]);
+    expect(unused.data.accounts[1]).toMatchObject({ agent_name: "Codex", identity: expect.any(String), usage: "read", read_at: expect.any(String),
+      limits: [{ label: "5-hour", state: "read", percent: 10 }, { label: "Weekly", state: "read", percent: 10 }] });
+    writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
+    await applied(h);
     // The refresh option reads every account again: the answer holds the reading it took.
     claude.reading = weekly(88);
     const refreshed = await (await app.request("http://localhost/api/control/v1/account/refresh", { method: "POST" })).json() as { data: { accounts: { agent: string; limits: Record<string, unknown>[] }[] } };

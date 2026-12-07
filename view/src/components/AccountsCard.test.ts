@@ -410,6 +410,14 @@ describe("Details (AC-ACCT-05)", () => {
     expect(words(opened(claude, { details: true }, documentsFoundSnapshot()))).not.toContain("Billing at the last launch");
   });
 
+  it("holds what Cursor CLI's pools are and links Cursor's usage settings", () => {
+    const body = opened(accountsSample("near_limit").entries[2]!, { opened: true, details: true });
+    const facts = words(/<div class="facts[^"]*" data-details[\s\S]*?<\/div>/.exec(body)![0]);
+    expect(facts).toContain("Usage pools Cursor models, for Cursor's own models; Other models, for every other provider's.");
+    expect(facts).toContain("Cursor usage settings ↗");
+    expect(body).toContain('href="https://cursor.com/dashboard?tab=spending"');
+  });
+
   it("links the provider's usage settings for an account billed through the Anthropic API that no activity uses", () => {
     const card = { ...API_CARD }; delete card.separate; delete card.held;
     const unused: Entry = { id: card.id, agentId: "claude_code", agent: "Claude Code", tag: "not_used", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], billingLine: "Anthropic API. Billed for each request.", billing: card };

@@ -41,6 +41,14 @@ describe("kiln account's Accounts lines", () => {
     expect(publicAccountEntry(base)).toMatchObject({ usage_problem: null });
   });
 
+  it("reports each limit's reset: the time a window resets, and the day a Cursor CLI pool does", () => {
+    const base = { id: "x", agent: "Claude Code", tag: "in_use" as const, usage: "read" as const };
+    expect(publicAccountEntry({ ...base, agentId: "claude_code", limits: [{ label: "Weekly", state: "read", percent: 84, resetsAt: "2026-12-08T15:00:00.000Z", near: true }] }).limits)
+      .toEqual([{ label: "Weekly", state: "read", percent: 84, resets_at: "2026-12-08T15:00:00.000Z", resets_on: null, near: true, past_threshold: false }]);
+    expect(publicAccountEntry({ ...base, agentId: "cursor", agent: "Cursor CLI", limits: [{ label: "Other models", state: "read", percent: 64, resetsOn: "2026-12-14", near: false, scope: { by: "pool", name: "other_models" } }] }).limits)
+      .toEqual([{ label: "Other models", state: "read", percent: 64, resets_at: null, resets_on: "2026-12-14", near: false, past_threshold: false }]);
+  });
+
   it("prints nothing without accounts, as with no live controller", () => {
     expect(accountsText(undefined)).toBeUndefined();
   });

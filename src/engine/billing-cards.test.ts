@@ -61,7 +61,7 @@ describe("one card for each account", () => {
       views: { "cursor:composer-2.5[fast=false]": read(account, [base]), "cursor:claude-opus-4-8": read({ ...account, route: "settings" }, [base]) } });
     expect(more).toEqual([]);
     expect(card).toMatchObject({ id: "cursor:sam@acme-shop.dev:Cursor Pro", agent: "Cursor CLI", title: "Cursor account", identity: "sam@acme-shop.dev", plan: "Pro", billed: "subscription", pending: false,
-      line: "Billing follows your Cursor account settings." });
+      line: "Billing follows your Cursor account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" });
     expect(card).not.toHaveProperty("separate");
     expect(card).not.toHaveProperty("held");
   });
@@ -180,6 +180,18 @@ describe("a route billed separately (AC-BILL-02)", () => {
     // The card keeps the reading's own facts and none of the view's controls.
     expect(card!.reading).toMatchObject({ provider: "Anthropic API", sources: ["ANTHROPIC_API_KEY"] });
     for (const key of ["spending", "readingId", "canApprove", "canClear"]) expect(card!.reading).not.toHaveProperty(key);
+  });
+
+  it("links Anthropic's usage settings in Details from the route's own terms, warned or not (AC-ACCT-05)", () => {
+    const qualified = summary("claude_code", { route: "metered", provider: "Anthropic API", plan: "Anthropic API", orgId: "fixture-api-payer" });
+    const [terms] = providerTerms({ summary: qualified, identity: {}, launchEnv: {} } as never).charges;
+    expect(terms).toMatchObject({ route: "Anthropic API", settingsUrl: "https://platform.claude.com/settings/limits" });
+    const charged = read(qualified, [paid({ settingsUrl: terms!.settingsUrl })], { canApprove: true });
+    const [warned] = cards({ targets: [phase("claude_code", "claude-fable-5-2")], views: { "claude_code:": charged }, planned: [{ activity: "Phase 1", choices: [choice("used")] }] });
+    expect(warned).toMatchObject({ billed: "separate", separate: expect.any(Object), settingsUrl: "https://platform.claude.com/settings/limits" });
+    const [unwarned] = cards({ targets: [], views: { "claude_code:": charged } });
+    expect(unwarned).not.toHaveProperty("separate");
+    expect(unwarned!.settingsUrl).toBe("https://platform.claude.com/settings/limits");
   });
 
   it("names no activity whose choice of the route is skipped, or that chose another agent", () => {
