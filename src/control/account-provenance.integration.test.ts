@@ -218,10 +218,13 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   ]));
   // The live controller's answer carries every account as the Accounts card shows it, in its text too (Kiln Accounts and Usage AC-CLI-01).
   expect(facts.accounts).toEqual([expect.objectContaining({ agent: "claude_code", agent_name: "Claude Code", identity: "next@example.invalid", plan: expect.any(String), read_at: expect.any(String), failed: null,
-    limits: expect.arrayContaining([expect.objectContaining({ label: "5-hour", state: "read", percent: 5 }), expect.objectContaining({ label: "Weekly · Fable", state: "read", percent: 0 })]) })]);
+    limits: expect.arrayContaining([expect.objectContaining({ label: "5-hour", state: "read", percent: 5 }), expect.objectContaining({ label: "Weekly · Fable", state: "read", percent: 0 })]) }),
+    // Codex and Cursor CLI aren't installed here (AC-ACCT-01).
+    expect.objectContaining({ agent: "codex", no_account: { reason: "not_installed", remedy: expect.stringContaining("codex login") } }), expect.objectContaining({ agent: "cursor", no_account: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } })]);
   const text = (await cli(["account", target()])).stdout;
   expect(text).toContain("resumed@example.invalid");
   expect(text).toMatch(/^Accounts\nClaude Code · \w[^\n]* · next@example\.invalid/m);
+  expect(text).toMatch(/^Cursor CLI · Not used by this run\n  Not installed\. Install the Cursor CLI/m);
   // Independently exercise both authenticated public routes, not only CLI formatting.
   for (const route of ["account", "status?detail=full"]) {
     const response = await fetch(`http://127.0.0.1:${port}/api/control/v1/${route}`, { headers: { "X-Kiln-Token": h.engine.record.token } });

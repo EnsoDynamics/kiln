@@ -9,7 +9,7 @@
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { billingHeading } from "../../../src/billing/cards.js";
   import { billingApproval } from "../lib/api.js";
-  import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, resetWords, tagText } from "../lib/accounts.js";
+  import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
   import { usedByWords } from "../lib/models.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
@@ -49,7 +49,9 @@
 
 <div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
   <div class="acct-head"><span class="aname">{entry.agent}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
-  {#if oneLine}
+  {#if entry.noAccount}
+    <div class="bill" data-no-account={entry.noAccount.reason}><span class="headline"><CodeText text={noAccountLine(entry.noAccount)} /></span>{#if entry.reading}<span class="quiet" role="status">Reading…</span>{/if}</div>
+  {:else if oneLine}
     <div class="bill"><span class="headline">{headlineLine(entry, nowDate)}</span><button type="button" class="linkbtn" aria-expanded="false" onclick={() => (opened = true)}>Show usage</button></div>
   {:else}
     {#if openedFromLine}

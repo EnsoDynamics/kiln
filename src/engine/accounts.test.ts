@@ -28,7 +28,7 @@ const reading = (agentId: AccountReading["agentId"], change: Partial<AccountRead
 /** Claude Code first, Codex Fallback 1, Cursor CLI installed and not used: Phase 3 runs on Claude Code. */
 function context(change: { [K in keyof AccountsContext]?: AccountsContext[K] | undefined } = {}, subject: Partial<NonNullable<AccountsContext["subject"]>> = {}): AccountsContext {
   const built = {
-    readings: [reading("claude_code"), reading("codex"), reading("cursor")], needed: ["claude_code", "codex"], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false,
+    readings: [reading("claude_code"), reading("codex"), reading("cursor")], installed: ["claude_code", "codex", "cursor"], needed: ["claude_code", "codex"], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false,
     subject: { name: "phase 3", inUse: true, agentId: "claude_code", model: "opus", positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }], ...subject },
     ...change,
   };
@@ -106,11 +106,26 @@ describe("tags and order (AC-ACCT-02)", () => {
     expect(cursor.every(entry => entry.id.startsWith("cursor:"))).toBe(true);
   });
 
-  it("gives an agent the run needs that can't be used an entry that says why, and none to one signed out that isn't needed", () => {
-    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex", { status: "signed_out", limits: [] }), reading("cursor", { status: "signed_out", limits: [] })], problems: { codex: "Codex isn't signed in." } }), []);
-    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1"]);
+  it("gives an agent the run needs that can't be used an entry that says why, and one the run doesn't need that is signed out an entry saying how to sign in", () => {
+    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex", { status: "signed_out", limits: [] }), reading("cursor", { status: "signed_out", limits: [], reading: true })], problems: { codex: "Codex isn't signed in." } }), []);
+    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
     expect(entryOf(view, "codex")).toMatchObject({ id: "codex:", usage: "none", limits: [], problem: "Codex isn't signed in." });
     expect(entryOf(view, "codex")).not.toHaveProperty("identity");
+    // The needed agent's problem entry is unchanged: it carries no line of its own.
+    expect(entryOf(view, "codex")).not.toHaveProperty("noAccount");
+    expect(entryOf(view, "cursor")).toMatchObject({ usage: "none", limits: [], reading: true, noAccount: { reason: "signed_out", remedy: "Run `agent login` in a terminal, then press Refresh in the Accounts card." } });
+    expect(entryOf(view, "cursor")).not.toHaveProperty("problem");
+    // A billing card left from an earlier sign-in shows nowhere: not on the entry, and not as an entry of its own.
+    const stale = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { status: "signed_out", limits: [] })] }), [{ id: "cursor:old-user@example.test", agentId: "cursor", agent: "Cursor CLI", title: "Cursor CLI", line: "Cursor plan.", billed: "subscription", pending: false, reading: { agentId: "cursor", route: "subscription", approved: false, observedAt: AT, sources: [], diagnostics: [], email: "old-user@example.test" } }]);
+    expect(stale.entries.filter(one => one.agentId === "cursor")).toEqual([expect.objectContaining({ id: "cursor:", noAccount: expect.objectContaining({ reason: "signed_out" }) })]);
+    expect(entryOf(stale, "cursor")).not.toHaveProperty("billing");
+  });
+
+  it("gives an agent the run doesn't need that isn't installed an entry saying how to install it", () => {
+    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex")], installed: ["claude_code", "codex"] }), []);
+    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
+    expect(entryOf(view, "cursor")).toMatchObject({ id: "cursor:", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } });
+    expect(entryOf(view, "cursor")).not.toHaveProperty("readAt");
   });
 });
 
@@ -276,8 +291,8 @@ describe("a fallback in use (AC-NEXT-03)", () => {
   });
 
   it("puts the heads-up's future tense on the first choice's entry", () => {
-    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex")] }, { inUse: false, agentId: "codex", name: "phase 4", headsUp: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus" } }), []);
-    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice"]);
+    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex"), reading("cursor")] }, { inUse: false, agentId: "codex", name: "phase 4", headsUp: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus" } }), []);
+    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used"]);
     expect(entryOf(view, "claude_code").handedOver).toEqual({ started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS });
   });
 });

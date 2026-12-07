@@ -2566,7 +2566,7 @@ export class Engine {
     const read = this.settingsInForce.read;
     const thresholds = this.fallbackThresholds;
     const context: AccountsContext = {
-      readings: this.accountReadings(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
+      readings: this.accountReadings(), installed: this.installedAgents(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
       policy: read.ok ? fallbackInForce(read.defaults) : "never", ...(thresholds ? { thresholds } : {}), paused, refreshing: this.refreshReading(),
     };
     const rows = this.unfinishedActivityKeys();

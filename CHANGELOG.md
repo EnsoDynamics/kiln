@@ -109,6 +109,9 @@ section to the new version.
 
 ### Fixed
 
+- The Accounts card always lists Claude Code, Codex and Cursor CLI. An agent the run doesn't
+  need that isn't installed or isn't signed in now shows one line saying so, with how to install
+  it or sign in, instead of disappearing; after you sign in, pressing Refresh shows its account.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.

@@ -45,6 +45,8 @@ export interface AccountEntry {
   problem?: string;
   /** separate: billed outside a subscription; none: no account to read, as a needed agent not signed in. */
   usage: "read" | "unknown" | "separate" | "none";
+  /** An agent the run doesn't need with no account to read: not installed, or signed out. `remedy` says how to install it or sign in (AC-ACCT-01). */
+  noAccount?: { reason: "not_installed" | "signed_out"; remedy: string };
   limits: AccountLimit[];
   /**
    * Why the limits read Unknown when the latest attempt didn't fail: Cursor's usage panel doesn't

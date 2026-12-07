@@ -6,6 +6,7 @@ import type { AgentAccount } from "../agents/metadata.js";
 import type { ModelEntry } from "../account/model-list.js";
 import type { BillingCard } from "../billing/cards.js";
 import { countedFor, recordedLimit } from "../models/counted-limits.js";
+import { installRemedy, signInRemedy } from "./activity-models.js";
 import type { Thresholds } from "../models/thresholds.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { AccountReading, AccountReadingLimit } from "./account-readings.js";
@@ -27,6 +28,8 @@ export interface UsageAdjust { agentId: AgentId; threshold: number; past?: { lab
 export interface AccountsContext {
   /** Each installed agent's account reading. */
   readings: AccountReading[];
+  /** The installed agents. */
+  installed: AgentId[];
   /** The agents the run needs (`neededBy`), installed or not. */
   needed: AgentId[];
   /** Why a needed agent can't be used: not installed, not signed in, a readiness problem. */
@@ -101,11 +104,11 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
     const reading = context.readings.find(one => one.agentId === agentId);
     const needed = context.needed.includes(agentId);
     const signedIn = reading !== undefined && reading.status !== "signed_out";
-    if (!signedIn && !needed) continue;
     let place = places.get(agentId) ?? { tag: needed ? "used_later" : "not_used" };
     // The lead entry is never Used later or Not used by this run.
     if (agentId === leadAgent && (place.tag === "used_later" || place.tag === "not_used")) place = { tag: "first_choice" };
-    const own = cards.filter(card => card.agentId === agentId);
+    // An agent the run doesn't need with no account to read shows no billing card: any it holds is from an earlier sign-in.
+    const own = !needed && !signedIn ? [] : cards.filter(card => card.agentId === agentId);
     const card = own.find(one => !conflicts(one, reading));
     const { entry, limits } = accountEntry(context, agentId, reading, card, place, signedIn);
     const followers = own.filter(one => one !== card).map(one => cardEntry(one, place));
@@ -176,7 +179,10 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   const limits = payer || !signedIn || !reading ? [] : shownLimits(agentId, reading, threshold);
   const read = limits.filter(limit => limit.shown.state === "read");
   const top = recordedLimit(read.map(limit => limit.shown));
-  const problem = context.needed.includes(agentId) ? context.problems[agentId] ?? (signedIn ? undefined : `${AGENT_NAMES[agentId]} isn't signed in. Sign in in a terminal, then press Refresh in the Accounts card.`) : undefined;
+  const needed = context.needed.includes(agentId);
+  // An agent the run doesn't need with no account to read still has an entry, saying how to install it or sign in (AC-ACCT-01).
+  const noAccount = needed || signedIn ? undefined : !context.installed.includes(agentId) ? { reason: "not_installed" as const, remedy: installRemedy(agentId) } : { reason: "signed_out" as const, remedy: signInRemedy(agentId) };
+  const problem = needed ? context.problems[agentId] ?? (signedIn ? undefined : `${AGENT_NAMES[agentId]} isn't signed in. Sign in in a terminal, then press Refresh in the Accounts card.`) : undefined;
   const identity = payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email : undefined;
   const plan = payer ? card?.plan : signedIn ? reading?.plan : undefined;
   const billingLine = billingLineOf(agentId, signedIn ? reading : undefined, card);
@@ -187,6 +193,7 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
     ...(context.subject ? { subject: context.subject.name } : {}),
     ...(identity ? { identity } : {}), ...(plan ? { plan } : {}),
     ...(problem ? { problem } : {}),
+    ...(noAccount ? { noAccount } : {}),
     usage: separate ? "separate" : !signedIn ? "none" : payer ? "unknown" : read.length || limits.some(limit => limit.shown.state === "not_reported") ? "read" : "unknown",
     limits: limits.map(limit => limit.shown),
     ...(top ? { headline: { label: top.label, percent: top.percent!, ...(top.resetsAt ? { resetsAt: top.resetsAt } : {}), ...(top.resetsOn ? { resetsOn: top.resetsOn } : {}) } } : {}),
