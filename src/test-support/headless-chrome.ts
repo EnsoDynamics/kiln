@@ -28,6 +28,12 @@ export interface BrowserPage {
   evaluate<T>(expression: string): Promise<T>;
   /** Waits until the expression is truthy, or fails after `timeoutMs`. */
   waitFor(expression: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Runs `script`, which leaves the page (`history.back()`, `location.reload()`, setting
+   * `location.href`), just after this call returns. Run inside `evaluate`, Chrome can answer
+   * "Inspected target navigated or closed" when the navigation commits before the evaluation does.
+   */
+  navigate(script: string): Promise<void>;
   /** Addresses of tabs this page opened through the browser. */
   popupUrls(): Promise<string[]>;
   /** Clicks the element with Chrome's user activation, so it can open a new tab. */
@@ -161,6 +167,9 @@ export async function launchChrome(): Promise<HeadlessChrome> {
       return {
         problems,
         evaluate,
+        async navigate(script) {
+          await evaluate(`(() => { setTimeout(() => { ${script}; }, 0); return true; })()`);
+        },
         async popupUrls() {
           const { targetInfos } = await send("Target.getTargets") as { targetInfos: { type: string; url: string; openerId?: string }[] };
           return targetInfos.filter(info => info.type === "page" && info.openerId === targetId).map(info => info.url);
