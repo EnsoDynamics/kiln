@@ -6,7 +6,7 @@
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { NOT_REPORTED } from "../account/claude-account.js";
 import type { AccountAttempt, AgentAccount } from "../agents/metadata.js";
-import { CURSOR_POOL_LABELS, type CursorPool } from "../models/counted-limits.js";
+import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
 import type { AgentId } from "../state/records.js";
 
 /** A limit's state: read with its percent; Unknown, never with a percent; Not reported, where the provider gives no figure for this plan. */
@@ -17,10 +17,10 @@ export interface AccountReadingLimit {
   state: "read" | "unknown" | "not_reported";
   percent?: number;
   resetsAt?: string;
-  /** Cursor's reset day, as the panel names it: shown only. */
+  /** A reset day with no time, shown only; no reader gives one now. */
   resetsOn?: string;
-  /** The reading's own fields the counted-limits rule reads, copied unchanged. A Cursor pool is `{ by: "pool", name }`. */
-  scope?: { by: "model" | "surface" | "pool"; name: string };
+  /** The reading's own fields the counted-limits rule reads, copied unchanged. */
+  scope?: { by: "model" | "surface"; name: string };
   modelSlug?: string;
   limitName?: string;
   durationMinutes?: number;
@@ -37,7 +37,7 @@ export interface AccountReading {
   accountId?: string;
   plan?: string;
   limits: AccountReadingLimit[];
-  /** Why the limits, or a Cursor pool with no figure, read Unknown: the failure, no `tmux`, the older panel layout, a reading too old to use. */
+  /** Why the limits read Unknown: the failure, a Cursor report with no monthly percent, a reading too old to use. */
   usageProblem?: string;
   /** The provider reports no usage figure for this plan. */
   notReported?: string;
@@ -53,14 +53,13 @@ export interface AccountReading {
   reading: boolean;
 }
 
-/** How long a Cursor reading stays current: the schedule's interval plus two minutes, the longest a panel read takes ("The schedule"). */
+/** How long a Cursor reading stays current: the schedule's interval plus two minutes ("The schedule"). */
 export const CURSOR_READING_CURRENT_MS = ACCOUNT_REFRESH_MS + 2 * 60_000;
 export function cursorReadingCurrent(observedAt: string, now = Date.now()): boolean {
   const age = now - Date.parse(observedAt);
   return age >= 0 && age <= CURSOR_READING_CURRENT_MS;
 }
 export const CURSOR_READING_TOO_OLD = "Cursor's usage reading is too old to use; it is read again while the Accounts card shows.";
-const NO_POOL_FIGURE = "Cursor's usage panel gave no percentage for this pool.";
 
 /**
  *   accountReadingOf("codex", attempt, { needed: false, reading: false })
@@ -68,7 +67,7 @@ const NO_POOL_FIGURE = "Cursor's usage panel gave no percentage for this pool.";
  */
 export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | undefined, context: { needed: boolean; reading: boolean; now?: number }): AccountReading {
   const base = { agentId, needed: context.needed, reading: context.reading };
-  if (!attempt) return { ...base, status: "unread", limits: agentId === "cursor" ? cursorPools(undefined) : [] };
+  if (!attempt) return { ...base, status: "unread", limits: agentId === "cursor" ? cursorLimits(undefined) : [] };
   if (attempt.outcome === "signed_out") return { ...base, status: "signed_out", limits: [], readAt: attempt.at };
   const failed = attempt.outcome === "failed";
   // A failed attempt keeps the identity, plan and billing facts of the last good reading, never its percentages.
@@ -78,16 +77,15 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
   if (failed) {
     reading.failed = { at: attempt.at, ...(attempt.lastGood ? { lastGoodAt: attempt.lastGood.at } : {}) };
     reading.usageProblem = attempt.account.limitsError ?? attempt.account.error ?? "Kiln couldn't read this account's usage.";
-    reading.limits = agentId === "cursor" ? cursorPools(undefined) : facts.limits.map(limit => ({ ...limitFields(limit), state: "unknown" as const }));
+    reading.limits = agentId === "cursor" ? cursorLimits(undefined) : facts.limits.map(limit => ({ ...limitFields(limit), state: "unknown" as const }));
     return reading;
   }
   const account = attempt.account;
   if (agentId === "cursor") {
     const current = account.limitsObservedAt !== undefined && cursorReadingCurrent(account.limitsObservedAt, context.now);
     const problem = account.limitsError ?? account.error ?? (account.limitsObservedAt && !current ? CURSOR_READING_TOO_OLD : undefined);
-    reading.limits = cursorPools(current ? account : undefined);
+    reading.limits = cursorLimits(current ? account : undefined);
     if (problem) reading.usageProblem = problem;
-    else if (reading.limits.some(limit => limit.state === "unknown")) reading.usageProblem = NO_POOL_FIGURE;
     return reading;
   }
   if (account.limitsUnavailable !== undefined || account.limitsError === NOT_REPORTED) {
@@ -99,13 +97,10 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
   return reading;
 }
 
-/** Both of Cursor's pools, each read from the account when it has a figure for it and Unknown otherwise. */
-function cursorPools(account: AgentAccount | undefined): AccountReadingLimit[] {
-  return (Object.keys(CURSOR_POOL_LABELS) as CursorPool[]).map(pool => {
-    const limit = account?.limits.find(one => one.scope?.by === "pool" && one.scope.name === pool);
-    const scope = { by: "pool" as const, name: pool };
-    return limit?.percent !== undefined ? { ...limitFields(limit), scope, state: "read" as const, percent: limit.percent } : { label: CURSOR_POOL_LABELS[pool], kind: "pool", scope, state: "unknown" as const };
-  });
+/** Cursor's limit for its own models, read from the account when it has a figure and Unknown otherwise. */
+function cursorLimits(account: AgentAccount | undefined): AccountReadingLimit[] {
+  const limit = account?.limits.find(one => one.label === CURSOR_LIMIT_LABEL);
+  return [limit?.percent !== undefined ? { ...limitFields(limit), state: "read" as const, percent: limit.percent } : { label: CURSOR_LIMIT_LABEL, kind: "monthly", scope: CURSOR_LIMIT_SCOPE, state: "unknown" as const }];
 }
 
 function limitFields(limit: AgentAccount["limits"][number]): Omit<AccountReadingLimit, "state" | "percent"> {

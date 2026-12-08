@@ -1,7 +1,7 @@
 // An account reading as the Accounts card and `kiln account` read it (Kiln Accounts and Usage
 // AC-READ-01, AC-READ-02; "Account Readings", "A limit's state"): a failed attempt reads Unknown
 // with when it failed and when the last good reading was, never the kept percentage; signed out is
-// told apart from a failed read; Not reported stays apart from Unknown; Cursor's two pools always show.
+// told apart from a failed read; Not reported stays apart from Unknown; Cursor's pool for its own models always shows.
 import { describe, expect, it } from "vitest";
 import { NOT_REPORTED, NOT_SIGNED_IN } from "../account/claude-account.js";
 import { attemptOutcome, cursorAccountOf, type AccountAttempt, type AgentAccount } from "../agents/metadata.js";
@@ -68,48 +68,41 @@ describe("a reading Kiln couldn't get (AC-READ-02)", () => {
   });
 });
 
-describe("Cursor CLI's two pools (AC-READ-01)", () => {
+describe("Cursor CLI's limit for its own models (AC-READ-01)", () => {
   const panel = { startedAt: good, at: good, account: { id: "42", email: "sam@acme-shop.dev", plan: "Pro" } };
-  // As `AgentInfo.landCursorReading` records it: the outcome is the reading's own, so the older layout and no tmux are reads.
+  // As `AgentInfo.landCursorReading` records it: the outcome is the reading's own, so a report with no percent is a read.
   const read = (reading: Parameters<typeof cursorAccountOf>[0]): AccountAttempt => {
     const account = cursorAccountOf(reading);
     return reading.failed ? { account, at: reading.at, outcome: "failed" } : { account, at: reading.at, outcome: "read", lastGood: { at: reading.at, account } };
   };
+  const usage = { limit: { percent: 97, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" as const }, observedAt: good };
 
-  it("shows both pools with their percent and reset day, scoped to the pool, and the on-demand setting", () => {
-    const reading = accountReadingOf("cursor", read({ ...panel, usage: { pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], resetsOn: "Dec 15", onDemand: { state: "on", limit: "USD 50 per month" }, observedAt: good } }), context);
-    expect(reading).toMatchObject({ status: "read", plan: "Pro", accountId: "42", onDemand: { state: "on", limit: "USD 50 per month" },
-      limits: [{ label: "Cursor Models", state: "read", percent: 4, resetsOn: "Dec 15", scope: { by: "pool", name: "cursor_models" } },
-        { label: "Other Models", state: "read", percent: 97, resetsOn: "Dec 15", scope: { by: "pool", name: "other_models" } }] });
+  it("shows the limit with its percent and reset time, scoped to Composer, and the on-demand setting", () => {
+    const reading = accountReadingOf("cursor", read({ ...panel, usage: { ...usage, onDemand: { state: "on" } } }), context);
+    expect(reading).toMatchObject({ status: "read", plan: "Pro", accountId: "42", onDemand: { state: "on" },
+      limits: [{ label: "Cursor models", state: "read", percent: 97, resetsAt: "2026-12-24T16:44:36.000Z" }] });
+    expect(reading.limits[0]!.scope).toEqual({ by: "model", name: "composer" });
     expect(reading).not.toHaveProperty("usageProblem");
   });
 
-  it("reads a pool the panel gave no percent for as Unknown beside one it did", () => {
-    const reading = accountReadingOf("cursor", read({ ...panel, usage: { pools: [{ pool: "cursor_models", percent: 0 }], onDemand: { state: "off" }, observedAt: good } }), context);
-    expect(reading.limits).toEqual([expect.objectContaining({ label: "Cursor Models", state: "read", percent: 0 }), { label: "Other Models", kind: "pool", scope: { by: "pool", name: "other_models" }, state: "unknown" }]);
-    expect(reading.usageProblem).toMatch(/no percentage for this pool/);
+  it("reads the limit Unknown, with the reason, when the report gave no percent; that is not a failed read", () => {
+    const reading = accountReadingOf("cursor", read({ ...panel, usage: { onDemand: { state: "off" }, observedAt: good }, usageProblem: "Cursor CLI reported no monthly usage percent for this plan." }), context);
+    expect(reading).toMatchObject({ status: "read", onDemand: { state: "off" }, usageProblem: "Cursor CLI reported no monthly usage percent for this plan.", limits: [{ label: "Cursor models", state: "unknown" }] });
   });
 
-  it("reads both pools Unknown, with the reason, for the older layout and without tmux; neither is a failed read", () => {
-    const older = accountReadingOf("cursor", read({ ...panel, usage: { pools: [], onDemand: { state: "off" }, observedAt: good }, usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." }), context);
-    expect(older).toMatchObject({ status: "read", onDemand: { state: "off" }, usageProblem: expect.stringMatching(/doesn't name its pools/), limits: [{ state: "unknown" }, { state: "unknown" }] });
-    const noTmux = accountReadingOf("cursor", read({ ...panel, usageProblem: "Reading Cursor's usage needs `tmux`, which isn't installed." }), context);
-    expect(noTmux).toMatchObject({ status: "read", usageProblem: "Reading Cursor's usage needs `tmux`, which isn't installed.", limits: [{ state: "unknown" }, { state: "unknown" }] });
-  });
-
-  it("reads both pools Unknown once the reading is older than the schedule's interval plus two minutes", () => {
-    const at = read({ ...panel, usage: { pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], onDemand: { state: "off" }, observedAt: good } });
-    expect(accountReadingOf("cursor", at, { ...context, now: Date.parse(good) + 7 * 60_000 }).limits.map(limit => limit.state)).toEqual(["read", "read"]);
+  it("reads the limit Unknown once the reading is older than the schedule's interval plus two minutes", () => {
+    const at = read({ ...panel, usage });
+    expect(accountReadingOf("cursor", at, { ...context, now: Date.parse(good) + 7 * 60_000 }).limits.map(limit => limit.state)).toEqual(["read"]);
     const old = accountReadingOf("cursor", at, { ...context, now: Date.parse(good) + 7 * 60_000 + 1 });
-    expect(old.limits.map(limit => limit.state)).toEqual(["unknown", "unknown"]);
+    expect(old.limits.map(limit => limit.state)).toEqual(["unknown"]);
     expect(old.usageProblem).toMatch(/too old/);
   });
 
-  it("after a failed attempt keeps the last good on-demand setting, identity and plan, never its percentages", () => {
-    const first = read({ ...panel, usage: { pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], onDemand: { state: "off" }, observedAt: good } });
-    const failed = cursorAccountOf({ startedAt: now, at: now, account: panel.account, usageProblem: "Kiln couldn't read Cursor's usage panel.", failed: true });
+  it("after a failed attempt keeps the last good on-demand setting, identity and plan, never its percent", () => {
+    const first = read({ ...panel, usage });
+    const failed = cursorAccountOf({ startedAt: now, at: now, account: panel.account, usageProblem: "Kiln couldn't read Cursor's usage.", failed: true });
     const reading = accountReadingOf("cursor", { account: failed, at: now, outcome: "failed", lastGood: first.lastGood! }, context);
     expect(reading).toMatchObject({ status: "failed", failed: { at: now, lastGoodAt: good }, plan: "Pro", email: "sam@acme-shop.dev", onDemand: { state: "off" },
-      usageProblem: "Kiln couldn't read Cursor's usage panel.", limits: [{ state: "unknown" }, { state: "unknown" }] });
+      usageProblem: "Kiln couldn't read Cursor's usage.", limits: [{ label: "Cursor models", state: "unknown" }] });
   });
 });

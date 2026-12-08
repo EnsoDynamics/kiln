@@ -52,9 +52,9 @@ describe("the picker's options (AC-DEFAULTS-04)", () => {
     expect(text(option(picker("codex", "sol"), "codex"))).toBe("Codex Weekly 31% used");
   });
 
-  it("gives a chosen Cursor model the headline of the pool it draws on", () => {
-    expect(text(option(picker("cursor", "composer-2.5"), "cursor"))).toBe("Cursor CLI Cursor models 21% used");
-    expect(text(option(picker("cursor", "claude-opus-4-8"), "cursor"))).toBe("Cursor CLI Other models 64% used");
+  it("gives a chosen Composer model the headline of Cursor's limit, and another provider's model unknown usage", () => {
+    expect(text(option(picker("cursor", "composer-2.5"), "cursor"))).toBe("Cursor CLI Cursor models 64% used");
+    expect(text(option(picker("cursor", "claude-opus-4-8"), "cursor"))).toBe("Cursor CLI Usage is unknown");
   });
 
   it("marks each meter at the agent's threshold while thresholds are in view, and not otherwise", () => {
@@ -77,7 +77,7 @@ describe("the picker's options (AC-DEFAULTS-04)", () => {
   });
 
   it("says a signed-in account whose reading failed has unknown usage, never 0%, chosen or not", () => {
-    // Cursor CLI is signed in, and its usage panel couldn't be read: both pools Unknown.
+    // Cursor CLI is signed in, and its usage couldn't be read: its limit Unknown.
     const failed = accountsSample("reading_failed").entries;
     expect(failed[2]!.usage).toBe("unknown");
     const notChosen = option(picker("claude_code", "opus", { entries: failed }), "cursor");

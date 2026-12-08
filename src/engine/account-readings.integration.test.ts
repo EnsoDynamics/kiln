@@ -1,6 +1,6 @@
 // Account readings for every installed agent (Kiln Accounts and Usage AC-READ-01 to AC-READ-03;
 // technical design, "Account Readings", "The schedule" and "The one Refresh"), through the engine
-// with the Codex stand-in, Cursor CLI's account stand-in and its usage-panel terminal stand-in, and
+// with the Codex stand-in, Cursor CLI's stand-in (its account commands and `usage --json`), and
 // a Claude account reader whose reading the test sets. An account the run doesn't need is read on
 // the schedule while a page is connected, when a page connects and on Refresh; nothing read for it
 // holds Start or moves a launch.
@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
-import { installCursorPicker, installCursorUsageTerminal } from "../test-support/cursor-picker-fixture.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { runPrdOn, writeSettings } from "../test-support/model-choices.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
@@ -53,11 +53,12 @@ class SetClaude implements ClaudeInfoSource {
 }
 
 const codexUsage = (percent: number) => ({ accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: percent, windowDurationMins: 300 } } } });
-const POOLS = (cursor: number, other: number) => `Monthly plan and on-demand usage\nCursor Models ${cursor}% used\nOther Models ${other}% used\nResets Dec 15\nOn-Demand Disabled`;
+/** What `agent usage --json` prints for the plan's monthly limit at `percent`. */
+const REPORT = (percent: number, changes: Record<string, unknown> = {}) => JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: percent, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null, ...changes });
 
 /**
  * A run on Claude Code alone, fallbacks off, with Codex and Cursor CLI installed and not needed.
- * Codex reads 99% and Cursor's Other Models 98%: past any threshold, were either needed.
+ * Codex reads 99% and Cursor's monthly limit 98%: past any threshold, were either needed.
  */
 async function claudeRunWithOthersInstalled(sessions: ScenarioSession[] = []) {
   const claude = new SetClaude(signedIn([usageRow("session", 20), usageRow("weekly_all", 30)]));
@@ -70,11 +71,10 @@ async function claudeRunWithOthersInstalled(sessions: ScenarioSession[] = []) {
   codex.set(codexConfig);
   const bin = join(h.sandbox.root, "bin");
   Object.assign(h.tools, { cursor: installCursorPicker(bin) });
-  installCursorUsageTerminal(bin);
-  const panel = join(h.sandbox.root, "usage-panel.txt");
-  const panelReads = join(h.sandbox.root, "usage-panel-reads.txt");
-  writeFileSync(panel, POOLS(4, 98));
-  Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panel, KILN_CURSOR_USAGE_COUNT: panelReads });
+  const panel = join(h.sandbox.root, "usage-report.json");
+  const panelReads = join(h.sandbox.root, "usage-reads.txt");
+  writeFileSync(panel, REPORT(98));
+  Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_REPORT: panel, KILN_CURSOR_USAGE_COUNT: panelReads });
   writeSettings(h.env, { fallback: { use: "never" } });
   h.engine.close();
   const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
@@ -98,13 +98,13 @@ const decide = (h: Harness) => (h.engine as unknown as { decideLaunch(key: strin
 const scheduled = (h: Harness) => (h.engine as unknown as { scheduledAccountReads(): void }).scheduledAccountReads();
 
 describe("every installed agent's account is read wherever the Accounts card shows (AC-READ-03)", () => {
-  it("reads Cursor CLI's whole panel and Codex's account when a page connects, with neither needed, and nothing they read holds Start or moves a launch", async () => {
+  it("reads Cursor CLI's usage and Codex's account when a page connects, with neither needed, and nothing they read holds Start or moves a launch", async () => {
     const { h, reads, codexMetadataReads } = await claudeRunWithOthersInstalled();
     const startHold = h.engine.startBlockedBy;
     const codexReadAt = reading(h, "codex").readAt!;
-    // Cursor's panel is read only for a page: nothing before one connects.
+    // Cursor's usage is read only for a page: nothing before one connects.
     expect(reads()).toBe(0);
-    expect(reading(h, "cursor")).toMatchObject({ status: "unread", needed: false, reading: false, limits: [{ label: "Cursor Models", state: "unknown" }, { label: "Other Models", state: "unknown" }] });
+    expect(reading(h, "cursor")).toMatchObject({ status: "unread", needed: false, reading: false, limits: [{ label: "Cursor models", state: "unknown" }] });
     expect(reading(h, "cursor")).not.toHaveProperty("readAt");
 
     // Codex's reading from when Kiln started is now older than the schedule's interval, so a page connecting reads it again, with its billing for no particular model.
@@ -118,10 +118,9 @@ describe("every installed agent's account is read wherever the Accounts card sho
       expect(reads()).toBe(1);
       expect(codexMetadataReads() - codexBefore).toBe(2);
       expect(h.engine.billing.routeView(h.engine.billingTarget("codex", "")).next).toMatchObject({ agentId: "codex" });
-      // AC-READ-01: both pools with their percent, the reset day and the on-demand setting, read whatever the run chose.
+      // AC-READ-01: the monthly limit with its percent, its reset and the on-demand setting, read whatever the run chose.
       expect(reading(h, "cursor")).toMatchObject({ needed: false, status: "read", email: "cursor@example.test", plan: "Pro", onDemand: { state: "off" }, readAt: expect.any(String),
-        limits: [{ label: "Cursor Models", state: "read", percent: 4, resetsOn: "Dec 15", scope: { by: "pool", name: "cursor_models" } },
-          { label: "Other Models", state: "read", percent: 98, resetsOn: "Dec 15", scope: { by: "pool", name: "other_models" } }] });
+        limits: [{ label: "Cursor models", state: "read", percent: 98, resetsAt: "2026-12-15T16:44:36.000Z" }] });
       expect(reading(h, "codex")).toMatchObject({ needed: false, status: "read", limits: [{ state: "read", percent: 99, durationMinutes: 300 }] });
 
       // Nothing read for an agent the run doesn't need holds Start, adds a needed agent, or moves the launch.
@@ -130,13 +129,13 @@ describe("every installed agent's account is read wherever the Accounts card sho
       const decided = await decide(h);
       expect(decided.choice.agentId).toBe("claude_code");
       expect(decided.launch.fallback).toBeUndefined();
-      // The launch decision reads no unneeded account: no panel read for it.
+      // The launch decision reads no unneeded account: no usage read for it.
       expect(reads()).toBe(1);
 
-      // On the schedule while the page is connected, Cursor's panel is read again, needed or not.
-      writeFileSync(join(h.sandbox.root, "usage-panel.txt"), POOLS(6, 40));
+      // On the schedule while the page is connected, Cursor's usage is read again, needed or not.
+      writeFileSync(join(h.sandbox.root, "usage-report.json"), REPORT(40));
       scheduled(h);
-      await waitFor(() => reading(h, "cursor").limits[1]!.percent === 40, 20_000);
+      await waitFor(() => reading(h, "cursor").limits[0]!.percent === 40, 20_000);
       expect(reads()).toBe(2);
     } finally { leave(); }
     // With no page connected, the schedule reads no unneeded account.
@@ -156,8 +155,8 @@ describe("every installed agent's account is read wherever the Accounts card sho
     const rowOf = () => buildSnapshot(h.engine).phases.find(row => row.id === "1")!;
     const featureState = buildSnapshot(h.engine).feature.state;
     expect(rowOf().state).toBe("implementing");
-    // Mid-run, with a page connected: Codex reads 99% and Cursor CLI's panel can't be read.
-    h.env.KILN_CURSOR_USAGE_CAPTURE_FAILS = "1";
+    // Mid-run, with a page connected: Codex reads 99% and Cursor CLI's usage can't be read.
+    h.env.KILN_CURSOR_USAGE_FAILS = "1";
     const leave = h.engine.pageConnected();
     try {
       const codexBefore = codexMetadataReads();
@@ -189,7 +188,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
     try {
       const response = await fetch(`${new URL(server.address).origin}/api/events?token=${h.engine.record.token}`, { signal: abort.signal });
       expect(response.headers.get("content-type")).toContain("text/event-stream");
-      // Cursor CLI has no reading yet, so the page connecting reads its panel at once.
+      // Cursor CLI has no reading yet, so the page connecting reads its usage at once.
       await waitFor(() => h.engine.pageIsConnected && reading(h, "cursor").status === "read", 20_000);
       expect(reads()).toBe(1);
       abort.abort();
@@ -249,7 +248,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
     const clear = holds();
     expect(clear).toEqual({ agents: undefined, models: undefined, spending: undefined, start: undefined });
     codex!.set({ ...codexConfig, usageDelayMs: 2000 });
-    h.env.KILN_CURSOR_USAGE_CAPTURE_FAILS = "1";
+    h.env.KILN_CURSOR_USAGE_FAILS = "1";
     // The schedule's reads, with a page connected: only the accounts the run doesn't need.
     const leave = h.engine.pageConnected();
     try {
@@ -265,7 +264,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
 
   it("weighs only the activity's own choices under the threshold setting, whatever an unneeded account reads", async () => {
     const { h, claude, codexConfig } = await claudeRunWithOthersInstalled();
-    // Codex is the activity's fallback, under its threshold; Cursor CLI isn't needed and reads Other Models 98%.
+    // Codex is the activity's fallback, under its threshold; Cursor CLI isn't needed and reads its monthly limit at 98%.
     codex!.set({ ...codexConfig, usage: codexUsage(10) });
     writeSettings(h.env, { fallback: { use: "threshold" }, rows: { standard: { fallback: { agentId: "codex", family: "sol", effort: "high" } } } });
     h.engine.modelChoicesChanged();
@@ -276,7 +275,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
     const leave = h.engine.pageConnected();
     try {
       await waitFor(() => reading(h, "cursor").status === "read", 20_000);
-      expect(reading(h, "cursor")).toMatchObject({ needed: false, limits: [{ percent: 4 }, { percent: 98 }] });
+      expect(reading(h, "cursor")).toMatchObject({ needed: false, limits: [{ percent: 98 }] });
       // Claude Code under its threshold: the first choice, with no fallback reason.
       expect(await weighed()).toEqual({ on: "claude_code", candidates: ["claude_code", "codex"], limit: undefined, reason: undefined });
       // Past its threshold: the activity's own fallback, Codex, is the one weighed, never Cursor CLI. (With no run folder before Start,
@@ -285,7 +284,7 @@ describe("every installed agent's account is read wherever the Accounts card sho
       await claude.refreshAccount();
       expect(await weighed()).toMatchObject({ candidates: ["claude_code", "codex"], limit: { agentId: "claude_code", percent: 97 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): ENOENT/) });
       // Cursor's next reading fails: nothing the decision weighs changes.
-      h.env.KILN_CURSOR_USAGE_CAPTURE_FAILS = "1";
+      h.env.KILN_CURSOR_USAGE_FAILS = "1";
       scheduled(h);
       await waitFor(() => reading(h, "cursor").status === "failed", 20_000);
       expect(await weighed()).toMatchObject({ candidates: ["claude_code", "codex"], limit: { agentId: "claude_code", percent: 97 }, reason: expect.stringMatching(/^Fallback 1 \(GPT-6\.1-Sol\): ENOENT/) });
@@ -341,7 +340,7 @@ describe("the one Refresh (AC-ACCT-06's engine side)", () => {
       expect(h.engine.refreshLeftUnread("claude_code", refresh.startedAt)).toBe(false);
     } finally { leave(); }
 
-    // A Refresh with nothing in flight reads every agent again, Cursor's panel once more.
+    // A Refresh with nothing in flight reads every agent again, Cursor's usage once more.
     codex!.set(codexConfig);
     const again = h.engine.beginRefresh();
     await again.done;
@@ -358,11 +357,11 @@ describe("the one Refresh (AC-ACCT-06's engine side)", () => {
 
   it("answers `kiln account --refresh` once its wait is over, naming only a needed agent whose reread is still running", async () => {
     const { h, codexConfig } = await claudeRunWithOthersInstalled();
-    // Codex becomes needed as the fallback; its usage read is slower than the route's wait. Cursor isn't needed and its panel can't be read.
+    // Codex becomes needed as the fallback; its usage read is slower than the route's wait. Cursor isn't needed and its usage can't be read.
     writeSettings(h.env, { fallback: { use: "threshold" }, rows: { standard: { fallback: { agentId: "codex", family: "sol", effort: "high" } } } });
     h.engine.modelChoicesChanged();
     await waitFor(() => h.engine.isNeeded("codex"));
-    h.env.KILN_CURSOR_USAGE_CAPTURE_FAILS = "1";
+    h.env.KILN_CURSOR_USAGE_FAILS = "1";
     codex!.set({ ...codexConfig, usageDelayMs: 8000 });
     const app = new Hono();
     await installInspectionRoutes(app, () => h.engine, () => undefined, () => false, 2000);
@@ -374,38 +373,46 @@ describe("the one Refresh (AC-ACCT-06's engine side)", () => {
     expect(unavailable).toEqual(["Codex account refresh is unavailable."]);
     // The reads carry on after the answer and land in the readings as usual; a failed unneeded read shows as failed, never as a command error.
     await waitFor(() => !h.engine.refreshReading(), 20_000);
-    expect(reading(h, "cursor")).toMatchObject({ status: "failed", failed: { at: expect.any(String) }, limits: [{ state: "unknown" }, { state: "unknown" }] });
+    expect(reading(h, "cursor")).toMatchObject({ status: "failed", failed: { at: expect.any(String) }, limits: [{ state: "unknown" }] });
   });
 });
 
 describe("Cursor CLI's account reading behind its launch", () => {
-  it("lets a launch's own fresh panel read replace the account reading, and reads the pool of the launch's model", async () => {
+  it("lets a launch's own fresh usage read replace the account reading, and counts Cursor's limit for Composer and for no other provider's model", async () => {
     const { h, panel, reads } = await claudeRunWithOthersInstalled();
     const leave = h.engine.pageConnected();
     try { await waitFor(() => reading(h, "cursor").status === "read", 20_000); } finally { leave(); }
     const first = reading(h, "cursor").readAt!;
-    expect(h.engine.cursorUsage("claude-opus-4-8[context=300k,thinking=true,effort=high]")).toMatchObject({ label: "Other Models", percent: 98 });
-    expect(h.engine.cursorUsage("composer-2.5")).toMatchObject({ label: "Cursor Models", percent: 4 });
-    // A model the mapping doesn't name draws on no pool: its usage is unknown.
-    expect(h.engine.cursorUsage("gpt-6.2-sol")).toBeUndefined();
+    expect(h.engine.cursorUsage("composer-2.5[fast=false]")).toMatchObject({ label: "Cursor models", percent: 98 });
+    // Opus draws on an allowance Cursor CLI doesn't report: its usage is unknown.
+    expect(h.engine.cursorUsage("claude-opus-4-8[context=300k,thinking=true,effort=high]")).toBeUndefined();
 
-    // A launch's billing read takes its own panel, and its reading replaces the account reading.
-    writeFileSync(panel, POOLS(4, 12));
+    // A launch's billing read takes its own usage read, and its reading replaces the account reading.
+    writeFileSync(panel, REPORT(12));
     await h.engine.billing.refresh(h.engine.billingCwd, h.env, [], true, h.engine.billingTarget("cursor", "claude-opus-4-8[context=300k,thinking=true,effort=high]"));
     expect(reads()).toBe(2);
     expect(Date.parse(reading(h, "cursor").readAt!)).toBeGreaterThan(Date.parse(first));
-    expect(h.engine.cursorUsage("claude-opus-4-8")).toMatchObject({ percent: 12 });
-    // A launch refused for its model reads no panel and leaves the reading alone.
+    expect(h.engine.cursorUsage("composer-2.5")).toMatchObject({ percent: 12 });
+    // A launch refused for its model reads no usage and leaves the reading alone.
     await h.engine.billing.refresh(h.engine.billingCwd, h.env, [], true, h.engine.billingTarget("cursor", "gpt-6.2-sol"));
     expect(reads()).toBe(2);
   });
 
-  it("reads both pools Unknown with the reason when the panel is in the older layout, keeping its on-demand setting", async () => {
+  it("reads the limit Unknown with the reason when the report gives no monthly percent, keeping its on-demand setting", async () => {
     const { h, panel } = await claudeRunWithOthersInstalled();
-    writeFileSync(panel, "Monthly plan and on-demand usage\nIncluded 99% used\nAuto 20% used\nAPI 0% used\nOn-Demand $3 / $20");
+    writeFileSync(panel, REPORT(12, { usedPercent: null, payAsYouGo: { mode: "enabled" } }));
     await h.engine.readers.cursor.readCursorAccount();
-    expect(reading(h, "cursor")).toMatchObject({ status: "read", onDemand: { state: "on", limit: "USD 20 per month" },
-      usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them.", limits: [{ state: "unknown" }, { state: "unknown" }] });
+    expect(reading(h, "cursor")).toMatchObject({ status: "read", onDemand: { state: "on" },
+      usageProblem: "Cursor CLI reported no monthly usage percent for this plan.", limits: [{ label: "Cursor models", state: "unknown" }] });
     expect(reading(h, "cursor")).not.toHaveProperty("failed");
+  });
+
+  it("reads a report naming a partial failure as a failed read, keeping the last good reading's on-demand setting and when it was", async () => {
+    const { h, panel } = await claudeRunWithOthersInstalled();
+    await h.engine.readers.cursor.readCursorAccount();
+    const good = reading(h, "cursor").readAt!;
+    writeFileSync(panel, REPORT(12, { partialFailure: { reason: "billing unavailable" }, payAsYouGo: { mode: "enabled" } }));
+    await h.engine.readers.cursor.readCursorAccount();
+    expect(reading(h, "cursor")).toMatchObject({ status: "failed", failed: { lastGoodAt: good }, onDemand: { state: "off" }, limits: [{ label: "Cursor models", state: "unknown" }] });
   });
 });

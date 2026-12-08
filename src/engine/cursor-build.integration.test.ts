@@ -182,8 +182,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(engine.latestSession("1")).toBeUndefined();
 });
 
-// The native /usage panel the passive usage read finds, with this On-Demand row.
-const usagePanel = (root: string, onDemand: string) => writeFileSync(join(root, "cursor-usage-panel.txt"), `Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models 10% used\nOn-Demand ${onDemand}\n`);
+// What `agent usage --json` reports to the passive usage read: the monthly limit at 10%, with this pay-as-you-go mode.
+const usagePanel = (root: string, mode: string) => writeFileSync(join(root, "cursor-usage.json"), JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 10, resetsAt: "2026-12-24T16:44:36Z", payAsYouGo: { mode }, partialFailure: null }));
 const cursorTurns = (root: string) => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { chat: string; resume?: boolean; model: string }) : [];
 
 // AC-SPEND-01 and AC-RUN-07: a controlled paid transition. The account crosses into payable
@@ -192,25 +192,27 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
-  usagePanel(root, "Disabled");
+  usagePanel(root, "disabled");
   const engine = await configureCursorOnly(h);
   engine.modelChoicesChanged(); await engine.refreshBilling();
   const route = () => buildSnapshot(engine).agents.find(a => a.agentId === "cursor")!.spendingRoutes![0]!;
   await waitFor(() => !!route().billing.next?.spending, 20000);
   expect(route().billing.next!.spending!.charges).toEqual([expect.objectContaining({ required: "subscription", route: "Cursor personal included pools" })]);
-  expect(route().meter).toMatchObject({ label: "Other Models", percent: 10 });
+  // Opus draws on an allowance Cursor CLI doesn't report, so its route has no meter.
+  expect(route().meter).toBeUndefined();
   // AC-MODEL-01: the review names the exact configuration it reviews, not only the model ID.
   expect(route().model).toBe("claude-opus-4-8[context=300k,fast=false,thinking=true,effort=high]");
-  usagePanel(root, "$12.00 / $50");
+  usagePanel(root, "enabled");
   engine.modelChoicesChanged(); await engine.refreshBilling();
-  await waitFor(() => route().billing.next?.spending?.charges[0]?.exposure === "USD 50 per month", 20000);
-  expect(route().billing).toMatchObject({ canLaunch: true, decisions: [], next: { canApprove: false, spending: { permitted: true, charges: [{ required: "subscription", exposure: "USD 50 per month" }] } } });
+  // Cursor CLI 2.x reports that pay-as-you-go is on but not its limit.
+  await waitFor(() => route().billing.next?.spending?.charges[0]?.exposure === "Spending limit unreadable, potentially uncapped", 20000);
+  expect(route().billing).toMatchObject({ canLaunch: true, decisions: [], next: { canApprove: false, spending: { permitted: true, charges: [{ required: "subscription", exposure: "Spending limit unreadable, potentially uncapped" }] } } });
   const start = await engine.start({ refinementConfirmed: true });
   expect(start, JSON.stringify(start)).toEqual({ ok: true });
   await engine.settled();
   const run = engine.latestSession("1")!.runs[0]!;
   expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 0, billing: { route: "subscription", approved: true } });
-  expect(run.billing!.spending!.charges).toEqual([expect.objectContaining({ required: "subscription", exposure: "USD 50 per month" })]);
+  expect(run.billing!.spending!.charges).toEqual([expect.objectContaining({ required: "subscription", exposure: "Spending limit unreadable, potentially uncapped" })]);
   expect(engine.record.billing?.spending?.decisions ?? []).toEqual([]);
   expect(engine.record.billing?.hold).toBeUndefined();
   expect(cursorTurns(root)).toHaveLength(1);
@@ -413,12 +415,12 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 });
 
 // Kiln Home Status and Navigation AC-BILL-04 and AC-BILL-06: Cursor CLI's account card, put together from the readings Kiln
-// takes of the stand-in CLI's account, plan and usage panel, and where a reason shows when Kiln can't use the account or one model.
+// takes of the stand-in CLI's account, plan and usage, and where a reason shows when Kiln can't use the account or one model.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("gives Cursor CLI an account card with its usage and last launch, an account reason on the card and a model reason on the rows", async () => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
-  usagePanel(root, "Disabled");
+  usagePanel(root, "disabled");
   // The catalog also lists a named model outside the qualified list, for the model reason below.
   h.env.KILN_CURSOR_FIXTURE_UNQUALIFIED = "1";
   const engine = await configureCursorOnly(h);
@@ -431,19 +433,19 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const firstChoice = () => { const view = buildSnapshot(engine); return (view.activities ?? view.phases).find(one => one.id === "1")!.model!.choices![0]!; };
   const spec = "claude-opus-4-8[context=300k,fast=false,thinking=true,effort=high]";
   await waitFor(() => !!card()?.usage, 20000);
-  // The signed-in account and plan, how it is billed, and the usage reading with the time it was read.
+  // The signed-in account and plan, how it is billed, and usage unknown: Opus draws on an allowance Cursor CLI doesn't report.
   expect(cards()).toHaveLength(1);
   expect(card()).toMatchObject({ id: "cursor:cursor@example.test:Cursor personal included pools", agent: "Cursor CLI", title: "Cursor account", identity: "cursor@example.test", plan: "Pro", billed: "subscription",
-    line: "Billing follows your Cursor account settings.", usage: [{ label: "Other Models", percent: 10, readAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) }] });
+    line: "Billing follows your Cursor account settings.", usage: [{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }] });
   for (const absent of ["separate", "unusable", "lastLaunch", "held"]) expect(card()).not.toHaveProperty(absent);
   expect(firstChoice()).toMatchObject({ slot: 0, standing: "used", choice: { agentId: "cursor" } });
   expect(buildSnapshot(engine).settings.models.spendingHold).toBeUndefined();
 
   // A usage reading Kiln couldn't get is unknown with the reason, never 0%.
-  rmSync(join(root, "cursor-usage-panel.txt"));
+  rmSync(join(root, "cursor-usage.json"));
   await engine.refreshBilling(true);
   expect(card().usage).toEqual([{ label: "Usage", percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
-  usagePanel(root, "Disabled");
+  usagePanel(root, "disabled");
 
   // An account Kiln can't use says why in its card, which names no model and no activity; the row points at the card.
   h.env.KILN_CURSOR_FIXTURE = "managed";

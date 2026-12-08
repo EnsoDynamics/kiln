@@ -28,15 +28,17 @@ it("Show usage opens the one line into the full entry in place, and Hide usage c
   await page.waitFor(`${CURSOR}`);
 
   const line = await cursorState(page);
-  expect(line.text).toBe("Cursor CLI Not used by this run Other models 64% used, resets Dec 14 Show usage");
+  expect(line.text).toBe("Cursor CLI Not used by this run Cursor models 64% used, resets in 14d Show usage");
   expect(line.meters).toEqual([]);
 
   await press(page, "Show usage");
   await page.waitFor(`${CURSOR}.innerText.includes("Hide usage")`);
   const opened = await cursorState(page);
-  expect(opened.text).toMatch(/^Cursor CLI Not used by this run sam@acme\.example · Pro plan Hide usage Other models resets Dec 14 64% Cursor models resets Dec 14 21% /);
+  expect(opened.text).toMatch(/^Cursor CLI Not used by this run sam@acme\.example · Pro plan Hide usage Cursor models resets in 14d 64% /);
+  // Cursor CLI gives no figure for the pool other providers' models draw on.
+  expect(opened.text).toContain("Cursor models resets in 14d 64% Other models Not reported");
   expect(opened.text).not.toContain("Show usage");
-  expect(opened.meters).toHaveLength(2);
+  expect(opened.meters).toHaveLength(1);
   // In place: the entry keeps its position in the card.
   expect(opened.place).toBe(line.place);
 

@@ -109,6 +109,12 @@ section to the new version.
 
 ### Fixed
 
+- Cursor CLI's usage and models show again on Cursor CLI 2.x (Grok Build). The Cursor models
+  pool is read with its reset time from `agent usage --json`, and Kiln no longer needs `tmux`
+  to read it. Cursor CLI 2.x gives no figure for Other models, which shows as Not reported, so
+  a model from another provider run through Cursor has unknown usage. Kiln can't run
+  Cursor sessions on Cursor CLI 2.x yet: a phase that would start or resume on Cursor says so,
+  so choose another agent for that work until it can.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.
