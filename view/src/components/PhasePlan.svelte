@@ -68,7 +68,7 @@
         {#snippet title()}{#if accessible}<a class="title phase-link" href={link} onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={state === "planned"}>{row.title}</span>{/if}{/snippet}
         <div class="row">
           <PhaseCircle id={circleId(row)} tone={look.circle} />
-          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
+          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
           <span class="state">
             {#if facts}<span class="facts">{facts}</span>{/if}
             <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened)}</Pill>
@@ -99,9 +99,9 @@
   .phase-link { text-decoration: none; }
   .phase-link:hover { color: var(--red); text-decoration: underline; }
   .phase-link > span::after { content: " ›"; color: var(--red); }
-  /* Inline, so the tier tag follows a long title's last word. */
+  /* Inline, so the tier tag follows a long title's last word; with the word space between them, about 10px apart. The space keeps the words apart in the page's text. */
   .title-line { display: block; }
-  .title-line > :global(*:not(:last-child)) { margin-right: 10px; }
+  .title-line > :global(*:not(:last-child)) { margin-right: 6px; }
   .file { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .skipped-model { font-size: 13.5px; color: var(--muted); }
   .skips { font-size: 12.5px; color: var(--dim); }

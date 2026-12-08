@@ -451,12 +451,52 @@ const WITH_EXIT_KILN = `(() => {
   return true;
 })()`;
 
+/**
+ * The phase plan's rows as the view now lays them out, which these mockups predate: a long phase
+ * name wraps beside its number instead of dropping below it. On Documents found the number keeps a
+ * column of its own and the name, its notes and its repositories sit beside it, a little lower, with
+ * the rows further apart; on the run's pages the number and the state line up with the phase name
+ * instead of the middle of the row, and a planned phase's name is a little brighter. Every text is
+ * still compared where this puts it.
+ */
+const PHASE_PLAN_ROWS = `(() => {
+  const circle = (element) => element?.tagName === "SPAN" && element.style.width === "28px";
+  for (const row of [...document.querySelectorAll("li, span")].filter((element) => element.style.display === "flex" && circle(element.firstElementChild))) {
+    const [number, ...rest] = row.children;
+    const repositories = rest.filter((element) => element.style.marginLeft === "auto");
+    const named = rest.filter((element) => !repositories.includes(element));
+    const name = Object.assign(document.createElement("span"), { style: "flex: 1 1 auto; min-width: 0" });
+    named.forEach((element, index) => {
+      if (index > 0) name.append(" ");
+      if (index < named.length - 1) element.style.marginRight = "8px";
+      name.append(element);
+    });
+    const head = Object.assign(document.createElement("span"), { style: "display: flex; align-items: baseline; gap: 4px 12px" });
+    head.append(name, ...repositories);
+    const body = Object.assign(document.createElement("span"), { style: "display: flex; flex-direction: column; min-width: 0; padding-top: 3px" });
+    body.append(head);
+    row.replaceChildren(number, body);
+    row.style.cssText += "; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; align-items: start";
+    row.closest("ol").style.gap = "14px";
+  }
+  for (const line of document.querySelectorAll('section[aria-labelledby="plan-h"] ol > li > div:first-child')) {
+    const [, names, state] = line.children;
+    line.style.alignItems = "flex-start";
+    names.style.paddingTop = "5px";
+    state.style.marginTop = "3px";
+    const title = names.firstElementChild;
+    if (title.style.color === "rgb(140, 133, 119)") title.style.color = "#bdb6a8";
+  }
+  return true;
+})()`;
+
 /** The text layout of a mockup, drawn with the view's fonts, after any `addition` to it runs. */
 async function mockupLayout(mockup: string, clock: number, addition?: string): Promise<TextBox[]> {
   const drawn = await chrome.open(new URL(mockup, MOCKUPS).href, { clock, timeZone: TIME_ZONE });
   try {
     await drawn.waitFor(`document.readyState === "complete"`);
     if (addition) await drawn.evaluate(addition);
+    await drawn.evaluate(PHASE_PLAN_ROWS);
     await drawn.evaluate(WITH_EXIT_KILN);
     await drawn.evaluate(withModelTiers);
     await drawn.evaluate(WITH_AGENT_METADATA);
