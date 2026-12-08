@@ -1,0 +1,27 @@
+# Phase 4: Name the next session
+
+**Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
+**Technical design:** [Reading the method and the repository](kiln-home-next-step-technical-design.md#reading-the-method-and-the-repository) · [The home list contract](kiln-home-next-step-technical-design.md#the-home-list-contract)
+**Phase plan:** [Execution order](kiln-home-next-step-phase-plan.md)
+**Model tier:** standard
+
+## Summary
+
+Every unfinished home line names the next session or human action. A working line identifies the current activity and what follows, and a line can still explain its standing while the method’s plan is unavailable.
+
+## Acceptance criteria covered
+
+AC-NEXT-01, AC-NEXT-02, AC-NEXT-03, AC-NEXT-04, AC-NEXT-05, AC-NEXT-06, AC-NEXT-07
+
+## Out of scope for this phase
+
+The full track, summary and detail layout, and matching terminal output come in phase 5.
+
+## Phase dependencies
+
+- 1 (the next eligible phase and its place in the plan)
+- 3 (audit status and the merge decision)
+
+## Phase-specific notes
+
+Include the requirements tips that associate a reported next skill with a known stage. Exercise an empty review commit on an otherwise identical branch, a changed method and an older cache entry through the home list.
