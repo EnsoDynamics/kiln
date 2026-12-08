@@ -237,7 +237,7 @@
                 {#if preflightBefore === row.id}{@render preflight()}{/if}
                 {#if row.children.length > 0 || row.splitNote}
                   <li class="split">
-                    <span class="phase"><span class="circle dashed mono">{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title split-title">{row.title}</span>{@render attended(row.attended)}<span class="note">{row.splitNote}</span></span>{@render repositories(row.repositories)}</span></span></span>
+                    <span class="phase"><span class="circle dashed mono">{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title split-title">{row.title}</span>{" "}{@render attended(row.attended)}{" "}<span class="note">{row.splitNote}</span></span>{@render repositories(row.repositories)}</span></span></span>
                     <ol class="phases">
                       {#each row.children as child (child.id)}
                         {#if preflightBefore === child.id}{@render preflight()}{/if}
@@ -487,7 +487,7 @@
 {/snippet}
 
 {#snippet preflight()}
-  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span></span></span>{@render model(preflightModel, "preflight", "Preflight")}</span></li>
+  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">Preflight</span>{" "}<span class="note">checks access and stops, then goes straight on</span></span></span>{@render model(preflightModel, "preflight", "Preflight")}</span></li>
 {/snippet}
 
 {#snippet audit(row: PhaseView)}
@@ -497,7 +497,7 @@
 
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined; skips?: RowSkips | undefined })}
   {@const here = startFrom?.startAt?.id === row.id}
-  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name">{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}</span>{@render repositories(row.repositories)}</span>{@render model(row.model, { phase: row.id }, row.title)}{#if row.skips && rowSkipsLine(row.skips)}<span class="phase-model skips">{rowSkipsLine(row.skips)}</span>{/if}</span></li>
+  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name">{#if here}<strong class="title">{row.title}</strong>{" "}{@render tag(row.tier)}{" "}{@render attended(row.attended)}{" "}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{" "}{@render tag(row.tier)}{" "}{@render attended(row.attended)}{/if}{" "}{#if row.closed}<span class="closed">closed</span>{/if}</span>{@render repositories(row.repositories)}</span>{@render model(row.model, { phase: row.id }, row.title)}{#if row.skips && rowSkipsLine(row.skips)}<span class="phase-model skips">{rowSkipsLine(row.skips)}</span>{/if}</span></li>
 {/snippet}
 
 {#snippet tag(tier: TierView | undefined)}
@@ -563,6 +563,7 @@
   .phase-body { display: flex; flex-direction: column; min-width: 0; padding-top: 3px; }
   .phase-head { display: flex; align-items: baseline; gap: 4px 12px; }
   .name { flex: 1 1 auto; min-width: 0; }
+  /* With the word space between them, 12px apart, as the mockup draws them. The space keeps the words apart in the page's text. */
   .name > :global(*:not(:last-child)) { margin-right: 8px; }
   .circle { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--line-stronger); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); box-sizing: border-box; }
   .circle.dashed { border-style: dashed; color: var(--dim); }

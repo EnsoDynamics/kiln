@@ -36,7 +36,7 @@ describe("Documents found", () => {
     const base = documentsFoundSnapshot();
     const plan = { ...base.documents!.plan!, closedCount: 1, phases: base.documents!.plan!.phases.map((phase) => (phase.id === "1" ? { ...phase, closed: true } : phase)) };
     const page = html(documentsFoundSnapshot({ documents: { plan } }));
-    expect(page).toMatch(/<span class="circle mono[^"]*">1<\/span>(?:<span class="phase-(?:body|head)[^"]*">)+<span class="name[^"]*"><span class="title[^"]*">Return intake<\/span><span class="closed[^"]*">closed<\/span>/);
+    expect(page).toMatch(/<span class="circle mono[^"]*">1<\/span>(?:<span class="phase-(?:body|head)[^"]*">)+<span class="name[^"]*"><span class="title[^"]*">Return intake<\/span>\s*<span class="closed[^"]*">closed<\/span>/);
     expect(page).toMatch(/<span class="circle dashed mono[^"]*">2<\/span>/);
     expect(text(page)).toContain("4 phases to implement, in this order · 1 already closed");
   });
