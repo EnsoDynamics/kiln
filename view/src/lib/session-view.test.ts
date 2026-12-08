@@ -51,9 +51,38 @@ describe("live session output", () => {
   });
 
   it("takes the newest physical lines across records and leaves short excerpts intact", () => {
-    const lines = [entry(1), { ...entry(2), text: Array.from({ length: 20 }, (_, n) => `row ${n}`).join("\n") }];
-    expect(outputTail(lines)).toEqual({ lines: [{ ...entry(2), text: Array.from({ length: 10 }, (_, n) => `row ${n + 10}`).join("\n") }], hidden: true });
+    const lines = [entry(1), { ...entry(2), source: "stderr" as const, text: Array.from({ length: 20 }, (_, n) => `row ${n}`).join("\n") }];
+    expect(outputTail(lines)).toEqual({ lines: [{ ...lines[1]!, text: Array.from({ length: 10 }, (_, n) => `row ${n + 10}`).join("\n") }], hidden: true });
     expect(outputTail([entry(1)])).toEqual({ lines: [entry(1)], hidden: false });
     expect(outputTail([])).toEqual({ lines: [], hidden: false });
+  });
+
+  // A session a hook stopped while reading screenshots: the tail is tool calls and one long HTML output.
+  it("keeps the session's last message, a tool call's first row, and the last four rows of the newest output and two of earlier ones", () => {
+    const at = "2026-12-08T18:28:57Z";
+    const html = Array.from({ length: 60 }, (_, n) => `<span style="font-size: 12px">row ${n}</span>`).join("\n");
+    const lines: OutputLine[] = [
+      { line: 37, at, source: "claude", text: "Sources read. Now capturing the mockup's screens in a headless browser for the review." },
+      { line: 41, at, source: "out", text: "needs-you 1045\nworking-now 1011\nidle 1077" },
+      { line: 42, at, source: "tool", text: "Read /tmp/shots/needs-you.png" },
+      { line: 43, at, source: "out", text: "" },
+      { line: 44, at, source: "tool", text: "Bash cd /tmp && cat > probe.js <<'EOF'\nconst page = 1;\nEOF" },
+      { line: 45, at, source: "out", text: html },
+      { line: 46, at, source: "stderr", text: "Kiln's checkpoint hook failed on PostToolBatch, so Claude Code stopped the session: Kiln checkpoint unavailable: Hook input too large." },
+      { line: 47, at, source: "exit", text: "Process exited with code 0" },
+    ];
+    const preview = outputTail(lines);
+    expect(preview.lines.map(line => [line.line, line.text])).toEqual([
+      [37, lines[0]!.text],
+      [41, "working-now 1011\nidle 1077"],
+      [42, "Read /tmp/shots/needs-you.png"],
+      [44, "Bash cd /tmp && cat > probe.js <<'EOF' …"],
+      [45, Array.from({ length: 4 }, (_, n) => `<span style="font-size: 12px">row ${n + 56}</span>`).join("\n")],
+      [46, lines[6]!.text],
+      [47, "Process exited with code 0"],
+    ]);
+    expect(preview.hidden).toBe(true);
+    // With no gap and nothing cut, nothing is hidden.
+    expect(outputTail([{ ...lines[0]!, line: 1 }, { ...lines[2]!, line: 2 }])).toEqual({ lines: [{ ...lines[0]!, line: 1 }, { ...lines[2]!, line: 2 }], hidden: false });
   });
 });

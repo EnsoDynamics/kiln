@@ -1,6 +1,6 @@
 /** Cross-process admission: the hold and each tool's permission share one durable boundary. */
 import { randomUUID, createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, openSync, closeSync, fsyncSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, openSync, closeSync, fsyncSync } from "node:fs";
 import { join } from "node:path";
 import { writeDurableMetadata } from "../control/durable-file.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -36,6 +36,45 @@ export function readGate(directory: string): GateState {
   const state = JSON.parse(readFileSync(join(directory, "gate.json"), "utf8")) as GateState;
   if (![1, 2].includes(state.version) || !state.target || !state.operations || !state.tasks || !Array.isArray(state.tracked) || state.processObservations !== undefined && (!Array.isArray(state.processObservations) || !state.processObservations.every(pid => Number.isSafeInteger(pid) && pid > 0))) throw new Error("Attempt gate is unreadable or incompatible.");
   return state;
+}
+/** A hook failure the checkpoint hook reported to Claude Code, which keeps the reason in its own transcript only. */
+export interface HookFailure { at: string; event?: string; reason: string }
+const HOOK_FAILURES = "hook-failures.jsonl";
+/**
+ * Appends one failure beside the gate, outside its lock: the lock itself may be what failed.
+ * Writing it can fail too, and then the failure Claude Code was given still stands.
+ *
+ *   recordHookFailure(gate, { at: "2026-12-08T18:28:59Z", event: "PostToolBatch", reason: "Kiln checkpoint unavailable: …" })
+ */
+export function recordHookFailure(directory: string, failure: HookFailure): void {
+  try { appendFileSync(join(directory, HOOK_FAILURES), `${JSON.stringify(failure)}\n`, { mode: 0o600 }); } catch { /* The hook's exit status and stderr already report it. */ }
+}
+/** The failures recorded at or after `since`, oldest first; a line that doesn't read is skipped. */
+export function hookFailuresSince(directory: string, since: string): HookFailure[] {
+  const text = readIfPresent(join(directory, HOOK_FAILURES));
+  if (text === undefined) return [];
+  const failures: HookFailure[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const failure = JSON.parse(line) as HookFailure;
+      if (typeof failure.at === "string" && typeof failure.reason === "string" && Date.parse(failure.at) >= Date.parse(since)) failures.push(failure);
+    } catch { /* A line cut off by a killed hook. */ }
+  }
+  return failures;
+}
+/**
+ * What settlement reads from a tool response: an Agent's `status` and `agentId`. Nothing else is
+ * kept, since a response can be a whole file or image.
+ *
+ *   settlementFacts({ status: "completed", agentId: "a1", content: [ … ] }) // { status: "completed", agentId: "a1" }
+ *   settlementFacts("file contents")                                         // undefined
+ */
+export function settlementFacts(response: unknown): { status?: string; agentId?: string } | undefined {
+  if (!response || typeof response !== "object" || Array.isArray(response)) return undefined;
+  const { status, agentId } = response as { status?: unknown; agentId?: unknown };
+  const facts = { ...(typeof status === "string" ? { status } : {}), ...(typeof agentId === "string" ? { agentId } : {}) };
+  return Object.keys(facts).length ? facts : undefined;
 }
 export function createGate(directory: string, target: LiveTarget): void {
   ensurePrivateDirectory(directory);
@@ -242,7 +281,7 @@ export async function observeGate(directory: string, event: Record<string, unkno
       if (block.type !== "tool_result" || !block.tool_use_id) continue;
       const operation = state.operations[block.tool_use_id];
       if (operation) {
-        const response = event.tool_use_result as { status?: string; agentId?: string } | undefined;
+        const response = settlementFacts(event.tool_use_result);
         // A tool result that arrives while a non-ambient task the call started is unsettled: the
         // "running in background" result of a background Bash. Agent and Task wait for their subagent.
         if (!operation.backgrounded && operation.name !== "Agent" && operation.name !== "Task" && Object.values(state.tasks).some(t => t.toolId === block.tool_use_id && !t.settled && !t.ambient)) operation.backgrounded = true;

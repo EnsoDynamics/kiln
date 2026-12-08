@@ -122,6 +122,14 @@ section to the new version.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.
+- A Claude session that read several large tool results at once, such as three screenshots,
+  no longer stops partway with "Kiln checkpoint unavailable: Hook input too large." Kiln's
+  checkpoint hook now reads results of any ordinary size, and keeps only the little it needs
+  from each one.
+- When a hook stops a Claude session, the stop page says so, and the session's last lines end
+  with the hook's reason, which before was only in Claude Code's own transcript.
+- A stop page's last lines start with the session's last message and show each tool call on
+  one row, so a long tool output no longer fills the excerpt.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below
   it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
   under its own text, and on the run's page each number and state line up with the phase name.

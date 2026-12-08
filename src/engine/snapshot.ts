@@ -43,7 +43,7 @@ import { leavesOf, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.
 import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullRequestSessionPrompt, resumePrompt } from "../session/prompts.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
-import { stepStates, type OutputLine } from "../session/session-output.js";
+import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow } from "../session/usage-limit.js";
 import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
@@ -619,6 +619,8 @@ export interface Snapshot {
     spawnError?: { code: string; message: string };
     lastSkill?: { name: string; at: string };
     lastLines?: OutputLine[];
+    /** A hook, not Kiln's pause, ended the session; its last lines say which and why. */
+    stoppedByHook?: true;
     /** The latest check run's rows, marked by the coverage rule (AC-WAIVE-10, AC-WAIVE-11). */
     checks: CheckResult[];
     /** Their counts, waived checks separately (AC-WAIVE-10). */
@@ -1410,7 +1412,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
       ...(pressedResume ? { pressedResume: true as const } : {}),
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
-      ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : { finalMessage }),
+      ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : { finalMessage }),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
@@ -1444,7 +1446,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("signal", run?.signal),
     ...optional("spawnError", run?.spawnError),
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
-    ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
+    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
+    ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
       resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!, engine.stateDirectory) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
@@ -1538,7 +1541,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
     ...optional("launchFailure", failure),
-    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: engine.outputLines(earlier).slice(-10) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
+    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
     ...(known?.builtNothing && checkRun?.origin === "stop" ? { nothingToCheck: true as const } : {}),
     ...(began ? { reopen: engine.reopenCheck(phaseKey) } : {}),
     ...optional("carryOn", carryOn),
@@ -1569,7 +1572,7 @@ function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
     ...optional("exitCode", run?.exitCode),
     ...optional("signal", run?.signal),
     ...optional("lastSkill", session?.lastSkill),
-    ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
+    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     outputLineCount: lines.length,
     ...(engine.checking ? { checking: true as const } : {}),
     model: session?.modelDisplayName ?? "",
