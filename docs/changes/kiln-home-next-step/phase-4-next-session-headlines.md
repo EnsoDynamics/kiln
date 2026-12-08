@@ -7,11 +7,11 @@
 
 ## Summary
 
-Every unfinished home line names the next session or human action. A working line identifies the current activity and what follows, and a line can still explain its standing while the method’s plan is unavailable.
+Each unfinished line names the next session or human action when its evidence supports one. A working line identifies the current activity and what follows, and a line can still explain its standing while the method’s plan is unavailable.
 
 ## Acceptance criteria covered
 
-AC-NEXT-01, AC-NEXT-02, AC-NEXT-03, AC-NEXT-04, AC-NEXT-05, AC-NEXT-06, AC-NEXT-07
+AC-NEXT-01, AC-NEXT-02, AC-NEXT-03, AC-NEXT-04, AC-NEXT-05, AC-NEXT-06, AC-NEXT-07, AC-NEXT-08
 
 ## Out of scope for this phase
 
@@ -24,4 +24,4 @@ The full track, summary and detail layout, and matching terminal output come in 
 
 ## Phase-specific notes
 
-Include the requirements tips that associate a reported next skill with a known stage. Exercise an empty review commit on an otherwise identical branch, a changed method and an older cache entry through the home list.
+Publish usable lines before slow evidence reads finish. Exercise a delayed check resolving to a known skill and one resolving to Unknown, an unplaceable or stale report, and conflicting or partial history. Check the confirmed Waiting for usage line, interrupted tip and reset details. Include the requirements tips that associate a reported next skill with a known stage. Exercise an empty review commit on an otherwise identical branch, a changed method and an older cache entry through the home list.

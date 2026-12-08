@@ -23,4 +23,4 @@ The full next-session headline comes in phase 4 and the rest of the track in pha
 
 ## Phase-specific notes
 
-Expose the two audit steps on the home line in this phase. Compare a delivered Kiln run after a later fix with the same change made to work built by hand.
+Verify that a PRD built in one session without phases skips both whole-PRD audits and awaits a human merge. A plan with one phase still follows the phased audit rules. Expose the two audit steps on the home line in this phase. Compare a delivered Kiln run after a later fix with the same change made to work built by hand.

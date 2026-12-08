@@ -26,4 +26,4 @@ Changes to run pages and to the actions behind the home controls remain outside 
 
 ## Phase-specific notes
 
-Check folded and expanded lines at narrow and wide widths, keyboard focus across a refresh, and agreement between the browser and standalone list at the same revision.
+Verify that Checking and Unknown highlight no next step, that a settled Unknown and its reason agree in the terminal, and that a progressive update preserves focus and open details. Check folded and expanded lines at narrow and wide widths, keyboard focus across a refresh, and agreement between the browser and standalone list at the same revision.

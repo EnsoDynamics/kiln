@@ -1,16 +1,16 @@
 # PRD: Kiln Home Next Step
 
-**Source:** The product owner's report on 2026-12-07 after using the home screen, and the prototype the owner approved on 2026-12-08.
+**Source:** The product owner's report on 2026-12-07 after using the home screen, the prototype the owner approved on 2026-12-08, and [stakeholder feedback m-1, 2026-12-08](../../../source-material/kiln-home-reviewer-feedback-2026-12-08/kiln-home-next-step-feedback-m-1.txt).
 
 **Changes:** the home screen's lines, its Finished group and its list command from [Kiln Home Status and Navigation](../kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md), and what the home screen reads from a repository from [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md).
 
 **Assumptions:** [Kiln Home Next Step assumptions](kiln-home-next-step-assumptions.md)
 
-**Review alongside:** [the home screen](mockups/kiln-home-next-step-home-screen.html), one page to click through. Hover a bar for its tip, and press More, Set aside, Finished and Set aside. The strip above the page switches between the method's plan read and not read, and between one repository and a folder of repositories.
+**Review alongside:** [the home screen](mockups/kiln-home-next-step-home-screen.html), one page to click through. Hover a bar for its tip, and press More, Set aside, Finished and Set aside. The strip above the page switches between a completed check, a check in progress and an unavailable plan, and between one repository and a folder of repositories.
 
 ## Summary
 
-Every unfinished line on Kiln's home screen leads with its next step: the step in plain words and, where Kiln can name one, the skill its next session would run. For work Kiln holds no run of, it is the step a person running the Enso Method would name; for work Kiln holds a run of, the step its run takes next. A line Kiln is working on says what is running now, or that it waits for usage, and what follows.
+Every unfinished line on Kiln's home screen leads with its next step: the step in plain words and, where Kiln can name one, the skill its next session would run. For work done by hand, Kiln names the next step when the project’s files and history establish it. For a Kiln run, it shows the run’s next action when that is known. You can use Home while it checks. If the evidence cannot settle the next step, the line says so. A line Kiln is working on says what is running now, or that it waits for usage, and what follows.
 
 Under that, a track shows where the work stands, from source material to merge. Each stage is cut into its steps, each step says what it is when hovered, and a stage's width says roughly how long it takes. The track replaces the five bars and the sentence the line has today.
 
@@ -24,7 +24,7 @@ Some lines are wrong. Two PRDs that were built whole and are on the shared branc
 
 Lines that are right still don't say where the work is. The owner could not tell what Source or Plan stand for, and did not understand a line that read "Phase plan of 1 written". For work whose requirements were written by hand, a drafted PRD and a refined one read the same.
 
-What the owner asked for instead is the method's own answer. The Enso Method always has one specific next step: the next session would run one skill to do one thing. The line should say which.
+What the owner asked for instead is the method's own answer. The Enso Method always has one specific next step: the next session would run one skill to do one thing. The line should say which when Kiln can establish it. The reviewer wants to see where the answer is unknown and to use the rest of Home during a slow check.
 
 Terms used below:
 
@@ -42,7 +42,7 @@ Terms used below:
 
 A person looking at a line should know what would happen if they started a session on that work now. The line says it first, by the skill's name.
 
-- [ ] **AC-NEXT-01 — Every unfinished line leads with its next step.** Each line outside Finished leads with **Next session runs** (AC-NEXT-04 to AC-NEXT-06 give other lines their lead), the name of the skill that session would run, and beside it, more quietly, the step in plain words. A step that is not a session, such as a merge, is in plain words with no skill name. This replaces the sentence the line has today.
+- [ ] **AC-NEXT-01 — Every unfinished line leads with its next step.** For a known next session, the line leads with **Next session runs** (AC-NEXT-04 to AC-NEXT-06 give other lines their lead), the name of the skill that session would run, and beside it, more quietly, the step in plain words. A step that is not a session, such as a merge, is in plain words with no skill name. This replaces the sentence the line has today.
   - Replaces: AC-TRACK-03 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md`
 - [ ] **AC-NEXT-02 — The next step is named in the method's words.** The line names it as the table says. The skill and the plain words for a requirements stage are the ones the installed method's plan gives, so a method with a renamed or added stage shows that stage with no change to Kiln.
 
@@ -54,13 +54,14 @@ A person looking at a line should know what would happen if they started a sessi
   | Every phase is built and an audit is left to run (AC-PATH-09) | That audit's skill and name |
   | Only the merge is left (AC-READ-02) | "Merge {branch} into {shared branch}", or "Merge the finished build into {shared branch}" for work whose documents are on the shared branch |
 
-- [ ] **AC-NEXT-03 — Without a Kiln run, the repository gives the next step.** For work Kiln holds no run of, the next step is the one the method's map gives from what the repository shows: the documents that exist, the lines the method writes in them, and the commits the method leaves for a stage that writes no file. A step of a Kiln run's work done outside the run is read the same way, except an audit (AC-PATH-09). So a PRD that was drafted names its refinement as next, and one that was refined names the technical design.
+- [ ] **AC-NEXT-03 — Work done by hand shows the next step its records support.** For example, when the project history records the PRD draft and no later step, the next session refines the PRD. Once that same project records completed refinement, the next session writes the technical design. Use the installed method’s rules and the files, markers and commits for the selected copy. The evidence must distinguish one next step and cover the relevant history. A PRD file alone, conflicting records or an incomplete history that could hide a later step leave the answer unknown (AC-NEXT-07). Apply the same rule to manual work between Kiln sessions, except for audit decisions (AC-PATH-09).
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (to tell which stage a line has reached, Kiln may read the commits the method leaves for a stage that writes no file, their subjects included; the rest remains).
-- [ ] **AC-NEXT-04 — A working line says the step it is on, then what follows.** A working line (AC-GROUP-03) says **Running now**, the skill of the step it is on, that step in plain words as the run's own page says it, such as "Pass 2 of the technical design refinement", and then the skill of the step that follows, where that step has one. While its run waits for a usage limit it says **Waiting for usage** in place of Running now, and the step it is on is the one the wait interrupted (NEXT-003). The spinner, the words beside it and the time on the step stay as AC-GROUP-03 has them; the track's bar does not move.
+- [ ] **AC-NEXT-04 — A working line says the step it is on, then what follows.** A working line (AC-GROUP-03) says **Running now**, the skill of the step it is on, that step in plain words as the run's own page says it, such as "Pass 2 of the technical design refinement", and then the skill of the step that follows, where that step has one. While its run waits for a usage limit it says **Waiting for usage** in place of Running now, and names the interrupted step. Its tip also says **Waiting for usage**. The limit and reset time stay beside the buttons, and the run resumes automatically at reset (NEXT-003). The spinner, the words beside it and the time on the step stay as AC-GROUP-03 has them; the track's bar does not move.
   - Replaces in part: AC-GROUP-03 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the step the work is on is outlined instead of moving; the rest remains).
 - [ ] **AC-NEXT-05 — A Needs you line leads with what the person does.** In place of the next session it says **Needs you** and the action: for a merge, the merge as AC-NEXT-02 names it and what is done, as in "All 9 phases are built and both audits are done."; for the other rows of AC-GROUP-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md`, what that row's sentence says today.
 - [ ] **AC-NEXT-06 — A line that is one step from ready says that step.** A line under Not ready yet names the one step left, in the words it has today: writing the intake record follows **Next session runs** `requirements-intake`, and a step the person takes, such as "Commit the brief on develop and it moves up.", follows **Next step**.
-- [ ] **AC-NEXT-07 — Without the method's plan, a line says where the work stands.** While the installed method's plan is being read, or can't be read, a line whose next step is a requirements stage shows the skill and words its Kiln run's last finished session named for that step, and the tip names the skill when Kiln knows which stage it belongs to. If the stage is unknown, only the next-step line names that skill. With no such session, it keeps **Next session runs** with no skill and says in plain words where the work stands, as in "The step after the PRD draft", then more quietly why, as the home screen's line about the plan says it. A working line still names the skill of the step it is on, and no skill for a requirements stage after it.
+- [ ] **AC-NEXT-07 — Show what Kiln knows when it cannot name the next step.** Once checks finish without a reliable answer, the line says **Next step unknown**, gives the last fact it can establish (for example, “PRD draft recorded”) and briefly says what is missing or conflicts. Omit the skill and leave the track without a next-step highlight. When the plan is unavailable, use a run’s reported next skill only if its last accepted result still covers the selected work and identifies a known requirements step unambiguously. An older recommendation or one Kiln cannot place leaves the next step unknown. A working or usage-limited run still shows its current or interrupted activity. Omit an uncertain following skill.
+- [ ] **AC-NEXT-08 — Home stays usable during slow checks.** Show available lines, facts and controls as soon as they are ready, even on the first visit to a folder of repositories. Where a slower check is needed, show **Checking next step…** on the affected line. Update it in place when the check finishes, including when it ends unknown. A delayed check must not hold up another ready line, block its controls or require a page reload.
 
 ### Show where the work stands on one track
 
@@ -78,7 +79,7 @@ One track runs from source material to merge on every unfinished line. A person 
   | Build | One per phase in the plan, phases added later included, or one for a PRD built whole |
   | Audits | The delivery audit, then the test audit, as AC-PATH-09 has them |
 
-- [ ] **AC-PATH-03 — A step is done when the work shows it ran.** That is when Kiln's record of the run says the step finished, or the repository shows it (AC-NEXT-03), and for an audit only while AC-PATH-09 counts it done. Source material is done once it is ready to start or a PRD exists, and the phase plan of a PRD built whole once its build is. The next step is the first one not done that will run.
+- [ ] **AC-PATH-03 — A step is done when the work shows it ran.** That is when Kiln's record of the run says the step finished, or the repository shows it (AC-NEXT-03), and for an audit only while AC-PATH-09 counts it done. Source material is done once it is ready to start or a PRD exists, and the phase plan of a PRD built whole once its build is. Highlight the next step only when the evidence establishes which one will run (AC-NEXT-07 and AC-NEXT-08).
   - Replaces: AC-TRACK-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md`
 - [ ] **AC-PATH-04 — Done, next and to come never look alike.** A done step is filled. The next step is a hollow outline in Kiln's red, or in green on a line Kiln is working. A step to come is faint. The name of the stage the next step is in is bold. The track has no key and no tick beside a stage's name.
 - [ ] **AC-PATH-05 — A step that did not run, or will not, is never shown as done.** A step the work goes past without running, such as the technical design of a PRD built without one or the audits of a PRD built whole, and an audit turned off (AC-PATH-09), are drawn like a step to come, and their tip says Skipped and why: "The method doesn't run it for this PRD.", or "Turned off in this PRD's settings." (TRACK-002). Neither is ever named as the next step.
@@ -91,7 +92,7 @@ One track runs from source material to merge on every unfinished line. A person 
   | Source material | Bring in the source material | Done: `requirements-intake` for material that has an intake record. Next: the skill the line leads with (AC-NEXT-06), if any |
   | Merge | The merge, as AC-NEXT-02 names it | None |
 
-- [ ] **AC-PATH-09 — The Audits steps show which audits still cover the work.** After the last phase of a phase plan come the delivery audit, then the test audit. Each is done only while the table says so. They are Skipped (AC-PATH-05) when turned off in the PRD's started run, and for a PRD built whole, whose merge follows its build.
+- [ ] **AC-PATH-09 — The Audits steps show which audits still cover the work.** After the last phase of a phase plan come the delivery audit, then the test audit. Each is done only while the table says so. An audit turned off in a started run shows Skipped (AC-PATH-05). If the method builds the PRD in one session without splitting it into phases, it schedules neither the delivery audit nor the test audit. Both tips say Skipped. Once that build finishes, the next action is for someone to merge it into the shared branch.
 
   | The work | An audit is done when |
   |---|---|
@@ -151,7 +152,7 @@ The mockup starts from the prototype the owner approved on 2026-12-08. The parts
 
 **Design list**, all on the home screen:
 
-- The line, in every group but Finished: the title with its buttons, the summary with More at the cut, the three labelled facts under More, the next-step line, and the track with its tips.
+- The line, in every group but Finished: the title with its buttons, the summary with More at the cut, the three labelled facts under More, the next-step line (including Checking and Unknown), and the track with its tips.
 - The Needs you panel around a line that waits for the person.
 - The working line's spinner, words and time beside its buttons.
 - The Finished line.
@@ -161,7 +162,7 @@ The mockup starts from the prototype the owner approved on 2026-12-08. The parts
 - The top bar, the line that says what Kiln read, the heading and its paragraph, **Bring in something new**, the group headings and the folds.
 - Kiln's own colors, type, and the style of its buttons and badges.
 - The lines themselves. Kiln Cursor CLI and Ordered Fallbacks and the Kiln Finished lines are real. Print Order Slips is an invented Finished line in the folder view. Kiln delivery check recovery is real work drawn in an invented state, and the rest are invented to show a state.
-- The strip above the page that switches the plan between read and not read, and the page between one repository and a folder of repositories. It is the mockup's, not Kiln's.
+- The strip above the page that switches between completed, checking and unread examples, and the page between one repository and a folder of repositories. It is the mockup's, not Kiln's.
 
 The mockup departs from the approved prototype in four places, each to keep what Kiln does today: the groups are in today's order, with Idle before Ready to start; Finished is folded shut; a Set aside line is a whole line with **Put back**; and source material keeps **Review and start**. It also adds the states the prototype did not draw.
 

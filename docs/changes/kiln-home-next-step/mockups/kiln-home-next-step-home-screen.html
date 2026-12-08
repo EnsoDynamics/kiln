@@ -21,9 +21,10 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 
 <div style="background: #2a2822; border-bottom: 1px solid rgba(237,232,221,0.24); font-size: 13px; color: #bdb6a8">
 <div style="max-width: 1120px; margin: 0 auto; padding: 6px clamp(16px, 4vw, 32px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px">
-<span>Mockup only, not part of the page. Its sample lines come from two repositories. Draw the list with the installed method's plan:</span>
+<span>Mockup only, not part of the page. Its sample lines come from two repositories. Show the list with these checks:</span>
 <button type="button" onClick="{{ planRead }}" aria-pressed="{{ planIsRead }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ planReadBorder }}; font-size: 13px">read</button>
 <button type="button" onClick="{{ planUnread }}" aria-pressed="{{ planIsUnread }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ planUnreadBorder }}; font-size: 13px">not read</button>
+<button type="button" onClick="{{ planChecking }}" aria-pressed="{{ planIsChecking }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ planCheckingBorder }}; font-size: 13px">checking history</button>
 <span style="margin-left: 12px">Run in:</span>
 <button type="button" onClick="{{ scopeRepo }}" aria-pressed="{{ isRepo }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ repoBorder }}; font-size: 13px">one repository</button>
 <button type="button" onClick="{{ scopeFolder }}" aria-pressed="{{ isFolder }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ folderBorder }}; font-size: 13px">a folder of repositories</button>
@@ -322,7 +323,7 @@ class Component extends DCLogic {
   constructor() {
     super();
     const asked = new URLSearchParams(location.search);
-    if (asked.get('plan') === 'unread') this.state.plan = 'unread';
+    if (['unread', 'checking'].includes(asked.get('plan'))) this.state.plan = asked.get('plan');
     if (asked.get('scope') === 'folder') this.state.scope = 'folder';
     if (asked.get('open') === 'all') {
       this.state.finishedOpen = true; this.state.asideOpen = true;
@@ -350,7 +351,7 @@ class Component extends DCLogic {
   }
 
   // Without the plan Kiln knows the three requirements stages and what the documents and the method's commits show, not the steps inside a stage.
-  // A line Kiln holds a run of still names the skill its run's last report put next (`run`).
+  // A current report can identify a specific step even when the rest of the plan is unavailable.
   stepsUnread() {
     return [
       { stage: 0, name: 'Bring in the source material', skill: '', upTo: 1 },
@@ -376,7 +377,7 @@ class Component extends DCLogic {
         path: 'docs/changes/footer-links/', branch: 'feature/footer-links', changed: '1d ago' },
       // Built whole by hand: its Closed line is under the PRD's title.
       { id: 'receipt', group: 'needs', title: 'Gift Receipt Option', done: 9, unsplit: true, pill: 'Ready to merge', mark: 'Not merged',
-        mergeWords: 'The whole PRD is built in one session. The method runs no audits on it.',
+        mergeWords: 'The build finished in one session without phases. Neither the delivery audit nor the test audit is scheduled.',
         summary: 'A customer can ask for a gift receipt at checkout, and the packing slip then leaves out the prices.',
         path: 'docs/changes/gift-receipt-option/', branch: 'feature/gift-receipt-option', changed: '5h ago' },
       { id: 'hours', run: true, group: 'needs', title: 'Store Hours Banner', done: 3, pill: 'Waiting for your review', mark: 'Not merged',
@@ -469,6 +470,13 @@ class Component extends DCLogic {
       const knownPrd = this.steps().filter((s) => s.stage === 1).map((s) => ({ ...s, status: 'done' }));
       flat.splice(flat.findIndex((s) => s.stage === 1), 1, ...knownPrd);
     }
+    // Give an identified occurrence its own tip. Keep one placeholder for other steps in its group.
+    const retained = unread && line.run && !line.nextStageUnknown ? this.steps()[line.done] : null;
+    if (retained && retained.stage > 0) {
+      const group = flat.findIndex((step) => step.stage === retained.stage);
+      flat.splice(group, 0, { ...retained, status: 'todo' });
+      flat[group + 1].name = 'Other steps in ' + flat[group + 1].name;
+    }
     flat[0].skill = line.done ? (line.intake ? 'requirements-intake' : '') : (line.session || '');
     const phases = line.phases || [];
     const closed = phases.filter((p) => p.closed).length;
@@ -482,10 +490,10 @@ class Component extends DCLogic {
     const mergeName = 'Merge ' + (line.branch === shared ? 'the finished build' : line.branch) + ' into ' + shared;
     flat.push({ stage: 6, name: mergeName, skill: '', status: 'todo' });
     const at = flat.findIndex((s) => s.status === 'todo');
-    if (!(unread && line.nextStageUnknown)) flat[at].status = 'next';
+    const checking = this.state.plan === 'checking' && line.id === 'recovery';
+    const unknown = unread && flat[at].whole && (!line.run || line.nextStageUnknown);
+    if (!checking && !unknown) flat[at].status = 'next';
     const next = flat[at];
-    // Without the plan, the uncut bar a line's run is on names the skill its run's last report put next (AC-NEXT-07).
-    if (unread && next.whole && line.run && !line.nextStageUnknown) next.skill = this.steps()[line.done].skill;
     const after = flat.slice(at + 1).find((s) => s.status === 'todo');
     const names = ['PRD', 'Technical design', 'Review & plan', 'Build', 'Audits'];
     const widths = [4, 5, 2.4, 8, 3];
@@ -527,12 +535,10 @@ class Component extends DCLogic {
     const panel = needs;
     const solid = needs || line.group === 'ready';
     // What the lead says: a session's skill and its step, or plain words for a step that is no session.
-    // Without the plan, a line Kiln holds a run of names the step its run's last report put next; any other line says where the work stands, and why no skill is named.
-    const reported = unread && next.whole && line.run ? this.steps()[line.done] : null;
-    const blind = unread && next.whole && !line.run;
-    const skill = reported ? reported.skill : next.skill;
-    const stand = ['', 'The step after the source material', 'The step after the PRD draft', 'The step after the PRD refinement', 'The step after the technical design draft', 'The step after the technical design draft', 'The step after the technical design draft', 'The step after the technical design refinement', 'The step after the stakeholder review'][line.done] || '';
-    const sessionGloss = running && line.doing ? line.doing : blind ? stand + '.' : reported ? reported.name : next.name;
+    // The retained report in these examples is current. Only a known occurrence can supply a next skill.
+    const lastFact = ({ recovery: 'PRD draft recorded.', labels: 'PRD refinement recorded.', export: 'Technical design review recorded.', portal: 'Technical design draft recorded.', supplier: 'Source material ready.' })[line.id] || '';
+    const skill = unknown || checking ? '' : next.skill;
+    const sessionGloss = running && line.doing ? line.doing : checking || unknown ? lastFact : next.name;
     const mergeGloss = (running ? mergeName.replace(/^Merge/, 'Merging') : mergeName) + '.' + (line.mergeWords && !running ? ' ' + line.mergeWords : '');
     const gloss = line.plainNext || (needs && line.needWords) || (isMerge ? mergeGloss : sessionGloss);
     const hasSkill = !!skill && !(needs && line.needWords);
@@ -542,11 +548,11 @@ class Component extends DCLogic {
       showRepo: this.state.scope === 'folder', repo: line.repo || 'shop',
       gap: panel ? '14px' : '0', pad: panel ? '24px 26px 26px' : '28px 0 30px', rule: panel ? 'none' : '1px solid rgba(237,232,221,0.12)', radius: panel ? '14px' : '0',
       bg: panel ? 'rgba(226,105,79,0.09)' : 'transparent', edge: panel ? 'inset 0 0 0 1.5px #e2694f' : 'none',
-      lead: running ? workLead : needs ? 'Needs you' : line.plainNext && !next.skill ? 'Next step' : 'Next session runs',
+      lead: checking ? 'Checking next step…' : unknown ? 'Next step unknown' : running ? workLead : needs ? 'Needs you' : line.plainNext && !next.skill ? 'Next step' : 'Next session runs',
       leadColor: needs ? '#12110e' : ACCENT, leadBg: needs ? '#e2694f' : 'transparent', leadPad: needs ? '5px 10px' : '0', leadSize: needs ? '12.5px' : '11.5px',
       glossWeight: needs ? 600 : 400,
       source: flat[0].mark, merge: flat[flat.length - 1].mark,
-      skill: skill, hasSkill: hasSkill, gloss: gloss, hasWhy: blind, why: 'Kiln couldn’t read the requirements plan.',
+      skill: skill, hasSkill: hasSkill, gloss: gloss, hasWhy: unknown, why: line.nextStageUnknown ? 'The last reported skill could not be matched to a stage.' : 'Kiln couldn’t read the requirements plan.',
       glossSize: needs ? '16px' : hasSkill ? '14px' : '15px', glossColor: hasSkill ? '#bdb6a8' : '#ede8dd',
       hasThen: running && !!after && !!after.skill, thenSkill: after ? after.skill : '',
       isWorking: working, spins: running && !waits, doingWord: line.doingWord || '', atIt: line.atIt || '',
@@ -606,8 +612,10 @@ class Component extends DCLogic {
       finished: finished, finishedCount: finished.length, finishedOpen: this.state.finishedOpen,
       finishedLabel: this.state.finishedOpen ? 'Hide' : 'Show',
       toggleFinished: () => this.setState((st) => ({ finishedOpen: !st.finishedOpen })),
-      planIsRead: !unread, planIsUnread: unread,
-      planReadBorder: unread ? 'rgba(237,232,221,0.24)' : '#ede8dd', planUnreadBorder: unread ? '#ede8dd' : 'rgba(237,232,221,0.24)',
+      planIsRead: this.state.plan === 'read', planIsUnread: unread, planIsChecking: this.state.plan === 'checking',
+      planCheckingBorder: this.state.plan === 'checking' ? '#ede8dd' : 'rgba(237,232,221,0.24)',
+      planChecking: () => this.setState({ plan: 'checking' }),
+      planReadBorder: this.state.plan !== 'read' ? 'rgba(237,232,221,0.24)' : '#ede8dd', planUnreadBorder: unread ? '#ede8dd' : 'rgba(237,232,221,0.24)',
       planRead: () => this.setState({ plan: 'read' }), planUnread: () => this.setState({ plan: 'unread' }),
       isRepo: !folder, isFolder: folder,
       repoBorder: folder ? 'rgba(237,232,221,0.24)' : '#ede8dd', folderBorder: folder ? '#ede8dd' : 'rgba(237,232,221,0.24)',
