@@ -168,9 +168,9 @@ The mockup departs from the approved prototype in four places, each to keep what
 ## Out of Scope
 
 - Changes to the Enso Method. A rule for cancelling a phase is proposed to the method on its own. Until it has one, Kiln reads the line a person writes by hand, and Kiln still writes nothing into a repository.
-- A board with one column per stage. The owner chose reworking the line over it on 2026-12-08.
+- A board with one column per stage.
 - Any change to what Open, Review and start, Set aside, Put back, Fetch, Exit Kiln and Bring in something new do, or to a run's own pages, apart from a run leaving out a cancelled phase (AC-READ-01).
 - Which group a line is in, beyond AC-READ-01 and AC-READ-02.
 - A pull request's state, reviews or checks. A Finished line only links it.
-- Measuring the stage widths from recorded runs. The owner approved them as drawn.
+- Measuring the stage widths from recorded runs.
 - Time spent, sessions or cost on a line. They stay on the run's own pages.
