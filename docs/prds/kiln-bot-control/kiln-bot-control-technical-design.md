@@ -85,6 +85,8 @@ New controller startup upgrades saved records under the existing exclusive PRD l
 
 ## CLI and Help Contracts
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (`kiln settings` gains the step options and a limit of 0).
+
 ### Discovering commands
 
 Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-technical-design.md`, §Design Decisions, Text help (`kiln --help` is a grouped one-screen guide rather than the whole command tree, and the bot guidance leaves top-level text help; `kiln --help --json` and per-command help keep both).
@@ -175,6 +177,8 @@ JSON mode writes exactly one UTF-8 JSON object plus newline to stdout; diagnosti
 Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*` is nullable guidance, never authority. A failed durable admission write returns `state_unavailable` and no acceptance. A network timeout after send reports `operation_indeterminate` with command-status guidance, not a claim that nothing happened. Existing legacy helper exits retain their documented meanings.
 
 ## Status, Conversations and Handoff
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the new status fields).
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `line`).
 

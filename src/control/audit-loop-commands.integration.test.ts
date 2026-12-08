@@ -71,12 +71,16 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   expect(read.code, read.stdout).toBe(0);
   expect(read.json().data).toMatchObject({ keep_awake: expect.any(Boolean), resume_after_usage_limit: expect.any(Boolean), delivery_audit_loops: 4, test_audit_loops: 4 });
   expect(read.json().data).not.toHaveProperty("after_last_test_audit_loop");
-  expect((await cli(["settings", target()])).stdout).toMatch(/^Max delivery audit loops: 4 · Max test audit loops: 4\n/);
+  expect((await cli(["settings", target()])).stdout).toMatch(/^Each implementation phase runs: Deliverable review on · Test hardening on · Refactor pass on\nMax delivery audit loops: 4 · Max test audit loops: 4\n/);
 
-  // A loop flag makes settings a changing command, and a limit outside 1 or more is invalid_input with nothing sent.
+  // A loop flag makes settings a changing command, and a limit that isn't a whole number of 0 or more is invalid_input with nothing sent.
   expect((await cli(["settings", target(), "--test-audit-loops", "2", "--json"])).code).toBe(2);
-  const zero = await cli(["settings", target(), "--test-audit-loops", "0", "--only-if-status-matches", await token(), "--command-id", "zero-loops", "--json"]);
-  expect(zero.code).toBe(2); expect(zero.json().errors).toEqual([expect.objectContaining({ code: "invalid_input" })]);
+  const fraction = await cli(["settings", target(), "--test-audit-loops", "1.5", "--only-if-status-matches", await token(), "--command-id", "fraction-loops", "--json"]);
+  expect(fraction.code).toBe(2); expect(fraction.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "--test-audit-loops takes a whole number of 0 or more." })]);
+  // 0 skips that audit, accepted while no audit of it has run (Kiln Optional Implementation Steps AC-ZERO-01).
+  expect((await cli(["settings", target(), "--test-audit-loops", "0", "--only-if-status-matches", await token(), "--command-id", "zero-loops", "--json"])).code).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 4, testLimit: 0 });
 
   const changed = await cli(["settings", target(), "--delivery-audit-loops", "6", "--test-audit-loops", "5", "--only-if-status-matches", await token(), "--command-id", "loops-1", "--json"]);
   expect(changed.code, changed.stdout).toBe(0);
@@ -89,6 +93,10 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   const below = await cli(["settings", target(), "--delivery-audit-loops", "1", "--only-if-status-matches", await token(), "--command-id", "below-floor", "--json"]);
   expect(below.code, below.stdout).toBe(2);
   expect(below.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "Enter 2 or more: this run has already made 2 delivery audit loops." })]);
+  // 0 is refused the same way once an audit of that kind has run (Kiln Optional Implementation Steps AC-ZERO-01).
+  const zeroAfter = await cli(["settings", target(), "--delivery-audit-loops", "0", "--only-if-status-matches", await token(), "--command-id", "zero-after-runs", "--json"]);
+  expect(zeroAfter.code, zeroAfter.stdout).toBe(2);
+  expect(zeroAfter.json().errors).toEqual([expect.objectContaining({ code: "invalid_input", message: "Enter 2 or more: this run has already made 2 delivery audit loops." })]);
   // At the floor: accepted, which makes the audit already run the last of its kind.
   expect((await cli(["settings", target(), "--delivery-audit-loops", "2", "--only-if-status-matches", await token(), "--command-id", "at-floor", "--json"])).code).toBe(0);
   await h.engine.commands.settled();
@@ -96,7 +104,7 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
 
   // kiln status: the counts, closure and floors in JSON and on one line of text, and no stop page.
   const status = await cli(["status", target(), "--json"]);
-  expect(status.json().audit_loops).toEqual({ settings: { deliveryLimit: 2, testLimit: 5 }, delivery: { used: 2, limit: 2, closed: true, floor: 2 }, test: { used: 0, limit: 5, closed: false, floor: 1 }, position: { audit: "delivery", loop: 2, limit: 2 } });
+  expect(status.json().audit_loops).toEqual({ settings: { deliveryLimit: 2, testLimit: 5 }, delivery: { used: 2, limit: 2, closed: true, skipped: false, floor: 2 }, test: { used: 0, limit: 5, closed: false, skipped: false, floor: 0 }, position: { audit: "delivery", loop: 2, limit: 2 } });
   const text = await cli(["status", target()]);
   expect(text.stdout).toContain("Delivery audit loop 2 · max 2\nAudit loops: delivery 2 (max 2) · test 0 (max 5)\n");
   const full = await cli(["status", target(), "--detail", "full", "--json"]);
@@ -227,4 +235,75 @@ it("prints the loop lines and a finished run's facts only from a controller that
     expect(text.stdout).not.toContain("Closing audits:");
     expect(text.stdout).not.toContain("For you:");
   } finally { await older.close(); }
+});
+
+it("reads and changes the optional steps with kiln settings, one at a time, and shows them in kiln status (Kiln Optional Implementation Steps AC-BOT-01, AC-BOT-02)", async () => {
+  await stopped();
+  const read = await cli(["settings", target(), "--json"]);
+  expect(read.json().data).toMatchObject({ deliverable_review: true, test_hardening: true, refactor_pass: true });
+  expect((await cli(["settings", target()])).stdout).toMatch(/^Each implementation phase runs: .*Test hardening on/);
+  // A value other than on or off is invalid_input with nothing sent.
+  const bad = await cli(["settings", target(), "--test-hardening", "no", "--only-if-status-matches", await token(), "--command-id", "bad-step", "--json"]);
+  expect(bad.code).toBe(2); expect(bad.json().errors).toEqual([expect.objectContaining({ code: "invalid_input" })]);
+  const off = await cli(["settings", target(), "--test-hardening", "off", "--refactor-pass", "off", "--only-if-status-matches", await token(), "--command-id", "steps-off", "--json"]);
+  expect(off.code, off.stdout).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening", "refactor_pass"]);
+  expect((await cli(["settings", target(), "--refactor-pass", "on", "--only-if-status-matches", await token(), "--command-id", "refactor-on", "--json"])).code).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
+  // Deliverable review goes off at once, with no confirming option, and back on (AC-BOT-01).
+  const reviewOff = await cli(["settings", target(), "--deliverable-review", "off", "--only-if-status-matches", await token(), "--command-id", "review-off", "--json"]);
+  expect(reviewOff.code, reviewOff.stdout).toBe(0);
+  await h.engine.commands.settled();
+  expect([...h.engine.record.settings.stepsOff!].sort()).toEqual(["deliverable_review", "test_hardening"]);
+  expect((await cli(["settings", target(), "--json"])).json().data).toMatchObject({ deliverable_review: false, test_hardening: false, refactor_pass: true });
+  expect((await cli(["settings", target(), "--deliverable-review", "on", "--only-if-status-matches", await token(), "--command-id", "review-on", "--json"])).code).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
+  const status = await cli(["status", target(), "--json"]);
+  expect(status.json().optional_steps).toEqual({ deliverable_review: "on", test_hardening: "off", refactor_pass: "on" });
+  // Phase 1 started with every step on; 2b will skip what is off now, on its row in JSON and text.
+  const rows = status.json().plan_models as { id: string; skips?: { line: string } | null }[];
+  expect(rows.find(row => row.id === "1")?.skips ?? null).toBeNull();
+  expect(rows.find(row => row.id === "2b")?.skips).toMatchObject({ line: "Will skip test hardening" });
+  const statusText = (await cli(["status", target()])).stdout;
+  expect(statusText).toContain("Optional steps off: Test hardening");
+  expect(statusText).toContain("Phase 2b: Will skip test hardening");
+});
+
+it("refuses a step option or a limit of 0 against a controller without optional_steps, sending nothing", async () => {
+  await stopped();
+  await server!.close(); server = undefined;
+  const safety = (id: string) => ["--only-if-status-matches", `${h.engine.record.executionId}:token`, "--command-id", id, "--json"];
+  const older = await standIn(["status", "commands", "command_status", "settings", "loop_limits_move_on"]);
+  try {
+    for (const args of [["settings", target(), "--refactor-pass", "off", ...safety("old-step")], ["settings", target(), "--delivery-audit-loops", "0", ...safety("old-zero")]]) {
+      const answer = await cli(args);
+      expect(answer.code, args.join(" ")).toBe(4);
+      expect(answer.json().errors).toEqual([expect.objectContaining({ code: "instance_incompatible", message: "This controller does not support the optional implementation steps or a loop limit of 0. Restart it with updated Kiln." })]);
+    }
+    expect((await cli(["settings", target(), "--delivery-audit-loops", "3", ...safety("old-three")])).code).toBe(0);
+    expect(older.posted.map(one => one.command_id)).toEqual(["old-three"]);
+  } finally { await older.close(); }
+});
+
+it("treats an optional step of a PRD not yet started as it treats every other setting then (Kiln Optional Implementation Steps AC-BOT-01)", async () => {
+  // Before Start a PRD's settings are chosen on Documents found; kiln settings reaches them as it reaches a loop limit or keep-awake.
+  h = await createHarness({ sessions: [] });
+  server = await startLocalServer({ engine: h.engine, port: 0, folderName: FOLDER, featureName: "Returns", token: h.engine.record.token });
+  await lockOn(boundPort(server.address));
+  const change = async (flag: string, value: string, id: string) => {
+    const answer = await cli(["settings", target(), flag, value, "--only-if-status-matches", await token(), "--command-id", id, "--json"]);
+    await h.engine.commands.settled();
+    return { code: answer.code, run_state: answer.json().run_state, receipt: h.engine.commands.all().find(r => r.command_id === id)?.state };
+  };
+  const loops = await change("--delivery-audit-loops", "2", "before-start-loops");
+  const awake = await change("--keep-awake", "off", "before-start-awake");
+  const step = await change("--refactor-pass", "off", "before-start-step");
+  expect(loops).toEqual({ code: 0, run_state: "not_started", receipt: "completed" });
+  expect(awake).toEqual(loops);
+  expect(step).toEqual(loops);
+  expect(h.engine.record.settings).toMatchObject({ auditLoops: { deliveryLimit: 2, testLimit: 4 }, keepAwake: false, stepsOff: ["refactor_pass"] });
+  expect(h.engine.record.startedAt).toBeUndefined();
 });

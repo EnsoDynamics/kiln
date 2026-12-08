@@ -24,8 +24,9 @@ export type { LoopPosition };
 export interface AuditLoopsView {
   /** The limits saved in the run's settings. */
   settings: AuditLoopSettings;
-  delivery: { used: number; limit: number; closed: boolean; floor: number };
-  test: { used: number; limit: number; closed: boolean; floor: number };
+  /** `skipped`: the limit in force is 0, so that audit does not run (Kiln Optional Implementation Steps AC-ZERO-03). */
+  delivery: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean };
+  test: { used: number; limit: number; closed: boolean; floor: number; skipped: boolean };
   /** `atPullRequest` is written: a change applies to a continuation. */
   frozen?: { at: string };
   position?: LoopPosition;
@@ -75,7 +76,7 @@ export function auditLoopsView(engine: Engine): AuditLoopsView {
   const limits = limitsInForce(record);
   const closed = closedKinds(record);
   const ledger = record.auditLoops;
-  const kind = (one: LoopKind) => ({ used: loopsUsed(ledger, one), limit: limitOf(limits, one), closed: closed[one], floor: limitFloor(record, one) });
+  const kind = (one: LoopKind) => ({ used: loopsUsed(ledger, one), limit: limitOf(limits, one), closed: closed[one], floor: limitFloor(record, one), skipped: limitOf(limits, one) === 0 });
   const position = loopPosition(engine);
   return {
     settings: loopSettings(record.settings),

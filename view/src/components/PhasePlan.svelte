@@ -6,6 +6,9 @@
   // last loop; phase rows and sessions of test fixes carry none (Kiln Deliver When Audit Loops Run
   // Out AC-STOP-05). For a multi-repository PRD a Done row counts the repositories it pushed to,
   // its Details list them, and the pull-request row counts the pull requests (multi-repo AC-PRS-03).
+  // Each implementation row says what it skipped, is skipping or will skip, and any step it ran
+  // though asked to skip (Kiln Optional Implementation Steps AC-SHOW-03, mockups 3 to 5); an audit
+  // at a limit of 0 says it is skipped for this PRD in place of its model, with no Change (AC-ZERO-03).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { detailRows, openedLabel, preflightPill, rowFacts, rowPill, rowState, withPlannedPreflight, type RowState } from "../lib/progress.js";
   import { rowModelTarget } from "../lib/models.js";
@@ -20,6 +23,8 @@
   import TierTag from "./TierTag.svelte";
   import RowModel from "./RowModel.svelte";
   import RequirementsPlan from "./RequirementsPlan.svelte";
+  import { rowSkipsLine } from "../../../src/state/optional-steps.js";
+  import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const opened = $derived(openedLabel(snapshot));
@@ -63,7 +68,7 @@
         {#snippet title()}{#if accessible}<a class="title phase-link" href={link} onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={state === "planned"}>{row.title}</span>{/if}{/snippet}
         <div class="row">
           <PhaseCircle id={circleId(row)} tone={look.circle} />
-          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}</span>
+          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
           <span class="state">
             {#if facts}<span class="facts">{facts}</span>{/if}
             <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened)}</Pill>
@@ -98,6 +103,8 @@
   .title-line { display: block; }
   .title-line > :global(*:not(:last-child)) { margin-right: 10px; }
   .file { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .skipped-model { font-size: 13.5px; color: var(--muted); }
+  .skips { font-size: 12.5px; color: var(--dim); }
   .state { flex: 0 0 auto; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
   .restart-review .state { max-width: 100%; }
   .restart-review .facts { white-space: normal; overflow-wrap: anywhere; }

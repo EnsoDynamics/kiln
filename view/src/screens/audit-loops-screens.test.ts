@@ -28,8 +28,8 @@ describe("the Audit loops settings are two limits (AC-CHOICE-01)", () => {
   it("shows Max delivery audit loops and Max test audit loops at 4 before Start, with mockup screen 1's help and nothing else", () => {
     const section = fieldset(documentsFound(documentsFoundSnapshot()));
     const words = text(section);
-    expect(section).toMatch(/<input id="loops-deliveryLimit" type="number" min="1"[^>]*value="4"/);
-    expect(section).toMatch(/<input id="loops-testLimit" type="number" min="1"[^>]*value="4"/);
+    expect(section).toMatch(/<input id="loops-deliveryLimit" type="number" min="0"[^>]*value="4"/);
+    expect(section).toMatch(/<input id="loops-testLimit" type="number" min="0"[^>]*value="4"/);
     expect(section.match(/<input/g)).toHaveLength(2);
     expect(words).toContain("Max delivery audit loops The delivery audit checks that every acceptance criterion is built, and Kiln builds the phases it adds. If a run reaches loop 4, Kiln builds the phases from it and goes on to the test audit.");
     expect(words).toContain("Max test audit loops The test audit checks that the tests would notice if a criterion broke, and Kiln builds or fixes what it finds. If a run reaches loop 4, Kiln finishes the work from it and opens the pull request, after a delivery audit if one is left.");
@@ -50,7 +50,8 @@ describe("the Audit loops settings are two limits (AC-CHOICE-01)", () => {
 });
 
 describe("the Audit loops help says a run makes only the loops it needs, wherever the settings appear (Kiln Planned Test Fix Batches AC-MAX-02)", () => {
-  const loopWords = "Each loop is one audit plus the work it finds. A run makes only the loops it needs; these are the most it will make.";
+  // Then that 0 skips an audit (Kiln Optional Implementation Steps AC-ZERO-03).
+  const loopWords = "Each loop is one audit plus the work it finds. A run makes only the loops it needs; these are the most it will make. Set either limit to 0 to skip that audit.";
 
   it("says it on Documents found, before the two limits", () => {
     const words = text(fieldset(documentsFound(documentsFoundSnapshot())));
@@ -66,7 +67,7 @@ describe("the Audit loops help says a run makes only the loops it needs, whereve
 describe("a limit changed during a run (AC-CHOICE-02)", () => {
   it("is in the run's settings, changeable, with each field's minimum at the snapshot's floor", () => {
     const snapshot = runningSnapshot();
-    snapshot.auditLoops = auditLoopsView({ settings: { deliveryLimit: 4, testLimit: 3 }, delivery: { used: 2, limit: 4, closed: false, floor: 2 }, test: { used: 0, limit: 3, closed: false, floor: 1 } });
+    snapshot.auditLoops = auditLoopsView({ settings: { deliveryLimit: 4, testLimit: 3 }, delivery: { used: 2, limit: 4, closed: false, floor: 2, skipped: false }, test: { used: 0, limit: 3, closed: false, floor: 1, skipped: false } });
     const section = fieldset(running(snapshot));
     expect(section).toMatch(/<input id="loops-deliveryLimit" type="number" min="2"[^>]*value="4"/);
     expect(section).toMatch(/<input id="loops-testLimit" type="number" min="1"[^>]*value="3"/);

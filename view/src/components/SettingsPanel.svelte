@@ -12,7 +12,8 @@
   // usage too, "Resume after a usage limit" applies at once, as the waiting screen draws it
   // (usage-limit recovery AC-AUTO-03, AC-AUTO-04). Last, the two audit loop limits, changeable
   // while Kiln runs and applied from its next decision whether to run that audit, each at or above
-  // the runs already made (Kiln Deliver When Audit Loops Run Out AC-CHOICE-02).
+  // the runs already made (Kiln Deliver When Audit Loops Run Out AC-CHOICE-02), with Each
+  // implementation phase runs directly above them (Kiln Optional Implementation Steps AC-STEPS-01).
   import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
@@ -21,6 +22,8 @@
   import { viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import AuditLoopSettings from "./AuditLoopSettings.svelte";
+  import OptionalStepsSettings from "./OptionalStepsSettings.svelte";
+  import { auditsCanRun } from "../lib/optional-steps.js";
   import ModelsCard from "./ModelsCard.svelte";
   import { shownLoopSettings } from "../lib/audit-loops.js";
 
@@ -108,6 +111,8 @@
     <!-- The commit Kiln started from, and what changed since Documents found was drawn (run restart AC-FROM-06). -->
     {#if settings.startedFrom}<div class="more"><dt>Starting point</dt><dd class="started-from">{settings.startedFrom}</dd></div>{/if}
   </dl>
+  <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01, AC-STEPS-05). -->
+  <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected} />
   <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected} short />
 </section>
 

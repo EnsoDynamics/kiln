@@ -22,6 +22,8 @@ Everything here is Kiln's. No Enso Method skill changes (principles 1 and 2): th
 
 ## Settings (AC-CHOICE-01, AC-CHOICE-02)
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (each limit is 0 or more; the floor is the loops made, with no minimum of 1, and 0 once the pull request session has started).
+
 ```
 auditLoops:
   deliveryLimit: integer >= 1          — Max delivery audit loops; default 4
@@ -68,6 +70,8 @@ A kind is **closed** when its loops reach its limit in force (below): Kiln alloc
 **When a count starts.** As today: a `start` epoch per kind at the first Start, at a continuation's activation and at a base-branch Start from the Folder missing page; nothing else opens one, so a count never starts again during a run (AC-LAST-02).
 
 ## Routing After the Last Loop (AC-LAST-03, AC-CHOICE-02)
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a kind at 0 is closed before any audit of it; with no delivery audit the test audits are judged as after one that passed).
 
 `AdmissionContext` gains `closed: { delivery: boolean; test: boolean }`, which the engine fills from the ledger and limits. `auditNext` applies it in two places and is otherwise unchanged:
 
@@ -146,6 +150,8 @@ The audit prompt names the step each outcome leads to (§Prompts), so an audit w
 **For you** is every item outstanding at delivery, `critical_next_step` and `critical` items first, then the rest in listing order, then the person actions the requirements place after delivery. Those are the actions in `afterDeliveryActions` on the latest accepted report of each kind, whatever its outcome (for a version-1 report, its `pendingHumanActions` beyond delivery with no result), one line each with no kind's words and repeats removed. Each item is one line, built by Kiln and copied word for word into each pull request's description, the finished page and `kiln status` (§What a Delivered Run Says): its kind's words, a colon, its problem, then its action. The words are **Critical finding** for `critical_next_step` and `critical`, **Blocker** for `blocker`, **Business question** for `business_question`, and **Test gap** for `test`. An `other` item, or one with no kind (§Upgrade), has no words: it opens with its problem, which carries whatever the audit called it. On the finished page the kind's words are bold. An item a waiver covers (§What each kind does) shows its **Waived** tag, in the existing Waived tag format (the step name, time, source and account), from the latest waiver of a **Nothing holds the run** item whose subject is the item's id, or of the audit waiver whose report listed it. The line leaves the tag out: the pull request description, the finished page and `kiln status` text each render it after the item's line, from its `waiver`, so the saved block (§What a Delivered Run Says) includes the tag's text. Settled items stay under **Settled during the build**, as today.
 
 ## What a Delivered Run Says (AC-LEFT-01, AC-LEFT-02)
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a kind at 0 reads skipped; **Closing audits** gains the skipped steps).
 
 Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the **Closing audits** sentence).
 

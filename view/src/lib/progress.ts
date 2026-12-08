@@ -276,10 +276,11 @@ export function rowPill(row: PhaseView, state: RowState, opened: string | undefi
     case "waiting":
       return "Waiting for usage";
     case "next":
-      return row.skippedByWaiver ? "Skipped" : "Next";
+      return row.skippedByWaiver || row.skippedByLimit ? "Skipped" : "Next";
     default:
-      // Skipped under a waived plan problem: not built, counted as closed (AC-WAIVE-04).
-      return row.skippedByWaiver ? "Skipped" : "Planned";
+      // Skipped under a waived plan problem: not built, counted as closed (AC-WAIVE-04); an audit
+      // at a limit of 0 reads Skipped too (Kiln Optional Implementation Steps AC-ZERO-03).
+      return row.skippedByWaiver || row.skippedByLimit ? "Skipped" : "Planned";
   }
 }
 

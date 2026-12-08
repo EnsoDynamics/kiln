@@ -215,6 +215,14 @@ A few things worth knowing:
 - **Watch live.** Follow each tool call and message as it happens, with the session's model, effort and commits, and your account's usage beside it.
 - **Message or pause now.** On macOS, use **Message Claude** with Claude Code 2.1.311 or later, or **Message Cursor** with Cursor CLI and `tmux` on your PATH. The agent reads your note at its next opportunity. Cursor accepts one message at a time. **Pause now** lets the running command finish before releasing the conversation. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal. Kiln asks Claude Code to take each message as plain text but can't guarantee how every version handles it. If Kiln stops recognising what a newer Claude Code sends back, that control turns off with a compatibility notice and the phase carries on.
 
+### Steps you can skip
+
+Each PRD's settings, on Documents found and on a run's pages, have a section called **Each implementation phase runs**. It lists the six steps of a phase. Build, Test & commit and Push always run. Deliverable review, test hardening and the refactor pass are optional, and every step is on for each PRD until you turn it off. A phase is asked to skip whatever is off when Kiln starts it, and keeps that request through stops and resumes. A change made during a phase applies from the next phase to start. Skipped steps show on the phase's card, on the plan and in the pull request.
+
+Each **Audit loops** limit also accepts 0, which skips that audit for the PRD.
+
+A skip request needs the section **Steps the User Can Skip**, added to the Enso Method on 5 December 2026, in the implement skill of each agent's copy of the method. [Update the method](https://github.com/EnsoDynamics/enso-method#get-started) in every agent you use. An older method may run a skipped step anyway, or skip test hardening together with the full test suite run before the commit.
+
 Completion checks use the assigned worktrees' Git state and the audit and delivery receipts. Other checkouts and worktrees can change normally while Kiln runs.
 
 ### Choosing models

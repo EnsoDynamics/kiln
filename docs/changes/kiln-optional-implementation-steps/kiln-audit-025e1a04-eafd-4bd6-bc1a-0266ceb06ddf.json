@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "ac905a72-c469-49a5-9353-29fc45ea3646",
+  "activityId": "025e1a04-eafd-4bd6-bc1a-0266ceb06ddf",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "This session fixed test batch 3 of 3, the last. Fresh reviewers re-graded AC-PASS-01, AC-PASS-02, AC-PASS-03, AC-SHOW-03, AC-SHOW-04 and AC-BOT-02 as Adequate, including parts the first re-grade added: the split-off, audit-added and continuation phases, a pause, a usage limit, an account move, and the ran-anyway row in kiln status. Each new test was seen to fail with its behavior broken. Every one of the 19 criteria is now Adequate or better, so test-audit.md reads Done. No criterion is high risk, and no runtime code changed.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "The live proof that the installed Enso Method honors a skip request, and that Kiln's sign tells a full deliverable review or test hardening from other use of the skill (STEPS-004), has not run. Phase 1 lists it under Pending human actions because the build computer's method copies predated the section Steps the User Can Skip.",
+      "action": "Update the Enso Method in Claude Code and Codex on the build computer to the copy with Steps the User Can Skip (5 December 2026 or later), then run the technical design's Delivery-section proof: one phase on each agent, asked to skip deliverable review and test hardening."
+    },
+    {
+      "id": "item-2",
+      "problem": "Two tests in src/kiln-run-exit.integration.test.ts fail on this computer whether or not this branch's changes are in, because Kiln's exit control reads as unavailable there. This branch does not change that file, and the tests are outside this PRD's criteria. They failed again in this session's full run.",
+      "action": "Check whether the two kiln-run-exit tests pass in CI on the pull request. If they fail there too, have someone look at the exit control's availability check."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false
+}

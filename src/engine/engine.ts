@@ -14,7 +14,7 @@ import { gitText, locateWrittenPrd, prdFile, reviewState } from "../requirements
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { markReasonRows } from "../state/records.js";
+import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
 import { deliveryBlock, forYou, waivedTagText, type ForYou } from "../audit/for-you.js";
 import { descriptionRow } from "./description-check.js";
@@ -65,6 +65,7 @@ import { runTiming } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
 import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
+import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
 import { appendLoop, closedKinds, closingAudits, limitFloor, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
 import { nextStepsForecast } from "./next-steps.js";
 import { assignAuditObligations } from "./development-owners.js";
@@ -287,6 +288,9 @@ export type TerminalEvent =
 class TakeoverAlreadyComplete extends Error {}
 /** A Pause now on an attempt recovered from an earlier Kiln with no gate: nothing can stop it (Kiln Pause Now, "Wording"). */
 const GATELESS_PAUSE_REASON = "Input connection lost. Pause now waits for this session to end on its own; no forced interruption.";
+
+/** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
+export type SettingsChange = Partial<Settings> & { steps?: Partial<Record<OptionalStep, boolean>> };
 
 export type FeedbackAnswer = { ok: true; outcome: "feedback_sent" | "feedback_delivered" } | { ok: false; status: 400 | 409 | 413; code: string; reason: string };
 export type CommandResult =
@@ -1081,7 +1085,9 @@ export class Engine {
       case "cancel-pause": answer = this.cancelPause(); break;
       case "settings": {
         const loops = { ...(typeof inputs.delivery_audit_loops === "number" ? { deliveryLimit: inputs.delivery_audit_loops } : {}), ...(typeof inputs.test_audit_loops === "number" ? { testLimit: inputs.test_audit_loops } : {}) } as Partial<AuditLoopSettings>;
-        answer = await this.changeSettings({ ...(typeof inputs.keep_awake === "boolean" ? { keepAwake: inputs.keep_awake } : {}), ...(typeof inputs.resume_after_usage_limit === "boolean" ? { resumeAfterUsageLimit: inputs.resume_after_usage_limit } : {}), ...(typeof inputs.wait_at_early_review === "boolean" ? { waitAtEarlyReview: inputs.wait_at_early_review } : {}) }, Object.keys(loops).length ? loops : undefined);
+        // The optional steps, each true for on (Kiln Optional Implementation Steps AC-BOT-01).
+        const steps = Object.fromEntries(OPTIONAL_STEPS.filter(step => typeof inputs[step] === "boolean").map(step => [step, inputs[step] as boolean])) as Partial<Record<OptionalStep, boolean>>;
+        answer = await this.changeSettings({ ...(typeof inputs.keep_awake === "boolean" ? { keepAwake: inputs.keep_awake } : {}), ...(typeof inputs.resume_after_usage_limit === "boolean" ? { resumeAfterUsageLimit: inputs.resume_after_usage_limit } : {}), ...(typeof inputs.wait_at_early_review === "boolean" ? { waitAtEarlyReview: inputs.wait_at_early_review } : {}) }, Object.keys(loops).length ? loops : undefined, Object.keys(steps).length ? steps : undefined);
         // A limit below its floor says which, as the page's field error does (AC-CHOICE-02).
         if (!answer.ok && answer.fieldErrors) return { ok: false, code: "invalid_input", reason: Object.values(answer.fieldErrors).join(" ") };
         break;
@@ -2204,6 +2210,81 @@ export class Engine {
   }
   private earlierModels: { key: string; models: Map<string, ModelView>; unreadable: boolean } | undefined;
 
+  /**
+   * What a phase finished in an earlier execution was asked to skip and ran anyway, from the retained
+   * executions' archived records, the latest that started it winning (Kiln Optional Implementation
+   * Steps, "The plan row"). Undefined for a phase none started, one launched before that change with
+   * no request, or an archive that cannot be read.
+   */
+  earlierExecutionSteps(phaseId: string): PhaseSteps | undefined {
+    const executions = this.record.continuation?.executions ?? [];
+    const key = executions.map(row => row.executionId).join(",");
+    if (this.earlierSteps?.key !== key) {
+      const steps = new Map<string, PhaseSteps | undefined>();
+      for (const summary of executions) {
+        let archived: PrdRecord;
+        try { archived = readExecution(this.stateDirectory, summary).record; } catch { continue; }
+        const plan = archived.plan ?? [];
+        for (const [launched, facts] of Object.entries(archived.phases)) {
+          const judged = judgedPhase(plan, launched);
+          if (!judged || judged.splitInto !== undefined || activityKeyKind(launched) !== "phase" || !(facts.steps || facts.sessionIds.length)) continue;
+          steps.set(judged.id, facts.steps);
+        }
+      }
+      this.earlierSteps = { key, steps };
+    }
+    return this.earlierSteps.steps.get(phaseId);
+  }
+  private earlierSteps: { key: string; steps: Map<string, PhaseSteps | undefined> } | undefined;
+
+  /**
+   * The pull request's sentence on skipped steps (AC-SHOW-04): over the implementation phases Kiln
+   * started in this execution, as the loops beside it count this execution's; undefined when none skipped one.
+   */
+  skippedStepsSentence(): string | undefined {
+    const started = Object.entries(this.record.phases).filter(([key]) => activityKeyKind(key) === "phase" && key !== PR_PHASE_KEY && this.phaseStarted(key));
+    return skippedStepsSentence(started.map(([, facts]) => phaseSkips(facts.steps ?? { askedToSkip: [], ranAnyway: [] })));
+  }
+
+  /** Whether Kiln has started a phase: a request on its record or a session (Kiln Optional Implementation Steps, "Data Models"). */
+  phaseStarted(key: string | undefined): boolean {
+    const facts = key === undefined ? undefined : this.record.phases[key];
+    return !!facts && (!!facts.steps || facts.sessionIds.length > 0);
+  }
+
+  /**
+   * A phase row's skips (AC-SHOW-03): what a started phase skips and ran anyway, from its record in
+   * this execution or, once finished in an earlier one, from the archived records; what a leaf Kiln
+   * will start skips by the settings now. Undefined when the row has nothing to name.
+   *
+   *   engine.rowSkips("2", "2", false)  // { when: "skipping", steps: ["test_hardening"], ranAnyway: [] }
+   */
+  rowSkips(phaseId: string, key: string | undefined, closed: boolean): RowSkips | undefined {
+    const facts = key === undefined ? undefined : this.record.phases[key];
+    let skips: RowSkips | undefined;
+    if (key !== undefined && this.phaseStarted(key)) {
+      const own = phaseSkips(facts!.steps ?? { askedToSkip: [], ranAnyway: [] });
+      skips = { when: facts!.doneAt || closed ? "skipped" : "skipping", steps: own.skipped, ranAnyway: own.ranAnyway };
+    } else if (closed) {
+      const earlier = this.earlierExecutionSteps(phaseId);
+      if (earlier) { const own = phaseSkips(earlier); skips = { when: "skipped", steps: own.skipped, ranAnyway: own.ranAnyway }; }
+    } else skips = { when: "will_skip", steps: stepsOffOf(this.record.settings), ranAnyway: [] };
+    return skips && (skips.steps.length || skips.ranAnyway.length) ? skips : undefined;
+  }
+
+  /**
+   * The unfinished implementation phase Kiln has started, which keeps the steps it started with
+   * (AC-STEPS-05); a phase stopped at Needs you, waiting or paused midway is under way.
+   */
+  phaseUnderWay(): { id: string; title: string } | undefined {
+    const keys = [this.current?.phaseKey, ...Object.keys(this.record.phases)].filter((key): key is string => key !== undefined && activityKeyKind(key) === "phase" && key !== PR_PHASE_KEY);
+    const key = keys.find(one => this.phaseStarted(one) && !this.record.phases[one]?.doneAt);
+    if (key === undefined) return undefined;
+    const plan = this.record.plan ?? [];
+    const id = judgedPhase(plan, key)?.id ?? key;
+    return { id, title: plan.find(phase => phase.id === id)?.title ?? this.plan?.phases.find(phase => phase.id === id)?.title ?? `Phase ${id}` };
+  }
+
   /** The session that started the activity, once one got a response (AC-PICK-04). */
   startedSessionOf(key: string): SessionRecord | undefined { return startedSession(this.modelContext, key); }
 
@@ -2861,7 +2942,9 @@ export class Engine {
       if (!finished(key)) rows.push({ key, row: `the ${auditLabel(activity.kind).toLowerCase()}` });
     }
     if (!this.record.completedAt) {
-      const expected = this.isUnderway ? this.expectedAuditKinds() : ["delivery_audit", "test_audit"];
+      // Before Start, an audit whose limit is 0 never runs, so its agent isn't needed (Kiln Optional Implementation Steps, "A Limit of 0").
+      const limits = loopSettings(this.record.settings);
+      const expected = this.isUnderway ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0);
       const open = (kind: AuditActivity["kind"]) => (this.record.completionAudits?.activities ?? []).some(a => a.kind === kind && !finished(auditKey(a)));
       for (const kind of ["delivery_audit", "test_audit"] as const) if (expected.includes(kind) && !open(kind)) rows.push({ key: PLANNED_AUDITS_KEY, row: `the ${auditLabel(kind).toLowerCase()}` });
       rows.push({ key: PR_PHASE_KEY, row: "the pull request session" });
@@ -4775,9 +4858,16 @@ export class Engine {
     return { ok: true, outcome: "resume_requested" };
   }
 
+  /** Saves the optional steps that are off; none off leaves the setting absent, as a new PRD has it (AC-STEPS-02). */
+  private saveStepsOff(off: OptionalStep[]): void {
+    if (off.length) this.record.settings.stepsOff = off; else delete this.record.settings.stepsOff;
+    this.save(); this.changed();
+  }
+
   /**
-   * The field errors for the two limits (AC-CHOICE-02): a whole number of 1 or more, never below the
-   * runs of that audit already made in this execution, the one under way included (the floor).
+   * The field errors for the two limits (AC-CHOICE-02): a whole number of 0 or more, never below the
+   * runs of that audit already made in this execution, the one under way included (the floor), so
+   * 0 only while no run of that audit has started (Kiln Optional Implementation Steps AC-ZERO-01).
    */
   loopLimitErrors(loops: Partial<AuditLoopSettings>): FieldErrors {
     const fieldErrors: FieldErrors = {};
@@ -4785,7 +4875,7 @@ export class Engine {
       const value = loops[field];
       if (value === undefined) continue;
       const floor = limitFloor(this.record, kind);
-      if (!validLimit(value)) fieldErrors[field] = "Enter a whole number of 1 or more.";
+      if (!validLimit(value)) fieldErrors[field] = "Enter a whole number of 0 or more.";
       else if (value < floor) fieldErrors[field] = `Enter ${floor} or more: this run has already made ${floor} ${kind} audit ${floor === 1 ? "loop" : "loops"}.`;
     }
     return fieldErrors;
@@ -4796,9 +4886,19 @@ export class Engine {
    * branches only before Start (AC-START-06). Models are chosen for each activity, not here
    * (Kiln Phase Model Tiers AC-KEEP-01).
    */
-  async changeSettings(change: Partial<Settings>, loops?: Partial<AuditLoopSettings>): Promise<CommandResult> {
+  async changeSettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
     let pendingLoops: AuditLoopSettings | undefined;
     if (this.settingUp) return refuse("Kiln is preparing the accepted workspace. Wait before changing settings.");
+    if (change.steps !== undefined) { steps = change.steps; change = { ...change }; delete change.steps; }
+    if (steps) {
+      // The optional steps (Kiln Optional Implementation Steps AC-STEPS-05, AC-BOT-01): each saves by itself, refused only when a
+      // loop limit's change would be. A phase under way keeps the steps it started with; the next phase Kiln starts reads these.
+      const next = changedStepsOff(stepsOffOf(this.record.settings), steps);
+      if (!Object.keys(change).length && !loops) { this.saveStepsOff(next); return { ok: true }; }
+      const result = await this.changeSettings(change, loops);
+      if (result.ok) this.saveStepsOff(next);
+      return result;
+    }
     if (change.auditLoops !== undefined) { loops = change.auditLoops; change = { ...change }; delete change.auditLoops; }
     if (loops) {
       // The two limits, before Start as a draft and during a run from the page or `kiln settings` (AC-CHOICE-01, AC-CHOICE-02).
@@ -8792,8 +8892,9 @@ export class Engine {
     // The prompt lists the workspace as it stands once any addition under way has ended.
     await this.additionChain;
     await this.recordStartCommits(leafId);
+    this.fixSkipRequest(leafId);
     const leaf = this.plan?.phases.find((phase) => phase.id === leafId);
-    const prompt = this.record.preparation?.phaseId === leafId ? this.preparationTask() : phaseSessionPrompt(this.phasePromptValues(leaf?.fileName ?? "", this.sessionFolder));
+    const prompt = this.record.preparation?.phaseId === leafId ? this.preparationTask() : phaseSessionPrompt(this.phasePromptValues(leaf?.fileName ?? "", this.sessionFolder, leafId));
     if (this.stopping) return "stopped";
     this.emit({ kind: "phase", at: this.now(), phaseId: leafId, title: leaf?.title ?? leafId, event: "started" });
     await this.launchSession(leafId, "phase", prompt);
@@ -8821,9 +8922,10 @@ export class Engine {
     const facts = this.record.phases[key]!;
     await this.additionChain;
     await this.recordStartCommits(key);
+    this.fixSkipRequest(key);
     const leaf = this.plan?.phases.find(phase => phase.id === key) ?? judgedPhase(this.record.plan ?? [], key);
     const fileName = (leaf && "fileName" in leaf ? leaf.fileName : undefined) ?? this.fileOf(key) ?? "";
-    const values = this.phasePromptValues(fileName, this.sessionFolder);
+    const values = this.phasePromptValues(fileName, this.sessionFolder, key);
     // The prerequisite-preparation phase gets its own task on both initial launch and resume.
     const preparing = this.preparingTurn(key);
     if (preparing) await this.restartPreparationTurn();
@@ -9021,7 +9123,7 @@ export class Engine {
       this.writeContinuationMetadata(() => this.save());
       const cwd = this.workingDirectoryOf(session);
       const implementationId = this.judgedId(key);
-      const prompt = preparationImplementationPrompt({ phaseId: implementationId, checkpoint: state.verifiedCheckpoint!.id, phasePrompt: phaseSessionPrompt(this.phasePromptValues(this.fileOf(implementationId) ?? "", cwd)) });
+      const prompt = preparationImplementationPrompt({ phaseId: implementationId, checkpoint: state.verifiedCheckpoint!.id, phasePrompt: phaseSessionPrompt(this.phasePromptValues(this.fileOf(implementationId) ?? "", cwd, implementationId)) });
       const args = session.agentId === "codex" ? [] : resumeArguments(session.sessionId, session.initModel ?? session.model, session.effort, this.addDirs(cwd));
       this.checking = false;
       await this.runProcess(key, session, args, prompt, "resume", cwd, undefined, () => {
@@ -9422,6 +9524,7 @@ export class Engine {
       multiRepository: phaseKey === PR_PHASE_KEY ? this.pullRequestRepositories().length > 1 : multi,
       ...(request?.note === undefined ? {} : { note: request.note }),
       ...(block === undefined ? {} : { deliveryBlock: block }),
+      ...(activityKeyKind(phaseKey) === "phase" ? { skipSteps: this.skipStepsOf(phaseKey) } : {}),
     });
     if (block !== undefined) { session.deliveryBlock = { block, run: session.runs.length }; writeSessionRecord(this.options.stateDirectory, session); }
     if (!request) this.emitSessionEvent(phaseKey, "resumed");
@@ -9737,7 +9840,8 @@ export class Engine {
       onPartial: (partial) => {
         for (const listener of this.partialListeners) listener(session.sessionId, partial);
       },
-      onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.changed(); },
+      askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [],
+      onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.noteRanAnyway(phaseKey, session); this.changed(); },
     });
     } catch (error) {
       if (error instanceof BillingError && error.code === "spending_withdrawn" && dispatchedControl) {
@@ -9841,7 +9945,7 @@ export class Engine {
   private async runCodexProcess(current: CurrentPhase, session: SessionRecord, prompt: string, cause: SessionRun["cause"], cwd: string, note?: string, started?: () => boolean): Promise<void> {
     const files = sessionFiles(this.options.stateDirectory, session);
     const previous = readJsonLines<OutputLine>(files.output);
-    const reader = new CodexOutputReader(session, previous.length, previous);
+    const reader = new CodexOutputReader(session, previous.length, previous, this.record.phases[current.phaseKey]?.steps?.askedToSkip ?? []);
     const save = (lines: OutputLine[]) => {
       if (!lines.length) return;
       for (const line of lines) appendJsonLine(files.output, line);
@@ -9893,7 +9997,7 @@ export class Engine {
             save(reader.read({ method: "item/completed", params: { threadId, turnId: turn.id, item } }, at, typeof turn.startedAt === "number" ? "turn" : "recovery").lines);
           }
         },
-        onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(current.phaseKey, session); this.changed(); },
+        onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(current.phaseKey, session); this.noteRanAnyway(current.phaseKey, session); this.changed(); },
         beforeEnd: () => this.readSleep(false),
       });
     } catch (error) {
@@ -9975,6 +10079,44 @@ export class Engine {
       return { name: entry.name, commits };
     });
     return (await Promise.all(reads)).filter((read) => read.commits.length > 0);
+  }
+
+  /**
+   * Keeps the phase's `ranAnyway` holding every step a session of it started that the phase was
+   * asked to skip (Kiln Optional Implementation Steps, "Data Models"), so the plan row, the pull
+   * request and `kiln status` name it after the session is gone. Only ever added to.
+   */
+  noteRanAnyway(key: string, session: SessionRecord): void {
+    const steps = this.record.phases[key]?.steps;
+    if (!steps) return;
+    const ran = session.steps.map(step => optionalStepOf(step.name)).filter((step): step is OptionalStep => step !== undefined && steps.askedToSkip.includes(step) && !steps.ranAnyway.includes(step));
+    if (!ran.length) return;
+    steps.ranAnyway = inStepOrder([...steps.ranAnyway, ...ran]);
+    this.save();
+  }
+
+  /**
+   * Fixes an implementation phase's skip request on its record, once, just before its first prompt
+   * is written and while it has no session (Kiln Optional Implementation Steps, "When a phase's
+   * request is fixed"). Every later prompt for the phase reads the record, never the settings.
+   */
+  private fixSkipRequest(key: string): void {
+    const facts = this.record.phases[key];
+    if (!facts || activityKeyKind(key) !== "phase" || facts.steps || facts.sessionIds.length) return;
+    facts.steps = { askedToSkip: stepsOffOf(this.record.settings), ranAnyway: [] };
+    this.save();
+  }
+
+  /**
+   * The steps a phase's prompt asks it to skip: its record's request once fixed; the settings as they
+   * stand for a phase that has not reached its first prompt; nothing for one launched before the
+   * change, with a session and no request (Kiln Optional Implementation Steps, "Data Models").
+   */
+  skipStepsOf(key: string | undefined): OptionalStep[] {
+    if (key === undefined || activityKeyKind(key) !== "phase") return [];
+    const facts = this.record.phases[key];
+    if (facts?.steps) return facts.steps.askedToSkip;
+    return facts?.sessionIds.length ? [] : stepsOffOf(this.record.settings);
   }
 
   /** Records each set-up repository's start commit for the phase, once: its feature branch's tip, or its base commit when added during the phase. */
@@ -10441,10 +10583,12 @@ export class Engine {
       if (hydrate) {
         const files = sessionFiles(this.options.stateDirectory, session);
         try {
-          await recoverCodexOutput({ rpc, session, path: response.thread.path, previous: readJsonLines<OutputLine>(files.output), signal, save: lines => {
+          const key = sessionStorageKey(session);
+          await recoverCodexOutput({ rpc, session, path: response.thread.path, previous: readJsonLines<OutputLine>(files.output), signal, askedToSkip: this.record.phases[key]?.steps?.askedToSkip ?? [], save: lines => {
             for (const line of lines) appendJsonLine(files.output, line);
             if (lines.length) for (const listener of this.outputListeners) listener(session.sessionId, lines);
           } });
+          this.noteRanAnyway(key, session);
           delete session.codex.historyError;
         } catch (error) { session.codex.historyError = `Saved Codex output could not be fully refreshed: ${(error as Error).message}`; }
       }
@@ -12508,10 +12652,14 @@ export class Engine {
    * The phase prompt's values for a session starting in `folder`. The workspace form once the PRD
    * has more than one repository, so the fresh-session prompt of a one-repository PRD's session
    * that added one names it too (AC-SPACE-04), with paths still from the folder it started in.
+   * `key` is the activity key the phase's facts are kept under (the launched key, which a split
+   * leaves as the parent's), so its fixed skip request is read (Kiln Optional Implementation Steps AC-PASS-03).
    */
-  phasePromptValues(fileName: string, folder: string): PhasePromptValues {
+  phasePromptValues(fileName: string, folder: string, key: string): PhasePromptValues {
     const workspace = this.multiRepository || folder !== this.worktreePath;
+    const skipSteps = this.skipStepsOf(key);
     return {
+      ...(skipSteps.length ? { skipSteps } : {}),
       phaseDoc: this.pathFrom(folder, `${this.paths.prdDirectoryFromRoot}/${fileName}`),
       deliveryAuthority: this.deliveryAuthority(),
       featureName: this.paths.featureName,
@@ -12567,7 +12715,7 @@ export class Engine {
    */
   deliveryBlockNow(): string {
     const tag = (ref: WaiverRef) => waivedTagText(ref, this.activityName(ref.activityKey));
-    return deliveryBlock(forYou(this.stateDirectory, this.record), personItems(this.stateDirectory, this.record).settled, tag, closingAudits(this.record));
+    return deliveryBlock(forYou(this.stateDirectory, this.record), personItems(this.stateDirectory, this.record).settled, tag, closingAudits(this.record), this.skippedStepsSentence());
   }
 
   /**
@@ -12965,7 +13113,7 @@ export class Engine {
   private runtimeControlSettings() {
     const loops = loopSettings(this.record.settings);
     const wait = this.waitAtEarlyReviewSetting();
-    return { keep_awake: this.record.settings.keepAwake, resume_after_usage_limit: this.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...(wait ? { wait_at_early_review: wait.value } : {}) };
+    return { keep_awake: this.record.settings.keepAwake, resume_after_usage_limit: this.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(this.record.settings), ...(wait ? { wait_at_early_review: wait.value } : {}) };
   }
 
   /**

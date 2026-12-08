@@ -261,6 +261,8 @@ Before spawning, Kiln writes the session record (ID, phase, model, the effort it
 
 ### The prompts
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a phase's prompts carry its skip request).
+
 Superseded in part by: `docs/changes/kiln-development-deployments/kiln-development-deployments-technical-design.md`, §Session Contract and Delivery Interface (saved development authority replaces blanket restrictions only for approved targets). Restricted execution behavior remains in force.
 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Sessions, §The Pull Requests (the workspace in place of the one worktree; one pull request per repository)
@@ -302,6 +304,8 @@ For the pull-request session, "Carry on with `<phase doc>`" reads "Carry on open
 The Needs you resume command is `cd <worktree>` then `claude --resume <session ID>` (AC-STOP-05), its path shown and quoted as [Snapshot](#snapshot) gives under Paths shown; `<worktree path>` in the session prompts stays absolute.
 
 ### Output and progress
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a step can be skipped; in a phase asked to skip a review, only its reviewer starts the step, and the skill opening neither starts it nor sets the last skill seen).
 
 Superseded in part by: [Safe Checkpoint and Release](../../changes/kiln-live-session-control/kiln-live-session-control-technical-design.md) — deliberate Claude takeover and safe recovered release; application shutdown and ordinary completed-attempt recovery retain their existing policy.
 
@@ -543,6 +547,8 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 ## Interfaces
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (`POST /api/settings` and the snapshot carry the optional steps).
+
 ### Command line (AC-CLI-01, AC-CLI-02, AC-START-09)
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Starting, source material and planned PRD paths).
@@ -743,6 +749,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 - **Effort (AC-START-06):** defaults to `high`. Claude Code never refuses an `--effort` the model can't honor: max or xhigh on a model without them quietly runs at high, and a model whose `supportsEffort` is false gets no effort at all. Kiln matches the setting to the chosen model so its records say what actually ran. Effort always shows all five buttons, as drawn; levels missing from the chosen entry's `supportedEffortLevels` are disabled (UI-011). For a model that takes effort, when the model list loads or the model changes and the saved effort isn't supported, Kiln saves the highest supported level below it, or the lowest supported level when none is below. If `supportsEffort` is false, all five are disabled, Kiln passes no `--effort`, and the model is shown without an effort wherever model and effort appear (UI-011); the saved effort is kept for the next model that takes one. A session records the effort Kiln passed, none when it passed none.
 
 ## Kiln's State on Disk
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the record gains `settings.stepsOff` and each phase's `steps`).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Run identity, the start path and optional written PRD directory).
 

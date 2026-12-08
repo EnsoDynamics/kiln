@@ -243,7 +243,8 @@ describe("the finished page and kiln status say the same (AC-LEFT-02, AC-BOT-02)
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
     expect(current.engine.record.completedAt).toBeTruthy();
     const github = current.engine.record.repository.github;
-    const expected = { loops: { delivery: { used: 1, limit: 4 }, test: { used: 1, limit: 4 } }, pullRequests: [{ repository: current.engine.record.repository.name, number: 218, url: `https://github.com/${github}/pull/218` }] };
+    // Each kind says whether its limit of 0 skipped it (Kiln Optional Implementation Steps AC-ZERO-03).
+    const expected = { loops: { delivery: { used: 1, limit: 4, skipped: false }, test: { used: 1, limit: 4, skipped: false } }, pullRequests: [{ repository: current.engine.record.repository.name, number: 218, url: `https://github.com/${github}/pull/218` }] };
     expect(buildSnapshot(current.engine).delivered).toMatchObject({ ...expected, forYou: { items: [{ id: "item-1", kind: "other", words: null }], afterDelivery: [] } });
     const answer = status(current);
     // kiln status gives each pull request's label beside its repository's name (find repositories anywhere "kiln status --json").
@@ -267,7 +268,7 @@ describe("the finished page and kiln status say the same (AC-LEFT-02, AC-BOT-02)
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 3, testLimit: 5 } })).ok).toBe(true);
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
     expect(current.engine.record.completedAt).toBeTruthy();
-    const loops = { delivery: { used: 2, limit: 3 }, test: { used: 1, limit: 5 } };
+    const loops = { delivery: { used: 2, limit: 3, skipped: false }, test: { used: 1, limit: 5, skipped: false } };
     expect(buildSnapshot(current.engine).delivered!.loops).toEqual(loops);
     const answer = status(current);
     expect((answer.delivered as { loops: unknown }).loops).toEqual(loops);

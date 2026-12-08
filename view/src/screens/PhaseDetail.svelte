@@ -128,7 +128,7 @@
   {/if}
   {#if row?.waivedCompletion && row.state === "done"}<WaivedCompletion {snapshot} {row} />{/if}
   <div class="columns-main">
-    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={session.steps} followUp={current?.followUp} {live} reviewerWorking={current?.reviewerWorking === true} {now} /></div>{/if}
+    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={session.steps} followUp={current?.followUp} {live} reviewerWorking={current?.reviewerWorking === true} phaseStarted={row?.skips?.when !== "will_skip"} {now} /></div>{/if}
     <div class="column-side">
       <aside class="card side">
         <span class="eyebrow">Session</span>

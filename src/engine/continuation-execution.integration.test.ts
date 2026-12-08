@@ -362,6 +362,8 @@ it("starts both loop counts at zero on Continue with N phases, keeping the two l
   // The finished run had used both limits.
   const saved = readPrdRecord(h.stateDirectory)!;
   saved.settings.auditLoops = { deliveryLimit: 1, testLimit: 1 };
+  // An optional step turned off carries into the continuation as the limits do (Kiln Optional Implementation Steps AC-STEPS-02).
+  saved.settings.stepsOff = ["refactor_pass"];
   saved.auditLoops = { epochs: [{ kind: "delivery", at: "2026-10-01T10:00:00.000Z", cause: "start", loopsBefore: 0 }, { kind: "test", at: "2026-10-01T10:00:00.000Z", cause: "start", loopsBefore: 0 }], loops: [{ kind: "delivery", number: 1, startedAt: "2026-10-01T11:00:00.000Z", activityKey: "audit-a" }, { kind: "test", number: 1, startedAt: "2026-10-01T12:00:00.000Z", activityKey: "audit-b" }], atPullRequest: { at: "2026-10-01T13:00:00.000Z", deliveryLimit: 1, testLimit: 1 } };
   writePrdRecord(h.stateDirectory, saved);
   h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
@@ -373,6 +375,7 @@ it("starts both loop counts at zero on Continue with N phases, keeping the two l
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   await h.engine.settled();
   expect(h.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 1, testLimit: 2 });
+  expect(h.engine.record.settings.stepsOff).toEqual(["refactor_pass"]);
   expect(h.engine.record.auditLoops).toEqual({ epochs: [{ kind: "delivery", at: h.engine.record.startedAt, cause: "start", loopsBefore: 0 }, { kind: "test", at: h.engine.record.startedAt, cause: "start", loopsBefore: 0 }], loops: [] });
   // The earlier run's loops stay in its archived record and are not counted again.
   expect(h.engine.historicalExecution(saved.executionId!)?.record.auditLoops?.loops).toHaveLength(2);
@@ -389,6 +392,8 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
   h.engine.close();
   const saved = readPrdRecord(h.stateDirectory)!;
   saved.settings.auditLoops = { deliveryLimit: 1, testLimit: 3 };
+  // The refactor pass is off for this PRD (Kiln Optional Implementation Steps AC-PASS-01).
+  saved.settings.stepsOff = ["refactor_pass"];
   writePrdRecord(h.stateDirectory, saved);
   h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
   await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
@@ -407,6 +412,11 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
     const added = effectiveAudit(h.stateDirectory, audits[0]!)!.completionPhases();
     expect(added).toHaveLength(1);
     expect(h.engine.record.phases[added[0]!]!.doneAt).toBeTruthy();
+    // Each phase the continuation added, and the phase the delivery audit added, is asked to skip the refactor pass (Kiln Optional Implementation Steps AC-PASS-01).
+    const phasePrompts = h.claudeCalls().map(call => call.prompt).filter(prompt => prompt.startsWith("Use the implement-from-requirements skill"));
+    expect(phasePrompts.filter(prompt => prompt.includes("phase-9-"))).toHaveLength(1);
+    expect(phasePrompts.filter(prompt => prompt.includes(h.engine.fileOf(added[0]!)!))).toHaveLength(1);
+    for (const prompt of phasePrompts) expect(prompt).toContain("The person running this PRD has asked to skip the refactor pass in this phase.");
     expect(h.engine.record.auditLoops!.loops.map(loop => [loop.kind, loop.number])).toEqual([["delivery", 1], ["test", 1]]);
     // Nothing stops at a loop limit: the run reaches final delivery (whose pull request this fixture does not open).
     expect(Object.entries(h.engine.record.phases).filter(([, facts]) => facts.stop).map(([key]) => key)).toEqual(["pr"]);

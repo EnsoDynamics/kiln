@@ -24,12 +24,13 @@ import { assertPreflightState } from "../engine/preflight.js";
 import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
 import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
+import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
 import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
 
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 32;
 
 export type Effort = string;
 import type { AgentId } from "./agent-ids.js";
@@ -57,6 +58,8 @@ export interface Settings {
   resumeAfterUsageLimit: boolean;
   /** Max delivery audit loops and Max test audit loops (Kiln Deliver When Audit Loops Run Out AC-CHOICE-01). */
   auditLoops?: AuditLoopSettings;
+  /** The optional steps turned off for this PRD; absent or empty, every step is on (Kiln Optional Implementation Steps AC-STEPS-02). */
+  stepsOff?: OptionalStep[];
 }
 
 /**
@@ -248,6 +251,12 @@ export interface PhaseFacts {
   repositories: Record<string, RepositoryPhaseFacts>;
   /** The waiver this activity was marked complete on (AC-WAIVE-08). */
   waiverId?: string;
+  /**
+   * An implementation phase's skip request, written once before its first prompt while it has no
+   * session, and the steps a session ran though asked to skip them (Kiln Optional Implementation
+   * Steps, "Data Models"). Absent with a session: launched before that change, asked nothing.
+   */
+  steps?: PhaseSteps;
   /** The completing check run, kept when any check in it was met only by a carried waiver (AC-WAIVE-10). */
   completionChecks?: CheckResult[];
   /** Skipped under a waived plan problem: the waiver that covered it (AC-WAIVE-04). */
@@ -391,7 +400,8 @@ export interface CompatibilityNotice {
 }
 
 /** The `settings` receipt's echo; the loop fields are absent on a receipt saved before them. */
-export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number }
+/** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
+export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
 export interface PrdRecord {
   /** The audit loop ledger, append-only (Kiln Deliver When Audit Loops Run Out, "Loops and the Ledger"); absent before Start. */
@@ -843,6 +853,9 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.schemaVersion < 24) migrateLoops(record);
   assertAuditLoopSettings(record.settings.auditLoops);
   assertLedger(record.auditLoops);
+  // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
+  assertStepsOff(record.settings.stepsOff);
+  for (const facts of Object.values(record.phases)) assertPhaseSteps(facts.steps);
   // Schema 25: a check result saved under the old rules is dropped, so no stale "Plan needs reconciliation"
   // or waiting panel renders before the first new check (Kiln After Delivery "Data Models and Upgrade").
   if (record.schemaVersion < 25) delete record.completedPlanCheck;

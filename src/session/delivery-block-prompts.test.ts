@@ -20,9 +20,15 @@ describe("the block each description opens with (AC-LEFT-01)", () => {
   it("is Closing audits alone when nothing is listed or settled, with no acceptance line", () => {
     expect(deliveryBlock({ items: [], afterDelivery: [] }, [], tag, loops)).toBe("## Closing audits\n\nDelivery audit: 4 loops (max 4). Test audit: 2 loops (max 4).");
   });
+  it("puts the skipped steps directly after the loop counts under Closing audits (Kiln Optional Implementation Steps AC-SHOW-04)", () => {
+    const skipped = "Skipped steps: test hardening in 2 of 3 phases; the refactor pass in 1 of 3 phases.";
+    expect(deliveryBlock({ items: [], afterDelivery: [] }, [], tag, loops, skipped)).toBe(`## Closing audits\n\nDelivery audit: 4 loops (max 4). Test audit: 2 loops (max 4). ${skipped}`);
+    const listed = deliveryBlock({ items: [item("Test gap: AC-1 has no test. Write one.")], afterDelivery: [] }, [], tag, loops, skipped);
+    expect(listed).toBe(`## For you\n\n- Test gap: AC-1 has no test. Write one.\n\n## Closing audits\n\nDelivery audit: 4 loops (max 4). Test audit: 2 loops (max 4). ${skipped}`);
+  });
   it("reads the limits in force: the frozen ones once the first pull request session launched", () => {
     const record = { settings: { auditLoops: { deliveryLimit: 9, testLimit: 9 } }, auditLoops: { epochs: [], loops: [], atPullRequest: { at: "2026-11-19T10:00:00Z", deliveryLimit: 4, testLimit: 3 } } };
-    expect(closingAudits(record as Parameters<typeof closingAudits>[0])).toEqual({ delivery: { used: 0, limit: 4 }, test: { used: 0, limit: 3 } });
+    expect(closingAudits(record as Parameters<typeof closingAudits>[0])).toEqual({ delivery: { used: 0, limit: 4, skipped: false }, test: { used: 0, limit: 3, skipped: false } });
   });
 });
 

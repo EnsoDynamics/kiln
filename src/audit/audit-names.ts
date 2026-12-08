@@ -17,6 +17,8 @@
  *   positionText({ audit: "delivery", loop: 2, limit: 4 })   // "Delivery audit loop 2 · max 4"
  *   loopsUsedText({ delivery: { used: 4, limit: 4 }, test: { used: 1, limit: 4 } })
  *   // "Delivery audit: 4 loops (max 4). Test audit: 1 loop (max 4)."
+ *   loopsUsedText({ delivery: { used: 0, limit: 0 }, test: { used: 1, limit: 4 } })
+ *   // "Delivery audit: skipped (max 0). Test audit: 1 loop (max 4)."
  */
 import type { AuditActivity, AuditKind } from "./contracts.js";
 import { countedLoops, limitOf, limitsInForce, type AuditLoopLedger, type AuditLoopSettings, type ClosingAudits, type LoopKind } from "../state/audit-loops.js";
@@ -96,14 +98,17 @@ export function positionText(position: LoopPosition): string {
   return `${capital(from)} · max ${position.limit}`;
 }
 
-/** "4 loops (max 4)": one kind's loops used beside its limit in force. */
-export const loopsUsed = (kind: { used: number; limit: number }): string => `${counted(kind.used, "loop")} (max ${kind.limit})`;
+/** "4 loops (max 4)": one kind's loops used beside its limit in force; "skipped (max 0)" at a limit of 0, which skips that audit (Kiln Optional Implementation Steps AC-ZERO-03). */
+export const loopsUsed = (kind: { used: number; limit: number }): string => `${kind.limit === 0 ? "skipped" : counted(kind.used, "loop")} (max ${kind.limit})`;
 
 /** "Delivery audit: 4 loops (max 4). Test audit: 1 loop (max 4).": the loops a delivered run used (AC-LEFT-01, AC-MAX-01). */
 export const loopsUsedText = (loops: ClosingAudits): string => `Delivery audit: ${loopsUsed(loops.delivery)}. Test audit: ${loopsUsed(loops.test)}.`;
 
 /** "Audit loops: delivery 2 (max 4) · test 0 (max 4)": `kiln status`'s count line while a run is under way. */
-export const loopCountLine = (counts: { delivery: { used: number; limit: number }; test: { used: number; limit: number } }): string => `Audit loops: delivery ${counts.delivery.used} (max ${counts.delivery.limit}) · test ${counts.test.used} (max ${counts.test.limit})`;
+export const loopCountLine = (counts: { delivery: { used: number; limit: number }; test: { used: number; limit: number } }): string => {
+  const one = (kind: { used: number; limit: number }) => `${kind.limit === 0 ? "skipped" : kind.used} (max ${kind.limit})`;
+  return `Audit loops: delivery ${one(counts.delivery)} · test ${one(counts.test)}`;
+};
 
 export type NamingRecord = { settings: { auditLoops?: AuditLoopSettings }; auditLoops?: AuditLoopLedger; completionAudits?: { activities: ChainActivity[] } };
 type NamedActivity = Pick<AuditActivity, "activityId" | "kind" | "round" | "continuationIndex"> & Partial<Pick<AuditActivity, "testWork">>;

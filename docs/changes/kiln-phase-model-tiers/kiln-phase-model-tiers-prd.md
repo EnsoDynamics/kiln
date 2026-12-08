@@ -61,6 +61,7 @@ Nothing about the model is hidden or decided silently. Every row says what it ra
 - [ ] **AC-PICK-02 — Every row says what it ran on, runs on or will run on.** Wherever Kiln shows the plan, each activity's row shows a model choice, as the table says. The model is named as its agent reports it. The current activity's card shows the same choice and, for a phase, its tier.
   - Superseded in part by: AC-BATCH-01 in `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-prd.md` (while a test audit's planned batches have rows, they take the place of the planned Test audit row and each reads as that row does; the rest remains)
   - Superseded in part by: AC-MODELS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the planned Delivery audit and Test audit rows also show before Start, with no Change; the rest remains).
+  - Superseded in part by: AC-ZERO-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (in a run under way and once it has finished, an audit whose limit is 0 keeps its planned row, which says skipped in place of a model choice; the rest remains)
 
   | The activity | Its row shows |
   |---|---|

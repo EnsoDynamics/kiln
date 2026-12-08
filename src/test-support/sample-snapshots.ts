@@ -68,6 +68,7 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
     },
     settings: {
       models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" }, fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
+      steps: { deliverableReview: true, testHardening: true, refactorPass: true },
       keepAwake: true,
       resumeAfterUsageLimit: true,
       workspaceFolder: "~/devel/.worktrees/customer-returns",
@@ -1015,8 +1016,8 @@ const TEST_SESSION = "9d27f5e0-1c84-4b6a-b3e2-6a0f8c41d7e9";
 export function auditLoopsView(overrides: Partial<NonNullable<Snapshot["auditLoops"]>> = {}): NonNullable<Snapshot["auditLoops"]> {
   return {
     settings: { deliveryLimit: 4, testLimit: 4 },
-    delivery: { used: 0, limit: 4, closed: false, floor: 1 },
-    test: { used: 0, limit: 4, closed: false, floor: 1 },
+    delivery: { used: 0, limit: 4, closed: false, floor: 0, skipped: false },
+    test: { used: 0, limit: 4, closed: false, floor: 0, skipped: false },
     ...overrides,
   };
 }
@@ -1047,7 +1048,7 @@ export function closingAuditsSnapshot(current?: { id: string; position: NonNulla
   snapshot.feature = { ...snapshot.feature, currentPhaseId: running.id, phasesDone: 13, phasesTotal: 15 };
   snapshot.current = { ...snapshot.current!, phaseId: running.id, sessionId: running.kind === "test_audit" ? TEST_SESSION : AUDIT_SESSION };
   snapshot.activities = activities;
-  snapshot.auditLoops = auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4 }, test: { used: 1, limit: 4, closed: false, floor: 1 }, ...(current ? { position: current.position } : {}) });
+  snapshot.auditLoops = auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, test: { used: 1, limit: 4, closed: false, floor: 1, skipped: false }, ...(current ? { position: current.position } : {}) });
   return snapshot;
 }
 
@@ -1062,7 +1063,7 @@ export function storedLoopStopSnapshot(): Snapshot {
   const audit: PhaseView = { id: "audit-ta4", activityId: "ta4", kind: "test_audit", title: "Test audit", file: "Loop 4 · max 4", round: 4, continuationIndex: 1, state: "needs_you", finishedByPerson: false, loops: [{ kind: "test", number: 4, limit: 4 }] };
   snapshot.feature = { ...snapshot.feature, currentPhaseId: audit.id, phasesDone: 5 };
   snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE}\nclaude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
-  snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2 }, test: { used: 4, limit: 4, closed: true, floor: 4 }, position: { audit: "test", loop: 4, limit: 4 } });
+  snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2, skipped: false }, test: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, position: { audit: "test", loop: 4, limit: 4 } });
   snapshot.activities = [audit];
   return snapshot;
 }

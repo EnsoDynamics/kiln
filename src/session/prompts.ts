@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { UnfollowedLink } from "../engine/plan-reconciliation.js";
+import { skipList, type OptionalStep } from "../state/optional-steps.js";
 
 // src/session/ and dist/session/ both sit two levels under the package root, beside prompts/.
 const PROMPTS = new URL("../../prompts/", import.meta.url);
@@ -84,6 +85,8 @@ export interface PhasePromptValues {
   workspace?: { folder: string; repositories: PromptRepository[] };
   /** Links in the requirements Kiln did not follow, from its latest plan read (Kiln Linked Documents AC-LINK-03). */
   unfollowedLinks?: UnfollowedLink[];
+  /** The optional steps the phase is asked to skip (Kiln Optional Implementation Steps AC-PASS-01); none, or absent, asks nothing. */
+  skipSteps?: OptionalStep[];
 }
 
 export interface PullRequestPromptValues {
@@ -105,13 +108,34 @@ export interface PullRequestPromptValues {
 export function phaseSessionPrompt(values: PhasePromptValues): string {
   const { workspace } = values;
   const common = { phaseDoc: values.phaseDoc, featureName: values.featureName, prdFile: values.prdFile, branch: values.branch, parentFolder: values.parentFolder };
-  if (!workspace) return authorizedPhase(withUnfollowedLinks(fill(template("phase-session.txt"), { ...common, worktreePath: values.worktreePath }), values.unfollowedLinks), values.deliveryAuthority);
+  if (!workspace) return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template("phase-session.txt"), { ...common, worktreePath: values.worktreePath }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority);
   // Each repository by label and address path, with its worktree; the example of an own checkout is a listed repository's real one (find repositories anywhere, "A session's request").
   const list = workspace.repositories
     .map((repository) => `- \`${repository.label ?? repository.name}\` (\`${repository.github}\`): \`${repository.worktreePath}\`, base \`${repository.baseBranch}\`${repository.isPrd ? " (the PRD's repository)" : ""}`)
     .join("\n");
   const example = workspace.repositories.find((repository) => !repository.isPrd) ?? workspace.repositories[0]!;
-  return authorizedPhase(withUnfollowedLinks(fill(template("phase-session-workspace.txt"), { ...common, workspaceFolder: workspace.folder, exampleCheckout: example.checkout ?? `${values.parentFolder}/${example.name}`, repositoryList: list }), values.unfollowedLinks), values.deliveryAuthority);
+  return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template("phase-session-workspace.txt"), { ...common, workspaceFolder: workspace.folder, exampleCheckout: example.checkout ?? `${values.parentFolder}/${example.name}`, repositoryList: list }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority);
+}
+
+/**
+ * The phase's skip request in plain words, as a person running the method by hand could type it
+ * (Kiln Optional Implementation Steps AC-PASS-01), or undefined when nothing is skipped (AC-PASS-02).
+ *
+ *   skipRequest(["test_hardening", "refactor_pass"])
+ *   // "The person running this PRD has asked to skip test hardening and the refactor pass in this phase."
+ */
+export function skipRequest(steps: readonly OptionalStep[] | undefined): string | undefined {
+  return steps?.length ? fill(template("skip-steps.txt"), { steps: skipList(steps) }) : undefined;
+}
+
+/** The skip request as its own paragraph just before the "Nobody is watching this session" paragraph both phase templates share. */
+const NOBODY_WATCHING = "\n\nNobody is watching this session";
+function withSkipRequest(prompt: string, steps: readonly OptionalStep[] | undefined): string {
+  const request = skipRequest(steps);
+  if (request === undefined) return prompt;
+  const at = prompt.indexOf(NOBODY_WATCHING);
+  if (at === -1) throw new Error("The phase prompt has no paragraph for the skip request to precede.");
+  return `${prompt.slice(0, at)}\n\n${request}${prompt.slice(at)}`;
 }
 
 /** The pull-request session's prompt (AC-PR-01; multi-repo AC-PRS-02, AC-PRS-05): one pull request per repository listed. */
@@ -274,6 +298,8 @@ export interface ResumePromptValues {
   mergeTask?: { pullRequests: MergePullRequest[] };
   /** For the push session: the main checkout and its base branch (Kiln After Delivery, "Continue and the Push Session"). */
   planPushTask?: { checkout: string; baseBranch: string };
+  /** A phase's skip request, restated after the carry-on paragraph when `phaseDoc` is set (Kiln Optional Implementation Steps AC-PASS-03). */
+  skipSteps?: OptionalStep[];
 }
 
 /**
@@ -312,7 +338,9 @@ export function resumePrompt(values: ResumePromptValues): string {
   // An audit task's instructions already carry the authority block.
   // A pull-request session's resume carries the block Kiln would give now, in place of the first message's (AC-LEFT-01).
   const block = values.deliveryBlock !== undefined && values.phaseDoc === undefined && !values.auditTask && !values.preflightTask && !values.mergeTask && !values.planPushTask ? [fill(template("resume-delivery-block.txt"), { block: values.deliveryBlock }).trimEnd()] : [];
-  return [...before, ...(values.deliveryAuthority && !values.auditTask?.instructions && !values.mergeTask && !values.planPushTask ? [authorityBlock(values.deliveryAuthority)] : []), `${opening} ${carryOn}`, ...block, ...(values.note === undefined ? [] : [template("resume-reply-policy.txt")])].join("\n\n");
+  // A resumed phase conversation is told its skip request again: its first message may have been compacted away (AC-PASS-03).
+  const skip = values.phaseDoc !== undefined && !values.requirementsStage && !values.auditTask && !values.preflightTask && !values.mergeTask && !values.planPushTask ? skipRequest(values.skipSteps) : undefined;
+  return [...before, ...(values.deliveryAuthority && !values.auditTask?.instructions && !values.mergeTask && !values.planPushTask ? [authorityBlock(values.deliveryAuthority)] : []), `${opening} ${carryOn}`, ...(skip === undefined ? [] : [skip]), ...block, ...(values.note === undefined ? [] : [template("resume-reply-policy.txt")])].join("\n\n");
 }
 
 /** A checkout outside the workspace that a session changed, as the prompt names it. */

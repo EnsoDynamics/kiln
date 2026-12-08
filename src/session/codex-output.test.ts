@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 
 const at = "2026-10-23T18:00:00Z";
 function session(): SessionRecord {
-  return { schemaVersion: 4, agentId: "codex", sessionId: "local", phaseId: "1", kind: "phase", createdAt: at, model: "gpt-6.1-sol", effort: "high", modelDisplayName: "GPT-6.1-Sol", runs: [], sleeps: [], steps: [], conversation: { threadId: "parent" }, codex: { originalAccount: { at }, launchIntent: { version: "0.162.1", cwd: "/tmp", writableRoots: ["/tmp"], repositories: [{ path: "/tmp", branch: "feature/proof" }], skills: [{ name: "enso-method:deliverable-review", path: resolve("/skills/deliverable-review/SKILL.md") }] } } };
+  return { schemaVersion: 4, agentId: "codex", sessionId: "local", phaseId: "1", kind: "phase", createdAt: at, model: "gpt-6.1-sol", effort: "high", modelDisplayName: "GPT-6.1-Sol", runs: [], sleeps: [], steps: [], conversation: { threadId: "parent" }, codex: { originalAccount: { at }, launchIntent: { version: "0.162.1", cwd: "/tmp", writableRoots: ["/tmp"], repositories: [{ path: "/tmp", branch: "feature/proof" }], skills: [{ name: "enso-method:deliverable-review", path: resolve("/skills/deliverable-review/SKILL.md") }, { name: "enso-method:test-hardening", path: resolve("/skills/test-hardening/SKILL.md") }, { name: "enso-method:refactor-pass", path: resolve("/skills/refactor-pass/SKILL.md") }] } } };
 }
 
 it("records only literal activity and never invents completion or fills earlier steps", () => {
@@ -77,4 +77,31 @@ it("observes each published method skill without claiming completion of other st
     expect(record.steps).toEqual(skills.slice(0, index + 1).map(([, name]) => ({ name, startedAt: at })));
   }
   expect(stepStates(record.steps, "codex").filter(s => s.state === "unobserved").map(s => s.name)).toEqual(["Test & commit", "Push"]);
+});
+
+it("in a phase asked to skip a review, starts it only when a child thread reads its skill file (Kiln Optional Implementation Steps AC-SHOW-05)", () => {
+  const record = session(); const reader = new CodexOutputReader(record, 0, [], ["deliverable_review"]);
+  const read = (threadId: string, id: string, command: string) => reader.read({ method: "item/started", params: { threadId, turnId: "t", item: { id, type: "commandExecution", cwd: "/tmp", command } } }, at);
+  read("parent", "p", "cat /skills/deliverable-review/SKILL.md");
+  expect(record.steps).toEqual([]);
+  expect(record.lastSkill).toBeUndefined();
+  read("child", "c", "sed -n 1,200p /skills/deliverable-review/SKILL.md");
+  expect(record.steps.map(step => step.name)).toEqual(["Deliverable review"]);
+  expect(record.lastSkill?.name).toBe("deliverable-review");
+});
+
+it("never starts a step from a child's read of a skill the phase was not asked to skip, nor from a child's commit", () => {
+  const record = session(); const reader = new CodexOutputReader(record, 0, [], ["test_hardening"]);
+  reader.read({ method: "item/started", params: { threadId: "child", turnId: "t", item: { id: "c", type: "commandExecution", cwd: "/tmp", command: "cat /skills/deliverable-review/SKILL.md; git commit -m x" } } }, at);
+  expect(record.steps).toEqual([]);
+});
+
+it("in a phase asked to skip test hardening and the refactor pass, starts test hardening at its child read and the refactor pass at the parent's read", () => {
+  const record = session(); const reader = new CodexOutputReader(record, 0, [], ["test_hardening", "refactor_pass"]);
+  const read = (threadId: string, id: string, command: string) => reader.read({ method: "item/started", params: { threadId, turnId: "t", item: { id, type: "commandExecution", cwd: "/tmp", command } } }, at);
+  read("parent", "p1", "cat /skills/test-hardening/SKILL.md");
+  expect(record.steps).toEqual([]);
+  read("child", "c1", "cat /skills/test-hardening/SKILL.md");
+  read("parent", "p2", "cat /skills/refactor-pass/SKILL.md");
+  expect(record.steps.map(step => step.name)).toEqual(["Test hardening", "Refactor pass"]);
 });

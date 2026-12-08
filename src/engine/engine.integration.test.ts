@@ -500,6 +500,7 @@ describe("the done check needs all three", () => {
       sessions: [{ actions: [{ split: [{ id: "1a", slug: "intake-form", title: "Intake form" }, { id: "1b", slug: "intake-email", title: "Intake email", closed: true }] }, { commit: "split" }, { push: true }, { result: "Split." }] }],
     });
     const h = harness;
+    expect(await h.engine.changeSettings({ steps: { refactor_pass: false } })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.record.phases["1"]!.stop!.checks[0]).toEqual({ name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-1a-intake-form.md"], items: [{ kind: "phase_closed", subject: "1a", text: "No Closed line in phase-1a-intake-form.md", against: "1a" }] });
@@ -507,6 +508,11 @@ describe("the done check needs all three", () => {
     expect(buildSnapshot(h.engine).needsYou!.phaseId).toBe("1a");
     // The fresh-session prompt points at the leaf judged, the split's first child (AC-STOP-06).
     expect(buildSnapshot(h.engine).needsYou!.freshSessionPrompt).toMatch(/^Use the implement-from-requirements skill to implement `docs\/prds\/customer-returns\/phase-1a-intake-form\.md` /);
+    // The fresh-session prompt offered carries the request fixed when phase 1 started, kept under its launched key, not the settings now (Kiln Optional Implementation Steps AC-PASS-03).
+    expect(await h.engine.changeSettings({ steps: { refactor_pass: true, test_hardening: false } })).toEqual({ ok: true });
+    const fresh = buildSnapshot(h.engine).needsYou!.freshSessionPrompt;
+    expect(fresh).toContain("The person running this PRD has asked to skip the refactor pass in this phase.");
+    expect(fresh).not.toContain("test hardening");
   });
 });
 

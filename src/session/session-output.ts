@@ -5,6 +5,7 @@
 import { STEP_LABELS, STEP_NAMES, type StepName, type StepStart } from "../state/records.js";
 import { runsGitCommit, runsGitPush } from "./bash-command.js";
 import { toolMainInput } from "./tool-main-input.js";
+import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
 
 export type OutputSource = "claude" | "codex" | "tool" | "out" | "skill" | "reviewer" | "subagent" | "stderr" | "exit";
 
@@ -64,6 +65,16 @@ const STEP_SKILLS: Record<string, StepName> = {
   "refactor-pass": "Refactor pass",
 };
 
+/**
+ * The sign that a review step runs in full (Kiln Optional Implementation Steps, "Seeing a Step Run
+ * Anyway"): its reviewer subagent is sent to that skill's own file. Opening the skill for other work
+ * sends none there.
+ */
+const REVIEW_SIGNS: Partial<Record<StepName, RegExp>> = {
+  "Deliverable review": /deliverable-review[\\/]SKILL\.md/,
+  "Test hardening": /test-hardening[\\/]SKILL\.md/,
+};
+
 /** A Skill name matches on the part after its last colon: `enso-method:refactor-pass` is `refactor-pass`. */
 export function bareSkillName(name: string): string {
   return name.slice(name.lastIndexOf(":") + 1);
@@ -108,6 +119,8 @@ export class SessionOutputReader {
   private readonly skillCalls = new Set<string>();
   /** When each `git commit` was seen, for Test & commit's start at a push (Kiln Phase Progress Steps AC-PROG-01). */
   private readonly commitTimes: string[] = [];
+  /** The test-hardening skill was called, whether or not its step started: a commit after it starts Test & commit (AC-PROG-01). */
+  private testHardeningCalled = false;
   /** Top-level tool calls with no tool_result yet, oldest first, by tool_use id. */
   private readonly openToolCalls = new Map<string, { text: string; since: string }>();
 
@@ -115,7 +128,12 @@ export class SessionOutputReader {
    * `phaseSteps` false keeps the first-commit rule for sessions that aren't implementation phases,
    * such as audits, whose Commit and Push lines record what they saw (Kiln Phase Progress Steps, Out of Scope).
    */
-  constructor(startLine = 0, private readonly options: { phaseSteps?: boolean } = {}) {
+  /**
+   * `askedToSkip`: the optional steps the phase was asked to skip. A skipped review's skill opening
+   * starts nothing; only its reviewer being sent to the skill's file does (Kiln Optional
+   * Implementation Steps AC-SHOW-02, AC-SHOW-05).
+   */
+  constructor(startLine = 0, private readonly options: { phaseSteps?: boolean; askedToSkip?: readonly OptionalStep[] } = {}) {
     this.lineCount = startLine;
   }
 
@@ -131,7 +149,10 @@ export class SessionOutputReader {
    *   reader.restoreCommits(savedLines)  // each top-level `Bash git commit …` line's time
    */
   restoreCommits(lines: OutputLine[]): void {
-    for (const line of lines) if (line.source === "tool" && line.text.startsWith("Bash ") && runsGitCommit(line.text.slice(5))) this.commitTimes.push(line.at);
+    for (const line of lines) {
+      if (line.source === "tool" && line.text.startsWith("Bash ") && runsGitCommit(line.text.slice(5))) this.commitTimes.push(line.at);
+      if (line.source === "skill" && bareSkillName(line.text.replace(/^Skill /, "")) === "test-hardening") this.testHardeningCalled = true;
+    }
   }
 
   /**
@@ -218,12 +239,22 @@ export class SessionOutputReader {
       const skill = String(block.input?.skill ?? "");
       if (block.id) this.skillCalls.add(block.id);
       add("skill", `Skill ${skill}`);
-      this.lastSkill = { name: bareSkillName(skill), at };
+      if (bareSkillName(skill) === "test-hardening") this.testHardeningCalled = true;
       const step = STEP_SKILLS[bareSkillName(skill)];
+      // In a phase asked to skip a review, its skill opening starts nothing and is not the last skill seen (AC-SHOW-05).
+      if (step && this.awaitsSign(step)) return;
+      this.lastSkill = { name: bareSkillName(skill), at };
       if (step) this.startStep(step, at);
       return;
     }
     if (name === "Agent" || name === "Task") {
+      // A reviewer sent to a skipped review's own skill file is that review run anyway; it starts before the call is judged, so the reviewer's lines are tagged as the reviewer's.
+      const prompt = `${String(block.input?.prompt ?? "")}\n${String(block.input?.description ?? "")}`;
+      for (const [step, sign] of Object.entries(REVIEW_SIGNS) as [StepName, RegExp][]) {
+        if (!this.awaitsSign(step) || this.started(step) || !sign.test(prompt)) continue;
+        this.startStep(step, at);
+        this.lastSkill = { name: step === "Deliverable review" ? "deliverable-review" : "test-hardening", at };
+      }
       if (block.id && currentStep(this.steps) === "Deliverable review") {
         this.reviewerCalls.add(block.id);
         this.openReviewerCalls.add(block.id);
@@ -245,7 +276,7 @@ export class SessionOutputReader {
    */
   private sawCommit(at: string): void {
     this.commitTimes.push(at);
-    if (this.options.phaseSteps === false || this.started("Test hardening")) this.startStep("Commit", at);
+    if (this.options.phaseSteps === false || this.started("Test hardening") || this.testHardeningCalled) this.startStep("Commit", at);
   }
 
   /**
@@ -260,6 +291,12 @@ export class SessionOutputReader {
       if (first !== undefined) this.startStep("Commit", first);
     }
     if (this.started("Commit")) this.startStep("Push", at);
+  }
+
+  /** A review step the phase was asked to skip, which only its reviewer sign starts. */
+  private awaitsSign(step: StepName): boolean {
+    const optional = optionalStepOf(step);
+    return REVIEW_SIGNS[step] !== undefined && optional !== undefined && (this.options.askedToSkip ?? []).includes(optional);
   }
 
   private started(name: StepName): boolean {

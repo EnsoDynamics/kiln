@@ -168,6 +168,8 @@ Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Sessions, §Stoppin
 
 ## Workspace Evidence, Output and Progress
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a skipped step reads skipped, not unobserved; a child thread's read of a review skill's file can start a step, and in a phase asked to skip that review only that read starts it or sets the last skill seen; the sign's time is the child's recorded command time; a skill's file is matched by real path, with `~` expanded).
+
 ### Authoritative evidence
 
 Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-technical-design.md`, §Design Decisions, Codex compaction (only a missing or changed field Kiln reads leaves compaction inconclusive), and PowerShell (Codex on Windows) (the native PowerShell reader and launch profile accept PowerShell 7.5.2 or later instead of the pinned 7.5.2).
