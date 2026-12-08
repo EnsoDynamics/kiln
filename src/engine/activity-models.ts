@@ -26,6 +26,12 @@ export function installRemedy(agentId: AgentId): string {
   return agentId === "codex" ? `Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login.` : `Claude Code is not on PATH. Install ${requirement("claudeCode")} and sign in.`;
 }
 
+/** What a person does about an installed agent that isn't signed in. */
+export function signInRemedy(agentId: AgentId): string {
+  const command = agentId === "cursor" ? "agent login" : agentId === "codex" ? "codex login" : "claude auth login";
+  return `Run \`${command}\` in a terminal, then press Refresh in the Accounts card.`;
+}
+
 /** "Phase 1", "Phase 1 and the test audit", "Phase 1, Phase 2 and the test audit". */
 export function listWords(words: string[]): string {
   return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;

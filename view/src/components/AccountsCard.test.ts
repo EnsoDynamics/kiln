@@ -274,6 +274,16 @@ describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
     expect(words(html({ reading: false, entries: [separate] }))).toBe("Accounts Not read yet Refresh Claude Code Not used by this run Charged separately from a subscription Show usage");
   });
 
+  it("says an agent with no account to read isn't installed or isn't signed in, how to fix it, and that a Refresh is reading it, with no Show usage (AC-ACCT-01)", () => {
+    const codex: Entry = { id: "codex:", agentId: "codex", agent: "Codex", tag: "not_used", usage: "none", limits: [], reading: true, noAccount: { reason: "signed_out", remedy: "Run `codex login` in a terminal, then press Refresh in the Accounts card." } };
+    const cursor: Entry = { id: "cursor:", agentId: "cursor", agent: "Cursor CLI", tag: "not_used", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card." } };
+    const body = html({ reading: true, entries: [codex, cursor] });
+    expect(words(entry(body, "Codex"))).toBe("Codex Not used by this run Not signed in. Run codex login in a terminal, then press Refresh in the Accounts card. Reading…");
+    expect(entry(body, "Codex")).toMatch(/class="code-inline">codex login</);
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Not used by this run Not installed. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.");
+    expect(body).not.toMatch(/Show usage|Details/);
+  });
+
   it("words its line from the headline", () => {
     const now = new Date(RUNNING_NOW);
     expect(headlineLine({ usage: "read", headline: { label: "Other models", percent: 64, resetsOn: "2026-12-14" } }, now)).toBe("Other models 64% used, resets Dec 14");

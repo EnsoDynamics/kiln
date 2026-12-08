@@ -98,6 +98,26 @@ const decide = (h: Harness) => (h.engine as unknown as { decideLaunch(key: strin
 const scheduled = (h: Harness) => (h.engine as unknown as { scheduledAccountReads(): void }).scheduledAccountReads();
 
 describe("every installed agent's account is read wherever the Accounts card shows (AC-READ-03)", () => {
+  it("shows an agent the run doesn't need as signed out, then, once it signs in, its account on the next Refresh (AC-ACCT-01)", async () => {
+    const { h } = await claudeRunWithOthersInstalled();
+    const cursorEntry = () => buildSnapshot(h.engine).accounts.entries.find(one => one.agentId === "cursor");
+    h.env.KILN_CURSOR_FIXTURE = "signed-out";
+    await h.engine.refreshAgents();
+    expect(reading(h, "cursor").status).toBe("signed_out");
+    expect(cursorEntry()).toMatchObject({ tag: "not_used", usage: "none", noAccount: { reason: "signed_out", remedy: expect.stringContaining("agent login") } });
+    // While a Refresh reads it, its line says so.
+    const refresh = h.engine.beginRefresh();
+    expect(cursorEntry()).toMatchObject({ reading: true, noAccount: { reason: "signed_out" } });
+    await refresh.done;
+    expect(cursorEntry()).not.toHaveProperty("reading");
+    // Signed in from a terminal: the next Refresh reads the account, with no restart.
+    h.env.KILN_CURSOR_FIXTURE = "personal";
+    await h.engine.refreshAgents();
+    expect(reading(h, "cursor").status).toBe("read");
+    expect(cursorEntry()).toMatchObject({ tag: "not_used", usage: "read", headline: { percent: 98 } });
+    expect(cursorEntry()).not.toHaveProperty("noAccount");
+  });
+
   it("reads Cursor CLI's usage and Codex's account when a page connects, with neither needed, and nothing they read holds Start or moves a launch", async () => {
     const { h, reads, codexMetadataReads } = await claudeRunWithOthersInstalled();
     const startHold = h.engine.startBlockedBy;

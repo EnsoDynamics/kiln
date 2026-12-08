@@ -13,6 +13,8 @@ export function accountsText(accounts: readonly Record<string, unknown>[] | unde
     const tag = tagWords(entry.tag as string, entry.slot as number | null);
     lines.push([entry.agent_name, tag, entry.identity, entry.plan].filter(part => typeof part === "string" && part !== "").join(" · "));
     if (typeof entry.problem === "string") lines.push(`  ${entry.problem}`);
+    const noAccount = entry.no_account as { reason: string; remedy: string } | null | undefined;
+    if (noAccount) lines.push(`  ${noAccount.reason === "not_installed" ? "Not installed" : "Not signed in"}. ${noAccount.remedy}`);
     const limits = (entry.limits as Record<string, unknown>[] | undefined) ?? [];
     for (const limit of limits) lines.push(`  ${limitWords(limit)}`);
     if (!limits.length && entry.usage === "separate") lines.push("  No usage limits: charged separately from a subscription.");
