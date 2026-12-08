@@ -252,6 +252,15 @@ it("reads and changes the optional steps with kiln settings, one at a time, and 
   expect((await cli(["settings", target(), "--refactor-pass", "on", "--only-if-status-matches", await token(), "--command-id", "refactor-on", "--json"])).code).toBe(0);
   await h.engine.commands.settled();
   expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
+  // Deliverable review goes off at once, with no confirming option, and back on (AC-BOT-01).
+  const reviewOff = await cli(["settings", target(), "--deliverable-review", "off", "--only-if-status-matches", await token(), "--command-id", "review-off", "--json"]);
+  expect(reviewOff.code, reviewOff.stdout).toBe(0);
+  await h.engine.commands.settled();
+  expect([...h.engine.record.settings.stepsOff!].sort()).toEqual(["deliverable_review", "test_hardening"]);
+  expect((await cli(["settings", target(), "--json"])).json().data).toMatchObject({ deliverable_review: false, test_hardening: false, refactor_pass: true });
+  expect((await cli(["settings", target(), "--deliverable-review", "on", "--only-if-status-matches", await token(), "--command-id", "review-on", "--json"])).code).toBe(0);
+  await h.engine.commands.settled();
+  expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
   const status = await cli(["status", target(), "--json"]);
   expect(status.json().optional_steps).toEqual({ deliverable_review: "on", test_hardening: "off", refactor_pass: "on" });
   // Phase 1 started with every step on; 2b will skip what is off now, on its row in JSON and text.
@@ -277,4 +286,24 @@ it("refuses a step option or a limit of 0 against a controller without optional_
     expect((await cli(["settings", target(), "--delivery-audit-loops", "3", ...safety("old-three")])).code).toBe(0);
     expect(older.posted.map(one => one.command_id)).toEqual(["old-three"]);
   } finally { await older.close(); }
+});
+
+it("treats an optional step of a PRD not yet started as it treats every other setting then (Kiln Optional Implementation Steps AC-BOT-01)", async () => {
+  // Before Start a PRD's settings are chosen on Documents found; kiln settings reaches them as it reaches a loop limit or keep-awake.
+  h = await createHarness({ sessions: [] });
+  server = await startLocalServer({ engine: h.engine, port: 0, folderName: FOLDER, featureName: "Returns", token: h.engine.record.token });
+  await lockOn(boundPort(server.address));
+  const change = async (flag: string, value: string, id: string) => {
+    const answer = await cli(["settings", target(), flag, value, "--only-if-status-matches", await token(), "--command-id", id, "--json"]);
+    await h.engine.commands.settled();
+    return { code: answer.code, run_state: answer.json().run_state, receipt: h.engine.commands.all().find(r => r.command_id === id)?.state };
+  };
+  const loops = await change("--delivery-audit-loops", "2", "before-start-loops");
+  const awake = await change("--keep-awake", "off", "before-start-awake");
+  const step = await change("--refactor-pass", "off", "before-start-step");
+  expect(loops).toEqual({ code: 0, run_state: "not_started", receipt: "completed" });
+  expect(awake).toEqual(loops);
+  expect(step).toEqual(loops);
+  expect(h.engine.record.settings).toMatchObject({ auditLoops: { deliveryLimit: 2, testLimit: 4 }, keepAwake: false, stepsOff: ["refactor_pass"] });
+  expect(h.engine.record.startedAt).toBeUndefined();
 });

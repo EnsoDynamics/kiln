@@ -4,7 +4,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // (AC-MULTI-02), and the HTTP API reaching the engine only through its commands.
 
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { networkInterfaces } from "node:os";
 import { connect } from "node:net";
@@ -267,6 +267,11 @@ describe("the local server", () => {
     expect(await post("/api/settings", { steps: { refactorPass: "no" } })).toMatchObject({ status: 400, body: { reason: "Each step is true or false." } });
     expect(await post("/api/settings", { steps: { testHardening: true } })).toMatchObject({ status: 200 });
     expect(h.engine.record.settings.stepsOff).toBeUndefined();
+    // Skip it on the page's question sends deliverable review off alone; ticking it again sends it on.
+    expect(await post("/api/settings", { steps: { deliverableReview: false } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toEqual(["deliverable_review"]);
+    expect(await post("/api/settings", { steps: { deliverableReview: true } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toBeUndefined();
     const taken = await post("/api/settings", { featureBranch: "develop" });
     expect(taken.body.settings.fieldErrors.featureBranch).toBe("That branch already exists. Choose a name no branch has; a new name starts this PRD over from develop.");
     expect(await post("/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { fieldErrors: { featureBranch: expect.any(String) } } });
@@ -330,6 +335,25 @@ describe("the local server", () => {
     expect(await send("POST", "/api/start")).toBe(200);
     await waitFor(() => h.claudeCalls().length === 2);
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-2b-store-credit.md");
+    await h.engine.settled();
+  });
+
+  it("saves a step change the page sends while a phase is under way, which the phase under way does not take (Kiln Optional Implementation Steps AC-STEPS-05)", async () => {
+    const { h, origin, token } = await serve([]);
+    const reached = join(h.sandbox.root, "phase-1-reached"); const go = join(h.sandbox.root, "phase-1-go");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: reached }, { waitForFile: go }, { result: "Done." }] }] }));
+    const send = async (path: string, body: unknown) =>
+      (await fetch(`${origin}${path}`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+
+    expect(await send("/api/start", { refinementConfirmed: true })).toBe(200);
+    await waitFor(() => existsSync(reached));
+    expect(h.engine.phaseUnderWay()).toEqual({ id: "1", title: "Return intake" });
+    expect(await send("/api/settings", { steps: { refactorPass: false } })).toBe(200);
+    expect(h.engine.record.settings.stepsOff).toEqual(["refactor_pass"]);
+    expect(await send("/api/settings", { steps: { deliverableReview: false } })).toBe(200);
+    expect(h.engine.record.settings.stepsOff).toEqual(expect.arrayContaining(["deliverable_review", "refactor_pass"]));
+    expect(h.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: [], ranAnyway: [] });
+    writeFileSync(go, "");
     await h.engine.settled();
   });
 

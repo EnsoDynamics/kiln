@@ -2,9 +2,11 @@
 // sessions writing version-2 audit reports and the packaged CLI submitting them. No paid model calls.
 // 0 skips that audit: the run goes on as if it had passed, and its row stays, saying it is skipped.
 import { afterEach, describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHarness, pullRequestSession, type Harness } from "../test-support/engine-harness.js";
+import { fileURLToPath } from "node:url";
+import { createHarness, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -20,10 +22,11 @@ const files = {
   "value.mjs": "export const value = () => 42;\n",
   "value.test.mjs": "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n",
 };
-async function fixture(auditSessions: unknown[]) {
+async function fixture(audits: unknown[] | ((current: Harness) => unknown[])) {
   const sessions = [pullRequestSession()];
   h = await createHarness({ folder: "proof", files, sessions, auditCycles: true });
   writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-m", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "origin", "develop");
+  const auditSessions = typeof audits === "function" ? audits(h) : audits;
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions, auditSessions }));
   const hosted = await startFixtureController({ engine: h.engine, folderName: "proof", featureName: "Audit value", token: h.engine.record.token });
   server = hosted.server; release = hosted.release;
@@ -33,13 +36,23 @@ const audit = (behavior: Record<string, unknown> = {}) => ({ actions: [{ auditRe
 const kinds = (current: Harness) => (current.engine.record.completionAudits?.activities ?? []).map(a => a.kind === "delivery_audit" ? "delivery" : "test");
 const plannedAudits = (current: Harness) => current.engine.plannedChoices().map(c => c.activity).filter(a => /audit/.test(a));
 const skippedRows = (current: Harness) => (buildSnapshot(current.engine).activities ?? []).filter(row => row.skippedByLimit).map(row => row.title);
+/** The built `kiln` command against this run's controller (needs `dist/`). */
+async function kiln(current: Harness, args: string[]) {
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: current.sandbox.root, env: current.env, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
+  const watchdog = setTimeout(() => child.kill("SIGKILL"), 20000);
+  const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); }).finally(() => clearTimeout(watchdog));
+  expect(stderr).toBe(""); expect(code, stdout).toBe(0);
+  return stdout;
+}
 
 describe("a limit of 0 skips that audit (AC-ZERO-01, AC-ZERO-02, AC-ZERO-03)", () => {
   it("with both limits 0, runs no audit, goes to the pull request and keeps both rows saying skipped", { timeout: 180_000 }, async () => {
     const current = await fixture([]);
     expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 0, testLimit: 0 } })).toEqual({ ok: true });
-    // Before Start, neither audit counts toward the agents and models the run needs.
+    // Before Start, neither audit counts toward the agents and models the run needs, and both rows say skipped (AC-ZERO-03).
     expect(plannedAudits(current)).toEqual([]);
+    expect(skippedRows(current)).toEqual(["Delivery audit", "Test audit"]);
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
     expect(current.engine.record.completedAt).toBeTruthy();
     expect(kinds(current)).toEqual([]);
@@ -50,6 +63,35 @@ describe("a limit of 0 skips that audit (AC-ZERO-01, AC-ZERO-02, AC-ZERO-03)", (
     expect(auditLoopsText(loops)).toContain("skipped (max 0)");
     // The pull request's Closing audits would report both as skipped.
     expect(current.engine.deliveryBlockNow()).toContain("Delivery audit: skipped (max 0). Test audit: skipped (max 0).");
+    // The finished run's loops in kiln status, text and JSON, say both were skipped in place of a count (AC-ZERO-03).
+    const target = join(current.repository, "docs/prds/proof");
+    const json = JSON.parse(await kiln(current, ["status", target, "--json"])) as { delivered: { loops: unknown }; audit_loops: unknown; plan_models: { title: string; skipped_by_limit?: boolean }[] };
+    expect(json.delivered.loops).toEqual({ delivery: { used: 0, limit: 0, skipped: true }, test: { used: 0, limit: 0, skipped: true } });
+    expect(json.audit_loops).toMatchObject({ delivery: { used: 0, limit: 0, skipped: true }, test: { used: 0, limit: 0, skipped: true } });
+    expect(json.plan_models.filter(row => row.skipped_by_limit).map(row => row.title)).toEqual(["Delivery audit", "Test audit"]);
+    const text = await kiln(current, ["status", target]);
+    expect(text).toContain("Closing audits: Delivery audit: skipped (max 0). Test audit: skipped (max 0).");
+    expect(text).toContain("Delivery audit: skipped for this PRD (max 0)\nTest audit: skipped for this PRD (max 0)");
+  });
+
+  it("raising the delivery limit from 0 while the test audit runs, before the pull request session, brings the delivery audit back (AC-ZERO-01, AC-ZERO-03)", { timeout: 180_000 }, async () => {
+    const hold = (current: Harness) => ({ reached: join(current.sandbox.root, "test-audit-reached"), go: join(current.sandbox.root, "test-audit-go") });
+    const current = await fixture(one => [{ actions: [{ touch: hold(one).reached }, { waitForFile: hold(one).go }, { auditReport: {} }, { result: "Audit ended." }, { exit: 0 }] }, audit(), audit()]);
+    const { reached, go } = hold(current);
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 0, testLimit: 4 } })).toEqual({ ok: true });
+    await current.engine.start({ refinementConfirmed: true });
+    await waitFor(() => existsSync(reached), 60_000);
+    // While the run goes on, the delivery audit's row still says skipped.
+    expect(kinds(current)).toEqual(["test"]);
+    expect(skippedRows(current)).toEqual(["Delivery audit"]);
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 4 } })).toEqual({ ok: true });
+    expect(skippedRows(current)).toEqual([]);
+    writeFileSync(go, "");
+    await current.engine.settled();
+    expect(current.engine.record.completedAt).toBeTruthy();
+    // The delivery audit ran after the test audit, and a test audit then checked its result.
+    expect(kinds(current)).toEqual(["test", "delivery", "test"]);
+    expect(current.engine.deliveryBlockNow()).toContain("Delivery audit: 1 loop (max 1). Test audit: 2 loops (max 4).");
   });
 
   it("with the delivery limit 0, runs the test audit as if a delivery audit had passed", { timeout: 180_000 }, async () => {

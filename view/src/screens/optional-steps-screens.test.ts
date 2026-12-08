@@ -7,9 +7,10 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
-import { auditLoopsView, documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { auditLoopsView, completeSnapshot, documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
 import ProgressSteps from "../components/ProgressSteps.svelte";
+import Complete from "./Complete.svelte";
 import DocumentsFound from "./DocumentsFound.svelte";
 import Requirements from "./Requirements.svelte";
 import Running from "./Running.svelte";
@@ -37,11 +38,28 @@ describe("Each implementation phase runs (AC-STEPS-01, AC-STEPS-02)", () => {
     expect(text(steps)).not.toContain("Skipped.");
   });
 
-  it("appears in the run's settings too, disabled as the loop limits are while Kiln is away", () => {
+  it("appears in the run's settings too, directly above the Audit loops, disabled as the loop limits are while Kiln is away", () => {
     const html = running(runningSnapshot(), false);
     const steps = section(html);
+    expect(text(steps)).toMatch(/^Each implementation phase runs Build Always runs Deliverable review A fresh reviewer .* Test hardening A second pass .* Test & commit Always runs Refactor pass Tidies the code .* Push Always runs$/);
     expect(steps.match(/<input id="step-\w+" type="checkbox"[^>]*disabled/g)).toHaveLength(3);
     expect(html).toMatch(/<input id="loops-deliveryLimit"[^>]*disabled/);
+    const end = html.indexOf("</fieldset>", html.indexOf('<fieldset class="steps-settings')) + "</fieldset>".length;
+    expect(html.indexOf('<fieldset class="loops')).toBeGreaterThan(end);
+    expect(html.slice(end, html.indexOf('<fieldset class="loops')).trim()).toBe("");
+  });
+
+  it("gives Build, Test & commit and Push a tick and Always runs, with no box to change them, in both places", () => {
+    for (const html of [documentsFound(documentsFoundSnapshot()), running(runningSnapshot())]) {
+      const rows = [...section(html).matchAll(/<li class="step[^"]*">([\s\S]*?)<\/li>/g)].map(match => match[1]!);
+      expect(rows).toHaveLength(6);
+      const fixed = [rows[0]!, rows[3]!, rows[5]!];
+      expect(fixed.map(row => text(row))).toEqual(["Build Always runs", "Test & commit Always runs", "Push Always runs"]);
+      for (const row of fixed) {
+        expect(row).toMatch(/<span class="dot[^"]*"><svg[\s\S]*?<path d="M3 8\.5l3 3 7-7"><\/path>/);
+        expect(row).not.toContain("<input");
+      }
+    }
   });
 });
 
@@ -60,6 +78,17 @@ describe("a step that is off says what skipping it costs (AC-STEPS-03)", () => {
     const closedWords = text(section(running(closed)));
     expect(closedWords).toContain("Skipped. Nothing in this run checks the phases still to come against the acceptance criteria.");
     expect(closedWords).toContain("Skipped. Each phase still writes its tests, and the full suite must pass before it commits. Nothing strengthens the tests later.");
+  });
+
+  it("puts each off step's line under its own step's sentence, each following its own audit", () => {
+    const rowOf = (html: string, key: string) => text(section(html).match(new RegExp(`<li class="step[^"]*">(?:(?!</li>)[\\s\\S])*?id="step-${key}"[\\s\\S]*?</li>`))?.[0] ?? "");
+    // The delivery audit closed at 0, the test audit still open.
+    const mixed = stepsOff(runningSnapshot(), { deliverableReview: false, testHardening: false, refactorPass: false });
+    mixed.auditLoops = auditLoopsView({ delivery: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } });
+    const html = running(mixed);
+    expect(rowOf(html, "deliverableReview")).toBe("Deliverable review A fresh reviewer checks the phase against its acceptance criteria, and the phase fixes what it finds. Skipped. Nothing in this run checks the phases still to come against the acceptance criteria.");
+    expect(rowOf(html, "testHardening")).toBe("Test hardening A second pass over the phase’s tests that adds missing proof and replaces weak or mocked tests. Skipped. The test audit after the last phase finds the gaps and fixes them then.");
+    expect(rowOf(html, "refactorPass")).toBe("Refactor pass Tidies the code the phase touched where its structure got in the way. Most phases need none. Skipped. Nothing tidies this code later.");
   });
 });
 
@@ -88,6 +117,16 @@ describe("a change during the run applies from the next phase (AC-STEPS-05)", ()
     snapshot.settings.steps = { ...snapshot.settings.steps, testHardening: false, underWay: { id: "2b", title: "Store credit" } };
     expect(text(section(running(snapshot)))).toMatch(/Push Always runs A change applies from the next phase to start\. Phase 2b keeps the steps it started with\.$/);
     expect(text(section(running(runningSnapshot())))).not.toContain("A change applies");
+  });
+
+  it("keeps every box enabled while Kiln runs and is connected, with a phase under way or not", () => {
+    const snapshot = runningSnapshot();
+    snapshot.settings.steps = { ...snapshot.settings.steps, underWay: { id: "2b", title: "Store credit" } };
+    for (const html of [running(snapshot), running(runningSnapshot())]) {
+      const boxes = section(html).match(/<input id="step-\w+" type="checkbox"[^>]*>/g) ?? [];
+      expect(boxes).toHaveLength(3);
+      for (const box of boxes) expect(box).not.toContain("disabled");
+    }
   });
 });
 
@@ -184,6 +223,13 @@ describe("an audit skipped at a limit of 0 (AC-ZERO-03)", () => {
     const snapshot = documentsFoundSnapshot();
     snapshot.activities = [skippedAudit];
     expect(text(planRow(documentsFound(snapshot), "planned-delivery-audit"))).toBe("DA Delivery audit Skipped for this PRD");
+  });
+
+  it("says on the finished page's Closing audits that an audit was skipped, in place of a count", () => {
+    const snapshot = completeSnapshot();
+    snapshot.delivered = { loops: { delivery: { used: 0, limit: 0, skipped: true }, test: { used: 1, limit: 4, skipped: false } }, forYou: { items: [], afterDelivery: [] }, pullRequests: [] };
+    const html = strip(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    expect(text(html.match(/<section class="card closing-audits[\s\S]*?<\/section>/)?.[0] ?? "")).toBe("Closing audits Delivery audit skipped (max 0) Test audit 1 loop (max 4)");
   });
 
   it("says under a limit at 0 that the audit is skipped and what is left unchecked, and the field takes 0", () => {

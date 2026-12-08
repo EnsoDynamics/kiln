@@ -70,6 +70,8 @@ describe("the optional steps on the command line (Kiln Optional Implementation S
     expect(help).toContain("Deliverable review is the only check inside a phase that the build does what the requirements ask.");
     expect(help).toContain("While a delivery audit can still run, a missed criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase");
     expect(help).toContain("off asks nothing and takes effect at once.");
+    // The question's other case, while no delivery audit can run.
+    expect(help).toContain("with Max delivery audit loops at 0, nothing in the run checks the phases still to come against the acceptance criteria.");
   });
 
   it("prints each optional step as on or off", () => {

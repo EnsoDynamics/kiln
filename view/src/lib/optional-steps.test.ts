@@ -23,9 +23,20 @@ describe("the line under a step that is off follows whether its audit can still 
     expect(offLine("refactorPass", both)).toBe("Skipped. Nothing tidies this code later.");
   });
 
+  it("follows each step's own audit when one can still run and the other cannot", () => {
+    const deliveryOnly = { delivery: true, test: false };
+    const testOnly = { delivery: false, test: true };
+    expect(offLine("deliverableReview", deliveryOnly)).toBe("Skipped. A missed criterion is first caught by the delivery audit after the last phase.");
+    expect(offLine("testHardening", deliveryOnly)).toBe("Skipped. Each phase still writes its tests, and the full suite must pass before it commits. Nothing strengthens the tests later.");
+    expect(offLine("deliverableReview", testOnly)).toBe("Skipped. Nothing in this run checks the phases still to come against the acceptance criteria.");
+    expect(offLine("testHardening", testOnly)).toBe("Skipped. The test audit after the last phase finds the gaps and fixes them then.");
+  });
+
   it("reads whether an audit can run from its kind being open: closed at 0 and once every loop is used", () => {
     expect(auditsCanRun({ auditLoops: auditLoopsView() })).toEqual({ delivery: true, test: true });
     expect(auditsCanRun({ auditLoops: auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, test: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } }) })).toEqual({ delivery: false, test: false });
+    expect(auditsCanRun({ auditLoops: auditLoopsView({ delivery: { used: 0, limit: 0, closed: true, floor: 0, skipped: true } }) })).toEqual({ delivery: false, test: true });
+    expect(auditsCanRun({ auditLoops: auditLoopsView({ test: { used: 2, limit: 2, closed: true, floor: 2, skipped: false } }) })).toEqual({ delivery: true, test: false });
     // Before a snapshot carries the loops, from the limits shown: the defaults of 4.
     expect(auditsCanRun({})).toEqual({ delivery: true, test: true });
   });

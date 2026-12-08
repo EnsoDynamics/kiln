@@ -1885,6 +1885,101 @@ describe("the view against Kiln's own server and engine (AC-VIEW-04, AC-VIEW-06)
   });
 });
 
+describe("the question before deliverable review is skipped, in a real browser against Kiln's engine (Kiln Optional Implementation Steps AC-STEPS-04)", () => {
+  it("asks on unticking Deliverable review and saves only on Skip it; Keep it on or another step closes it; ticking it again saves at once", async () => {
+    const harness = await createHarness({ sessions: [] });
+    const server = await startLocalServer({ engine: harness.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
+    const page = await chrome.open(server.address, { timeZone: TIME_ZONE });
+    const box = (key: string) => `document.querySelector("#step-${key}")`;
+    const asking = `document.querySelector('fieldset.steps-settings [role="alertdialog"]') !== null`;
+    const off = () => harness.engine.record.settings.stepsOff ?? [];
+    try {
+      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && ${box("deliverableReview")} && !${box("deliverableReview")}.disabled`);
+      expect(await page.evaluate<boolean>(asking)).toBe(false);
+
+      // Unticking asks in place, the box stays ticked, and nothing is saved.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.waitFor(asking);
+      expect(flat(await page.evaluate<string>(`document.querySelector('fieldset.steps-settings [role="alertdialog"]').innerText`))).toBe(flat("Skip deliverable review?\nIt is the only check inside a phase that the build does what the requirements ask. Without it, a missed criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase.\nSkip it\nKeep it on"));
+      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(off()).toEqual([]);
+
+      // Keep it on closes the question and leaves deliverable review on.
+      await click(page, "Keep it on");
+      await page.waitFor(`!(${asking})`);
+      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(off()).toEqual([]);
+
+      // Changing another step while it asks closes it, saving only that step.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.waitFor(asking);
+      await page.evaluate(`${box("testHardening")}.click()`);
+      await waitFor(() => off().includes("test_hardening"));
+      await page.waitFor(`!(${asking}) && ${box("testHardening")}.checked === false`);
+      expect(off()).toEqual(["test_hardening"]);
+      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+
+      // Skip it turns deliverable review off.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.waitFor(asking);
+      await click(page, "Skip it");
+      await waitFor(() => off().includes("deliverable_review"));
+      await page.waitFor(`!(${asking}) && ${box("deliverableReview")}.checked === false`);
+      expect([...off()].sort()).toEqual(["deliverable_review", "test_hardening"]);
+
+      // Ticking it again takes effect at once, with no question.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await waitFor(() => !off().includes("deliverable_review"));
+      expect(await page.evaluate<boolean>(asking)).toBe(false);
+      expect(off()).toEqual(["test_hardening"]);
+      expect(page.problems).toEqual([]);
+    } finally {
+      await page.close();
+      await server.close();
+      await harness.cleanup();
+    }
+  });
+});
+
+describe("a loop limit of 0 set on the page, in a real browser against Kiln's engine (Kiln Optional Implementation Steps AC-ZERO-01, AC-ZERO-03)", () => {
+  it("saves 0 typed on Documents found and in a run's settings at once, asking nothing, and says the audit is skipped", async () => {
+    const harness = await createHarness({ sessions: [] });
+    const release = join(harness.sandbox.root, "release");
+    writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession().actions] }] }));
+    const server = await startLocalServer({ engine: harness.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
+    const page = await chrome.open(server.address, { timeZone: TIME_ZONE });
+    const type = (field: string, value: string) => page.evaluate(`(() => { const box = document.querySelector("#loops-${field}"); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event("input", { bubbles: true })); box.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    const questions = `document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]').length`;
+    const loops = () => harness.engine.record.settings.auditLoops;
+    try {
+      // Documents found, before Start.
+      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && document.querySelector("#loops-deliveryLimit") && !document.querySelector("#loops-deliveryLimit").disabled`);
+      await type("deliveryLimit", "0");
+      await waitFor(() => loops()?.deliveryLimit === 0);
+      expect(await page.evaluate<number>(questions)).toBe(0);
+      await page.waitFor(`document.querySelector("fieldset.loops").innerText.includes("At 0 the delivery audit is skipped")`);
+      expect(loops()).toEqual({ deliveryLimit: 0, testLimit: 4 });
+
+      // The run's settings, while phase 1 works and no test audit has run.
+      await harness.engine.start({ refinementConfirmed: true });
+      await waitFor(() => harness.claudeCalls().length === 1);
+      await page.waitFor(`document.body.innerText.includes("Implementing phase 1") && document.querySelector("#loops-testLimit") && !document.querySelector("#loops-testLimit").disabled`);
+      await type("testLimit", "0");
+      await waitFor(() => loops()?.testLimit === 0);
+      expect(await page.evaluate<number>(questions)).toBe(0);
+      expect(loops()).toEqual({ deliveryLimit: 0, testLimit: 0 });
+      await page.waitFor(`document.querySelector("fieldset.loops").innerText.includes("the test audit is skipped")`);
+      expect(page.problems).toEqual([]);
+    } finally {
+      await page.close();
+      await server.close();
+      writeFileSync(release, "");
+      await harness.engine.settled();
+      await harness.cleanup();
+    }
+  });
+});
+
 describe("follow-up progress in a real browser", () => {
   it("keeps Push history separate from Follow-up and shows running and waiting in both views", async () => {
     const snapshot = runningSnapshot();
