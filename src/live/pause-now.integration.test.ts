@@ -22,12 +22,13 @@ const darwin = it.skipIf(process.platform !== "darwin");
 let h: Harness; let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined; let origin: string;
 afterEach(async () => { hosted?.release(); await hosted?.server.close(); hosted = undefined; await h?.cleanup(); });
 
-/** Starts Kiln on one scripted Claude session (and a second for a Resume), with its controller. */
-async function start(actions: Record<string, unknown>[], resumed: Record<string, unknown> = { actions: [{ result: "Continued the same activity." }] }) {
+/** Starts Kiln on one scripted Claude session (and a second for a Resume), with its controller; `steps` are the optional steps changed before Start. */
+async function start(actions: Record<string, unknown>[], resumed: Record<string, unknown> = { actions: [{ result: "Continued the same activity." }] }, steps?: Record<string, boolean>) {
   h = await createHarness({ sessions: [] });
   h.env.KILN_STANDIN_VERSION = "2.1.311";
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: actions.map(a => JSON.parse(JSON.stringify(a).replaceAll("$SANDBOX", h.sandbox.root))) }, JSON.parse(JSON.stringify(resumed).replaceAll("$SANDBOX", h.sandbox.root))] }));
+  if (steps) expect(await h.engine.changeSettings({ steps })).toEqual({ ok: true });
   await h.engine.start({ refinementConfirmed: true });
   hosted = await startFixtureController({ engine: h.engine, folderName: "customer-returns", featureName: "Returns", token: h.engine.record.token });
   origin = `http://127.0.0.1:${hosted.port}`;
@@ -333,7 +334,7 @@ darwin("records the real deny and seal stops and refuses Cancel after each, and 
 }, 180000);
 
 darwin("ends the Paused state once Resume's launch is starting, before the new attempt runs (AC-PAUSE-05)", async () => {
-  await start([{ runUntil: { command: "npm test -- src/refunds", file: "$SANDBOX/release" } }, { result: "" }], { beforeInit: { touch: "$SANDBOX/relaunched", waitForFile: "$SANDBOX/relaunch-release" }, actions: [{ result: "Continued the same activity." }] });
+  await start([{ runUntil: { command: "npm test -- src/refunds", file: "$SANDBOX/release" } }, { result: "" }], { beforeInit: { touch: "$SANDBOX/relaunched", waitForFile: "$SANDBOX/relaunch-release" }, actions: [{ result: "Continued the same activity." }] }, { test_hardening: false });
   await waitFor(() => !!h.engine.latestSession("1")?.runs.at(-1)?.live && Object.values(gateOf().operations).some(o => o.label?.input === "npm test -- src/refunds"));
   await pressPauseNow("pause");
   writeFileSync(file("release"), "done");
@@ -342,6 +343,8 @@ darwin("ends the Paused state once Resume's launch is starting, before the new a
   const colors = terminalColors({ isTTY: false }, {});
   expect(formatSummaryLine(h.engine, colors)).toContain("paused in phase 1");
   expect(buildSnapshot(h.engine).liveControl?.pauseNow?.phase).toBe("paused");
+  // The steps change while phase 1 is paused; its next session keeps the request it started with (Kiln Optional Implementation Steps AC-PASS-03).
+  expect(await h.engine.changeSettings({ steps: { test_hardening: true, refactor_pass: false } })).toEqual({ ok: true });
 
   // Resume's answer waits for the launch to report in, so it is read after the launch is let go.
   const resuming = post("resume", { target: buildSnapshot(h.engine).needsYou!.phaseRecovery!.target });
@@ -362,4 +365,7 @@ darwin("ends the Paused state once Resume's launch is starting, before the new a
   expect(resumed.body, JSON.stringify(resumed.body)).toMatchObject({ ok: true, outcome: "resume_requested" });
   await h.engine.settled();
   expect(h.engine.record.liveControl).toBeUndefined();
+  const relaunched = h.claudeCalls()[1]!.prompt;
+  expect(relaunched).toContain("The person running this PRD has asked to skip test hardening in this phase.");
+  expect(relaunched).not.toContain("refactor pass");
 }, 120000);

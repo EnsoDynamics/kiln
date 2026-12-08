@@ -2,16 +2,46 @@
 // request fixed when a phase starts (AC-STEPS-03, AC-STEPS-04), the prompt's words (AC-PASS-01,
 // AC-PASS-02), a skipped step's mark (AC-SHOW-01), a step run anyway (AC-SHOW-02, AC-SHOW-05), the
 // row and the pull request (AC-SHOW-03, AC-SHOW-04).
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { readPrdRecord } from "../state/records.js";
 import { sessionFiles } from "../session/claude-session.js";
+import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { buildSnapshot } from "./snapshot.js";
+import type { LocalServer } from "../server/local-server.js";
+import { readPlanAt, recordedPlan } from "./plan-reading.js";
+import { buildSnapshot, documentsFound } from "./snapshot.js";
 
-let harness: Harness | undefined;
-afterEach(async () => { await harness?.cleanup(); harness = undefined; });
+let harness: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
+afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
+
+const DIRECTORY = "docs/prds/customer-returns";
+/** Documents found as `kiln run` builds it from the committed documents, for What Kiln found's plan before Start. */
+function found(h: Harness) {
+  const read = readPlanAt(h.repository, DIRECTORY);
+  if (!read.ok) throw new Error(read.problem);
+  return documentsFound(join(h.repository, DIRECTORY), "customer-returns", read.plan, { designFile: "technical-design.md", assumptionsFile: "assumptions.md", phaseDocCount: 5, repositories: [] }, "acme-shop");
+}
+/** The built `kiln` command against this run's controller (needs `dist/`). */
+async function kiln(h: Harness, args: string[]) {
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
+  const watchdog = setTimeout(() => child.kill("SIGKILL"), 20000);
+  const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); }).finally(() => clearTimeout(watchdog));
+  expect(stderr).toBe(""); expect(code, stdout).toBe(0);
+  return stdout;
+}
+type StatusStep = { name: string; state: string; started_at: string | null; asked_to_skip: boolean };
+type StatusRow = { id: string; skips: { when: string; steps: string[]; ran_anyway: string[]; line: string } | null };
+/** `kiln status` for the PRD, as JSON (its current phase's steps and the plan's rows) and as text. */
+async function status(h: Harness): Promise<{ steps: StatusStep[]; rows: StatusRow[]; text: string }> {
+  const target = join(h.repository, DIRECTORY);
+  const json = JSON.parse(await kiln(h, ["status", target, "--json"])) as { steps: StatusStep[]; plan_models: StatusRow[] };
+  return { steps: json.steps, rows: json.plan_models, text: await kiln(h, ["status", target]) };
+}
 
 type Hold = { reached: string; go: string };
 const held = (hold: Hold | undefined) => hold ? [{ touch: hold.reached }, { waitForFile: hold.go }] : [];
@@ -58,8 +88,12 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     expect(buildSnapshot(h.engine).settings.steps.underWay).toBeUndefined();
     expect(await h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
     expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
-    // Before Start, the first phase's row (on What Kiln found) says what it will skip.
-    expect(h.engine.rowSkips("1", undefined, false)).toEqual({ when: "will_skip", steps: ["test_hardening"], ranAnyway: [] });
+    // Before Start, the first phase's row on What Kiln found says what it will skip (AC-SHOW-03).
+    const before = buildSnapshot(h.engine, found(h)).documents!.plan!.phases;
+    expect(before.find(row => row.id === "1")!.skips).toEqual({ when: "will_skip", steps: ["test_hardening"], ranAnyway: [] });
+    expect(before.find(row => row.id === "2a")!.skips).toBeUndefined();
+    const hosted = await startFixtureController({ engine: h.engine, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
+    server = hosted.server; release = hosted.release;
 
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(reachedPath));
@@ -76,6 +110,11 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     // The current phase's step line marks the step it skips as skipped (AC-SHOW-01).
     expect(during.current!.steps.find(step => step.name === "Test hardening")).toEqual({ name: "Test hardening", state: "skipped" });
     expect(during.current!.steps.find(step => step.name === "Refactor pass")!.state).toBe("unreached");
+    // kiln status reports the current phase's steps as the page shows them, in JSON and text (AC-BOT-02).
+    const skipping = await status(h);
+    expect(skipping.steps.find(step => step.name === "Test hardening")).toEqual({ name: "Test hardening", state: "skipped", started_at: null, asked_to_skip: false });
+    expect(skipping.steps.find(step => step.name === "Refactor pass")).toEqual({ name: "Refactor pass", state: "unreached", started_at: null, asked_to_skip: false });
+    expect(skipping.text).toContain("\nSteps: Build unreached · Deliverable review unreached · Test hardening skipped · Test & commit unreached · Refactor pass unreached · Push unreached\n");
 
     writeFileSync(goPath, "go");
     // Past its commit and push, with Test & commit and Push started, the skipped step is still skipped, never finished (AC-SHOW-01).
@@ -90,6 +129,18 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     expect(refactoring.phaseId).toBe("2b");
     expect(refactoring.steps.find(step => step.name === "Refactor pass")).toMatchObject({ askedToSkip: true, startedAt: expect.any(String) });
     expect(buildSnapshot(h.engine).phases.find(row => row.id === "2b")!.skips).toEqual({ when: "skipping", steps: [], ranAnyway: ["refactor_pass"] });
+    // kiln status shows the refactor pass started and marked asked to skip (AC-BOT-02).
+    const ranAnyway = await status(h);
+    const refactorStep = ranAnyway.steps.find(step => step.name === "Refactor pass")!;
+    const shown = refactoring.steps.find(step => step.name === "Refactor pass")!;
+    expect(refactorStep).toEqual({ name: "Refactor pass", state: shown.state, started_at: shown.startedAt, asked_to_skip: true });
+    expect(refactorStep.started_at).toEqual(expect.any(String));
+    expect(refactorStep.state).not.toMatch(/^(unreached|skipped)$/);
+    expect(ranAnyway.text).toMatch(new RegExp(`^Steps: .*Refactor pass ${refactorStep.state}, asked to skip`, "m"));
+    // Each row names its skipped steps and any it ran though asked to skip, as the plan does.
+    expect(ranAnyway.rows.find(row => row.id === "2b")!.skips).toEqual({ when: "skipping", steps: [], ran_anyway: ["refactor_pass"], line: "The refactor pass ran, though this phase was asked to skip it" });
+    expect(ranAnyway.rows.find(row => row.id === "1")!.skips).toEqual({ when: "skipped", steps: ["test_hardening"], ran_anyway: [], line: "Skipped test hardening" });
+    expect(ranAnyway.text).toContain("\nPhase 1: Skipped test hardening\nPhase 2b: The refactor pass ran, though this phase was asked to skip it\nPhase 3: Will skip the refactor pass\n");
     writeFileSync(refactorGo, "go");
     await h.engine.settled();
     expect(h.engine.record.completedAt, JSON.stringify(h.engine.record.phases)).toBeTruthy();
@@ -113,7 +164,8 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     expect(done.phases.find(row => row.id === "2b")!.skips).toEqual({ when: "skipped", steps: [], ranAnyway: ["refactor_pass"] });
     // The pull request counts the phases Kiln started in this execution: 1, 2b and 3.
     const pullRequest = h.claudeCalls().map(call => call.prompt).at(-1)!;
-    expect(pullRequest).toContain("Skipped steps: test hardening in 1 of 3 phases; the refactor pass in 1 of 3 phases.");
+    // Beside the loops the run used: directly after the loop counts under Closing audits (AC-SHOW-04).
+    expect(pullRequest).toMatch(/## Closing audits\n\nDelivery audit: [^\n]*\(max \d+\)\. Test audit: [^\n]*\(max \d+\)\. Skipped steps: test hardening in 1 of 3 phases; the refactor pass in 1 of 3 phases\.(\n|$)/);
     // Only implementation phases are asked to skip a step; the pull request session is not (AC-PASS-01).
     expect(pullRequest).not.toContain("asked to skip");
   });
@@ -136,6 +188,8 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     // Kiln has read both skill openings once the session's output shows the second.
     await waitFor(() => { const session = h.engine.latestSession("1"); const output = session && sessionFiles(h.stateDirectory, session).output; return !!output && existsSync(output) && readFileSync(output, "utf8").includes("Skill enso-method:test-hardening"); });
     expect(h.engine.latestSession("1")!.lastSkill?.name).toBe("implement-from-requirements");
+    // Both steps that are off are named in the one request (AC-PASS-01).
+    expect(h.claudeCalls()[0]!.prompt).toContain("The person running this PRD has asked to skip deliverable review and test hardening in this phase.");
     expect(h.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: ["deliverable_review", "test_hardening"], ranAnyway: [] });
     const openedOnly = buildSnapshot(h.engine).current!;
     expect(openedOnly.steps.find(step => step.name === "Deliverable review")).toEqual({ name: "Deliverable review", state: "skipped" });
@@ -163,7 +217,110 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     await harness.engine.settled();
     expect(harness.engine.record.completedAt).toBeTruthy();
     for (const prompt of harness.claudeCalls().map(call => call.prompt)) expect(prompt).not.toMatch(/asked to skip|Skipped steps/);
+    // No mention of skipping or of running every step: the phase templates hold neither word (AC-PASS-02).
+    const prompts = phasePrompts(harness);
+    expect(prompts).toHaveLength(3);
+    for (const prompt of prompts) { expect(prompt).not.toMatch(/skip/i); expect(prompt).not.toMatch(/every step|all (three|optional) steps/i); }
     expect(harness.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: [], ranAnyway: [] });
     expect(harness.engine.record.settings.stepsOff).toBeUndefined();
+  });
+});
+
+const KEEPS_TEST_HARDENING = "The person running this PRD has asked to skip test hardening in this phase.";
+/** A phase session that stops partway to ask something, so the phase waits at Needs you. */
+const asking = (): ScenarioSession => ({ actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { write: { path: "src/partial.txt", content: "half done\n" } }, { result: "Which fields does the intake form need?" }] });
+
+describe("a phase keeps the steps it started with (AC-PASS-03)", () => {
+  it("restates phase 1's request after a reply and in the fresh-session prompt, though the steps changed while it waited", { timeout: 120_000 }, async () => {
+    harness = await createHarness({ sessions: [asking(), asking()] });
+    const h = harness;
+    expect(await h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.record.phases["1"]!.stop).toBeDefined();
+    expect(await h.engine.changeSettings({ steps: { test_hardening: true, refactor_pass: false } })).toEqual({ ok: true });
+
+    // The prompt offered for a person who takes the phase over in a terminal.
+    const fresh = buildSnapshot(h.engine).needsYou!.freshSessionPrompt;
+    expect(fresh).toContain(KEEPS_TEST_HARDENING);
+    expect(fresh).not.toContain("refactor pass");
+
+    // A reply resumes the same session with the request it started with.
+    expect(await h.engine.resume({ target: h.engine.phaseRecoveryTarget(), note: "Use the fields in the returns form mockup." })).toMatchObject({ ok: true });
+    await h.engine.settled();
+    const [, replied] = h.claudeCalls();
+    expect(replied!.args).toContain("--resume");
+    expect(replied!.prompt).toContain(KEEPS_TEST_HARDENING);
+    expect(replied!.prompt).not.toContain("refactor pass");
+
+    expect(h.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: ["test_hardening"], ranAnyway: [] });
+  });
+
+  it("restates phase 1's request on Carry on, in a new session, though the steps changed while it waited", { timeout: 120_000 }, async () => {
+    // Phase 1's session reported init, then exited before any response, and kept no transcript to reopen.
+    harness = await createHarness({ sessions: [{ noTranscript: true, actions: [{ exit: 1 }] }, asking()] });
+    const h = harness;
+    expect(await h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.carryOnControl()).toMatchObject({ offered: true });
+    expect(await h.engine.changeSettings({ steps: { test_hardening: true, refactor_pass: false } })).toEqual({ ok: true });
+    expect(await h.engine.carryOn({ target: h.engine.phaseRecoveryTarget(), note: "Carry on with the intake form." })).toMatchObject({ ok: true });
+    await h.engine.settled();
+    const carried = h.claudeCalls()[1]!;
+    expect(carried.args).not.toContain("--resume");
+    expect(carried.prompt).toContain("Carry on with the intake form.");
+    expect(carried.prompt).toContain(KEEPS_TEST_HARDENING);
+    expect(carried.prompt).not.toContain("refactor pass");
+    expect(h.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: ["test_hardening"], ranAnyway: [] });
+  });
+});
+
+describe("only implementation phases are asked to skip a step (AC-PASS-01)", () => {
+  it("asks the preflight nothing about skipping, and the phase after it is asked", { timeout: 120_000 }, async () => {
+    harness = await createHarness({ sessions: [], preflight: true });
+    const h = harness;
+    const ready: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\n4 phases. The build runs to the end without stopping." }, { exit: 0 }] };
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [phase("src/intake.txt"), phase("src/credit.txt"), phase("src/dashboard.txt"), pullRequestSession()], preflightSessions: [ready] }));
+    const read = readPlanAt(h.repository, DIRECTORY);
+    if (read.ok) h.engine.record.plan = recordedPlan(read.plan);
+    expect(await h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.claudeCalls().length >= 2, 60_000);
+    const [preflight, first] = h.claudeCalls().map(call => call.prompt);
+    expect(preflight).toMatch(/^Run the Enso Method's build preflight/);
+    expect(preflight).not.toContain("asked to skip");
+    expect(first).toContain(KEEPS_TEST_HARDENING);
+  });
+
+  it("asks a phase a session split off, which Kiln starts later, to skip what is off when Kiln starts it", { timeout: 120_000 }, async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    const hold = { reached: join(h.sandbox.root, "split-reached"), go: join(h.sandbox.root, "split-go") };
+    // Phase 1's session splits it into 1a, which it finishes, and 1b, which Kiln starts next.
+    const splitting: ScenarioSession = { actions: [...held(hold), { skill: "enso-method:implement-from-requirements" }, { split: [{ id: "1a", slug: "intake-form", title: "Intake form", closed: true }, { id: "1b", slug: "intake-email", title: "Intake email" }] }, { commit: "split" }, { push: true }, { result: "Split; 1a landed." }, { exit: 0 }] };
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [splitting, phase("src/email.txt")] }));
+    expect(await h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => existsSync(hold.reached));
+    expect(await h.engine.changeSettings({ steps: { test_hardening: true, refactor_pass: false } })).toEqual({ ok: true });
+    writeFileSync(hold.go, "go");
+    await waitFor(() => h.claudeCalls().length >= 2, 60_000);
+    const [first, split] = h.claudeCalls().map(call => call.prompt);
+    expect(first).toContain(KEEPS_TEST_HARDENING);
+    expect(split).toContain("phase-1b-intake-email.md");
+    expect(split).toContain("The person running this PRD has asked to skip the refactor pass in this phase.");
+    expect(split).not.toContain("test hardening");
+  });
+
+  it("asks a requirements stage nothing about skipping", { timeout: 120_000 }, async () => {
+    harness = await createHarness({ sourceBrief: "# Count boxes\n", folder: "count-boxes", sessions: [{ actions: [{ result: "Stage done." }, { exit: 0 }] }] });
+    const h = harness;
+    expect(await h.engine.changeSettings({ steps: { test_hardening: false, deliverable_review: false, refactor_pass: false } })).toEqual({ ok: true });
+    expect(await h.engine.start()).toMatchObject({ ok: true });
+    await waitFor(() => h.claudeCalls().length >= 1, 60_000);
+    const [stage] = h.claudeCalls();
+    expect(stage!.prompt).toMatch(/run exactly its next requirements stage/);
+    expect(stage!.prompt).not.toContain("asked to skip");
   });
 });

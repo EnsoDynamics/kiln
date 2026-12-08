@@ -392,6 +392,8 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
   h.engine.close();
   const saved = readPrdRecord(h.stateDirectory)!;
   saved.settings.auditLoops = { deliveryLimit: 1, testLimit: 3 };
+  // The refactor pass is off for this PRD (Kiln Optional Implementation Steps AC-PASS-01).
+  saved.settings.stepsOff = ["refactor_pass"];
   writePrdRecord(h.stateDirectory, saved);
   h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
   await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
@@ -410,6 +412,11 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
     const added = effectiveAudit(h.stateDirectory, audits[0]!)!.completionPhases();
     expect(added).toHaveLength(1);
     expect(h.engine.record.phases[added[0]!]!.doneAt).toBeTruthy();
+    // Each phase the continuation added, and the phase the delivery audit added, is asked to skip the refactor pass (Kiln Optional Implementation Steps AC-PASS-01).
+    const phasePrompts = h.claudeCalls().map(call => call.prompt).filter(prompt => prompt.startsWith("Use the implement-from-requirements skill"));
+    expect(phasePrompts.filter(prompt => prompt.includes("phase-9-"))).toHaveLength(1);
+    expect(phasePrompts.filter(prompt => prompt.includes(h.engine.fileOf(added[0]!)!))).toHaveLength(1);
+    for (const prompt of phasePrompts) expect(prompt).toContain("The person running this PRD has asked to skip the refactor pass in this phase.");
     expect(h.engine.record.auditLoops!.loops.map(loop => [loop.kind, loop.number])).toEqual([["delivery", 1], ["test", 1]]);
     // Nothing stops at a loop limit: the run reaches final delivery (whose pull request this fixture does not open).
     expect(Object.entries(h.engine.record.phases).filter(([, facts]) => facts.stop).map(([key]) => key)).toEqual(["pr"]);

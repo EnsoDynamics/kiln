@@ -169,6 +169,26 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     expect(s.h.claudeCalls()).toHaveLength(1);
   });
 
+  it("resumes on the account signed in now with the skip request phase 1 started with, though the steps changed during the wait (Kiln Optional Implementation Steps AC-PASS-03)", async () => {
+    const s = await setup(reset => [refusedSession({ rateLimitType: "seven_day", resetsAt: reset }), landingSession("src/intake.txt")]);
+    expect(await s.h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
+    await startToWait(s);
+    expect(await s.h.engine.changeSettings({ steps: { test_hardening: true, refactor_pass: false } })).toEqual({ ok: true });
+    s.claude.deliver(signedIn([usageRow("weekly_all", 100, resetIso(s.reset))]));
+    s.clock.advance(s.reset * 1000 + 61_000 - s.clock.now().getTime());
+    // Another account is signed in by the time the wait ends: the session moves to it.
+    const moved = signedIn([usageRow("weekly_all", 0)], { email: "new@example.test", orgId: "new-org" });
+    s.claude.queue(moved, moved);
+    void s.claude.refreshAccount();
+    await untilSettled(s.h.engine, () => s.h.engine.isPhaseDone("1"));
+    expect(s.h.engine.latestSession("1")!.runs[1]!.cause).toBe("limit_resume");
+    const resumed = s.h.claudeCalls()[1]!;
+    expect(resumed.args).toContain("--resume");
+    expect(resumed.prompt).toContain("Kiln has resumed it on the Claude account signed in now.");
+    expect(resumed.prompt).toContain("The person running this PRD has asked to skip test hardening in this phase.");
+    expect(resumed.prompt).not.toContain("refactor pass");
+  });
+
   it("replaces the old weekly deadline with the switched account's five-hour deadline", async () => {
     const s = await setup(reset => [refusedSession({ rateLimitType: "seven_day", resetsAt: reset + 4 * 86_400 })]);
     await startToWait(s);

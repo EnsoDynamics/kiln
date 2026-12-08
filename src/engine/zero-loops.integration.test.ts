@@ -108,6 +108,20 @@ describe("a limit of 0 skips that audit (AC-ZERO-01, AC-ZERO-02, AC-ZERO-03)", (
     for (const call of current.claudeCalls()) expect(call.prompt).not.toContain("asked to skip");
   });
 
+  it("asks a session of test fixes nothing about skipping, with every step off (AC-PASS-01)", { timeout: 180_000 }, async () => {
+    const current = await fixture([audit({ continueTest: true }), audit(), audit()]);
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 0, testLimit: 4 } })).toEqual({ ok: true });
+    expect(await current.engine.changeSettings({ steps: { deliverable_review: false, test_hardening: false, refactor_pass: false } })).toEqual({ ok: true });
+    await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
+    expect(current.engine.record.completedAt).toBeTruthy();
+    const activities = current.engine.record.completionAudits!.activities;
+    expect(activities.map(a => a.continuationIndex > 1 ? "fix" : "test").slice(0, 2)).toEqual(["test", "fix"]);
+    // The session of test fixes launched, and no session Kiln started was asked to skip a step.
+    const fixPrompts = current.claudeCalls().map(call => call.prompt).filter(prompt => prompt.includes(activities[1]!.activityId));
+    expect(fixPrompts).toHaveLength(1);
+    for (const call of current.claudeCalls()) expect(call.prompt).not.toContain("asked to skip");
+  });
+
   it("with the test limit 0, runs the delivery audit and goes to the pull request with no test audit", { timeout: 180_000 }, async () => {
     const current = await fixture([audit()]);
     expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 4, testLimit: 0 } })).toEqual({ ok: true });
