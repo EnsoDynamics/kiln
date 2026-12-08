@@ -505,6 +505,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (!heldByBase.has(base)) heldByBase.set(base, await holdingByDirectory(git, cwd, base, new Set(), refs));
     return heldByBase.get(base)!;
   };
+  // Whether commit `tip` holds `commit`; both are commit IDs, so the answer never changes.
+  const contains = (tip: string, commit: string) => cached(`contains\0${cwd}\0${tip}\0${commit}`, async () => (await runGit(git, cwd, ["merge-base", "--is-ancestor", commit, tip])).exitCode === 0);
   const dirsAt = async (tip: string | undefined) => new Set(tip ? ((await text(git, cwd, ["ls-tree", "-d", "--name-only", tip, "--", "docs/prds/", "docs/changes/"])) ?? "").split("\n").filter(Boolean) : []);
   const onShared = await dirsAt(sharedRead);
   // A PRD only origin's copy of the shared branch holds, the local one being behind: placed from origin's copy, with the step `kiln run` needs.
@@ -557,7 +559,11 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const saved = running?.repositories.find(entry => entry.kind === "prd")?.worktreePath ?? running?.settings.worktreePath;
     const worktree = saved ? expandHome(saved) : undefined;
     const fromWorktree = !merged && !!running && !!worktree && existsSync(join(worktree, directory));
-    const runRef = !merged && begun ? refOf(begun.settings.featureBranch) : undefined;
+    // A finished run whose branch the base already holds: the base's copy is read, so a phase added there since (such as one from
+    // implement-from-discovery) shows as unbuilt rather than hidden behind the run's older copy and a false Ready to merge.
+    const ownRef = !merged && begun ? refOf(begun.settings.featureBranch) : undefined;
+    const runMergedIn = !!ownRef && !!begun!.completedAt && begun!.settings.featureBranch !== base && (await Promise.all(baseTips.map(tip => contains(tip, ownRef.tip)))).some(Boolean);
+    const runRef = runMergedIn ? undefined : ownRef;
     const holdingBranch = !merged && !runRef && !fromWorktree ? phaseWork[0] ?? held[0] : undefined;
     const behindOnly = !merged && !begun && !holdingBranch && !onShared.has(directory) && onOrigin.has(directory);
     const firstFound = !shared ? firstFree.get(directory) : undefined;

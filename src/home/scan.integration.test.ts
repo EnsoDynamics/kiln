@@ -612,6 +612,27 @@ it("places built work by its phase documents and Git, whatever the record says a
   expect(line("claimed")).toMatchObject({ group: "idle", built: { done: 1, of: 2 }, steps: { build: "current" } });
 });
 
+// A completed run's branch merged into develop, then a phase added on develop (as implement-from-discovery does): develop's copy is
+// read, so the line shows the new phase unbuilt, not the run's older copy with every phase built and a false Ready to merge.
+it("reads develop, not a completed run's merged branch, once develop has added a phase (AC-DONE-02, AC-BRANCH-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  commitFiles(sandbox, repo, "docs/prds/grown", { "grown-prd.md": "# PRD: grown\n", "phase-1-one.md": "# Phase 1: One\n" });
+  git(sandbox, repo, "switch", "-q", "-c", "feature/grown");
+  commitFiles(sandbox, repo, "docs/prds/grown", { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n" });
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "merge", "-q", "--no-ff", "-m", "merge feature/grown", "feature/grown");
+  commitFiles(sandbox, repo, "docs/prds/grown", { "phase-2-added.md": "# Phase 2: Added\n" });
+  git(sandbox, repo, "push", "-q", "origin", "develop", "feature/grown");
+  const completed = record(repo, "docs/prds/grown", one => { one.startedAt = "2026-11-01T00:00:00Z"; one.completedAt = "2026-11-02T00:00:00Z"; one.settings.featureBranch = "feature/grown"; });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [completed], probe: async () => ({ state: "not_running" }), setAside: { schemaVersion: 1, repositories: {} } });
+  const line = scan.items.find(item => item.title === "grown")!;
+
+  expect(line).toMatchObject({ group: "idle", built: { done: 1, of: 2 }, steps: { build: "current" }, branch: { name: "develop", marks: [] } });
+  expect(line.state?.kind).not.toBe("ready_to_merge");
+});
+
 // A refinement state file committed on a branch that forked mid-round, unchanged in that branch's
 // worktree, says nothing about the copy the line reads: other worktrees count by the start check's
 // rule, untracked or modified (AC-TRACK-03; Kiln Requirements Stages technical design, "A method run part-way through").
