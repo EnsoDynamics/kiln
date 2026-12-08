@@ -122,6 +122,27 @@ That leaves faint or a look of its own. On 2026-12-04 you approved skipped steps
 
 ---
 
+### PHASE-002. What does a Finished line link when every phase was cancelled before any was built?
+
+**Assumption**: It says how many phases were cancelled, for example “0 phases built, 2 cancelled”, and identifies where the cancellation reached the shared branch. If a pull request carried it there, the link opens that pull request. Otherwise the line identifies the commit, with a link when its address is known. A plan with any built phase still points to its build.
+
+The approved brief asks for the pull request or commit on a Finished line. Its example and the earlier cancellation ruling (PHASE-001) cover a plan with eleven phases built and one cancelled. Neither shows a plan that delivered no build. The cancellation gives that line a change a person can inspect.
+
+**If they choose otherwise**: the line still gives the counts, but omits the date and reference because it delivered no build.
+
+**Depends on**: PHASE-001
+
+**Researched**: 2026-12-08. Checked the approved brief and prototype, PHASE-001 and the October 31 cancellation it records, and the earlier home criteria for Finished work. The source discussion for a fully cancelled plan was unavailable.
+
+**Confirm or Correct**:
+- [ ] Correct — show where the cancellation reached the shared branch
+- [ ] Wrong — show the counts alone
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |

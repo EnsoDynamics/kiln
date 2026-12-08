@@ -221,12 +221,15 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 <sc-if value="{{ done.more }}" hint-placeholder-val="{{ false }}">
 <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #8c8577">{{ done.summary }} <button type="button" onClick="{{ done.toggleMore }}" aria-expanded="true" style="min-height: 44px; margin: -12px 0; padding: 0 4px; border: 0; background: none; color: #e2694f; font-size: 13.5px">Less</button></p>
 </sc-if>
-<p style="margin: 0; font-size: 13px; color: #8c8577"><sc-if value="{{ done.showRepo }}" hint-placeholder-val="{{ false }}"><span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px">kiln</span> · </sc-if>{{ done.built }}</p>
+<p style="margin: 0; font-size: 13px; color: #8c8577"><sc-if value="{{ done.showRepo }}" hint-placeholder-val="{{ false }}"><span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px">{{ done.repository }}</span> · </sc-if>{{ done.built }}</p>
 </div>
 <div style="flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end">
 <p style="margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #9cc49a; white-space: nowrap"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"></path></svg>{{ done.merged }}</p>
 <sc-if value="{{ done.hasLink }}" hint-placeholder-val="{{ true }}">
 <a href="{{ done.href }}" target="_blank" rel="noreferrer" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13.5px; white-space: nowrap">{{ done.link }}<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9"></path></svg></a>
+</sc-if>
+<sc-if value="{{ done.textReference }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 13.5px; color: #bdb6a8">{{ done.link }}</span>
 </sc-if>
 </div>
 </article>
@@ -324,7 +327,7 @@ class Component extends DCLogic {
     if (asked.get('open') === 'all') {
       this.state.finishedOpen = true; this.state.asideOpen = true;
       this.lines().forEach((line) => { this.state.more[line.id] = true; });
-      this.state.more['finished-0'] = true;
+      this.state.more['finished-Kiln Optional Implementation Steps'] = true;
       this.state.tip = asked.get('tip');
     }
   }
@@ -574,16 +577,19 @@ class Component extends DCLogic {
         summary: 'A run’s pages show every agent account in one Accounts card: Claude Code, Codex and Cursor CLI, whether or not the run uses them, and say how to install or sign in to one that has none.' },
       { title: 'Kiln Start Uncommitted Files', built: 'Built whole, not split into phases', merged: 'Merged into develop Dec 6, 2026', link: 'No pull request · merge 361d5412', href: repo + 'commit/361d5412',
         summary: 'Before a PRD’s build starts, Kiln refuses only when the uncommitted changes are in the PRD’s own folder, and says nothing about files anywhere else.' },
-      { title: 'Kiln Phase Progress Steps', built: 'Built whole, not split into phases', merged: 'On develop Dec 6, 2026', link: 'No pull request · commit f6789156', href: repo + 'commit/f6789156',
+      { title: 'Kiln Phase Progress Steps', built: 'Built whole, not split into phases', merged: 'Merged into develop Dec 6, 2026', link: 'No pull request · merge 82fa8c4d', href: repo + 'commit/82fa8c4d',
         summary: 'The fourth of a phase’s six progress steps becomes Test & commit, and it starts only once the session’s work is ready to close, not at its first commit.' },
       { title: 'Kiln Home Status and Navigation', built: '11 phases', merged: 'Merged into develop Dec 5, 2026', link: 'Pull request #31', href: repo + 'pull/31',
         summary: 'Kiln’s home screen shows where every piece of work stands without an explanation. Each line carries the same five steps, a sentence naming the exact stage, and the branch its documents are on.' },
-      { title: 'Kiln Continue Added Phases', built: '11 phases built, 1 cancelled', merged: 'On develop Oct 30, 2026', link: 'No pull request · commit c21e655a', href: repo + 'commit/c21e655a',
+      // A fictional local-only repository in folder view. Its cancellation has a commit but no web address.
+      ...(folder ? [{ repository: 'order-tools', title: 'Print Order Slips', built: '0 phases built, 2 cancelled', merged: 'Cancellation on develop Nov 12, 2026', link: 'No pull request recorded · commit 4a72b93',
+        summary: 'Both phases of the planned printing change were cancelled before implementation started.' }] : []),
+      { title: 'Kiln Continue Added Phases', built: '11 phases built, 1 cancelled', merged: 'On develop Oct 30, 2026', link: 'No pull request recorded · commit c21e655a', href: repo + 'commit/c21e655a',
         summary: 'When new implementation phases are added to a PRD Kiln previously finished, Kiln notices the additional work and offers Continue with N phases on the existing feature page.' }
-    ].map((done, i) => {
-      const key = 'finished-' + i;
+    ].map((done) => {
+      const key = 'finished-' + done.title;
       const more = !!this.state.more[key];
-      return { title: done.title, built: done.built, merged: done.merged, summary: done.summary, hasLink: !!done.link, link: done.link || '', href: done.href || '', showRepo: folder,
+      return { title: done.title, built: done.built, merged: done.merged, summary: done.summary, repository: done.repository || 'kiln', hasLink: !!done.href, textReference: !!done.link && !done.href, link: done.link || '', href: done.href || '', showRepo: folder,
         more: more, clamped: !more, toggleMore: () => this.setState((st) => ({ more: { ...st.more, [key]: !st.more[key] } })) };
     });
     const unread = this.state.plan === 'unread';
