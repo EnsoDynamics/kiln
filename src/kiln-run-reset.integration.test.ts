@@ -140,7 +140,7 @@ it("the open page resets through its confirmation, returns to Documents found wi
       expect(stdout()).toMatch(/ Reset {2}· {2}back to Documents found\n/);
       // Fixed, a reload finds every check passing.
       rmSync(join(h.repository, PRD, "scratch.md"));
-      await page.evaluate("location.reload()");
+      await page.navigate("location.reload()");
       await page.waitFor(`${text}.includes("This PRD’s documents are committed") && !document.querySelector(".cant-start")`, 30_000);
       expect(await page.evaluate<string>(text)).not.toContain("I understand this run can spend");
       // A fresh execution asks for refinement confirmation on the supplied subscription.
@@ -309,7 +309,7 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
       expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
       // A file in the PRD's folder fails the check for a new branch, as kiln run names it (AC-DIRTY-01); a reload reruns the checks.
       writeFileSync(join(worktree, PRD, "draft.md"), "not committed\n");
-      await page.evaluate("location.reload()");
+      await page.navigate("location.reload()");
       await page.waitFor(`${text}.includes("${PRD}/ has uncommitted changes in 1 file: draft.md. Commit or discard them.") && !!document.querySelector(".cant-start")`, 30_000);
       expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
       // Adopting the checkout instead, its own rule names the file, once (AC-DIRTY-04, Run Restart AC-FROM-03).

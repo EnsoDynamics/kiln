@@ -90,6 +90,8 @@ export interface HarnessOptions {
    * environment, so it works on every platform with no wrapper for cmd.exe to expand `%` in.
    */
   logGit?: boolean;
+  /** Kiln's git in place of the real one, such as a script that holds one command; the harness's own git calls stay real. */
+  git?: string;
 }
 
 /**
@@ -142,7 +144,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const gitContext = { git: realGit, env: { ...env } };
   const gitLog = join(sandbox.root, "kiln-git.log");
   if (options.logGit) env.GIT_TRACE2_EVENT = gitLog;
-  const tools = { git: realGit, gh: standIns.gh, claude: options.claude ?? standIns.claude };
+  const tools = { git: options.git ?? realGit, gh: standIns.gh, claude: options.claude ?? standIns.claude };
   const events: TerminalEvent[] = [];
 
   const newFeature = async (name: string) => {

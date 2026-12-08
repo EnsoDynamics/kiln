@@ -321,7 +321,7 @@ it("checks page mount, reload and button through the real browser while preservi
         writeFileSync(`/tmp/kiln-completed-discovery-${width}.png`, await page.screenshot());
         const first = h.engine.record.completedPlanCheck!.attemptedAt;
         expect(await page.evaluate("document.querySelector('a[href=\"https://github.com/acme/acme-shop/pull/12\"]')?.href")).toBe("https://github.com/acme/acme-shop/pull/12");
-        await page.evaluate("location.reload()");
+        await page.navigate("location.reload()");
         await waitFor(() => h.engine.record.completedPlanCheck?.attemptedAt !== first && h.engine.record.completedPlanCheck?.status === "available", 10_000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(h.engine.record.completedPlanCheck)}; ${await page.evaluate("document.body.innerText")}`, { cause: error }); });
         await page.waitFor(`${panelText}.includes('1 phase was added to this PRD after Kiln finished it')`);
         const lastSuccess = h.engine.record.completedPlanCheck!.lastSuccessfulAt!;
@@ -599,7 +599,7 @@ it("says once, in the pull request card, that the delivery waits to merge, with 
         writeFileSync(`/tmp/kiln-after-delivery-closed-checked-${width}.png`, await page.screenshot());
         // Read open again: the delivery waits again, and the line is back.
         pullRequest("open");
-        await page.evaluate("location.reload()");
+        await page.navigate("location.reload()");
         await page.waitFor(`${card}.includes('${waitingLine}')`);
         pullRequest("closed");
         await h.engine.checkCompletedPlan();

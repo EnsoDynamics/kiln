@@ -130,6 +130,13 @@ section to the new version.
   with the hook's reason, which before was only in Claude Code's own transcript.
 - A stop page's last lines start with the session's last message and show each tool call on
   one row, so a long tool output no longer fills the excerpt.
+- Opening a line from Home no longer moves it to Idle for a moment, reading "Kiln can't read its
+  state", when Home was refreshing its list as you opened it. The line stays where it was until
+  its Kiln answers.
+- Documents found for a branch that already exists now lists the "1 repository to locate" check
+  when Kiln has to ask about every repository the plan names. Only the question showed before.
+- Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
+  Kiln checks whether the stage's work was committed. Kiln stops as it does at any other moment.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below
   it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
   under its own text, and on the run's page each number and state line up with the phase name.

@@ -54,7 +54,7 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
     await page.evaluate("document.querySelector('.handoff details').open = false");
     const output = await page.evaluate<string>("[...document.querySelectorAll('a')].find(e => e.textContent.includes('Full session output')).textContent");
     await click(page, output.trim()); await words(page, "Session output");
-    await page.evaluate("history.back()"); await words(page, "Reply here and let Kiln finish");
+    await page.navigate("history.back()"); await words(page, "Reply here and let Kiln finish");
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
     await click(page, `Have Kiln resume Phase ${stop.phaseId}`); await words(page, "already complete");
     expect(JSON.parse(server.commands.at(-1)!.split(" /api/resume ")[1]!)).toEqual({ target, bringUpToDate: false });
