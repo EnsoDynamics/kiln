@@ -103,15 +103,18 @@ async function mainCheckoutOf(context: { git: string; env: NodeJS.ProcessEnv }, 
  * One list across the scope's repositories (AC-HOME-09): each line names its repository, and those with nothing found are named.
  * `onProbe` sees each recorded run's probe, so the home can send each live run its message.
  */
-export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void; startedHere?: (line: HomeItem) => boolean; starting?: (work: SavedWork) => boolean; exitState?: HomeExit["state"] } = {}): Promise<HomeList> {
+export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void; startedHere?: (line: HomeItem) => boolean; starting?: (work: SavedWork, since: number) => boolean; exitState?: HomeExit["state"] } = {}): Promise<HomeList> {
   const works = enumerateWork(env).work;
   const root = stateRoot(env);
   const aside = readSetAside(root);
   const scans: RepositoryScan[] = [];
   const probed = new Set<SavedWork>();
+  // When each run's probe began: a run found unreadable is asked whether the home was starting it at any moment since.
+  const asked = new Map<SavedWork, number>();
+  const starting = extra.starting;
   for (const repository of scope.repositories) {
     const own = works.filter(work => resolve(work.record.repository.mainCheckoutPath) === repository.path);
-    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(extra.starting ? { starting: extra.starting } : {}) }));
+    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { asked.set(work, performance.now()); const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(starting ? { starting: (work: SavedWork) => starting(work, asked.get(work) ?? performance.now()) } : {}) }));
     // A live run the scan placed without asking it, such as one opened from source material and not yet started, is told about the home too.
     if (extra.onProbe) for (const work of own) if (!probed.has(work) && existsSync(join(work.directory, "instance.lock"))) extra.onProbe(work, await probeRun(work));
   }
@@ -195,8 +198,28 @@ export function startingLine(scope: HomeScope, version?: string): string {
   return `Kiln${version ? ` ${version}` : ""} · reading ${what}…`;
 }
 
-/** `ready`: its view answered, so its controller is serving (until then the run is starting). */
-interface Child { process: ChildProcess; item: HomeItem; ready?: true }
+/** `readyAt`: when its view answered, as `performance.now()` reads, so its controller is serving (until then the run is starting). */
+interface Child { process: ChildProcess; item: HomeItem; readyAt?: number }
+
+/**
+ * What a list build asks to learn whether this home was still starting `work`'s run at any moment since `since`,
+ * a `performance.now()` reading: one of `children`, the runs it spawned, is that run, hasn't ended, and hadn't
+ * answered by then (AC-GROUP-05). `children` is read at each question, never when this is called: a build asks with
+ * the time a probe began, once that probe finds the run unreadable. Read as the build begins, a run spawned while
+ * the build was under way would be missed; read only after the probe, so would one that answered just after it.
+ *
+ *   startingRuns(children, env)(work, probeBegan)  // true
+ */
+export function startingRuns(children: Iterable<{ process: Pick<ChildProcess, "exitCode" | "signalCode">; item: HomeItem; readyAt?: number }>, env: NodeJS.ProcessEnv): (work: SavedWork, since: number) => boolean {
+  return (work, since) => {
+    for (const child of children) {
+      if (child.process.exitCode !== null || child.process.signalCode !== null) continue;
+      if (child.readyAt !== undefined && child.readyAt < since) continue;
+      if (findWork(env, child.item)?.directory === work.directory) return true;
+    }
+    return false;
+  };
+}
 
 /**
  * `kiln new`, or `kiln` with no arguments (AC-HOME-01). Returns the exit code.
@@ -265,14 +288,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     });
     return (line: HomeItem) => runs.some(run => run.checkout === line.checkout && run.paths.has(line.path));
   };
-  /** The runs this home is starting whose controller doesn't answer yet (AC-GROUP-05). */
-  const starting = () => {
-    const directories = new Set([...children].filter(child => !child.ready && child.process.exitCode === null && child.process.signalCode === null).map(child => findWork(context.env, child.item)?.directory).filter((one): one is string => !!one));
-    return (work: SavedWork) => directories.has(work.directory);
-  };
   const build = async () => {
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
-    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), starting: starting(), exitState });
+    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), starting: startingRuns(children, context.env), exitState });
     probed = seen;
     // The fetch state the page was last told, as it is when this build lands: builds overlap, and a slow one must not bring back "fetching".
     return { ...built, fetch: shownFetch };
@@ -480,13 +498,13 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       if (held && held.pid === child.pid) {
         // The lock names the port before the view is served; wait for it to answer.
         const at = viewAddress(held.port, folder);
-        try { await fetch(at, { signal: AbortSignal.timeout(1000) }); entry.ready = true; void rescan(); return at; } catch { /* Not serving yet. */ }
+        try { await fetch(at, { signal: AbortSignal.timeout(1000) }); entry.readyAt = performance.now(); void rescan(); return at; } catch { /* Not serving yet. */ }
       }
       if (exited !== undefined) throw new Error(lastLines(tail) || `kiln run ${item.path} ended before it opened.`);
       await new Promise(done => setTimeout(done, 100));
     }
     // One that never answers is no longer starting: its line then says Kiln can't read its state.
-    entry.ready = true;
+    entry.readyAt = performance.now();
     throw new Error(`kiln run ${item.path} didn't open within a minute.`);
   }
 

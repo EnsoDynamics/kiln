@@ -308,9 +308,13 @@ it("lists each item in one place by file names and Git, keeps the list current, 
 
   // Open also restores a saved run whose Kiln is no longer live, without resuming it.
   // The Kiln it starts reads Git slowly, so the home lists the line while that Kiln can't answer yet.
+  // Slowly only until a sample shows the line as starting: a running Kiln's status reads Git too, and one that
+  // takes longer than the home's two-second probe is a Kiln whose state can't be read, which isn't the case checked here.
   const slowGit = join(sandbox.root, "slow-git");
+  const slow = join(sandbox.root, "git-is-slow");
   mkdirSync(slowGit);
-  writeFileSync(join(slowGit, "git"), `#!/bin/sh\nsleep 0.2\nexec '${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(slow, "");
+  writeFileSync(join(slowGit, "git"), `#!/bin/sh\n[ -e '${slow}' ] && sleep 0.2\nexec '${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
   await home(repo, async page => {
     // A stop saved in the record keeps it under Needs you with no Kiln running (technical design, "Placing").
     const labels = (await page.list()).needsYou.find(item => item.id === stoppedId)!;
@@ -325,6 +329,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
         expect((await page.post(aside ? "set-aside" : "put-back", other.id)).status).toBe(200);
         const line = allLines(await page.list()).find(item => item.id === labels.id);
         seen.push(`${line?.group}:${line?.starting ? "starting" : line?.state?.kind}`);
+        if (line?.starting) rmSync(slow, { force: true });
       }
       await page.post("put-back", other.id);
     })();
