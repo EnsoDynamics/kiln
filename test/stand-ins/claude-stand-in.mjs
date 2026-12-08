@@ -351,6 +351,10 @@ for (const action of session.actions) {
   } else if (action.skill) {
     const id = toolCall("Skill", { skill: action.skill });
     toolResult(id, `Launching skill: ${action.skill}`);
+  } else if (action.agent) {
+    // A subagent call, such as a reviewer sent to a skill's own file: { agent: { prompt, description? } }.
+    const id = toolCall("Agent", { description: action.agent.description ?? "Reviewer", prompt: action.agent.prompt, subagent_type: "general-purpose" });
+    toolResult(id, action.agent.result ?? "Review complete.");
   } else if (action.partial) {
     emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: action.partial } } });
   } else if (action.text) {

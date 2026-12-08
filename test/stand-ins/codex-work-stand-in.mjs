@@ -39,6 +39,42 @@ const saved = () => {
   }
   throw new Error('No active durable record');
 };
+/**
+ * A scripted turn, step by step:
+ *   { touch: path }, { waitForFile: path }: a hold the test can see and release.
+ *   { childThread: id }: a subagent thread the parent spawns (thread/started).
+ *   { spawnInHistory: id }: a subagent the parent spawned that only the parent's saved history names.
+ *   { text }: a commentary message on the parent thread.
+ *   { command, thread?, startedAtMs?, historyOnly? }: a command item, on a child thread when `thread`
+ *   is set, saved to that thread's history; with `historyOnly`, never sent live, as when the
+ *   connection missed it and only Codex's saved history has it.
+ */
+async function runScript(steps, parent, turn) {
+  const historyOf = thread => file + (read().dynamicRecord ? '.' + thread : '') + '.history';
+  for (const step of steps) {
+    if (step.touch) writeFileSync(step.touch, '');
+    else if (step.waitForFile) { while (!existsSync(step.waitForFile)) await new Promise(resolve => setTimeout(resolve, 25)); }
+    else if (step.childThread) send({ method: 'thread/started', params: { thread: { id: step.childThread, parentThreadId: parent } } });
+    else if (step.spawnInHistory) {
+      const turns = JSON.parse(readFileSync(historyOf(parent), 'utf8'));
+      turns.find(one => one.id === turn).items.push({ type: 'collabAgentToolCall', id: 'spawn-' + step.spawnInHistory, receiverThreadIds: [step.spawnInHistory] });
+      writeFileSync(historyOf(parent), JSON.stringify(turns));
+    }
+    else if (step.text) send({ method: 'item/completed', params: { threadId: parent, turnId: turn, item: { id: 'note-' + randomUUID(), type: 'agentMessage', phase: 'commentary', text: step.text } } });
+    else if (step.command) {
+      const thread = step.thread ?? parent; const itemTurn = step.thread ? 'turn-' + step.thread : turn;
+      const item = { type: 'commandExecution', id: 'scripted-' + randomUUID(), command: step.command, cwd: process.cwd(), status: 'completed', aggregatedOutput: '', exitCode: 0, ...(step.startedAtMs ? { startedAtMs: step.startedAtMs } : {}) };
+      const turns = existsSync(historyOf(thread)) ? JSON.parse(readFileSync(historyOf(thread), 'utf8')) : [];
+      let saved = turns.find(one => one.id === itemTurn);
+      if (!saved) { saved = { id: itemTurn, status: 'completed', items: [], itemsView: 'full' }; turns.push(saved); }
+      saved.items.push(item); writeFileSync(historyOf(thread), JSON.stringify(turns));
+      if (!step.historyOnly) {
+        send({ method: 'item/started', params: { threadId: thread, turnId: itemTurn, item: { ...item, status: 'inProgress', aggregatedOutput: null, exitCode: null } } });
+        send({ method: 'item/completed', params: { threadId: thread, turnId: itemTurn, item } });
+      }
+    }
+  }
+}
 createInterface({ input: process.stdin }).on('line', async line => {
   const message = JSON.parse(line); log(message);
   if (!message.method) return;
@@ -67,7 +103,9 @@ createInterface({ input: process.stdin }).on('line', async line => {
       const additional = fixture.additionalSkills ?? [];
       const audits = ['delivery-audit', 'test-audit'].filter(name => !additional.includes(name) && !fixture.missingSkills?.includes(name));
       const names = ['implement-from-requirements','deliverable-review','test-hardening','refactor-pass','implementation-lifecycle','engineering-principles','pre-commit-validation','continuation-prompt','phase-split', ...audits, ...additional];
-      result = { data: params.cwds.map(cwd => ({ cwd, skills: names.map(name => ({ name: 'enso-method:' + name, path: fixture.skill, enabled: true })) })) };
+      // `skillDir`: each skill at its own `<skillDir>/<name>/SKILL.md`, so a read names which skill it opens.
+      const skillPath = name => fixture.skillDir ? join(fixture.skillDir, name, 'SKILL.md') : fixture.skill;
+      result = { data: params.cwds.map(cwd => ({ cwd, skills: names.map(name => ({ name: 'enso-method:' + name, path: skillPath(name), enabled: true })) })) };
       break;
     }
     case 'windowsSandbox/readiness': result = { status: fixture.windowsReadiness ?? 'ready' }; break;
@@ -170,7 +208,12 @@ createInterface({ input: process.stdin }).on('line', async line => {
         if (!fixture.doubleFork) writeFileSync(file + '.tool', String(tool.pid));
         tool.unref();
       }
-      if (fixture.earlyTerminal) finish();
+      // `script` runs once, on the first turn that starts, before the turn's final message.
+      if (fixture.script && !existsSync(file + '.script-ran')) {
+        writeFileSync(file + '.script-ran', '');
+        const parent = threadId; const turn = turnId;
+        setTimeout(() => void runScript(fixture.script, parent, turn).then(() => { threadId = parent; turnId = turn; finish(); }), 50);
+      } else if (fixture.earlyTerminal) finish();
       else if (!fixture.hang) setTimeout(finish, fixture.delayMs ?? 50);
       break;
     }
