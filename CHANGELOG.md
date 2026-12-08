@@ -119,6 +119,8 @@ section to the new version.
 
 ### Fixed
 
+- Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
+  Kiln checks whether the stage's work was committed. Kiln stops as it does at any other moment.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below
   it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
   under its own text, and on the run's page each number and state line up with the phase name.
