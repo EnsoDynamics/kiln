@@ -109,6 +109,9 @@ section to the new version.
 
 ### Fixed
 
+- Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
+  on the shared branch after the merge, the line shows that phase waiting to be built instead
+  of Ready to merge.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below
   it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
   under its own text, and on the run's page each number and state line up with the phase name.
