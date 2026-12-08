@@ -100,11 +100,10 @@ describe("a full entry (AC-ACCT-03, AC-READ-01)", () => {
     expect(claude).not.toMatch(/class="lpct[^"]* near[^"]*">13%/);
   });
 
-  it("shows Cursor CLI's two pools as limits with meters and the cycle's reset day, and its on-demand setting in the billing line", () => {
+  it("shows Cursor CLI's monthly limit with its meter and reset, and its on-demand setting in the billing line", () => {
     const body = html({ reading: false, entries: [{ ...accountsSample("near_limit").entries[2]!, tag: "first_choice" }] });
-    expect(words(body)).toContain("Other models resets Dec 14 64%");
-    expect(words(body)).toContain("Cursor models resets Dec 14 21%");
-    expect(body.match(/role="meter"/g)).toHaveLength(2);
+    expect(words(body)).toContain("Cursor models resets in 14d 64%");
+    expect(body.match(/role="meter"/g)).toHaveLength(1);
     expect(words(body)).toContain("Cursor plan. On-demand spending is off.");
     expect(words(body)).not.toMatch(/\$\d/);
   });
@@ -128,24 +127,24 @@ describe("a reading Kiln couldn't get (AC-READ-02)", () => {
     expect(cursor).not.toMatch(/\d%/);
   });
 
-  it("opened, says Unknown with no meter and no percent for each pool, when it failed and when the last good reading was", () => {
+  it("opened, says Unknown with no meter and no percent for its limit, when it failed and when the last good reading was", () => {
     const failed = accountsSample("reading_failed").entries[2]!;
     const body = html({ reading: false, entries: [{ ...failed, tag: "fallback", slot: 2 }] });
-    expect(words(body)).toContain("Other models Unknown Cursor models Unknown");
+    expect(words(body)).toContain("Cursor models Unknown");
     expect(body).not.toMatch(/role="meter"|\d%/);
     expect(words(body)).toContain("Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM.");
     expect(failedLine({ at: "2026-10-17T13:12:00Z" }, new Date(RUNNING_NOW))).toBe("Usage could not be read at 9:12 AM. Kiln has no earlier reading.");
   });
 });
 
-describe("why a pool reads Unknown (AC-READ-01)", () => {
+describe("why a limit reads Unknown (AC-READ-01)", () => {
   it("draws the reason quietly under the limits of a full entry, with its code in code type", () => {
     const failed = accountsSample("reading_failed").entries[2]!;
     const unfailed = { ...failed };
     delete unfailed.failed;
-    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2, usageProblem: "Reading Cursor's usage needs `tmux`, which isn't installed." }] });
-    expect(words(body)).toContain("Other models Unknown Cursor models Unknown Reading Cursor's usage needs tmux , which isn't installed.");
-    expect(body).toMatch(/<p class="quiet[^"]*" data-usage-problem="">Reading Cursor's usage needs <span class="code-inline">tmux<\/span>/);
+    const body = html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2, usageProblem: "Kiln couldn't read Cursor's usage from `agent usage --json`." }] });
+    expect(words(body)).toContain("Cursor models Unknown Kiln couldn't read Cursor's usage from agent usage --json .");
+    expect(body).toMatch(/<p class="quiet[^"]*" data-usage-problem="">Kiln couldn't read Cursor's usage from <span class="code-inline">agent usage --json<\/span>/);
     // An entry with no reason draws no note.
     expect(html({ reading: false, entries: [{ ...unfailed, tag: "fallback", slot: 2 }] })).not.toContain("data-usage-problem");
   });
@@ -199,19 +198,19 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
     expect(words(entry(body, "Claude Code"))).toBe("Claude Code sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
     expect(words(entry(body, "Codex"))).toBe("Codex sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI sam@acme.example · Pro plan Other models resets Dec 14 64% Cursor models resets Dec 14 21% Falls back at 80%");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
     expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
-    expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(2);
+    expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(1);
   });
 
-  it("says a limit the provider doesn't report is Not reported, and each pool of a failed reading Unknown, with no meter and no percent (AC-DEFAULTS-01, AC-READ-02)", () => {
+  it("says a limit the provider doesn't report is Not reported, and the limit of a failed reading Unknown, with no meter and no percent (AC-DEFAULTS-01, AC-READ-02)", () => {
     const thresholds = { claude_code: 95, codex: 95, cursor: 80 };
     const claude = entry(onDefaults(accountsSample("near_limit"), thresholds), "Claude Code");
     const fiveHour = /<div class="limit[^"]*" data-limit="5-hour"[\s\S]*?<\/div>\s*<\/div>/.exec(claude)![0];
     expect(words(fiveHour)).toBe("5-hour Not reported");
     expect(fiveHour).not.toMatch(/role="meter"|%/);
     const cursor = entry(onDefaults(accountsSample("reading_failed"), thresholds), "Cursor CLI");
-    expect(words(cursor)).toContain("Other models Unknown Cursor models Unknown");
+    expect(words(cursor)).toContain("Cursor models Unknown");
     expect(cursor).not.toMatch(/role="meter"|\d%/);
     expect(cursor).not.toMatch(/class="tick/);
   });
@@ -239,12 +238,12 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
     expect(pickerHeadline({ usage: "separate", limits: [] })).toEqual({ text: "Charged separately" });
   });
 
-  it("follows the chosen model: a Codex limit for one model counts only for it, and a Cursor model draws on its own pool", () => {
+  it("follows the chosen model: a Codex limit for one model counts only for it, and Cursor's limit counts for Composer, leaving another provider's model unknown", () => {
     const scoped = { ...codex!, limits: [...codex!.limits, { label: "Weekly · Astra", state: "read" as const, percent: 77, near: false, modelSlug: "gpt-6.2-astra" }] };
     expect(pickerHeadline(scoped, "gpt-6.2-astra").text).toBe("Weekly · Astra 77% used");
     expect(pickerHeadline(scoped, "gpt-6.2-sol").text).toBe("Weekly 31% used");
-    expect(pickerHeadline(cursor, "composer-2.5").text).toBe("Cursor models 21% used");
-    expect(pickerHeadline(cursor, "claude-opus-4-8").text).toBe("Other models 64% used");
+    expect(pickerHeadline(cursor, "composer-2.5").text).toBe("Cursor models 64% used");
+    expect(pickerHeadline(cursor, "claude-opus-4-8").text).toBe("Usage is unknown");
     // The Claude Code limit for one model counts only for that model.
     expect(pickerHeadline(claude, "claude-fable-5").text).toBe("Weekly 84% used");
   });
@@ -263,7 +262,7 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
 describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
   it("shows the agent, its tag and its highest reading with that limit's reset, and Show usage", () => {
     const cursor = entry(sample("near_limit"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Not used by this run Other models 64% used, resets Dec 14 Show usage");
+    expect(words(cursor)).toBe("Cursor CLI Not used by this run Cursor models 64% used, resets in 14d Show usage");
     expect(cursor).not.toMatch(/role="meter"/);
     expect(cursor).toMatch(/aria-expanded="false"[^>]*>Show usage/);
     expect(words(entry(sample("fallback_never"), "Codex"))).toBe("Codex Not used by this run Weekly 31% used, resets in 5d Show usage");
@@ -304,15 +303,15 @@ describe("Show usage and Hide usage (AC-ACCT-04)", () => {
   it("opens the full entry in place, headed by the identity and Hide usage, and Hide usage closes it", () => {
     const cursor = accountsSample("near_limit").entries[2]!;
     const body = opened(cursor, { opened: true });
-    expect(words(body)).toBe("Cursor CLI Not used by this run sam@acme.example · Pro plan Hide usage Other models resets Dec 14 64% Cursor models resets Dec 14 21% Falls back at 80% Cursor plan. On-demand spending is off. Details");
+    expect(words(body)).toBe("Cursor CLI Not used by this run sam@acme.example · Pro plan Hide usage Cursor models resets in 14d 64% Other models Not reported Falls back at 80% Cursor plan. On-demand spending is off. Details");
     expect(body).toMatch(/aria-expanded="true"[^>]*>Hide usage/);
-    expect(body.match(/role="meter"/g)).toHaveLength(2);
-    expect(words(opened(cursor, { opened: false }))).toBe("Cursor CLI Not used by this run Other models 64% used, resets Dec 14 Show usage");
+    expect(body.match(/role="meter"/g)).toHaveLength(1);
+    expect(words(opened(cursor, { opened: false }))).toBe("Cursor CLI Not used by this run Cursor models 64% used, resets in 14d Show usage");
   });
 
-  it("opened on a failed reading, shows its pools Unknown and when it failed (mockup 10 A)", () => {
+  it("opened on a failed reading, shows its limit Unknown and when it failed (mockup 10 A)", () => {
     const body = opened(accountsSample("reading_failed").entries[2]!, { opened: true });
-    expect(words(body)).toBe("Cursor CLI Not used by this run sam@acme.example · Pro plan Hide usage Other models Unknown Cursor models Unknown Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM. Cursor plan. On-demand spending is off. Details");
+    expect(words(body)).toBe("Cursor CLI Not used by this run sam@acme.example · Pro plan Hide usage Cursor models Unknown Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM. Cursor plan. On-demand spending is off. Details");
   });
 });
 
@@ -420,10 +419,9 @@ describe("Details (AC-ACCT-05)", () => {
     expect(words(opened(claude, { details: true }, documentsFoundSnapshot()))).not.toContain("Billing at the last launch");
   });
 
-  it("holds what Cursor CLI's pools are and links Cursor's usage settings", () => {
+  it("links Cursor's usage settings", () => {
     const body = opened(accountsSample("near_limit").entries[2]!, { opened: true, details: true });
     const facts = words(/<div class="facts[^"]*" data-details[\s\S]*?<\/div>/.exec(body)![0]);
-    expect(facts).toContain("Usage pools Cursor models, for Cursor's own models; Other models, for every other provider's.");
     expect(facts).toContain("Cursor usage settings ↗");
     expect(body).toContain('href="https://cursor.com/dashboard?tab=spending"');
   });

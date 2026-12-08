@@ -5,7 +5,7 @@
 import type { AgentAccount } from "../agents/metadata.js";
 import type { ModelEntry } from "../account/model-list.js";
 import type { BillingCard } from "../billing/cards.js";
-import { countedFor, recordedLimit } from "../models/counted-limits.js";
+import { CURSOR_OTHER_LABEL, countedFor, recordedLimit } from "../models/counted-limits.js";
 import { installRemedy, signInRemedy } from "./activity-models.js";
 import type { Thresholds } from "../models/thresholds.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
@@ -237,6 +237,8 @@ function shownLimits(agentId: AgentId, reading: AccountReading, threshold: numbe
   const missing = (label: string, kind: string): ShownLimit => ({ reading: { label, kind, state: "not_reported" }, shown: { label, state: "not_reported", near: false } });
   if (reading.status === "read" && reading.notReported !== undefined && !shown.length) return agentId === "cursor" ? [] : [missing("5-hour", "session"), missing("Weekly", "weekly_all")];
   if (agentId === "claude_code" && reading.status === "read" && shown.length && !reading.limits.some(limit => limit.kind === "session")) shown.push(missing("5-hour", "session"));
+  // Cursor CLI reports its pool for Cursor's own models and gives no figure for the pool other providers' models draw on.
+  if (agentId === "cursor" && reading.status === "read" && shown.some(limit => limit.shown.state === "read")) shown.push(missing(CURSOR_OTHER_LABEL, "monthly"));
   return shown;
 }
 
@@ -248,7 +250,6 @@ function shownLimits(agentId: AgentId, reading: AccountReading, threshold: numbe
  *   limitName("codex", { label: "codex · primary", durationMinutes: 300, … })                     // "5-hour"
  *   limitName("codex", { label: "…", durationMinutes: 10080, limitName: "GPT Astra", … })       // "Weekly · GPT Astra"
  *   limitName("claude_code", { kind: "weekly_scoped", scope: { by: "model", name: "Fable" }, … })  // "Weekly · Fable"
- *   limitName("cursor", { scope: { by: "pool", name: "other_models" }, … })                     // "Other models"
  */
 export function limitName(agentId: AgentId, limit: Pick<AccountReadingLimit, "label" | "kind" | "scope" | "durationMinutes" | "limitName" | "modelSlug">): string {
   if (agentId === "claude_code") {
@@ -263,7 +264,6 @@ export function limitName(agentId: AgentId, limit: Pick<AccountReadingLimit, "la
     const model = limit.limitName ?? limit.modelSlug;
     return model ? `${window} · ${model}` : window;
   }
-  if (limit.scope?.by === "pool") return limit.scope.name === "cursor_models" ? "Cursor models" : "Other models";
   return limit.label;
 }
 

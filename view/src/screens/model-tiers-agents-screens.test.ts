@@ -147,7 +147,7 @@ describe("the Accounts card on Running (Kiln Accounts and Usage AC-ACCT-01, AC-A
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account), codexAgent()];
     snapshot.accounts = accountsSample("near_limit");
     const page = running(snapshot);
-    expect(text(page)).toMatch(/Accounts Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 sam@acme\.example[^]*Cursor CLI Not used by this run Other models 64% used, resets Dec 14 Show usage/);
+    expect(text(page)).toMatch(/Accounts Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 sam@acme\.example[^]*Cursor CLI Not used by this run Cursor models 64% used, resets in 14d Show usage/);
     expect(text(page)).not.toMatch(/Claude account|Codex account/);
   });
 

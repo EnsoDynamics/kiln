@@ -224,7 +224,7 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   const text = (await cli(["account", target()])).stdout;
   expect(text).toContain("resumed@example.invalid");
   expect(text).toMatch(/^Accounts\nClaude Code · \w[^\n]* · next@example\.invalid/m);
-  expect(text).toMatch(/^Cursor CLI · Not used by this run\n  Not installed\. Install the Cursor CLI/m);
+  expect(text).toMatch(/^Cursor CLI · Not used by this run\n {2}Not installed\. Install the Cursor CLI/m);
   // Independently exercise both authenticated public routes, not only CLI formatting.
   for (const route of ["account", "status?detail=full"]) {
     const response = await fetch(`http://127.0.0.1:${port}/api/control/v1/${route}`, { headers: { "X-Kiln-Token": h.engine.record.token } });

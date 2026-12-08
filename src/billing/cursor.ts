@@ -2,7 +2,7 @@
 import { resolve } from "node:path";
 import { homedir } from "node:os";
 import { namedCursorModel, parseCursorSpec } from "../models/cursor-choice.js";
-import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_OLDER_LAYOUT, onDemandSpending, readCursorUsage, type CursorUsage } from "./cursor-usage.js";
+import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_NOT_REPORTED, onDemandSpending, readCursorUsage, type CursorUsage } from "./cursor-usage.js";
 import { runHelper } from "../platform/helper-process.js";
 import type { Inspection, BillingSummary } from "./inspection.js";
 
@@ -25,6 +25,7 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
   if (login?.isAuthenticated === false) return refuse("Sign in to Cursor and resume this conversation.");
   if (/^Enabled: yes\s*$/mi.test(bedrock?.stdout ?? "") || info?.agentHost) return refuse("The current Cursor connection uses an unqualified external billing route.");
   if (Array.isArray(teams) && teams.length || info?.subscriptionTier && info.subscriptionTier !== "Pro") return refuse("The current Cursor seat has not been qualified for this billing route.");
+  if (info?.cliVersion !== undefined && !cursorSessionsSupported(info.cliVersion)) return refuse(CURSOR_SESSIONS_UNSUPPORTED);
   if (typeof info?.subscriptionTier === "string") summary.plan = info.subscriptionTier;
   const email = info?.userEmail ?? login?.userInfo?.email;
   if (typeof email === "string" && email) summary.email = email;
@@ -34,6 +35,20 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
     trigger: "On-demand charges after the included allowance, including native delegate requests", status: "overflow-unknown",
     exposure: "Your subscription settings apply", instructions: "Review on-demand usage in Cursor Dashboard → Spending.", settingsUrl: "https://cursor.com/dashboard?tab=spending",
   }] } };
+}
+
+/** Why a Cursor session can't launch or resume on Cursor CLI 2.x until Kiln's driver is rebuilt for it (technical design, "Cursor CLI 2.x (Grok Build)"). */
+export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln can't run Cursor sessions on Cursor CLI 2.x (Grok Build) yet. Its usage and models still show; choose another agent to run this work.";
+
+/**
+ * Whether Kiln's session driver has been qualified on this CLI version: the `2026.11.22` form
+ * (a year, month and day, then an optional build suffix). Cursor CLI 2.x reports `2.0.13`.
+ *
+ *   cursorSessionsSupported("2026.11.22-e9042b2")  // true
+ *   cursorSessionsSupported("2.0.13")              // false
+ */
+export function cursorSessionsSupported(version: unknown): boolean {
+  return typeof version === "string" && /^\d{4}\.\d{1,2}\.\d{1,2}(?:-|$)/.test(version);
 }
 
 /** The signed-in Cursor user as the native account commands report it. */
@@ -93,7 +108,7 @@ async function cursorAccountProblem(first: CursorLogin, executable: string, cwd:
   return undefined;
 }
 
-/** Whether the route the checks passed on still holds after the panel read. */
+/** Whether the route the checks passed on still holds after the usage read. */
 async function routeStillQualified(final: CursorLogin, executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<boolean> {
   const bedrock = await runHelper(executable, ["bedrock", "status"], { cwd, env, signal, timeoutMs: 5_000 });
   return bedrock.exitCode === 0 && /^Enabled: no\s*$/m.test(bedrock.stdout) && final.host === null && final.team === null && final.plan === "Pro";
@@ -101,29 +116,28 @@ async function routeStillQualified(final: CursorLogin, executable: string, cwd: 
 
 /**
  * Cursor CLI's account reading (Kiln Accounts and Usage, "Account Readings"): who is signed in, the
- * plan, and, once the account's passive checks pass, the whole usage panel, whatever models the run
- * chose. The panel read is bracketed by account reads, so a sign-in that changed during it gives no
- * usage. `at` is when the attempt finished. `failed` marks an attempt that didn't finish reading;
- * a signed-out user, a check that fails, a panel in the older layout or no `tmux` is a reading.
+ * plan, and, once the account's passive checks pass, its usage, whatever models the run chose. The
+ * usage read is bracketed by account reads, so a sign-in that changed during it gives no usage.
+ * `at` is when the attempt finished. `failed` marks an attempt that didn't finish reading; a
+ * signed-out user, a check that fails or a report with no percent is a reading.
  *
  *   await readCursorAccount("agent", cwd, env, signal)
- *   // { at, account: { id: "42", email: "sam@acme-shop.dev", plan: "Pro" }, usage: { pools: [...], onDemand: { state: "off" }, observedAt } }
+ *   // { at, account: { id: "42", email: "sam@acme-shop.dev", plan: "Pro" }, usage: { limit: { percent: 7.5, resetsAt }, onDemand: { state: "off" }, observedAt } }
  */
 export interface CursorAccountReading {
   startedAt: string;
   at: string;
   signedOut?: true;
-  /** The account couldn't be read, or isn't one Kiln reads usage for; no panel was read. */
+  /** The account couldn't be read, or isn't one Kiln reads usage for; no usage was read. */
   problem?: string;
   account?: { id?: string | undefined; email?: string | undefined; plan: string };
   usage?: CursorUsage;
-  /** Why the panel gave no usage: no `tmux`, an unreadable panel, a sign-in change during the read, or the older layout. */
+  /** Why the read gave no percent: an unreadable report, a sign-in change during the read, or a report with no monthly percent. */
   usageProblem?: string;
   failed?: true;
 }
 
-/** `onCapture` sees each screen the panel read captures (`readCursorUsage`). */
-export async function readCursorAccount(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, onCapture?: (screen: string) => void): Promise<CursorAccountReading> {
+export async function readCursorAccount(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<CursorAccountReading> {
   const startedAt = new Date().toISOString();
   const done = (reading: Omit<CursorAccountReading, "startedAt" | "at">): CursorAccountReading => ({ startedAt, at: new Date().toISOString(), ...reading });
   const account = cursorAccountReader(executable, cwd, env, signal);
@@ -134,11 +148,11 @@ export async function readCursorAccount(executable: string, cwd: string, env: No
   try {
     const problem = await cursorAccountProblem(first, executable, cwd, env, signal);
     if (problem) return done({ account: identity, problem });
-    const panel = await readCursorUsage(executable, env, signal, async isolated => JSON.stringify(await account(isolated)) === JSON.stringify(first), onCapture);
+    const read = await readCursorUsage(executable, cwd, env, signal, async () => JSON.stringify(await account()) === JSON.stringify(first));
     const final = await account();
     if (final.id !== first.id || !await routeStillQualified(final, executable, cwd, env, signal)) return done({ account: identity, usageProblem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true });
-    if ("problem" in panel) return done({ account: identity, usageProblem: panel.problem, ...(panel.failed ? { failed: true as const } : {}) });
-    return done({ account: identity, usage: panel.usage, ...(panel.usage.pools.length ? {} : { usageProblem: CURSOR_USAGE_OLDER_LAYOUT }) });
+    if ("problem" in read) return done({ account: identity, usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) });
+    return done({ account: identity, usage: read.usage, ...(read.usage.limit ? {} : { usageProblem: CURSOR_USAGE_NOT_REPORTED }) });
   } catch {
     if (signal.aborted) throw new Error("Cursor's account reading was cancelled.");
     return done({ account: identity, problem: CURSOR_UNIDENTIFIED, failed: true });
@@ -146,10 +160,11 @@ export async function readCursorAccount(executable: string, cwd: string, env: No
 }
 
 /**
- * The billing reading of one Cursor model. A qualified model reads the usage panel: its own read,
- * bracketed, for a launch, or `panel`, the account reading every Cursor target shares, otherwise.
- * An own read's usage rides the inspection (`cursorUsage`) so it can replace the account reading
- * when the signed-in account is unchanged. A model refused here reads no panel.
+ * The billing reading of one Cursor model. A qualified model reads the account's usage: its own
+ * read, bracketed, for a launch, or `panel`, the account reading every Cursor target shares,
+ * otherwise. An own read's usage rides the inspection (`cursorUsage`) so it can replace the account
+ * reading when the signed-in account is unchanged. A model refused here, or a CLI Kiln's session
+ * driver hasn't been qualified on, reads no usage.
  */
 export async function inspectCursor(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, model: string, panel?: () => Promise<CursorAccountReading>): Promise<Inspection> {
   const summary: BillingSummary = { agentId: "cursor", route: "settings", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
@@ -166,15 +181,16 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
     if (problem) return unavailable(problem);
     const selectedModel = parseCursorSpec(model)?.model ?? (namedCursorModel(model) ? model : undefined);
     if (selectedModel && /^(?:composer-2\.5(?:-fast)?|claude-opus-4[-.]8(?:-thinking)?)$/.test(selectedModel)) {
+      if (!cursorSessionsSupported(first.version)) return unavailable(CURSOR_SESSIONS_UNSUPPORTED);
       let usage: CursorUsage | undefined;
       let own: CursorAccountReading | undefined;
       if (panel) {
         const shared = await panel();
         if (shared.account?.id !== undefined && shared.account.id === first.id) usage = shared.usage;
       } else {
-        const read = await readCursorUsage(executable, env, signal, async isolated => JSON.stringify(await account(isolated)) === JSON.stringify(first));
+        const read = await readCursorUsage(executable, cwd, env, signal, async () => JSON.stringify(await account()) === JSON.stringify(first));
         if ("usage" in read) usage = read.usage;
-        own = { startedAt, at: "", account: { id: first.id, email: first.email, plan: first.plan }, ...("usage" in read ? { usage: read.usage, ...(read.usage.pools.length ? {} : { usageProblem: CURSOR_USAGE_OLDER_LAYOUT }) } : { usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) }) };
+        own = { startedAt, at: "", account: { id: first.id, email: first.email, plan: first.plan }, ...("usage" in read ? { usage: read.usage, ...(read.usage.limit ? {} : { usageProblem: CURSOR_USAGE_NOT_REPORTED }) } : { usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) }) };
       }
       const final = await account();
       if (!await routeStillQualified(final, executable, cwd, env, signal)) return unavailable("The effective Cursor billing route changed. Check the new route before using it.");

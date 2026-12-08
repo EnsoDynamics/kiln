@@ -3,8 +3,8 @@ import { findExecutable } from "../platform/helper-process.js";
 import { readCursorCatalog } from "./cursor-catalog.js";
 import { NEAR_LIMIT_PERCENT, NOT_REPORTED, NOT_SIGNED_IN, readAuthStatus, type AccountStatus } from "../account/claude-account.js";
 import { readCursorAccount, type CursorAccountReading } from "../billing/cursor.js";
-import { CURSOR_USAGE_OLDER_LAYOUT } from "../billing/cursor-usage.js";
-import { CURSOR_POOL_LABELS } from "../models/counted-limits.js";
+import { CURSOR_USAGE_UNREADABLE } from "../billing/cursor-usage.js";
+import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
@@ -42,9 +42,9 @@ export interface AgentAccount extends Omit<AccountView, "limits"> {
   routingAccountId?: string;
   stale?: boolean;
   lastSuccessfulAt?: string;
-  /** Cursor's on-demand setting, from its usage panel. */
+  /** Cursor's on-demand setting, from its usage read (the CLI's pay-as-you-go mode). */
   onDemand?: import("../billing/cursor-usage.js").CursorUsage["onDemand"];
-  limits: { /** Cursor's reset day for its pools, as the panel names it: shown only. */ resetsOn?: string; /** A Cursor pool is `{ by: "pool", name: "cursor_models" | "other_models" }` (Kiln Accounts and Usage, "Snapshot"). */ scope?: { by: "model" | "surface" | "pool"; name: string }; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
+  limits: { /** A reset day with no time, shown only; no reader gives one now that Cursor gives a reset time in `resetsAt`. */ resetsOn?: string; scope?: { by: "model" | "surface"; name: string }; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
 }
 /**
  * The latest attempt at an agent's account reading (Kiln Accounts and Usage, "Account Readings"):
@@ -68,7 +68,7 @@ export function attemptOutcome(agentId: AgentId, account: AgentAccount): Account
   return "read";
 }
 
-/** Cursor's account reading as an account with its pools as limits, each scoped to its pool. */
+/** Cursor's account reading as an account with its limit for Cursor's own models, scoped to Composer (`CURSOR_LIMIT_SCOPE`). */
 export function cursorAccountOf(reading: CursorAccountReading): AgentAccount {
   const account: AgentAccount = { agentId: "cursor", startedAt: reading.startedAt, updatedAt: reading.at, limits: [] };
   if (reading.account?.email) account.email = reading.account.email;
@@ -78,11 +78,13 @@ export function cursorAccountOf(reading: CursorAccountReading): AgentAccount {
   const usage = reading.usage;
   if (usage) {
     account.onDemand = usage.onDemand;
-    account.limits = usage.pools.map(({ pool, percent }) => ({ kind: "pool", label: CURSOR_POOL_LABELS[pool], shortLabel: CURSOR_POOL_LABELS[pool], percent,
-      scope: { by: "pool" as const, name: pool }, nearLimit: percent >= NEAR_LIMIT_PERCENT, ...(usage.resetsOn ? { resetsOn: usage.resetsOn } : {}) }));
+    if (usage.limit) {
+      const { percent, resetsAt } = usage.limit;
+      account.limits = [{ kind: "monthly", label: CURSOR_LIMIT_LABEL, shortLabel: CURSOR_LIMIT_LABEL, scope: CURSOR_LIMIT_SCOPE, percent, nearLimit: percent >= NEAR_LIMIT_PERCENT, ...(resetsAt ? { resetsAt } : {}) }];
+    }
     if (account.limits.length) account.limitsObservedAt = usage.observedAt;
   }
-  if (!account.limits.length) account.limitsError = reading.usageProblem ?? reading.problem ?? CURSOR_USAGE_OLDER_LAYOUT;
+  if (!account.limits.length) account.limitsError = reading.usageProblem ?? reading.problem ?? CURSOR_USAGE_UNREADABLE;
   return account;
 }
 
@@ -380,9 +382,9 @@ export class AgentInfo {
   }
 
   /**
-   * Cursor CLI's account reading: sign-in, plan and the whole usage panel, read once whatever
+   * Cursor CLI's account reading: sign-in, plan and the whole usage report, read once whatever
    * models the run chose. A read asked for while one runs joins it, so a Refresh takes one
-   * terminal read and every Cursor target reads its pool from it.
+   * usage read and every Cursor target reads its pool from it.
    */
   readCursorAccount(): Promise<CursorAccountReading> {
     if (this.state.agentId !== "cursor") throw new Error("Only Cursor CLI's reader takes a Cursor account reading.");
@@ -399,7 +401,7 @@ export class AgentInfo {
 
   /**
    * A Cursor account reading that finished. Whichever attempt finished last is the reading. A
-   * launch's own panel read replaces it only when the signed-in account is unchanged.
+   * launch's own usage read replaces it only when the signed-in account is unchanged.
    */
   landCursorReading(reading: CursorAccountReading, fromLaunch = false): void {
     if (this.state.agentId !== "cursor" || this.abort.signal.aborted) return;

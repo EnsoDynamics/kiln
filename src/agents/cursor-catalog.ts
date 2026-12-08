@@ -1,14 +1,12 @@
-// Catalog reads use only native picker operations. Changing picker controls writes the native
-// preference, so the helper runs in a disposable profile and verifies its account on both ends.
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// Catalog reads use only ACP's read-only model list. Cursor CLI 2.x (Grok Build) ignores
+// CURSOR_CONFIG_DIR, so changing a picker control would rewrite the person's own model preference:
+// the catalog never sets one (technical design, "Choosing and saving a model").
 import type { ModelEntry } from "../account/model-list.js";
-import { cursorChoice, cursorKey, namedCursorModel, parseCursorSpec, type CursorChoice } from "../models/cursor-choice.js";
+import { cursorChoice, cursorKey, namedCursorModel, type CursorChoice } from "../models/cursor-choice.js";
 import { runHelper } from "../platform/helper-process.js";
 import { MetadataRpc } from "./codex-metadata-rpc.js";
 
-const methods = new Set(["initialize", "authenticate", "cursor/list_available_models", "session/new", "session/set_config_option"]);
+const methods = new Set(["initialize", "authenticate", "cursor/list_available_models"]);
 const refresh = "Cannot read the Cursor model catalog. Press Refresh in the Accounts card or update Cursor CLI.";
 interface Context { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }
 interface Option { id: string; currentValue: string; options: { value: string }[] }
@@ -34,23 +32,36 @@ function sameAccount(a: Awaited<ReturnType<typeof identity>>, b: Awaited<ReturnT
   return a.user === b.user && a.version === b.version && a.team === b.team;
 }
 
-// Walk adjacent combinations so a valid transition usually needs a single native selection.
-// Only the tuple the picker actually selects and persists becomes an entry.
-function candidates(options: Option[]): Record<string, string>[] {
+// Every combination of the values a model's settings offer, each its own configuration.
+function combinations(options: Option[]): Record<string, string>[] {
   let items: Record<string, string>[] = [{}];
   for (const option of options) {
-    if (!Array.isArray(option.options) || option.options.length * items.length > 1024) throw new Error(refresh);
-    items = option.options.flatMap(({ value }, index) => (index % 2 ? items.slice().reverse() : items).map(prior => ({ ...prior, [option.id]: value })));
+    if (option.options.length * items.length > 1024) throw new Error(refresh);
+    items = option.options.flatMap(({ value }) => items.map(prior => ({ ...prior, [option.id]: value })));
   }
   return items;
 }
 
-async function initialize(rpc: MetadataRpc, parameterized: boolean) {
-  await rpc.call("initialize", { protocolVersion: 1, clientCapabilities: { _meta: { parameterizedModelPicker: parameterized } }, clientInfo: { name: "kiln", version: "1" } });
-  await rpc.call("authenticate", { methodId: "cursor_login" });
+function wellFormed(model: unknown): model is NativeModel {
+  const item = model as NativeModel;
+  return !!item && typeof item.value === "string" && typeof item.name === "string" && Array.isArray(item.configOptions)
+    && item.configOptions.every(option => typeof option?.id === "string" && typeof option.currentValue === "string" && Array.isArray(option.options) && option.options.every(value => typeof value?.value === "string"));
 }
 
-function entryFor(selected: CursorChoice, name: string, launchSpec = cursorKey(selected)): ModelEntry {
+/**
+ * The configuration a model's settings name, as a choice, when every setting is one the model
+ * declares and every value one it offers. A choice with a setting the model doesn't declare, or
+ * missing one it does, is not one of its configurations.
+ */
+function configuration(item: NativeModel, wanted: Record<string, string>): CursorChoice | undefined {
+  if (Object.keys(wanted).length !== item.configOptions.length) return;
+  if (item.configOptions.some(option => !option.options.some(value => value.value === wanted[option.id]))) return;
+  const parameters = Object.fromEntries(Object.entries(wanted).map(([id, value]) => [id, value === "true" ? true : value === "false" ? false : value]));
+  return cursorChoice({ agentId: "cursor", model: item.value, parameters });
+}
+
+/** `launchSpec` is the native spec, its settings in the order the model declares them, as Cursor CLI `2026.11.22` launched it. */
+function entryFor(selected: CursorChoice, name: string, launchSpec: string): ModelEntry {
   const key = cursorKey(selected);
   const details = Object.entries(selected.parameters).map(([id, value]) => `${id}=${value}`).join(", ");
   return { value: key, resolvedModel: selected.model, cursor: { ...selected, launchSpec }, displayName: [name, details].filter(Boolean).join(" · "), description: name, supportsEffort: false, supportedEffortLevels: [], supportsAutoMode: false };
@@ -59,87 +70,47 @@ function entryFor(selected: CursorChoice, name: string, launchSpec = cursorKey(s
 interface CatalogRequest {
   // A settings command checks only the explicit variants it reads or writes.
   choices?: CursorChoice[];
+  // A model searched for: every configuration its settings offer.
   group?: string;
   scope?: (id: string) => void;
   // The browser reader publishes verified entries as they arrive.
   publish?: (entries: ModelEntry[]) => void;
 }
 
-async function readPresets(rpc: MetadataRpc, directory: string, profile: string, entries: Map<string, ModelEntry>, request: CatalogRequest, publish: () => Promise<void>): Promise<void> {
-  await initialize(rpc, true);
-  const { models } = await rpc.call<{ models: NativeModel[] }>("cursor/list_available_models");
-  if (!Array.isArray(models)) throw new Error(refresh);
-  const named = models.filter(model => namedCursorModel(model.value));
-  if (!named.length) return;
-  const { sessionId } = await rpc.call<{ sessionId: string }>("session/new", { cwd: directory, mcpServers: [] });
-  const select = async (configId: string, value: string) => {
-    const { configOptions } = await rpc.call<{ configOptions: Option[] }>("session/set_config_option", { sessionId, configId, value });
-    return Object.fromEntries(configOptions.map(option => [option.id, option.currentValue]));
-  };
-  for (const item of named) {
-    const requested = item.value === request.group ? undefined : (request.choices ?? []).filter(choice => choice.model === item.value && !entries.has(cursorKey(choice)));
-    if (requested && !requested.length) continue;
-    let current = await select("model", item.value);
-    if (current.model !== item.value) continue;
-    for (const wanted of requested?.map(choice => Object.fromEntries(Object.entries(choice.parameters).map(([id, value]) => [id, String(value)]))) ?? candidates(item.configOptions)) {
-      if (Object.keys(wanted).some(id => !item.configOptions.some(option => option.id === id) && current[id] !== wanted[id])) continue;
-      if (item.configOptions.some(option => !option.options.some(value => value.value === wanted[option.id]))) continue;
-      for (const [id, value] of Object.entries(wanted)) if (current[id] !== value) current = await select(id, value);
-      if (current.model !== item.value || Object.entries(wanted).some(([id, value]) => current[id] !== value)) continue;
-      const { selectedModel, model } = JSON.parse(await readFile(join(profile, "cli-config.json"), "utf8"));
-      if (selectedModel?.modelId !== item.value || !Array.isArray(selectedModel.parameters)) continue;
-      const parameters = Object.fromEntries(selectedModel.parameters.map(({ id, value }: { id: string; value: string }) => [id, value === "true" ? true : value === "false" ? false : value]));
-      if (Object.entries(wanted).some(([id, value]) => String(parameters[id]) !== value)) continue;
-      const selected = cursorChoice({ agentId: "cursor", model: item.value, parameters });
-      if (!selected) continue;
-      const key = cursorKey(selected);
-      if (!entries.has(key)) entries.set(key, entryFor(selected, model?.displayName ?? item.name));
-    }
-    if (!requested) await publish();
-  }
-}
-
+/**
+ * Cursor's named models from ACP's `cursor/list_available_models`, read between two reads of the
+ * signed-in user, active team and CLI version. Each model's entry is its settings' current values,
+ * the configuration `--model <id>` alone starts. The model named by `group`, and each requested
+ * choice the list declares, add their configurations too.
+ *
+ *   await readCursorCatalog("agent", context)
+ *   // [{ value: "composer-2.5[fast=true]", resolvedModel: "composer-2.5", displayName: "Composer 2.5 · fast=true", … }]
+ */
 export async function readCursorCatalog(executable: string, context: Context, request: CatalogRequest = {}): Promise<ModelEntry[]> {
   const before = await identity(executable, context);
-  const directory = await mkdtemp(join(tmpdir(), "kiln-cursor-picker-"));
-  const profile = join(directory, "profile");
+  const rpc = new MetadataRpc(executable, context.cwd, context.env, context.signal, 30_000, ["acp"], "Cursor", methods);
+  let models: NativeModel[];
   try {
-    await mkdir(profile, { mode: 0o700 });
-    const isolated = { ...context, cwd: directory, env: { ...context.env, CURSOR_CONFIG_DIR: profile } };
-    if (before.team !== null) {
-      const selected = await runHelper(executable, ["team", "switch", String(before.team), "--format", "json"], isolated);
-      if (selected.exitCode !== 0) throw new Error("Could not read models for the active Cursor team. Check agent team list and refresh.");
-    }
-    if (!sameAccount(before, await identity(executable, isolated))) throw new Error("Cursor account or team differs in the catalog reader. Check sign-in and refresh.");
-    const entries = new Map<string, ModelEntry>();
-    const publish = async () => {
-      if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Press Refresh in the Accounts card.");
-      request.publish?.([...entries.values()]);
-    };
-    // Ordinary ACP returns complete native presets in one read. They can be used immediately;
-    // the parameterized picker then verifies additional reachable configurations.
-    const initial = new MetadataRpc(executable, directory, isolated.env, context.signal, 30_000, ["acp"], "Cursor", methods);
-    try {
-      await initialize(initial, false);
-      const catalog = await initial.call<{ models: NativeModel[] }>("cursor/list_available_models");
-      const names = new Map(catalog.models.filter(model => namedCursorModel(model.value)).map(model => [model.value, model.name]));
-      const result = await initial.call<{ models: { availableModels: { modelId: string; name: string }[] } }>("session/new", { cwd: directory, mcpServers: [] });
-      for (const item of result.models.availableModels) {
-        const selected = parseCursorSpec(item.modelId);
-        if (!selected || !names.has(selected.model)) continue;
-        const entry = entryFor(selected, names.get(selected.model)!, item.modelId);
-        entries.set(entry.value, entry);
-      }
-    } finally { await initial.close(); }
-    await publish();
-    if (request.group || request.choices?.some(choice => !entries.has(cursorKey(choice)))) {
-      const rpc = new MetadataRpc(executable, directory, isolated.env, context.signal, 120_000, ["acp"], "Cursor", methods);
-      try { await readPresets(rpc, directory, profile, entries, request, publish); }
-      finally { await rpc.close(); }
-    }
-    await publish();
-    request.scope?.(JSON.stringify(before));
-    if (!entries.size) throw new Error("Cursor offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.");
-    return [...entries.values()];
-  } finally { await rm(directory, { recursive: true, force: true }); }
+    await rpc.call("initialize", { protocolVersion: 1, clientCapabilities: { _meta: { parameterizedModelPicker: true } }, clientInfo: { name: "kiln", version: "1" } });
+    await rpc.call("authenticate", { methodId: "cursor_login" });
+    const catalog = await rpc.call<{ models: unknown }>("cursor/list_available_models");
+    if (!Array.isArray(catalog?.models) || !catalog.models.every(wellFormed)) throw new Error(refresh);
+    models = catalog.models.filter(model => namedCursorModel(model.value));
+  } finally { await rpc.close(); }
+  if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Press Refresh in the Accounts card.");
+  const entries = new Map<string, ModelEntry>();
+  const add = (item: NativeModel, wanted: Record<string, string>) => {
+    const selected = configuration(item, wanted);
+    const launchSpec = `${item.value}[${item.configOptions.map(option => `${option.id}=${wanted[option.id]}`).join(",")}]`;
+    if (selected && !entries.has(cursorKey(selected))) entries.set(cursorKey(selected), entryFor(selected, item.name, launchSpec));
+  };
+  for (const item of models) add(item, Object.fromEntries(item.configOptions.map(option => [option.id, option.currentValue])));
+  for (const item of models) {
+    if (item.value === request.group) for (const wanted of combinations(item.configOptions)) add(item, wanted);
+    for (const choice of request.choices ?? []) if (choice.model === item.value) add(item, Object.fromEntries(Object.entries(choice.parameters).map(([id, value]) => [id, String(value)])));
+  }
+  request.publish?.([...entries.values()]);
+  request.scope?.(JSON.stringify(before));
+  if (!entries.size) throw new Error("Cursor offers no verified named models on this account. Check team access, then press Refresh in the Accounts card.");
+  return [...entries.values()];
 }

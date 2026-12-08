@@ -9,25 +9,16 @@ import type { ModelEntry } from "../account/model-list.js";
 
 type Limit = AgentAccount["limits"][number];
 
-/** Cursor's two usage pools (Kiln Accounts and Usage AC-READ-01). */
-export type CursorPool = "cursor_models" | "other_models";
-/** Each pool as Cursor's usage panel names its row. */
-export const CURSOR_POOL_LABELS: Record<CursorPool, string> = { cursor_models: "Cursor Models", other_models: "Other Models" };
-
 /**
- * The pool a Cursor model draws on, where Kiln knows it; a parameter suffix (`[…]`) is ignored.
- * A Cursor model this doesn't name draws on no pool, so its usage reads as unknown.
- *
- *   cursorPoolOf("composer-2.5-fast")                    // "cursor_models"
- *   cursorPoolOf("claude-opus-4.8-thinking[effort=high]")  // "other_models"
- *   cursorPoolOf("gpt-6")                                // undefined
+ * Cursor CLI's pool for Cursor's own models, the one limit it reports, as the card
+ * and the reading name it (Kiln Accounts and Usage AC-READ-01). Measured 2026-12-07: Composer turns
+ * move it, and Opus stopped at a limit of its own while it read 7%. It is scoped to Composer, so
+ * another provider's model run through Cursor has no counted limit and its usage is unknown.
  */
-export function cursorPoolOf(model: string): CursorPool | undefined {
-  const name = model.replace(/\[.*$/, "");
-  if (/^composer-2\.5(?:-fast)?$/.test(name)) return "cursor_models";
-  if (/^claude-opus-4[-.]8(?:-thinking)?$/.test(name)) return "other_models";
-  return undefined;
-}
+export const CURSOR_LIMIT_LABEL = "Cursor models";
+export const CURSOR_LIMIT_SCOPE = { by: "model" as const, name: "composer" };
+/** The pool other providers' models run through Cursor draw on, which Cursor CLI 2.x gives no figure for: its card row reads Not reported. */
+export const CURSOR_OTHER_LABEL = "Other models";
 
 /**
  * Whether a usage window counts for the model about to run: every window except one the agent
@@ -35,15 +26,13 @@ export function cursorPoolOf(model: string): CursorPool | undefined {
  * when it is one of the hyphen-separated parts of its ID. Codex scopes a bucket to its
  * `normalModelSlug`, or, without one, to the listed model whose display name or ID equals its
  * `limitName`, ignoring case; a bucket naming no listed model counts. `limitId` never names a model.
- * A Cursor pool counts only for a model that draws on that pool (`cursorPoolOf`).
+ * Cursor's limit is scoped to Composer the same way, so it counts for Composer models only.
  *
  *   countedFor({ scope: { by: "model", name: "Opus" } }, "claude-sonnet-5-5")  // false
  *   countedFor({ limitName: "GPT Astra" }, "gpt-6.2-sol", [{ value: "gpt-6.2-astra", displayName: "GPT Astra" }])  // false
- *   countedFor({ scope: { by: "pool", name: "cursor_models" } }, "composer-2.5")  // true
  */
 export function countedFor(limit: Pick<Limit, "scope" | "modelSlug" | "limitName">, model: string, models?: Pick<ModelEntry, "value" | "displayName">[]): boolean {
   const running = model.toLowerCase();
-  if (limit.scope?.by === "pool") return cursorPoolOf(model) === limit.scope.name;
   if (limit.scope?.by === "model") return running.split("-").includes(limit.scope.name.toLowerCase());
   const scoped = limit.modelSlug ?? (limit.limitName ? models?.find(entry => [entry.value, entry.displayName].some(name => name.toLowerCase() === limit.limitName!.toLowerCase()))?.value : undefined);
   return scoped === undefined || scoped.toLowerCase() === running;

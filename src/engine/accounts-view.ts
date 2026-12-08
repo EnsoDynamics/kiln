@@ -8,24 +8,21 @@ import type { BillingCard } from "../billing/cards.js";
 /** An entry's place in this run (AC-ACCT-02), in the order the card lists them after the lead entry. */
 export type AccountTag = "in_use" | "first_choice" | "fallback" | "used_later" | "not_used";
 
-/** A Cursor pool, as a limit's scope names it. */
-export type CursorPoolScope = { by: "pool"; name: "cursor_models" | "other_models" };
-
 export interface AccountLimit {
-  /** The card's name for the limit (technical design, "Limit names"), not the reading's label: "5-hour", "Weekly · Fable", "Other models". */
+  /** The card's name for the limit (technical design, "Limit names"), not the reading's label: "5-hour", "Weekly · Fable", "Cursor models". */
   label: string;
   /** Unknown when the latest attempt failed or couldn't be tied to the signed-in account; Not reported where the provider reports no figure for this plan. Neither carries a percent or a meter. */
   state: "read" | "unknown" | "not_reported";
   percent?: number;
   resetsAt?: string;
-  /** Cursor's reset day, a day with no time or zone, shown as the panel gives it. */
+  /** A reset day with no time or zone, shown only; no reader gives one now. */
   resetsOn?: string;
   /** At 80% or above. */
   near: boolean;
   /** At or above the entry's `threshold`. */
   past?: true;
   /** The reading's own fields the counted-limits rule reads, copied unchanged. */
-  scope?: CursorPoolScope | { by: string; name: string };
+  scope?: { by: string; name: string };
   modelSlug?: string;
   limitName?: string;
 }
@@ -49,8 +46,8 @@ export interface AccountEntry {
   noAccount?: { reason: "not_installed" | "signed_out"; remedy: string };
   limits: AccountLimit[];
   /**
-   * Why the limits read Unknown when the latest attempt didn't fail: Cursor's usage panel doesn't
-   * name its pools, there is no `tmux`, a reading too old to use, or no figure for a pool. A failed
+   * Why the limits read Unknown when the latest attempt didn't fail: Cursor's usage report has no
+   * monthly percent, or a reading is too old to use. A failed
    * attempt has its own line (`failed`), so it carries none. The card draws it quietly under the limits.
    */
   usageProblem?: string;

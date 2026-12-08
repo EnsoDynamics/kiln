@@ -18,10 +18,10 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-12-04
+**Last Updated**: 2026-12-07
 **Status**: DRAFT - Pending business validation
 
-**Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Accounts and Usage. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
+**Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Accounts and Usage. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry is a business assumption.
 
 **Technical details** are documented in the [technical design](kiln-accounts-and-usage-technical-design.md).
 
@@ -191,28 +191,6 @@ Once the step starts on the fallback, the line becomes the one a fallback in use
 
 ---
 
-## Technical Assumptions
-
-> Facts the build relies on that research could not reach. Answered by the build team, not business stakeholders; the stakeholder review package leaves this section out.
-
-### READ-001. Does Cursor CLI's usage panel list the two pools, each with a percent used, and one reset day for the billing cycle?
-
-**Assumption**: Yes: on the current plan layout the panel has one row for **Cursor models** and one for **Other models**, each with a **percent used**, and names **one reset day** for the cycle, a month and day with no time, which both pools share.
-
-**Evidence**: Kiln's panel reader already matches a "Cursor Models" and an "Other Models" row with a percent used, and Cursor's plan documentation describes two monthly pools. The panel read during Kiln Cursor CLI and Ordered Fallbacks showed a month and day reset with no time.
-
-**Blocked by**: The one real account read, on 2026-12-03, reported the older layout (Included, Auto and API), whose rows name no pool for a model. A passive panel read tried while this design was drafted, on 2026-12-04, drew nothing in the session it ran from. Cursor's public documentation describes the legacy plans' two monthly pools resetting with the billing cycle, which supports one reset day, and a newer plan family, not legacy, whose panel layout it doesn't show. Every two-pool panel in the repository is a made-up stand-in (`test/stand-ins/cursor-usage-terminal.mjs` and the test fixtures).
-
-**Would settle it**: The passive usage read Kiln already makes, run on a signed-in Cursor account whose panel is on the two-pool layout, and its text compared with the reading's shape in the technical design.
-
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — the fact is: _______________
-
-**Confidence**: 70% | **Impact**: 🟢 LOW
-
----
-
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
@@ -230,3 +208,4 @@ Once the step starts on the fallback, the line becomes the one a fallback in use
 | VIEW-001 | Model defaults opens on This PRD only when the PRD has its own settings, and on Every PRD on this computer otherwise | Written up 2026-12-04 | The team's call, one sensible answer. It is how the page opens today (Kiln Model Modes, built), which the owner approved with "Every PRD on this computer (default)" and "Everything else sounds good" (2026-11-26). The approved mockups draw it: 5 to 9 and 11 open on Every PRD for a PRD that follows the defaults, 12 on This PRD only for one with its own settings. Opening on Every PRD for a PRD with its own settings would show settings the run is not using. In the PRD as AC-VIEW-06. |
 | SCOPE-001 | The home screen shows no accounts and no usage; the Accounts card is on a run's pages and Model defaults only | Answered 2026-12-04 | The scope already says it: the owner's test in the brief was that the result match the prototype, naming the usage UI and the Model defaults page, and the approved prototype and mockups draw accounts only on a run's pages and Model defaults. In the PRD's Out of Scope. |
 | MODELS-003 | Before Start, the audits' model for one PRD is changed on Model defaults with This PRD only in view; Documents found keeps no control for it | Answered 2026-12-04 | Follows from MODELS-001 (the choice is changed "from one spot", Model defaults) and MODELS-002 (the Models card loses its Audits line; mockups locked), with Model defaults' Audits row under Other work saved for This PRD only (AC-DEFAULTS-02, AC-VIEW-02). In the PRD as AC-MODELS-03. |
+| READ-001 | Cursor CLI's usage panel lists two pools, each with a percent used, and one reset day | Corrected 2026-12-07 | Settled by measurement, and partly wrong: Cursor CLI, now Grok Build 2.0.13, reports one percent through `agent usage --json`, with an exact reset time and no pool names. Composer turns move it and Opus stops at a limit of its own, so it is the Cursor models pool; Other models has no figure and reads Not reported. Technical design §Account Readings; the PRD's AC-READ-01 was amended to match. |

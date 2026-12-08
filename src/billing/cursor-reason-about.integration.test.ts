@@ -2,8 +2,9 @@
 // reading says whether its reason is about the whole account, for the account's card, or about
 // the selected model, for the rows of the activities that chose it. Each cause is read from the
 // native-CLI stand-in by `inspectCursor` itself.
+import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { inspectCursor } from "./cursor.js";
+import { CURSOR_SESSIONS_UNSUPPORTED, inspectCursor, inspectCursorContinuation, readCursorAccount } from "./cursor.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { createSandbox } from "../test-support/git-repositories.js";
 
@@ -39,5 +40,38 @@ describe("a Cursor reason about the model", () => {
   it("is kept only for a model outside the qualified list on an account Kiln can otherwise use", async () => {
     const read = await inspect({}, "gpt-5.5");
     expect(read).toMatchObject({ reasonAbout: "model", readinessError: expect.stringMatching(/^Cursor has not established every payer for gpt-5\.5 /) });
+  });
+});
+
+// Technical design, "Cursor CLI 2.x (Grok Build), measured 2026-12-07": until phase 10 rebuilds the session driver, a
+// launch or resume on Cursor CLI 2.x is refused with a reason about the account, while its account and usage still read.
+describe("Cursor CLI 2.x (Grok Build)", () => {
+  const grok = { KILN_CURSOR_FIXTURE_VERSION: "2.0.13" };
+
+  it("refuses a launch of a qualified model, about the account, and reads no usage for it", async () => {
+    const count = `${sandbox.root}/grok-usage-reads.txt`;
+    const read = await inspect({ ...grok, KILN_CURSOR_USAGE_COUNT: count });
+    expect(read.readinessError).toBe(CURSOR_SESSIONS_UNSUPPORTED);
+    expect(read).not.toHaveProperty("reasonAbout");
+    expect(existsSync(count)).toBe(false);
+  });
+
+  it("still refuses an unqualified model for the model, not the CLI", async () => {
+    expect(await inspect(grok, "gpt-5.5")).toMatchObject({ reasonAbout: "model", readinessError: expect.stringMatching(/^Cursor has not established every payer for gpt-5\.5 /) });
+  });
+
+  it("refuses to resume a conversation", async () => {
+    const read = await inspectCursorContinuation(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...grok }, AbortSignal.timeout(20000));
+    expect(read.readinessError).toBe(CURSOR_SESSIONS_UNSUPPORTED);
+  });
+
+  it("still reads the account and its Cursor models pool", async () => {
+    const reading = await readCursorAccount(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...grok }, AbortSignal.timeout(20000));
+    expect(reading).toMatchObject({ account: { plan: "Pro" }, usage: { limit: { percent: 97 }, onDemand: { state: "off" } } });
+    expect(reading).not.toHaveProperty("problem");
+  });
+
+  it("launches on the CLI version the driver was qualified on", async () => {
+    expect((await inspect({ KILN_CURSOR_FIXTURE_VERSION: "2026.11.22-e9042b2" })).readinessError).toBeUndefined();
   });
 });

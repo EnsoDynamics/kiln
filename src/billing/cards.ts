@@ -4,7 +4,6 @@
 import type { AgentId } from "../state/records.js";
 import type { BillingSummary } from "./inspection.js";
 import type { ReviewedCharge } from "./spending.js";
-import { CURSOR_POOL_LABELS, cursorPoolOf } from "../models/counted-limits.js";
 
 /** Anthropic's usage and billing settings for an Anthropic API credential (AC-ACCT-05). */
 export const ANTHROPIC_API_SETTINGS_URL = "https://platform.claude.com/settings/limits";
@@ -83,10 +82,4 @@ export function chargeTerms(charge: Pick<ReviewedCharge, "trigger" | "exposure">
 /** A choice's position as a row and a card name it: "First choice", "Fallback 2". */
 export function slotName(slot: number): string {
   return slot === 0 ? "First choice" : `Fallback ${slot}`;
-}
-
-/** The pool a Cursor model's usage is read from, where Kiln knows it. */
-export function cursorPoolLabel(model: string): string | undefined {
-  const pool = cursorPoolOf(model);
-  return pool && CURSOR_POOL_LABELS[pool];
 }

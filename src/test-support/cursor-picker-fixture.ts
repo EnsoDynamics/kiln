@@ -9,10 +9,6 @@ export function installCursorPicker(directory: string): string {
   return installFixture(directory, "agent", "cursor-picker.mjs");
 }
 
-export function installCursorUsageTerminal(directory: string): void {
-  installFixture(directory, "tmux", "cursor-usage-terminal.mjs");
-}
-
 function installFixture(directory: string, name: string, fixture: string): string {
   const script = fileURLToPath(new URL("../../test/stand-ins/" + fixture, import.meta.url));
   const win = process.platform === "win32";

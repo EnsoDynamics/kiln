@@ -1,94 +1,86 @@
-// Cursor CLI's usage panel read whole (Kiln Accounts and Usage AC-READ-01, "Account Readings"):
-// both pools with their percent, the cycle's reset day, and the on-demand setting. A panel whose
-// rows name no pool gives no pools; a pool shown only as spend is never turned into a percentage.
-import { describe, expect, it } from "vitest";
-import { onDemandSpending, parseCursorPanel } from "./cursor-usage.js";
+// Cursor CLI's usage read whole from `agent usage --json` (Kiln Accounts and Usage AC-READ-01,
+// "Account Readings"): the plan's monthly allowance for Cursor's own models with its percent and reset time, and the on-demand
+// setting from the pay-as-you-go mode. A report that isn't whole gives no percent, never a guess.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_UNREADABLE, onDemandSpending, parseCursorUsage, readCursorUsage } from "./cursor-usage.js";
 
-const at = "2026-12-05T18:00:00.000Z";
-const head = "Monthly plan and on-demand usage\n";
+const at = "2026-12-07T18:00:00.000Z";
+// What Cursor CLI 2.0.13 (Grok Build) printed for a personal Pro account on 2026-12-07.
+const measured = { status: "ok", plan: "Pro", period: "monthly", usedPercent: 7.488305, resetsAt: "2026-12-24T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null };
+const report = (changes: Record<string, unknown> = {}) => JSON.stringify({ ...measured, ...changes });
 
-describe("the panel's pools and reset day", () => {
-  it("reads both pools with their percent, including zero, and the reset day as the panel names it", () => {
-    expect(parseCursorPanel(head + "Cursor Models 0% used\nOther Models 98% used\nResets Dec 15\nOn-Demand Disabled", at)).toEqual({
-      pools: [{ pool: "cursor_models", percent: 0 }, { pool: "other_models", percent: 98 }], resetsOn: "Dec 15", onDemand: { state: "off" }, observedAt: at });
-    expect(parseCursorPanel(head + "Cursor Models 12.5% used\nOther Models 3% used\nResets on January 3, 2027\nOn-Demand Disabled", at)?.resetsOn).toBe("January 3, 2027");
+describe("the usage report", () => {
+  it("reads the monthly limit's percent and reset time, and on-demand off", () => {
+    expect(parseCursorUsage(report(), at)).toEqual({ limit: { percent: 7.488305, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at });
   });
 
-  it("has no reset day when the panel names none", () => {
-    expect(parseCursorPanel(head + "Cursor Models 1% used\nOther Models 2% used\nOn-Demand Disabled", at)).not.toHaveProperty("resetsOn");
+  it("is no report when the CLI says it failed, in whole or in part", () => {
+    for (const changes of [{ status: "error" }, { partialFailure: { reason: "billing" } }]) expect(parseCursorUsage(report(changes), at), JSON.stringify(changes)).toBeUndefined();
   });
 
-  it("gives no pools for the older layout, whose rows name no pool for a model", () => {
-    expect(parseCursorPanel(head + "Included 99% used\nAuto 20% used\nAPI 0% used\nOn-Demand Disabled", at)).toMatchObject({ pools: [], onDemand: { state: "off" } });
+  it("gives no percent for a whole report without a monthly percent, and keeps its on-demand setting", () => {
+    for (const changes of [{ period: "weekly" }, { usedPercent: null }, { usedPercent: "7" }, { usedPercent: 101 }, { usedPercent: -1 }]) {
+      expect(parseCursorUsage(report(changes), at), JSON.stringify(changes)).toEqual({ onDemand: { state: "off" }, observedAt: at });
+    }
   });
 
-  it("leaves out a pool shown only as spend, or listed twice, and keeps the other", () => {
-    expect(parseCursorPanel(head + "Cursor Models 0% used\nOther Models $4.20\nOn-Demand Disabled", at)?.pools).toEqual([{ pool: "cursor_models", percent: 0 }]);
-    expect(parseCursorPanel(head + "Cursor Models $4.20 / $20\nOther Models 10% used\nOn-Demand Disabled", at)?.pools).toEqual([{ pool: "other_models", percent: 10 }]);
-    expect(parseCursorPanel(head + "Cursor Models 0% used\nOther Models 98% used\nCursor Models 78% used\nOn-Demand Disabled", at)?.pools).toEqual([{ pool: "other_models", percent: 98 }]);
+  it("keeps the percent without a reset time when the time can't be read", () => {
+    expect(parseCursorUsage(report({ resetsAt: "next month" }), at)?.limit).toEqual({ percent: 7.488305 });
+    expect(parseCursorUsage(report({ resetsAt: undefined }), at)?.limit).toEqual({ percent: 7.488305 });
   });
 
-  it("reads the rows from a whole terminal screen, inside the box Cursor's TUI draws around them", () => {
-    const screen = [
-      "  Cursor Agent",
-      "  ~/kiln-cursor-usage-abc123",
-      "",
-      " → /usage",
-      "   /usage    Monthly plan and on-demand usage",
-      "",
-      " ╭──────────────────────────────────────────────────────────────╮",
-      " │ Monthly plan and on-demand usage                             │",
-      " │                                                              │",
-      " │ Cursor Models 4% used                                        │",
-      " │ Other Models 97% used                                        │",
-      " │ Resets Dec 15                                                │",
-      " │                                                              │",
-      " │ On-Demand Disabled                                           │",
-      " ╰──────────────────────────────────────────────────────────────╯",
-      "",
-      " ┃ Plan, search, build anything",
-      "   / for commands · @ for files",
-    ].join("\n");
-    expect(parseCursorPanel(screen, at)).toEqual({
-      pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], resetsOn: "Dec 15", onDemand: { state: "off" }, observedAt: at });
-    // On-demand spending with its limit, read through the border, and the older layout still has no pools there.
-    expect(parseCursorPanel(screen.replace("On-Demand Disabled         ", "On-Demand $12 / $50        "), at)?.onDemand).toEqual({ state: "on", limit: "USD 50 per month" });
-    const older = screen.replace("Cursor Models 4% used ", "Included 99% used     ").replace("Other Models 97% used ", "Auto 20% used         ").replace("Resets Dec 15", "API 0% used  ");
-    expect(parseCursorPanel(older, at)).toMatchObject({ pools: [], onDemand: { state: "off" } });
-  });
-
-  it("isn't a reading until the report has drawn: not the menu, and not only one pool row", () => {
-    expect(parseCursorPanel("/usage    Monthly plan and on-demand usage", at)).toBeUndefined();
-    expect(parseCursorPanel(head + "Cursor Models 0% used", at)).toBeUndefined();
-    expect(parseCursorPanel("Pooled team usage\nOn-Demand Disabled", at)).toBeUndefined();
+  it("is no report at all when the CLI printed something else", () => {
+    for (const stdout of ["", "Usage: agent usage [--json]", "[]", "null", JSON.stringify({ plan: "Pro" })]) expect(parseCursorUsage(stdout, at), stdout).toBeUndefined();
   });
 });
 
 describe("the on-demand setting", () => {
-  const pools = head + "Cursor Models 1% used\nOther Models 30% used\n";
-  it("reads off, on with its monthly limit, on with no limit, and unknown", () => {
-    expect(parseCursorPanel(pools + "On-Demand Disabled", at)?.onDemand).toEqual({ state: "off" });
-    expect(parseCursorPanel(pools + "On-Demand $12\nOn-demand usage is off", at)?.onDemand).toEqual({ state: "off" });
-    expect(parseCursorPanel(pools + "On-Demand $12 / $50\n$38 remaining", at)?.onDemand).toEqual({ state: "on", limit: "USD 50 per month" });
-    expect(parseCursorPanel(pools + "On-Demand $12\nNo monthly limit", at)?.onDemand).toEqual({ state: "on", limit: "No monthly spending limit" });
-    expect(parseCursorPanel(pools + "On-Demand Enabled", at)?.onDemand).toEqual({ state: "on" });
-    expect(parseCursorPanel(pools + "On-Demand Unavailable", at)?.onDemand).toEqual({ state: "unknown" });
+  it("reads disabled as off, another mode as on, and none as unknown", () => {
+    expect(parseCursorUsage(report({ payAsYouGo: { mode: "disabled" } }), at)?.onDemand).toEqual({ state: "off" });
+    expect(parseCursorUsage(report({ payAsYouGo: { mode: "enabled" } }), at)?.onDemand).toEqual({ state: "on" });
+    expect(parseCursorUsage(report({ payAsYouGo: {} }), at)?.onDemand).toEqual({ state: "unknown" });
+    expect(parseCursorUsage(report({ payAsYouGo: null }), at)?.onDemand).toEqual({ state: "unknown" });
   });
 
-  it("gives the billing review the status and exposure it had from the panel", () => {
-    const legacy = head + "Included 1% used\n Auto 3% used\n API 30% used\n";
-    const spending = (panel: string) => onDemandSpending(parseCursorPanel(panel, at)!.onDemand);
-    expect(spending(legacy + "On-Demand $12 / $50\n$38 remaining")).toEqual({ status: "payable", exposure: "USD 50 per month" });
-    expect(spending(legacy + "On-Demand $12\nNo monthly limit")).toEqual({ status: "payable", exposure: "No monthly spending limit" });
-    expect(spending(legacy + "On-Demand $12\nOn-demand usage is off")).toEqual({ status: "overflow-off" });
-    expect(spending(legacy + "On-Demand Unavailable")).toEqual({ status: "overflow-unknown" });
+  it("gives the billing review its status: off is covered, on is payable with its exposure unread, unknown stays unknown", () => {
+    expect(onDemandSpending({ state: "off" })).toEqual({ status: "overflow-off" });
+    expect(onDemandSpending({ state: "on" })).toEqual({ status: "payable" });
+    expect(onDemandSpending({ state: "unknown" })).toEqual({ status: "overflow-unknown" });
   });
 });
 
-describe("the panel read", () => {
-  it("reads nothing without tmux, and says Cursor's usage needs it", async () => {
-    const { readCursorUsage, CURSOR_USAGE_NEEDS_TMUX } = await import("./cursor-usage.js");
-    const sameAccount = async () => { throw new Error("no account read without a panel"); };
-    expect(await readCursorUsage("agent", { PATH: "" }, new AbortController().signal, sameAccount)).toEqual({ problem: CURSOR_USAGE_NEEDS_TMUX, failed: false });
+describe("the read through the CLI", () => {
+  let dir: string;
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const setup = () => {
+    dir = mkdtempSync(join(tmpdir(), "kiln-cursor-usage-"));
+    return { executable: installCursorPicker(dir), env: { ...process.env, KILN_CURSOR_FIXTURE: "personal" } };
+  };
+  const signal = new AbortController().signal;
+
+  it("runs `agent usage --json` once, between two account reads, and reads its report", async () => {
+    const { executable, env } = setup();
+    writeFileSync(join(dir, "report.json"), report({ usedPercent: 42 }));
+    let accountReads = 0;
+    const read = await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json") }, signal, async () => { accountReads++; return true; });
+    expect(read).toMatchObject({ usage: { limit: { percent: 42, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" } } });
+    expect(accountReads).toBe(2);
+  });
+
+  it("is a failed read when the command fails or prints no report", async () => {
+    const { executable, env } = setup();
+    expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_FAILS: "1" }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
+    writeFileSync(join(dir, "report.json"), "Usage: agent usage [--json]");
+    expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json") }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
+  });
+
+  it("gives no usage when the signed-in account changed during the read", async () => {
+    const { executable, env } = setup();
+    let reads = 0;
+    expect(await readCursorUsage(executable, dir, env, signal, async () => ++reads === 1)).toEqual({ problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true });
   });
 });

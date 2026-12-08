@@ -31,13 +31,13 @@ describe("kiln account's Accounts lines", () => {
   });
 
   it("says why the limits read Unknown, beneath them", () => {
-    expect(accountsText([{ agent_name: "Cursor CLI", tag: "not_used", slot: null, usage: "unknown", usage_problem: "Reading Cursor's usage needs `tmux`, which isn't installed.", limits: [{ label: "Cursor models", state: "unknown" }, { label: "Other models", state: "unknown" }] }]))
-      .toBe("Accounts\nCursor CLI · Not used by this run\n  Cursor models Unknown\n  Other models Unknown\n  Reading Cursor's usage needs `tmux`, which isn't installed.");
+    expect(accountsText([{ agent_name: "Cursor CLI", tag: "not_used", slot: null, usage: "unknown", usage_problem: "Kiln couldn't read Cursor's usage from `agent usage --json`.", limits: [{ label: "Cursor models", state: "unknown" }, { label: "Other models", state: "unknown" }] }]))
+      .toBe("Accounts\nCursor CLI · Not used by this run\n  Cursor models Unknown\n  Other models Unknown\n  Kiln couldn't read Cursor's usage from `agent usage --json`.");
   });
 
   it("reports the reason in the entry's data as usage_problem, null when there is none", () => {
     const base = { id: "cursor:", agentId: "cursor" as const, agent: "Cursor CLI", tag: "not_used" as const, usage: "unknown" as const, limits: [] };
-    expect(publicAccountEntry({ ...base, usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." })).toMatchObject({ usage_problem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." });
+    expect(publicAccountEntry({ ...base, usageProblem: "Cursor CLI reported no monthly usage percent for this plan." })).toMatchObject({ usage_problem: "Cursor CLI reported no monthly usage percent for this plan." });
     expect(publicAccountEntry(base)).toMatchObject({ usage_problem: null });
   });
 

@@ -1116,6 +1116,8 @@ export const ACCOUNTS_READ_AT = at(RUNNING_NOW - 2 * MINUTE);
 const IN_3_DAYS = at(RUNNING_NOW + 3 * 24 * 60 * MINUTE);
 const IN_5_DAYS = at(RUNNING_NOW + 5 * 24 * 60 * MINUTE);
 const IN_2H_10M = at(RUNNING_NOW + 130 * MINUTE);
+/** Cursor's monthly reset, 14 days and a few hours out. */
+const IN_14_DAYS = at(RUNNING_NOW + (14 * 24 + 3) * 60 * MINUTE);
 
 const CLAUDE_READING = { agentId: "claude_code" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Max plan",
   orgId: "7c1e04b2-5d3a-4f8e-9b61-2a0d4c7e9f13", overflow: { enabled: true, observedAt: ACCOUNTS_READ_AT } };
@@ -1161,16 +1163,13 @@ function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   };
 }
 
-/** Cursor CLI, signed in and not used by this run: its two pools, with Other models the highest. */
+/** Cursor CLI, signed in and not used by this run: its pool for Cursor's own models, which counts for Composer only, and Other models, which it gives no figure for. */
 function cursorEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
     id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
     billingLine: "Cursor plan. On-demand spending is off.", billing: CURSOR_CARD,
-    limits: [
-      { label: "Other models", state: "read", percent: 64, resetsOn: "2026-12-14", near: false, scope: { by: "pool", name: "other_models" } },
-      { label: "Cursor models", state: "read", percent: 21, resetsOn: "2026-12-14", near: false, scope: { by: "pool", name: "cursor_models" } },
-    ],
-    headline: { label: "Other models", percent: 64, resetsOn: "2026-12-14" },
+    limits: [{ label: "Cursor models", state: "read", percent: 64, resetsAt: IN_14_DAYS, near: false, scope: { by: "model", name: "composer" } }, { label: "Other models", state: "not_reported", near: false }],
+    headline: { label: "Cursor models", percent: 64, resetsAt: IN_14_DAYS },
     ...change,
   };
 }
@@ -1184,7 +1183,7 @@ export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallba
  *   accountsSample("fallback_in_use")   // mockup 2: phase 4 started on Codex; Claude Code past its threshold until Weekly resets
  *   accountsSample("starts_on_fallback") // AC-NEXT-03's future tense: nothing in use, phase 4 starts on Codex
  *   accountsSample("separate_charges")  // mockup 3: Claude Code on an API key, with the warning and the acceptance
- *   accountsSample("reading_failed")    // mockup 4 and 10 A: Cursor CLI's reading failed, both pools Unknown
+ *   accountsSample("reading_failed")    // mockup 4 and 10 A: Cursor CLI's reading failed, its limit Unknown
  *   accountsSample("reading")           // mockup 10 B: a Refresh's reads in flight
  *   accountsSample("before_start")      // mockup 10 C: Documents found, the line names the preflight
  *   accountsSample("fallback_never")    // mockup 10 D: no threshold marks, a close limit's line, Codex one line
@@ -1214,7 +1213,7 @@ export function accountsSample(state: AccountsState): AccountsView {
     case "reading_failed": return view([claudeEntry({ next: close }), codexEntry(), drop(cursorEntry({
       usage: "unknown", readAt: at(RUNNING_NOW - 155 * MINUTE),
       failed: { at: at(RUNNING_NOW - 155 * MINUTE), lastGoodAt: "2026-10-16T19:20:00Z" },
-      limits: [{ label: "Other models", state: "unknown", near: false, scope: { by: "pool", name: "other_models" } }, { label: "Cursor models", state: "unknown", near: false, scope: { by: "pool", name: "cursor_models" } }],
+      limits: [{ label: "Cursor models", state: "unknown", near: false, scope: { by: "model", name: "composer" } }],
     }), "headline", "threshold")]);
     case "reading": return view([claudeEntry({ next: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
     case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", next: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
