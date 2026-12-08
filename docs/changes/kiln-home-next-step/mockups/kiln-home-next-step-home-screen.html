@@ -417,7 +417,7 @@ class Component extends DCLogic {
       { id: 'labels', group: 'idle', title: 'Return Labels', done: 3,
         summary: 'Customers start a return by email and get a prepaid label, so the support team stops making each label by hand.',
         path: 'docs/changes/return-labels/', branch: 'develop', changed: '5d ago' },
-      { id: 'export', run: true, group: 'idle', title: 'Order Export Rules', done: 5, badge: 'Paused',
+      { id: 'export', run: true, nextStageUnknown: true, group: 'idle', title: 'Order Export Rules', done: 5, badge: 'Paused',
         summary: 'The nightly order export leaves out cancelled and test orders, and says in its summary how many it left out and why.',
         path: 'docs/changes/order-export-rules/', branch: 'develop', changed: '34h ago' },
       // Kiln can't read its run's state: its Kiln may still be working, so the line gives that Kiln's address and can't be set aside.
@@ -464,6 +464,11 @@ class Component extends DCLogic {
     const flat = unread
       ? this.stepsUnread().map((s) => ({ stage: s.stage, name: s.name, skill: '', status: line.done < s.upTo ? 'todo' : s.stage === 2 && this.steps().every((t) => t.stage !== 2 || skipped.includes(t.skill)) ? 'skipped' : 'done', why: 'The method doesn’t run it for this PRD.', whole: s.stage > 0 }))
       : this.steps().map((s, i) => ({ stage: s.stage, name: s.name, skill: s.skill, status: i >= line.done ? 'todo' : skipped.includes(s.skill) ? 'skipped' : 'done', why: 'The method doesn’t run it for this PRD.' }));
+    // This paused run retained its PRD steps and next skill, but lost the grouping for that skill.
+    if (unread && line.nextStageUnknown) {
+      const knownPrd = this.steps().filter((s) => s.stage === 1).map((s) => ({ ...s, status: 'done' }));
+      flat.splice(flat.findIndex((s) => s.stage === 1), 1, ...knownPrd);
+    }
     flat[0].skill = line.done ? (line.intake ? 'requirements-intake' : '') : (line.session || '');
     const phases = line.phases || [];
     const closed = phases.filter((p) => p.closed).length;
@@ -477,10 +482,10 @@ class Component extends DCLogic {
     const mergeName = 'Merge ' + (line.branch === shared ? 'the finished build' : line.branch) + ' into ' + shared;
     flat.push({ stage: 6, name: mergeName, skill: '', status: 'todo' });
     const at = flat.findIndex((s) => s.status === 'todo');
-    flat[at].status = 'next';
+    if (!(unread && line.nextStageUnknown)) flat[at].status = 'next';
     const next = flat[at];
     // Without the plan, the uncut bar a line's run is on names the skill its run's last report put next (AC-NEXT-07).
-    if (unread && next.whole && line.run) next.skill = this.steps()[line.done].skill;
+    if (unread && next.whole && line.run && !line.nextStageUnknown) next.skill = this.steps()[line.done].skill;
     const after = flat.slice(at + 1).find((s) => s.status === 'todo');
     const names = ['PRD', 'Technical design', 'Review & plan', 'Build', 'Audits'];
     const widths = [4, 5, 2.4, 8, 3];

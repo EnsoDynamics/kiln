@@ -14,7 +14,7 @@ Every unfinished line on Kiln's home screen leads with its next step: the step i
 
 Under that, a track shows where the work stands, from source material to merge. Each stage is cut into its steps, each step says what it is when hovered, and a stage's width says roughly how long it takes. The track replaces the five bars and the sentence the line has today.
 
-Work that is finished reads as finished. A PRD built in one session, and a plan whose only open phase was cancelled, are listed under Finished once merged, and each Finished line links the pull request that merged its build.
+Work that is finished reads as finished. A PRD built in one session, and a plan whose only open phase was cancelled, are listed under Finished once merged, and each Finished line identifies where its build or final cancellation reached the shared branch (AC-FIN-01 and AC-FIN-02).
 
 ## Business Context
 
@@ -60,7 +60,7 @@ A person looking at a line should know what would happen if they started a sessi
   - Replaces in part: AC-GROUP-03 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the step the work is on is outlined instead of moving; the rest remains).
 - [ ] **AC-NEXT-05 — A Needs you line leads with what the person does.** In place of the next session it says **Needs you** and the action: for a merge, the merge as AC-NEXT-02 names it and what is done, as in "All 9 phases are built and both audits are done."; for the other rows of AC-GROUP-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md`, what that row's sentence says today.
 - [ ] **AC-NEXT-06 — A line that is one step from ready says that step.** A line under Not ready yet names the one step left, in the words it has today: writing the intake record follows **Next session runs** `requirements-intake`, and a step the person takes, such as "Commit the brief on develop and it moves up.", follows **Next step**.
-- [ ] **AC-NEXT-07 — Without the method's plan, a line says where the work stands.** While the installed method's plan is being read, or can't be read, a line whose next step is a requirements stage shows the skill and words its Kiln run's last finished session named for that step, and that stage's tip names the skill too. With no such session, it keeps **Next session runs** with no skill and says in plain words where the work stands, as in "The step after the PRD draft", then more quietly why, as the home screen's line about the plan says it. A working line still names the skill of the step it is on, and no skill for a requirements stage after it.
+- [ ] **AC-NEXT-07 — Without the method's plan, a line says where the work stands.** While the installed method's plan is being read, or can't be read, a line whose next step is a requirements stage shows the skill and words its Kiln run's last finished session named for that step, and the tip names the skill when Kiln knows which stage it belongs to. If the stage is unknown, only the next-step line names that skill. With no such session, it keeps **Next session runs** with no skill and says in plain words where the work stands, as in "The step after the PRD draft", then more quietly why, as the home screen's line about the plan says it. A working line still names the skill of the step it is on, and no skill for a requirements stage after it.
 
 ### Show where the work stands on one track
 
@@ -68,7 +68,7 @@ One track runs from source material to merge on every unfinished line. A person 
 
 - [ ] **AC-PATH-01 — Every unfinished line carries the same track.** It shows, in order and by these names: Source material, PRD, Technical design, Review & plan, Build, Audits, Merge. Source material and Merge are small marks at its two ends; the five between are bars. Set aside lines carry the track too; Finished lines do not (AC-FIN-01).
   - Replaces: AC-TRACK-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md`
-- [ ] **AC-PATH-02 — Each stage's bar is cut into its steps.** One piece per step, as the table says, and one piece while a stage's steps aren't known, as before the phase plan is written or while the installed method's plan is not read. A review Kiln makes at one of its own stops is not a step on the track.
+- [ ] **AC-PATH-02 — Each stage's bar is cut into its steps.** One piece per step, as the table says, and one piece while a stage's steps aren't known, as before the phase plan is written or while the installed method's plan is not read. When only some steps can be placed, their pieces stay and each affected bar keeps one piece for its unknown steps. A review Kiln makes at one of its own stops is not a step on the track.
 
   | Stage | Its steps |
   |---|---|
@@ -118,7 +118,7 @@ A Finished line is a record. It says what was built and leads to the pull reques
 
 - [ ] **AC-FIN-01 — A Finished line says what was built and links its pull request.** It shows the title, the summary with More and Less, how it was built ("2 phases", "Built whole, not split into phases"), the shared branch with the date its build reached it, and a link named for the pull request that brought the build there, as in "Pull request #36", which opens that pull request. It has no track and no other button. For a plan cancelled in full before any build, the date and reference identify where the cancellation reached the shared branch (PHASE-002).
   - Replaces in part: AC-DONE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (a Finished line has no steps, names its repository only in a folder of repositories, as today, and gains its summary's place under the title and the link; the rest remains).
-  - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Kiln may read commit subjects to find the pull request that brought a Finished line's build to the shared branch; the rest remains).
+  - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Kiln may read commit subjects to find the pull request that brought a Finished line's build or final cancellation to the shared branch; the rest remains).
 - [ ] **AC-FIN-02 — Work that reached the shared branch without a pull request says so.** In place of the pull request, the line says there was none and links what put the build there, by its short commit id: the merge made on the machine, or the commit made straight on that branch. Work committed straight to the shared branch is said to be on it, with the date, not merged into it. When the history cannot distinguish a direct commit from a pull request, the line says “No pull request recorded” beside the commit. Where Kiln can't make an address for the repository's origin, the same words show without a link.
   - Replaces in part: AC-DONE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (a direct commit is shown as on the shared branch, with the date it reached it).
 
