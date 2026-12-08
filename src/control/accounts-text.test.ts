@@ -31,13 +31,13 @@ describe("kiln account's Accounts lines", () => {
   });
 
   it("says why the limits read Unknown, beneath them", () => {
-    expect(accountsText([{ agent_name: "Cursor CLI", tag: "not_used", slot: null, usage: "unknown", usage_problem: "Reading Cursor's usage needs `tmux`, which isn't installed.", limits: [{ label: "Cursor models", state: "unknown" }, { label: "Other models", state: "unknown" }] }]))
-      .toBe("Accounts\nCursor CLI · Not used by this run\n  Cursor models Unknown\n  Other models Unknown\n  Reading Cursor's usage needs `tmux`, which isn't installed.");
+    expect(accountsText([{ agent_name: "Cursor CLI", tag: "not_used", slot: null, usage: "unknown", usage_problem: "Kiln couldn't read Cursor's usage from `agent usage --json`.", limits: [{ label: "Cursor models", state: "unknown" }, { label: "Other models", state: "unknown" }] }]))
+      .toBe("Accounts\nCursor CLI · Not used by this run\n  Cursor models Unknown\n  Other models Unknown\n  Kiln couldn't read Cursor's usage from `agent usage --json`.");
   });
 
   it("reports the reason in the entry's data as usage_problem, null when there is none", () => {
     const base = { id: "cursor:", agentId: "cursor" as const, agent: "Cursor CLI", tag: "not_used" as const, usage: "unknown" as const, limits: [] };
-    expect(publicAccountEntry({ ...base, usageProblem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." })).toMatchObject({ usage_problem: "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them." });
+    expect(publicAccountEntry({ ...base, usageProblem: "Cursor CLI reported no monthly usage percent for this plan." })).toMatchObject({ usage_problem: "Cursor CLI reported no monthly usage percent for this plan." });
     expect(publicAccountEntry(base)).toMatchObject({ usage_problem: null });
   });
 
@@ -47,6 +47,14 @@ describe("kiln account's Accounts lines", () => {
       .toEqual([{ label: "Weekly", state: "read", percent: 84, resets_at: "2026-12-08T15:00:00.000Z", resets_on: null, near: true, past_threshold: false }]);
     expect(publicAccountEntry({ ...base, agentId: "cursor", agent: "Cursor CLI", limits: [{ label: "Other models", state: "read", percent: 64, resetsOn: "2026-12-14", near: false, scope: { by: "pool", name: "other_models" } }] }).limits)
       .toEqual([{ label: "Other models", state: "read", percent: 64, resets_at: null, resets_on: "2026-12-14", near: false, past_threshold: false }]);
+  });
+
+  it("says an agent the run doesn't need isn't installed or isn't signed in, with how to fix it, in the entry's data and its line (AC-ACCT-01)", () => {
+    const noAccount = { reason: "signed_out" as const, remedy: "Run `agent login` in a terminal, then press Refresh in the Accounts card." };
+    const data = publicAccountEntry({ id: "cursor:", agentId: "cursor", agent: "Cursor CLI", tag: "not_used", usage: "none", limits: [], noAccount });
+    expect(data).toMatchObject({ no_account: noAccount, problem: null });
+    expect(accountsText([data])).toBe("Accounts\nCursor CLI · Not used by this run\n  Not signed in. Run `agent login` in a terminal, then press Refresh in the Accounts card.");
+    expect(publicAccountEntry({ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", usage: "read", limits: [] })).toMatchObject({ no_account: null });
   });
 
   it("prints nothing without accounts, as with no live controller", () => {

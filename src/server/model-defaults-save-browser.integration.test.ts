@@ -11,7 +11,7 @@
 // fetch: a held save still goes to the real server once released.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { installCursorPicker, installCursorUsageTerminal } from "../test-support/cursor-picker-fixture.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -534,10 +534,9 @@ it("drops the threshold marks while One model for everything holds Cursor with n
     const missing = h.sandbox.root + "/missing-agent";
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { claude: missing, codex: missing, cursor: installCursorPicker(bin) });
-    installCursorUsageTerminal(bin);
-    const panel = join(h.sandbox.root, "usage-panel.txt");
-    writeFileSync(panel, "Monthly plan and on-demand usage\nCursor Models 4% used\nOther Models 60% used\nResets Dec 15\nOn-Demand Disabled");
-    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panel, KILN_CURSOR_USAGE_COUNT: join(h.sandbox.root, "usage-panel-reads.txt") });
+    const panel = join(h.sandbox.root, "usage-report.json");
+    writeFileSync(panel, JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 60, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
+    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_REPORT: panel, KILN_CURSOR_USAGE_COUNT: join(h.sandbox.root, "usage-reads.txt") });
     writeSettings(h.env, { mode: "recommended", fallback: { use: "threshold", threshold: 80 } });
   });
   const card = `document.querySelector("main [data-accounts]")`;
@@ -555,10 +554,9 @@ it("with Cursor CLI installed and read, has the Accounts card's one Refresh, Cur
   const { page } = await opened(h => {
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { cursor: installCursorPicker(bin) });
-    installCursorUsageTerminal(bin);
-    const panel = join(h.sandbox.root, "usage-panel.txt");
-    writeFileSync(panel, "Monthly plan and on-demand usage\nCursor Models 4% used\nOther Models 60% used\nResets Dec 15\nOn-Demand Disabled");
-    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panel, KILN_CURSOR_USAGE_COUNT: join(h.sandbox.root, "usage-panel-reads.txt") });
+    const panel = join(h.sandbox.root, "usage-report.json");
+    writeFileSync(panel, JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 60, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
+    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_REPORT: panel, KILN_CURSOR_USAGE_COUNT: join(h.sandbox.root, "usage-reads.txt") });
     // Codex with a limit for GPT Astra alone: it counts only while Astra is the model chosen.
     const codex = installCodexMetadataFixture(h.sandbox);
     codex.set({ models: [["gpt-6.2-sol", ["high"]], ["gpt-6.2-astra", ["high"]]], usage: { accountId: "fixture-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: {
@@ -570,13 +568,13 @@ it("with Cursor CLI installed and read, has the Accounts card's one Refresh, Cur
     writeSettings(h.env, { fallback: { use: "threshold" } });
   });
   const card = `document.querySelector("main [data-accounts]")`;
-  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 3 && ${card}.innerText.includes("Other models") && document.querySelectorAll("[data-threshold-agent]").length >= 2`);
+  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 3 && ${card}.innerText.includes("Cursor models") && document.querySelectorAll("[data-threshold-agent]").length >= 2`);
   // The Accounts card's Refresh is the page's only one: no Refresh models link (AC-DEFAULTS-01).
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main a, main button")].filter(one => /refresh/i.test(one.textContent)).map(one => one.textContent.trim())`)).toEqual(["Refresh"]);
   // Cursor CLI's own percentage, 95 until changed, beside its plan and its highest reading now (AC-THRESH-01).
   const fields = await page.evaluate<{ agent: string; value: string; line: string }[]>(`[...document.querySelectorAll("[data-threshold-agent]")].map(row => ({ agent: row.dataset.thresholdAgent, value: row.querySelector("input").value, line: row.querySelector(".tline").textContent.trim() }))`);
   expect(fields.map(one => one.agent)).toEqual(["claude_code", "codex", "cursor"]);
-  expect(fields[2]).toEqual({ agent: "cursor", value: "95", line: "Pro · Other models at 60% now" });
+  expect(fields[2]).toEqual({ agent: "cursor", value: "95", line: "Pro · Cursor models at 60% now" });
 
   // The chosen agent's headline follows the model picked, by the page's own family-to-model translation (AC-DEFAULTS-04).
   const head = (scope: string, agentId: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(`${scope} .opt[data-agent="${agentId}"] .ohead`)})?.textContent.trim() ?? ""`);
@@ -584,7 +582,7 @@ it("with Cursor CLI installed and read, has the Accounts card's one Refresh, Cur
   await page.evaluate(`${cell("Standard", "Fallback 1")}.click()`);
   await page.waitFor(`document.querySelector('${editor} .opt[data-agent="codex"]')?.getAttribute("aria-pressed") === "true"`);
   expect(await head(editor, "codex")).toBe("5-hour 12% used");
-  expect(await head(editor, "cursor")).toBe("Other models 60% used");
+  expect(await head(editor, "cursor")).toBe("Cursor models 60% used");
   await pick(page, editor, 0, "astra");
   await page.waitFor(`document.querySelector('${editor} .opt[data-agent="codex"] .ohead')?.textContent.trim() !== "5-hour 12% used"`);
   expect(await head(editor, "codex")).toBe("Weekly · GPT Astra 70% used");
@@ -615,18 +613,17 @@ it("keeps an agent's threshold when another account signs in to it, whatever tha
   const { h, page, defaults } = await opened(h => {
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { cursor: installCursorPicker(bin) });
-    installCursorUsageTerminal(bin);
-    const panel = join(h.sandbox.root, "usage-panel.txt");
-    writeFileSync(panel, "Monthly plan and on-demand usage\nCursor Models 4% used\nOther Models 60% used\nResets Dec 15\nOn-Demand Disabled");
+    const panel = join(h.sandbox.root, "usage-report.json");
+    writeFileSync(panel, JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 60, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
     userFile = join(h.sandbox.root, "cursor-user.txt");
-    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panel, KILN_CURSOR_FIXTURE_USER_FILE: userFile });
+    Object.assign(h.env, { PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_REPORT: panel, KILN_CURSOR_FIXTURE_USER_FILE: userFile });
     writeSettings(h.env, { fallback: { use: "threshold", thresholds: { cursor: 80 } } });
   });
   const card = `document.querySelector("main [data-accounts]")`;
   const cursorEntry = `[...${card}.querySelectorAll("[data-account]")].find(entry => entry.querySelector(".aname")?.textContent.trim() === "Cursor CLI")`;
   await page.waitFor(`${cursorEntry}?.innerText.includes("cursor@example.test") && document.querySelector('[data-threshold-agent="cursor"]') !== null`);
   const shown = () => page.evaluate<{ value: string; line: string; ticks: string[] }>(`(() => { const row = document.querySelector('[data-threshold-agent="cursor"]'); return { value: row.querySelector("input").value, line: row.querySelector(".tline").textContent.trim(), ticks: [...new Set([...${cursorEntry}.querySelectorAll(".tick")].map(tick => tick.dataset.threshold))] }; })()`);
-  expect(await shown()).toEqual({ value: "80", line: "Pro · Other models at 60% now", ticks: ["80"] });
+  expect(await shown()).toEqual({ value: "80", line: "Pro · Cursor models at 60% now", ticks: ["80"] });
   const saved = readFileSync(defaults, "utf8");
 
   // Another person signs in to Cursor CLI, and the card's Refresh reads the new account: the percentage belongs to the agent,
@@ -635,7 +632,7 @@ it("keeps an agent's threshold when another account signs in to it, whatever tha
   await page.waitFor(refreshable);
   await refresh(page);
   await page.waitFor(`${cursorEntry}?.innerText.includes("other-user@example.test") && ${cursorEntry}.querySelectorAll(".tick").length > 0`);
-  expect(await shown()).toEqual({ value: "80", line: "Pro · Other models at 60% now", ticks: ["80"] });
+  expect(await shown()).toEqual({ value: "80", line: "Pro · Cursor models at 60% now", ticks: ["80"] });
   expect(readFileSync(defaults, "utf8")).toBe(saved);
   // An account on another plan: still 80. Kiln hasn't qualified Cursor's Ultra plan, so its usage reads unknown.
   writeFileSync(userFile, "ultra-user");

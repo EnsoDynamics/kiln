@@ -125,7 +125,7 @@ export function firstOverThreshold(firstUsage: UsageSide, threshold: number): bo
  * Why a fallback can't be used, read against the threshold of the fallback's own agent
  * (Kiln Accounts and Usage AC-THRESH-04), or undefined when it can.
  *
- *   fallbackReason({ threshold: 80, fallbackUsage })  // "Cursor CLI's Other Models read 82%, at or above the 80% threshold."
+ *   fallbackReason({ threshold: 80, fallbackUsage })  // "Cursor CLI's Cursor models read 82%, at or above the 80% threshold."
  */
 export function fallbackReason(inputs: Pick<DecideInputs, "fallbackProblem" | "fallbackUsage"> & { threshold: number }): string | undefined {
   if (inputs.fallbackProblem !== undefined) return inputs.fallbackProblem;

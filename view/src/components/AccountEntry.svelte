@@ -9,7 +9,7 @@
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { billingHeading } from "../../../src/billing/cards.js";
   import { billingApproval } from "../lib/api.js";
-  import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, resetWords, tagText } from "../lib/accounts.js";
+  import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
   import { usedByWords } from "../lib/models.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
@@ -49,7 +49,9 @@
 
 <div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
   <div class="acct-head"><span class="aname">{entry.agent}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
-  {#if oneLine}
+  {#if entry.noAccount}
+    <div class="bill" data-no-account={entry.noAccount.reason}><span class="headline"><CodeText text={noAccountLine(entry.noAccount)} /></span>{#if entry.reading}<span class="quiet" role="status">Reading…</span>{/if}</div>
+  {:else if oneLine}
     <div class="bill"><span class="headline">{headlineLine(entry, nowDate)}</span><button type="button" class="linkbtn" aria-expanded="false" onclick={() => (opened = true)}>Show usage</button></div>
   {:else}
     {#if openedFromLine}
@@ -108,7 +110,6 @@
             <span class="fact"><span>{connected ? "Workspace credits" : "Last known workspace credits"} [{credit.bucketId}]</span><span class="v">{credit.balance ?? (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId} · read {clockTime(credit.observedAt, nowDate)}</span></span>
           {/each}
           {#if entry.agentId === "claude_code" && billing?.reading?.overflow}<span class="fact"><span>Usage credits</span><span class="v">{billing.reading.overflow.enabled ? `On.${billing.reading.overflow.limit ? ` Monthly limit ${billing.reading.overflow.limit}.` : " Your account's spending limits apply."}` : "Off."}</span></span>{/if}
-          {#if entry.agentId === "cursor"}<span class="fact"><span>Usage pools</span><span class="v">Cursor models, for Cursor's own models; Other models, for every other provider's.</span></span>{/if}
           {#if billing?.reading?.sources.length}<span class="fact"><span>Source</span><span class="v">{billing.reading.sources.join("; ")}</span></span>{/if}
           {#if billing?.reading?.credits?.length}<span class="fact"><span>Spending</span><span class="v">Your account's spending settings apply.</span></span>{/if}
           {#if launched && billing?.reading?.route === "metered" && !separate}<span class="fact"><span>Approval</span><span class="v">{billing.reading.approved ? "Billing approved for this PRD execution." : "Approval needed before AI work can start."}</span></span>{/if}

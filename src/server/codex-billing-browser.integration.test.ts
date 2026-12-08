@@ -43,7 +43,9 @@ it("gives each signed-in subscription its own account card, with no spending car
   const page = await chrome.open(server.address, { width: 360 });
   try {
     await page.waitFor(`${panel}?.querySelector('.aemail')?.textContent.includes('fixture@example.test') && ${claudePanel}?.querySelector('.aemail')?.textContent.includes('alex@acme-shop.dev')`);
-    expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(2);
+    expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(3);
+    // Cursor CLI isn't installed and the run doesn't use it: one line saying how to install it, in real Chrome (AC-ACCT-01).
+    expect(await page.evaluate(`document.querySelector('[data-accounts] [data-account^="cursor:"]').innerText`)).toMatch(/Not used by this run\s+Not installed\. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card\.$/);
     expect(await page.evaluate(`${panel}.innerText`)).toContain("ChatGPT plan.");
     expect(await page.evaluate(`${claudePanel}.innerText`)).toContain("Claude subscription.");
     expect(await page.evaluate(`document.querySelector('[aria-label="Spending review"]')`)).toBeNull();

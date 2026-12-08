@@ -3,7 +3,8 @@
 // The page and `kiln status` both read it, so they say the same thing.
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { BillingView } from "../billing/authority.js";
-import { billedSeparately, billingHeading, cardKey, cardReading, chargeTerms, cursorPoolLabel, slotName, type BillingCard, type ReasonAbout } from "../billing/cards.js";
+import { CURSOR_LIMIT_SCOPE, countedFor } from "../models/counted-limits.js";
+import { billedSeparately, billingHeading, cardKey, cardReading, chargeTerms, slotName, type BillingCard, type ReasonAbout } from "../billing/cards.js";
 import type { Engine } from "./engine.js";
 
 interface Reading { key: string; model: string; view: BillingView; about: ReasonAbout | undefined }
@@ -101,21 +102,19 @@ export function billingCards(engine: Engine): BillingCard[] {
 const USAGE_UNREAD = "Kiln couldn't read the usage that applies to the selected model.";
 
 /**
- * Cursor's usage on a card: each pool's last reading with the time it was read, however old. A reading Kiln couldn't get is
- * unknown, never 0%: beside a pool that was read it is named by its own pool, and with no pool read the card has one unknown
- * line, since an account whose usage report names no pool for a model has no pools to list. A card with no reading that has
- * a charge, an account Kiln can't use or no choice whose payer it can confirm, has that one unknown line too (AC-BILL-04).
+ * Cursor's usage on a card: the last reading of its limit for Cursor's own models, with the time it was read, however old, on
+ * the account a card's reading names (Kiln Accounts and Usage, "Account Readings"). A model that limit doesn't count for, another
+ * provider's, adds an unknown "Other models" line, never 0%. A card with no reading that has a charge, an account Kiln can't use or
+ * no choice whose payer it can confirm, has one unknown line (AC-BILL-04).
  */
 function cursorUsage(engine: Engine, readings: Reading[]): NonNullable<BillingCard["usage"]> {
-  const pools = new Map<string, NonNullable<BillingCard["usage"]>[number]>();
+  let line: NonNullable<BillingCard["usage"]>[number] | undefined;
+  let other = false;
   for (const one of readings) {
-    // Each model's pool row of Cursor's one account reading, on the account this card's reading names (Kiln Accounts and Usage, "Account Readings").
-    const meter = one.view.next ? engine.cursorPoolReading(one.model, one.view.next) : undefined;
-    const label = meter?.label ?? cursorPoolLabel(one.model) ?? "Usage";
-    const held = pools.get(label);
-    if (meter) { if (!held?.readAt || held.readAt < meter.observedAt) pools.set(label, { label, percent: meter.percent, readAt: meter.observedAt }); }
-    else if (!held) pools.set(label, { label, percent: null, unread: USAGE_UNREAD });
+    const meter = one.view.next ? engine.cursorLimitReading(one.model, one.view.next) : undefined;
+    if (meter && (!line?.readAt || line.readAt < meter.observedAt)) line = { label: meter.label, percent: meter.percent, readAt: meter.observedAt };
+    else if (!meter && one.view.next && !countedFor({ scope: CURSOR_LIMIT_SCOPE }, one.model)) other = true;
   }
-  const lines = [...pools.values()];
-  return lines.every(line => line.percent === null) ? [{ label: "Usage", percent: null, unread: USAGE_UNREAD }] : lines;
+  if (!line) return [{ label: "Usage", percent: null, unread: USAGE_UNREAD }];
+  return other ? [line, { label: "Other models", percent: null, unread: USAGE_UNREAD }] : [line];
 }

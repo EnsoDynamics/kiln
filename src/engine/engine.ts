@@ -94,7 +94,7 @@ import { ensurePrivateDirectory } from "../state/state-files.js";
 import { AgentInfo, cursorAccountOf } from "../agents/metadata.js";
 import { accountReadingOf, cursorReadingCurrent, type AccountReading } from "./account-readings.js";
 import { adjustedAccount, type AccountsContext, type UsageAdjust } from "./accounts.js";
-import { cursorPoolOf } from "../models/counted-limits.js";
+import { CURSOR_LIMIT_LABEL } from "../models/counted-limits.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
 import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
@@ -721,8 +721,8 @@ export class Engine {
       inspect: async (cwd, env, args, target, fresh) => {
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
         if (target.agentId === "cursor") {
-          // A launch takes its own bracketed panel read, which then replaces the account reading when the
-          // account is unchanged; every other read shares the account reading's one terminal read.
+          // A launch takes its own bracketed usage read, which then replaces the account reading when the
+          // account is unchanged; every other read shares the account reading's one usage read.
           const inspection = await inspectCursor(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal, target.model, fresh ? undefined : () => this.readers.cursor.readCursorAccount());
           if (inspection.cursorUsage) this.readers.cursor.landCursorReading(inspection.cursorUsage, true);
           return inspection;
@@ -2360,20 +2360,20 @@ export class Engine {
   }
 
   /**
-   * The pool row a Cursor model draws on from Cursor's account reading, however old: the pool
-   * `cursorPoolOf` names, read with a percent. A model the mapping doesn't name has none.
+   * The limit a Cursor model draws on from Cursor's account reading on the payer's account, however
+   * old, when it was read with a percent: Cursor's limit for its own models counts only for Composer,
+   * so another provider's model has none.
    */
-  cursorPoolReading(model: string, payer?: BillingSummary): { label: string; percent: number; observedAt: string } | undefined {
+  cursorLimitReading(model: string, payer?: BillingSummary): { label: string; percent: number; observedAt: string } | undefined {
     const account = this.usageForPayer(this.readers.cursor.state.account, payer);
-    const pool = cursorPoolOf(model);
-    const limit = pool && account?.limits.find(one => one.scope?.by === "pool" && one.scope.name === pool);
-    if (!limit || limit.percent === undefined || !account?.limitsObservedAt) return undefined;
+    const limit = account?.limits.find(one => one.label === CURSOR_LIMIT_LABEL);
+    if (!limit || limit.percent === undefined || !account?.limitsObservedAt || !countedFor(limit, model)) return undefined;
     return { label: limit.label, percent: limit.percent, observedAt: account.limitsObservedAt };
   }
 
-  /** The pool row a Cursor model's meter and launch read: current until older than the schedule's interval plus two minutes. */
+  /** The limit a Cursor model's meter and launch read: current until older than the schedule's interval plus two minutes. */
   cursorUsage(model: string) {
-    const meter = this.cursorPoolReading(model);
+    const meter = this.cursorLimitReading(model);
     return meter && cursorReadingCurrent(meter.observedAt) ? meter : undefined;
   }
 
@@ -2440,7 +2440,7 @@ export class Engine {
       const target = this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? "");
       const inspection = this.installed(position.agentId) && (read || plan.policy === "everything" && position.slot > 0)
         ? await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true, target) : undefined;
-      // A Cursor launch decides on the panel its own billing read took, never on the account reading.
+      // A Cursor launch decides on the usage its own billing read took, never on the account reading.
       const account = position.agentId === "cursor" ? inspection?.cursorUsage && cursorAccountOf(inspection.cursorUsage) : accounts.get(position.agentId);
       return this.routeCandidate(key, position, this.usageForPayer(account, inspection?.summary), endsWait, kind);
     }));
@@ -2647,7 +2647,7 @@ export class Engine {
     const read = this.settingsInForce.read;
     const thresholds = this.fallbackThresholds;
     const context: AccountsContext = {
-      readings: this.accountReadings(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
+      readings: this.accountReadings(), installed: this.installedAgents(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
       policy: read.ok ? fallbackInForce(read.defaults) : "never", ...(thresholds ? { thresholds } : {}), paused, refreshing: this.refreshReading(),
     };
     const rows = this.unfinishedActivityKeys();
@@ -2748,7 +2748,7 @@ export class Engine {
   /**
    * The one Refresh (`POST /api/metadata/refresh`, `kiln account --refresh`; Kiln Accounts and
    * Usage, "The one Refresh"): every installed agent read again in full, its sign-in and usage, its
-   * billing and its model list, all started together. Cursor's terminal read is taken once and
+   * billing and its model list, all started together. Cursor's usage read is taken once and
    * every Cursor target reads its pool from it; a read already in flight is joined. Only billing
    * for a route that the new model lists make reachable waits for them. Resolves when every read
    * it started or joined has finished; failures land in the readings, never here.
@@ -2870,7 +2870,7 @@ export class Engine {
    * failed, when the last good one was; signed out told apart from a failed read; and whether a
    * read a Refresh started is in flight. Shape: `AccountReading` in `account-readings.ts`.
    *
-   *   engine.accountReadings()  // [{ agentId: "cursor", needed: false, status: "read", plan: "Pro", limits: [{ label: "Cursor Models", state: "read", percent: 4, scope: { by: "pool", name: "cursor_models" }, … }], onDemand: { state: "off" }, readAt, reading: false }]
+   *   engine.accountReadings()  // [{ agentId: "cursor", needed: false, status: "read", plan: "Pro", limits: [{ label: "Cursor models", state: "read", percent: 4, resetsAt, … }], onDemand: { state: "off" }, readAt, reading: false }]
    */
   accountReadings(): AccountReading[] {
     return this.installedAgents().map(agentId => accountReadingOf(agentId, this.readers[agentId].accountAttempt, { needed: this.isNeeded(agentId), reading: this.refreshReading(agentId) }));

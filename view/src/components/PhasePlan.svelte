@@ -91,18 +91,21 @@
   ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   li { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--line); }
   li:last-child { border-bottom: 0; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-  .names { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  /* The circle and the state line up with the title, not the middle of a tall row. */
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+  .names { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 5px; }
   .title { font-size: 16px; font-weight: 500; color: var(--text); }
-  .title.quiet { color: var(--dim); }
+  .title.quiet { color: var(--muted); }
   .phase-link { text-decoration: none; }
   .phase-link:hover { color: var(--red); text-decoration: underline; }
   .phase-link > span::after { content: " ›"; color: var(--red); }
-  .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  /* Inline, so the tier tag follows a long title's last word. */
+  .title-line { display: block; }
+  .title-line > :global(*:not(:last-child)) { margin-right: 10px; }
   .file { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .skipped-model { font-size: 13.5px; color: var(--muted); }
   .skips { font-size: 12.5px; color: var(--dim); }
-  .state { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
+  .state { flex: 0 0 auto; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
   .restart-review .state { max-width: 100%; }
   .restart-review .facts { white-space: normal; overflow-wrap: anywhere; }
   .facts { font-size: 13px; color: var(--dim); white-space: nowrap; }

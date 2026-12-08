@@ -251,11 +251,6 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 <div class="limits">
 
 <div class="limit">
-<div class="lhead"><span><span class="llabel">Other models</span><span class="lreset"></span></span><span class="lpct" style="color: #8c8577">Unknown</span></div>
-
-</div>
-
-<div class="limit">
 <div class="lhead"><span><span class="llabel">Cursor models</span><span class="lreset"></span></span><span class="lpct" style="color: #8c8577">Unknown</span></div>
 
 </div>
@@ -351,7 +346,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 <div class="acct">
 <div class="acct-head"><span class="aname">Cursor CLI</span><span class="tag dash">Not used by this run</span></div>
-<div class="bill"><span style="font-size: 13px; color: #8c8577">Other models 64% used, resets Dec 14</span><button type="button" class="linkbtn" aria-expanded="false">Show usage</button></div>
+<div class="bill"><span style="font-size: 13px; color: #8c8577">Cursor models 64% used, resets in 14d</span><button type="button" class="linkbtn" aria-expanded="false">Show usage</button></div>
 
 </div>
 
@@ -435,7 +430,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 <div class="acct">
 <div class="acct-head"><span class="aname">Cursor CLI</span><span class="tag dash">Not used by this run</span></div>
-<div class="bill"><span style="font-size: 13px; color: #8c8577">Other models 64% used, resets Dec 14</span><button type="button" class="linkbtn" aria-expanded="false">Show usage</button></div>
+<div class="bill"><span style="font-size: 13px; color: #8c8577">Cursor models 64% used, resets in 14d</span><button type="button" class="linkbtn" aria-expanded="false">Show usage</button></div>
 
 </div>
 
@@ -495,7 +490,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 <div class="acct">
 <div class="acct-head"><span class="aname">Cursor CLI</span><span class="tag dash">Not used by this run</span></div>
-<div class="bill"><span style="font-size: 13px; color: #8c8577">Other models 64% used, resets Dec 14</span><button type="button" class="linkbtn" aria-expanded="false">Show usage</button></div>
+<div class="bill"><span style="font-size: 13px; color: #8c8577">Cursor models 64% used, resets in 14d</span><button type="button" class="linkbtn" aria-expanded="false">Show usage</button></div>
 
 </div>
 
@@ -566,7 +561,7 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 
 <button type="button" class="opt " aria-pressed="false">
 <span class="otop"><span class="oname">Cursor CLI</span><span class="omark" aria-hidden="true"></span></span>
-<span class="ohead" style="color: #bdb6a8">Other models 64% used</span>
+<span class="ohead" style="color: #bdb6a8">Cursor models 64% used</span>
 <span class="meter" aria-hidden="true"><span class="fill" style="width: 64%; background: #bdb6a8"></span><span class="tick" style="left: calc(80% - 1px)"></span></span>
 </button>
 
@@ -673,6 +668,37 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 <span style="font-size: 14px; color: #bdb6a8; line-height: 1.5">Every row, how models are picked, the fallback setting and each agent's threshold go back to Kiln's choices, for every PRD that follows your defaults. A PRD with its own settings keeps them.</span>
 <div style="display: flex; flex-wrap: wrap; gap: 10px"><button type="button" class="btn primary" style="min-height: 40px">Cancel</button><button type="button" class="btn" style="min-height: 40px">Restore Kiln's defaults</button></div>
 </div>
+</section></div>
+<p class="state"><strong>K. Agents the run doesn't use that have no account to read.</strong> Codex isn't signed in and Kiln is reading it after Refresh; Cursor CLI isn't installed. Each is one line saying how to sign in or install it, with no Show usage. AC-ACCT-01, AC-ACCT-04.</p>
+<div style="max-width: 420px; margin: 0 auto; padding: 28px 32px 40px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px"><section class="card" aria-labelledby="acct-h-k">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding-bottom: 8px">
+<h2 id="acct-h-k" class="eyebrow">Accounts</h2>
+<span style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: #8c8577"><span>Reading usage…</span></span>
+</div>
+
+<div class="acct">
+<div class="acct-head"><span class="aname">Claude Code</span><span class="tag on">In use now</span></div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span class="aemail">sam@acme.example · Max plan</span>
+<div class="limits">
+<div class="limit">
+<div class="lhead"><span><span class="llabel">Weekly</span><span class="lreset">resets in 3d</span></span><span class="lpct" style="color: #ede8dd">41%</span></div>
+<span class="meter" role="meter" aria-label="Weekly used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="41"><span class="fill" style="width: 41%"></span></span>
+</div>
+</div>
+</div>
+</div>
+
+<div class="acct">
+<div class="acct-head"><span class="aname">Codex</span><span class="tag dash">Not used by this run</span></div>
+<div class="bill"><span style="font-size: 13px; color: #8c8577">Not signed in. Run <code>codex login</code> in a terminal, then press Refresh in the Accounts card. · Reading…</span></div>
+</div>
+
+<div class="acct">
+<div class="acct-head"><span class="aname">Cursor CLI</span><span class="tag dash">Not used by this run</span></div>
+<div class="bill"><span style="font-size: 13px; color: #8c8577">Not installed. Install the Cursor CLI on PATH and sign in with <code>agent login</code>, then press Refresh in the Accounts card.</span></div>
+</div>
+
 </section></div>
 </body>
 </html>

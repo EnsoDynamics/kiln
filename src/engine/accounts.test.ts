@@ -21,14 +21,14 @@ const claudeLimits = (weekly: number): AccountReadingLimit[] => [
 const reading = (agentId: AccountReading["agentId"], change: Partial<AccountReading> = {}): AccountReading => ({
   agentId, needed: false, status: "read", email: "sam@acme.example", plan: "Pro", readAt: AT, reading: false,
   limits: agentId === "claude_code" ? claudeLimits(40) : agentId === "codex" ? [{ label: "codex · primary", kind: "codex:primary", state: "read", percent: 12, durationMinutes: 300 }]
-    : [{ label: "Cursor Models", kind: "pool", state: "read", percent: 21, resetsOn: "2026-12-14", scope: { by: "pool", name: "cursor_models" } }, { label: "Other Models", kind: "pool", state: "read", percent: 64, resetsOn: "2026-12-14", scope: { by: "pool", name: "other_models" } }],
+    : [{ label: "Cursor models", kind: "monthly", state: "read", percent: 64, resetsAt: "2026-12-14T16:44:36.000Z" }],
   ...change,
 });
 
 /** Claude Code first, Codex Fallback 1, Cursor CLI installed and not used: Phase 3 runs on Claude Code. */
 function context(change: { [K in keyof AccountsContext]?: AccountsContext[K] | undefined } = {}, subject: Partial<NonNullable<AccountsContext["subject"]>> = {}): AccountsContext {
   const built = {
-    readings: [reading("claude_code"), reading("codex"), reading("cursor")], needed: ["claude_code", "codex"], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false,
+    readings: [reading("claude_code"), reading("codex"), reading("cursor")], installed: ["claude_code", "codex", "cursor"], needed: ["claude_code", "codex"], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false,
     subject: { name: "phase 3", inUse: true, agentId: "claude_code", model: "opus", positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }], ...subject },
     ...change,
   };
@@ -106,11 +106,26 @@ describe("tags and order (AC-ACCT-02)", () => {
     expect(cursor.every(entry => entry.id.startsWith("cursor:"))).toBe(true);
   });
 
-  it("gives an agent the run needs that can't be used an entry that says why, and none to one signed out that isn't needed", () => {
-    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex", { status: "signed_out", limits: [] }), reading("cursor", { status: "signed_out", limits: [] })], problems: { codex: "Codex isn't signed in." } }), []);
-    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1"]);
+  it("gives an agent the run needs that can't be used an entry that says why, and one the run doesn't need that is signed out an entry saying how to sign in", () => {
+    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex", { status: "signed_out", limits: [] }), reading("cursor", { status: "signed_out", limits: [], reading: true })], problems: { codex: "Codex isn't signed in." } }), []);
+    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
     expect(entryOf(view, "codex")).toMatchObject({ id: "codex:", usage: "none", limits: [], problem: "Codex isn't signed in." });
     expect(entryOf(view, "codex")).not.toHaveProperty("identity");
+    // The needed agent's problem entry is unchanged: it carries no line of its own.
+    expect(entryOf(view, "codex")).not.toHaveProperty("noAccount");
+    expect(entryOf(view, "cursor")).toMatchObject({ usage: "none", limits: [], reading: true, noAccount: { reason: "signed_out", remedy: "Run `agent login` in a terminal, then press Refresh in the Accounts card." } });
+    expect(entryOf(view, "cursor")).not.toHaveProperty("problem");
+    // A billing card left from an earlier sign-in shows nowhere: not on the entry, and not as an entry of its own.
+    const stale = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { status: "signed_out", limits: [] })] }), [{ id: "cursor:old-user@example.test", agentId: "cursor", agent: "Cursor CLI", title: "Cursor CLI", line: "Cursor plan.", billed: "subscription", pending: false, reading: { agentId: "cursor", route: "subscription", approved: false, observedAt: AT, sources: [], diagnostics: [], email: "old-user@example.test" } }]);
+    expect(stale.entries.filter(one => one.agentId === "cursor")).toEqual([expect.objectContaining({ id: "cursor:", noAccount: expect.objectContaining({ reason: "signed_out" }) })]);
+    expect(entryOf(stale, "cursor")).not.toHaveProperty("billing");
+  });
+
+  it("gives an agent the run doesn't need that isn't installed an entry saying how to install it", () => {
+    const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex")], installed: ["claude_code", "codex"] }), []);
+    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
+    expect(entryOf(view, "cursor")).toMatchObject({ id: "cursor:", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } });
+    expect(entryOf(view, "cursor")).not.toHaveProperty("readAt");
   });
 });
 
@@ -121,13 +136,13 @@ describe("limit names, marks and the headline (AC-ACCT-03, AC-ACCT-04, AC-NEXT-0
     expect(limitName("codex", { label: "astra [x] · secondary", kind: "x", durationMinutes: 10080, limitName: "GPT Astra" })).toBe("Weekly · GPT Astra");
     expect(limitName("codex", { label: "x · primary", kind: "x", durationMinutes: 10080, modelSlug: "gpt-6.2-astra" })).toBe("Weekly · gpt-6.2-astra");
     expect(limitName("codex", { label: "codex · primary", kind: "codex:primary", durationMinutes: 60 })).toBe("codex · primary");
-    expect(limitName("cursor", { label: "Other Models", kind: "pool", scope: { by: "pool", name: "other_models" } })).toBe("Other models");
+    expect(limitName("cursor", { label: "Cursor models", kind: "monthly" })).toBe("Cursor models");
   });
 
   it("marks each read limit near at 80% and past at its own agent's threshold, Cursor's included, and names the threshold only at the threshold setting", () => {
-    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex"), reading("cursor", { limits: [{ label: "Other Models", kind: "pool", state: "read", percent: 82, resetsOn: "2026-12-14", scope: { by: "pool", name: "other_models" } }] })] }), []);
+    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex"), reading("cursor", { limits: [{ label: "Cursor models", kind: "monthly", state: "read", percent: 82, resetsAt: "2026-12-14T16:44:36.000Z" }] })] }), []);
     expect(entryOf(view, "claude_code")).toMatchObject({ threshold: 95, limits: [{ label: "5-hour", near: false }, { label: "Weekly", percent: 96, near: true, past: true }, { label: "Weekly · Fable", near: false }] });
-    expect(entryOf(view, "cursor")).toMatchObject({ threshold: 80, limits: [{ label: "Other models", percent: 82, near: true, past: true }], headline: { label: "Other models", percent: 82, resetsOn: "2026-12-14" } });
+    expect(entryOf(view, "cursor")).toMatchObject({ threshold: 80, limits: [{ label: "Cursor models", percent: 82, near: true, past: true }, { label: "Other models", state: "not_reported", near: false }], headline: { label: "Cursor models", percent: 82, resetsAt: "2026-12-14T16:44:36.000Z" } });
     const never = buildAccounts(context({ policy: "never", thresholds: undefined, readings: [reading("claude_code", { limits: claudeLimits(96) })] }), []);
     expect(entryOf(never, "claude_code")).not.toHaveProperty("threshold");
     expect(entryOf(never, "claude_code").limits.some(limit => limit.past)).toBe(false);
@@ -145,18 +160,19 @@ describe("limit names, marks and the headline (AC-ACCT-03, AC-ACCT-04, AC-NEXT-0
     expect(weeklyAt(94)).not.toHaveProperty("past");
   });
 
-  it("sums up an account the run doesn't use by its highest reading, wherever that limit is in the reading", () => {
-    // Cursor CLI's reading holds Cursor models at 21% before Other models at 64%.
-    expect(entryOf(buildAccounts(context(), []), "cursor")).toMatchObject({ tag: "not_used", headline: { label: "Other models", percent: 64, resetsOn: "2026-12-14" } });
+  it("sums up an account the run doesn't use by its highest reading", () => {
+    expect(entryOf(buildAccounts(context(), []), "cursor")).toMatchObject({ tag: "not_used", headline: { label: "Cursor models", percent: 64, resetsAt: "2026-12-14T16:44:36.000Z" } });
   });
 
   it("carries the reason a read attempt's limits read Unknown, and none when the attempt failed (which has its own line) or the limits read", () => {
-    const unknownPools: AccountReadingLimit[] = [{ label: "Cursor Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "cursor_models" } }, { label: "Other Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "other_models" } }];
-    const reason = "Reading Cursor's usage needs `tmux`, which isn't installed.";
-    const noTmux = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { limits: unknownPools, usageProblem: reason })] }), []);
-    expect(entryOf(noTmux, "cursor")).toMatchObject({ usage: "unknown", usageProblem: reason, limits: [{ state: "unknown" }, { state: "unknown" }] });
-    expect(entryOf(noTmux, "cursor")).not.toHaveProperty("failed");
-    const failed = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { status: "failed", readAt: LATER, failed: { at: LATER }, limits: unknownPools, usageProblem: "Kiln couldn't read Cursor's usage panel." })] }), []);
+    const unknownLimit: AccountReadingLimit[] = [{ label: "Cursor models", kind: "monthly", state: "unknown" }];
+    const reason = "Cursor CLI reported no monthly usage percent for this plan.";
+    const noPercent = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { limits: unknownLimit, usageProblem: reason })] }), []);
+    // With no figure for Cursor models, Other models isn't added: the entry's usage is unknown.
+    expect(entryOf(noPercent, "cursor")).toMatchObject({ usage: "unknown", usageProblem: reason, limits: [{ state: "unknown" }] });
+    expect(entryOf(noPercent, "cursor").limits).toHaveLength(1);
+    expect(entryOf(noPercent, "cursor")).not.toHaveProperty("failed");
+    const failed = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), reading("cursor", { status: "failed", readAt: LATER, failed: { at: LATER }, limits: unknownLimit, usageProblem: "Kiln couldn't read Cursor's usage." })] }), []);
     expect(entryOf(failed, "cursor")).not.toHaveProperty("usageProblem");
     // A reason left on a reading whose limits all read isn't drawn.
     expect(entryOf(buildAccounts(context({ readings: [reading("claude_code", { usageProblem: "stale reason" }), reading("codex"), reading("cursor")] }), []), "claude_code")).not.toHaveProperty("usageProblem");
@@ -164,10 +180,10 @@ describe("limit names, marks and the headline (AC-ACCT-03, AC-ACCT-04, AC-NEXT-0
 
   it("reads a failed attempt Unknown with its times, keeping the last good identity, and Not reported where the provider gives no figure", () => {
     const failed = reading("cursor", { status: "failed", readAt: LATER, failed: { at: LATER, lastGoodAt: AT }, onDemand: { state: "off" },
-      limits: [{ label: "Cursor Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "cursor_models" } }, { label: "Other Models", kind: "pool", state: "unknown", scope: { by: "pool", name: "other_models" } }] });
+      limits: [{ label: "Cursor models", kind: "monthly", state: "unknown" }] });
     const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex"), failed] }), []);
     expect(entryOf(view, "cursor")).toMatchObject({ usage: "unknown", identity: "sam@acme.example", failed: { at: LATER, lastGoodAt: AT }, readAt: LATER, billingLine: "Cursor plan. On-demand spending is off.",
-      limits: [{ label: "Cursor models", state: "unknown" }, { label: "Other models", state: "unknown" }] });
+      limits: [{ label: "Cursor models", state: "unknown" }] });
     expect(entryOf(view, "cursor")).not.toHaveProperty("headline");
     expect(entryOf(view, "cursor")).not.toHaveProperty("threshold");
     // The heading reads the oldest entry's time.
@@ -276,8 +292,8 @@ describe("a fallback in use (AC-NEXT-03)", () => {
   });
 
   it("puts the heads-up's future tense on the first choice's entry", () => {
-    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex")] }, { inUse: false, agentId: "codex", name: "phase 4", headsUp: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus" } }), []);
-    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice"]);
+    const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex"), reading("cursor")] }, { inUse: false, agentId: "codex", name: "phase 4", headsUp: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus" } }), []);
+    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used"]);
     expect(entryOf(view, "claude_code").handedOver).toEqual({ started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS });
   });
 });

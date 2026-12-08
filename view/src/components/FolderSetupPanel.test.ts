@@ -55,7 +55,7 @@ describe("the setup panel's model line (AC-SETUP-01; Kiln Phase Model Tiers AC-K
     const failed = withPanel({});
     failed.accounts = accountsSample("reading_failed");
     failed.accounts.entries = [{ ...failed.accounts.entries[2]!, tag: "in_use" }];
-    expect(text(html(failed))).toMatch(/Other models Unknown Cursor models Unknown Usage could not be read/);
+    expect(text(html(failed))).toMatch(/Cursor models Unknown Usage could not be read/);
   });
 });
 

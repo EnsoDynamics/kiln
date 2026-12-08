@@ -63,6 +63,16 @@ export function headlineLine(entry: Pick<AccountEntry, "usage" | "headline">, no
   return `${entry.headline.label} ${entry.headline.percent}% used${reset ? `, ${reset}` : ""}`;
 }
 
+/**
+ * The one line of an agent the run doesn't need with no account to read (AC-ACCT-01).
+ *
+ *   noAccountLine({ reason: "signed_out", remedy: "Run `agent login` in a terminal, then press Refresh in the Accounts card." })
+ *   // "Not signed in. Run `agent login` in a terminal, then press Refresh in the Accounts card."
+ */
+export function noAccountLine(noAccount: NonNullable<AccountEntry["noAccount"]>): string {
+  return `${noAccount.reason === "not_installed" ? "Not installed" : "Not signed in"}. ${noAccount.remedy}`;
+}
+
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**

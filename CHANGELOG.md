@@ -119,10 +119,25 @@ section to the new version.
 
 ### Fixed
 
+- In the phase plan, a long phase name now wraps beside its number instead of dropping below
+  it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
+  under its own text, and on the run's page each number and state line up with the phase name.
+- The Accounts card always lists Claude Code, Codex and Cursor CLI. An agent the run doesn't
+  need that isn't installed or isn't signed in now shows one line saying so, with how to install
+  it or sign in, instead of disappearing; after you sign in, pressing Refresh shows its account.
+- Cursor CLI's usage and models show again on Cursor CLI 2.x (Grok Build). The Cursor models
+  pool is read with its reset time from `agent usage --json`, and Kiln no longer needs `tmux`
+  to read it. Cursor CLI 2.x gives no figure for Other models, which shows as Not reported, so
+  a model from another provider run through Cursor has unknown usage. Kiln can't run
+  Cursor sessions on Cursor CLI 2.x yet: a phase that would start or resume on Cursor says so,
+  so choose another agent for that work until it can.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.
 
+- Kiln tells each session to stop background commands it no longer needs before it
+  finishes. A leftover one, such as a watcher on a test run that had already been stopped,
+  could hold a finished session open until the command's own time limit.
 - A PRD whose documents link widely across its repository no longer fails to start with
   `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and
   no longer follows the links inside a linked document. A run already in progress keeps its

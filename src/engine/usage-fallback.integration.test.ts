@@ -4,7 +4,7 @@
 // sets: the usage reading is supplied at the reader's boundary, since an account can't be brought
 // to the threshold on demand, and the session the decision names runs for real on the stand-ins.
 
-import { installCursorPicker, installCursorUsageTerminal } from "../test-support/cursor-picker-fixture.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -817,15 +817,15 @@ describe("ordered dispatch through Start", () => {
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
-  it("uses the same dated, account-bound Cursor model pool in the forecast and dispatch", async () => {
+  it("uses the same dated, account-bound Cursor limit in the forecast and dispatch", async () => {
     const h = await fixture([], new SetClaude(weekly(20)), { withCodex: true });
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { cursor: installCursorPicker(bin) });
-    installCursorUsageTerminal(bin);
     h.env.PATH = bin + delimiter + h.env.PATH;
-    h.env.KILN_CURSOR_FIXTURE = "personal";
+    Object.assign(h.env, { KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
     await h.engine.refreshAgents();
-    const first = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false } };
+    // Composer 2.5, the model Cursor's reported limit counts for.
+    const first = { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } };
     const path = writeModelDefaults(h.env, {});
     writeFileSync(path, JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 },
       rows: { standard: { first, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));
@@ -836,11 +836,11 @@ describe("ordered dispatch through Start", () => {
     const snapshot = buildSnapshot(h.engine);
     const route = snapshot.agents.find(a => a.agentId === "cursor")?.spendingRoutes?.find(r => r.activity === "Phase 1");
     expect(route?.meter, route?.billing.next?.readinessError ?? h.engine.modelsProblem)
-      .toMatchObject({ label: "Other Models", percent: 97, observedAt: expect.any(String) });
-    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, choice: { agentId: "codex" }, limit: { label: "Other Models", percent: 97 } });
+      .toMatchObject({ label: "Cursor models", percent: 97, observedAt: expect.any(String) });
+    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, choice: { agentId: "codex" }, limit: { label: "Cursor models", percent: 97 } });
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
-    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [1], fallback: { slot: 1, limit: { agentId: "cursor", label: "Other Models", percent: 97 } } } });
+    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [1], fallback: { slot: 1, limit: { agentId: "cursor", label: "Cursor models", percent: 97 } } } });
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
   });
 
@@ -1115,25 +1115,24 @@ describe("exhausting the configured fallbacks (AC-ROUTE-02)", () => {
   });
 });
 
-// AC-USAGE-01 and AC-USAGE-02: a Cursor first choice at Opus 4.8 Thinking High 300K with a Codex fallback under the
-// threshold policy. The controlled /usage panel reads Other Models at 97% unless the test changes it; anything Kiln can't
-// tie to this account, this model's pool and the last five minutes is unknown, which keeps the first choice.
-// Cursor execution qualifies only on macOS (the test supplies its own tmux), so elsewhere every Cursor route is skipped.
-describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading behind a threshold decision", () => {
-  const FIRST = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } };
-  const POOLS = (other: string) => `Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models ${other}\nOn-Demand Disabled`;
+// AC-USAGE-01 and AC-USAGE-02: a Cursor first choice on Composer 2.5 with a Codex fallback under the threshold policy.
+// The controlled `agent usage --json` reads Cursor's limit for its own models at 97% unless the test changes it; anything
+// Kiln can't tie to this account and the last five minutes is unknown, which keeps the first choice.
+// Cursor execution qualifies only on macOS, so elsewhere every Cursor route is skipped.
+describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind a threshold decision", () => {
+  const FIRST = { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } };
+  const REPORT = (percent: number, changes: Record<string, unknown> = {}) => JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: percent, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null, ...changes });
   afterEach(() => { vi.useRealTimers(); });
 
   async function cursorFirst(env: Record<string, string> = {}, panel?: string) {
     const h = await fixture([], new SetClaude(weekly(20)), { withCodex: true });
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { cursor: installCursorPicker(bin) });
-    installCursorUsageTerminal(bin);
-    const panelFile = join(h.sandbox.root, "usage-panel.txt");
+    const panelFile = join(h.sandbox.root, "usage-report.json");
     if (panel !== undefined) writeFileSync(panelFile, panel);
     // Cursor's skills are read from HOME: point it at the sandbox, whose .claude holds the fixture's skills, not the developer's own.
     symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(h.sandbox.root, ".claude"));
-    Object.assign(h.env, { HOME: h.sandbox.root, PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_PANEL: panelFile, ...env });
+    Object.assign(h.env, { HOME: h.sandbox.root, PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1", KILN_CURSOR_TEST_ROOT: h.sandbox.root, KILN_CURSOR_USAGE_REPORT: panelFile, ...env });
     await h.engine.refreshAgents();
     writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 4, fallback: { use: "threshold", threshold: 95 },
       rows: { standard: { first: FIRST, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] } } }));
@@ -1157,10 +1156,10 @@ describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading be
   };
 
   it.each([
-    ["shows only the Included, Auto and API pools, which name no pool for this model", {}, "Monthly plan and on-demand usage\nIncluded 99% used\nAuto 20% used\nAPI 0% used\nOn-Demand Disabled"],
-    ["shows this model's pool as a dollar figure with no percentage", {}, "Monthly plan and on-demand usage\nIncluded 99% used\nAuto 20% used\nAPI 0% used\nCursor Models 0% used\nOther Models $4.20\nOn-Demand Disabled"],
-    ["can't be read", { KILN_CURSOR_USAGE_CAPTURE_FAILS: "1" }, undefined],
-  ] as const)("treats usage as unknown and keeps the Cursor first choice when the panel %s", async (_, env, panel) => {
+    ["names a partial failure", {}, REPORT(99, { partialFailure: { reason: "billing unavailable" } })],
+    ["gives no percent", {}, REPORT(99, { usedPercent: null })],
+    ["can't be read", { KILN_CURSOR_USAGE_FAILS: "1" }, undefined],
+  ] as const)("treats usage as unknown and keeps the Cursor first choice when the usage report %s", async (_, env, panel) => {
     const { h, spec } = await cursorFirst({ ...env }, panel);
     expect(phaseRoute(h)?.meter).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
@@ -1169,32 +1168,32 @@ describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading be
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });
 
-  it("treats usage as unknown when another account signs in while the panel is read", async () => {
-    const { h, spec } = await cursorFirst({}, POOLS("97% used"));
+  it("treats usage as unknown when another account signs in while the usage is read", async () => {
+    const { h, spec } = await cursorFirst({}, REPORT(97));
     expect(phaseRoute(h)?.meter).toMatchObject({ percent: 97 });
-    // Another account signs in while the next account reading's panel is open: that attempt gives no reading.
+    // Another account signs in during the next account reading's usage read: that attempt gives no reading.
     const switched = join(tmpdir(), `kiln-cursor-switch-${process.pid}-${Date.now()}`);
     Object.assign(h.env, { KILN_CURSOR_USAGE_SWITCH_USER: switched, KILN_CURSOR_FIXTURE_USER_FILE: switched });
     await h.engine.readers.cursor.readCursorAccount();
     expect(phaseRoute(h)?.meter).toBeUndefined();
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
     expect(modelUsage(h, spec)).toMatchObject({ value: null, reason: "Applicable usage unknown." });
-    // The 97% isn't shown as current: both pools read Unknown, with when the attempt failed and when the last good reading was.
+    // The 97% isn't shown as current: the limit reads Unknown, with when the attempt failed and when the last good reading was.
     const reading = h.engine.accountReadings().find(one => one.agentId === "cursor")!;
     expect(reading).toMatchObject({ status: "failed", failed: { at: reading.readAt, lastGoodAt: expect.any(String) }, plan: "Pro",
-      limits: [{ label: "Cursor Models", state: "unknown" }, { label: "Other Models", state: "unknown" }] });
+      limits: [{ label: "Cursor models", state: "unknown" }] });
     expect(reading.limits.some(limit => limit.percent !== undefined)).toBe(false);
   });
 
   it("shows a known reading with its time, stops using it once it is older than the schedule's interval plus two minutes, and decides on a fresh one at launch", async () => {
-    const { h, panelFile, spec } = await cursorFirst({}, POOLS("97% used"));
+    const { h, panelFile, spec } = await cursorFirst({}, REPORT(97));
     const meter = phaseRoute(h)?.meter;
-    expect(meter).toMatchObject({ label: "Other Models", percent: 97, observedAt: expect.any(String) });
-    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Other Models", percent: 97 }, observed_at: meter!.observedAt, reason: null });
-    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Other Models", percent: 97 } });
+    expect(meter).toMatchObject({ label: "Cursor models", percent: 97, observedAt: expect.any(String) });
+    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Cursor models", percent: 97 }, observed_at: meter!.observedAt, reason: null });
+    expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 1, limit: { label: "Cursor models", percent: 97 } });
     expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
     vi.useFakeTimers({ toFake: ["Date"] });
-    // A panel read takes up to two minutes, so a reading is still current a minute past the five-minute interval.
+    // A reading is still current a minute past the five-minute interval.
     vi.setSystemTime(Date.parse(meter!.observedAt) + 6 * 60_000);
     expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 97 });
     vi.setSystemTime(Date.parse(meter!.observedAt) + 7 * 60_000 + 1000);
@@ -1202,14 +1201,14 @@ describe.skipIf(process.platform !== "darwin")("the Cursor model pool reading be
     expect(h.engine.headsUp()?.forecast?.slot ?? 0).toBe(0);
     vi.useRealTimers();
     // The account drops to 10% between the forecast and the launch: the launch reads it again and stays on Cursor.
-    writeFileSync(panelFile, POOLS("10% used"));
+    writeFileSync(panelFile, REPORT(10));
     const fresh = await decide(h);
     expect(fresh).toMatchObject({ choice: { agentId: "cursor" } });
     expect(fresh.launch.fallback).toBeUndefined();
     expect(phaseRoute(h)?.meter).toMatchObject({ percent: 10 });
     // Back at 97%, the launch reads that and turns to the fallback (whose own launch checks fail outside a run here).
-    writeFileSync(panelFile, POOLS("97% used"));
-    expect(await decide(h)).toMatchObject({ launch: { fallback: { limit: { agentId: "cursor", label: "Other Models", percent: 97 }, threshold: 95 } } });
+    writeFileSync(panelFile, REPORT(97));
+    expect(await decide(h)).toMatchObject({ launch: { fallback: { limit: { agentId: "cursor", label: "Cursor models", percent: 97 }, threshold: 95 } } });
   });
 });
 
@@ -1223,15 +1222,14 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     const h = await fixture([landingSession("src/three.txt")], claude, { withCodex: true });
     const bin = join(h.sandbox.root, "bin");
     Object.assign(h.tools, { cursor: installCursorPicker(bin) });
-    installCursorUsageTerminal(bin);
     h.env.PATH = bin + delimiter + h.env.PATH;
-    h.env.KILN_CURSOR_FIXTURE = "personal";
-    // The catalog offers the qualified Opus 4.8 Thinking High preset, which draws on Other Models.
+    Object.assign(h.env, { KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
+    // The catalog offers Composer 2.5, which Cursor's reported limit counts for.
     h.env.KILN_CURSOR_TEST_ROOT = h.sandbox.root;
-    h.env.KILN_CURSOR_USAGE_PANEL = join(h.sandbox.root, "cursor-usage-panel.txt");
-    writeFileSync(h.env.KILN_CURSOR_USAGE_PANEL, "Monthly plan and on-demand usage\nCursor Models 0% used\nOther Models 82% used\nOn-Demand Disabled");
+    h.env.KILN_CURSOR_USAGE_REPORT = join(h.sandbox.root, "cursor-usage.json");
+    writeFileSync(h.env.KILN_CURSOR_USAGE_REPORT, JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 82, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
     await h.engine.refreshAgents();
-    const cursor = { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } };
+    const cursor = { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } };
     // Claude Code at Kiln's 95, which the file doesn't hold, and Cursor CLI at 80.
     writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { cursor: 80 } },
       rows: { standard: { fallbacks: [cursor, { agentId: "codex", family: "sol", effort: "high" }] } } }));
@@ -1243,7 +1241,7 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     // Claude Code at 90% keeps the activity: no forecast, the first choice used, and the launch on it with no fallback.
     expect(h.engine.headsUp()).toBeUndefined();
     expect(row(h.engine, "1").model?.choices?.[0]).toMatchObject({ slot: 0, standing: "used" });
-    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, standing: "skipped", why: "Cursor CLI's Other Models read 82%, at or above the 80% threshold." });
+    expect(row(h.engine, "1").model?.choices?.[1]).toMatchObject({ slot: 1, standing: "skipped", why: "Cursor CLI's Cursor models read 82%, at or above the 80% threshold." });
     const kept = await decide(h, "1");
     expect(kept.choice.agentId).toBe("claude_code");
     expect(kept.launch.fallback).toBeUndefined();
@@ -1252,12 +1250,12 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     claude.reading = weekly(97);
     await claude.refreshAccount();
     expect(h.engine.headsUp()?.forecast).toMatchObject({ slot: 2, choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 97 }, threshold: 95,
-      skipped: [expect.stringContaining("Cursor CLI's Other Models read 82%, at or above the 80% threshold.")] });
+      skipped: [expect.stringContaining("Cursor CLI's Cursor models read 82%, at or above the 80% threshold.")] });
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.engine.startedSessionOf("1") !== undefined || h.engine.stoppedPhaseKey() !== undefined);
     const session = h.engine.sessionRecord("1", h.engine.record.phases["1"]!.sessionIds[0]!)!;
     expect(session).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, slot: 2, limit: { agentId: "claude_code", percent: 97 }, threshold: 95,
-      skipped: [expect.stringMatching(/^Fallback 1 \(.*\): Cursor CLI's Other Models read 82%, at or above the 80% threshold\.$/)] } } });
+      skipped: [expect.stringMatching(/^Fallback 1 \(.*\): Cursor CLI's Cursor models read 82%, at or above the 80% threshold\.$/)] } } });
   });
 
   it("records the threshold of the agent whose limit opened the list, and every line that names it says that one", async () => {

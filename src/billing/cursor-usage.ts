@@ -1,77 +1,60 @@
-// Read the native /usage command in a disposable terminal. Nothing is submitted without
-// the exact local command menu. The isolated workspace vetoes every model prompt.
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { findExecutable, runHelper } from "../platform/helper-process.js";
-import { CURSOR_POOL_LABELS, type CursorPool } from "../models/counted-limits.js";
+// Read the plan's usage limit with the CLI's own `agent usage --json`. It sends no model request
+// and changes no setting, so it runs in the person's own profile.
+import { runHelper } from "../platform/helper-process.js";
 
 /**
- * Cursor's account usage, read whole from one panel (Kiln Accounts and Usage, "Account Readings"):
- * each pool the panel gives a percent for, the cycle's reset day as the panel names it (a day, no
- * time or zone, shown only and never scheduling anything), and the on-demand setting.
+ * Cursor's account usage, read whole from one `agent usage --json` (Kiln Accounts and Usage,
+ * "Account Readings"): the plan's monthly allowance for Cursor's own models with its percent used
+ * and reset time, when the CLI gives a percent, and the on-demand setting (the CLI's pay-as-you-go
+ * mode). The CLI reports no allowance for other providers' models.
  */
 export interface CursorUsage {
-  pools: { pool: CursorPool; percent: number }[];
-  resetsOn?: string;
+  limit?: { percent: number; resetsAt?: string };
   onDemand: { state: "off" | "on" | "unknown"; limit?: string };
   observedAt: string;
 }
 
-/** Why a panel read gave no pool readings. Each is shown as the reason both pools read Unknown. */
-export const CURSOR_USAGE_NEEDS_TMUX = "Reading Cursor's usage needs `tmux`, which isn't installed.";
-export const CURSOR_USAGE_OLDER_LAYOUT = "Cursor's usage panel doesn't name its pools yet, so Kiln can't read them.";
-export const CURSOR_USAGE_UNREADABLE = "Kiln couldn't read Cursor's usage panel.";
+/** Why a read gave no percent. Each is shown as the reason Cursor's limit reads Unknown. */
+export const CURSOR_USAGE_UNREADABLE = "Kiln couldn't read Cursor's usage from `agent usage --json`.";
+export const CURSOR_USAGE_NOT_REPORTED = "Cursor CLI reported no monthly usage percent for this plan.";
 export const CURSOR_USAGE_ACCOUNT_CHANGED = "The signed-in Cursor account changed while its usage was read.";
 
-/** The outcome of one panel read: the usage, or why there is none. `failed` is a read that didn't finish, as opposed to a panel with no pools. */
-export type CursorPanelRead = { usage: CursorUsage } | { problem: string; failed: boolean };
-
-/** Box-drawing characters and the blanks beside them, at the start or the end of a captured line. */
-const BORDERS_AT_START = /^[\s\u2500-\u257F]+/;
-const BORDERS_AT_END = /[\s\u2500-\u257F]+$/;
-
-const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?";
+/** The outcome of one read: the usage, or why there is none. `failed` is a read that didn't finish, as opposed to a report with no percent. */
+export type CursorUsageRead = { usage: CursorUsage } | { problem: string; failed: boolean };
 
 /**
- * Parses the panel whole, from the captured screen around it. Undefined when the text isn't the usage report. A report whose rows name
- * no pool (the older Included, Auto and API layout) has no pools; a pool row with no percent, such
- * as a dollar figure, is left out.
+ * Parses what `agent usage --json` printed. Undefined when it isn't a whole usage report: the
+ * report is missing, its status isn't `ok`, or it names a partial failure, all of which are a read
+ * that failed. A whole report whose period isn't monthly or that gives no percent from 0 to 100
+ * has no limit.
  *
- *   parseCursorPanel("Monthly plan and on-demand usage\nCursor Models 4% used\nOther Models 97% used\nResets Dec 15\nOn-Demand Disabled", at)
- *   // { pools: [{ pool: "cursor_models", percent: 4 }, { pool: "other_models", percent: 97 }], resetsOn: "Dec 15", onDemand: { state: "off" }, observedAt: at }
+ *   parseCursorUsage('{"status":"ok","plan":"Pro","period":"monthly","usedPercent":7.5,"resetsAt":"2026-12-24T16:44:36Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}', at)
+ *   // { limit: { percent: 7.5, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at }
  */
-export function parseCursorPanel(screen: string, observedAt: string): CursorUsage | undefined {
-  // A captured screen draws the panel inside a box: each row's borders are dropped, so a row reads as the panel's text alone.
-  const panel = screen.split(/\r?\n/).map(line => line.replace(BORDERS_AT_START, "").replace(BORDERS_AT_END, "")).join("\n");
-  if (!/Monthly plan and on-demand usage/i.test(panel)) return undefined;
-  const legacy = ["Included", "Auto", "API"].every(label => new RegExp("^\\s*" + label + "\\s+\\d+(?:\\.\\d+)?% used", "mi").test(panel));
-  const pools: CursorUsage["pools"] = [];
-  for (const pool of Object.keys(CURSOR_POOL_LABELS) as CursorPool[]) {
-    const rows = [...panel.matchAll(new RegExp("^\\s*" + CURSOR_POOL_LABELS[pool] + "[ \\t]+(\\d+(?:\\.\\d+)?)% used\\b", "gmi"))];
-    const percent = rows.length === 1 ? Number(rows[0]![1]) : NaN;
-    if (Number.isFinite(percent) && percent <= 100) pools.push({ pool, percent });
+export function parseCursorUsage(stdout: string, observedAt: string): CursorUsage | undefined {
+  let report: unknown;
+  try { report = JSON.parse(stdout); } catch { return undefined; }
+  if (!report || typeof report !== "object" || Array.isArray(report) || typeof (report as { status?: unknown }).status !== "string") return undefined;
+  const { status, period, usedPercent, resetsAt, partialFailure, payAsYouGo } = report as Record<string, unknown>;
+  if (status !== "ok" || (partialFailure !== null && partialFailure !== undefined)) return undefined;
+  const usage: CursorUsage = { onDemand: onDemandOf(payAsYouGo), observedAt };
+  const percent = typeof usedPercent === "number" && Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100 ? usedPercent : undefined;
+  if (period === "monthly" && percent !== undefined) {
+    const reset = typeof resetsAt === "string" && Number.isFinite(Date.parse(resetsAt)) ? new Date(resetsAt).toISOString() : undefined;
+    usage.limit = { percent, ...(reset ? { resetsAt: reset } : {}) };
   }
-  // Both pool rows drawn, whatever they hold, or the older layout's three: the report has finished drawing.
-  const named = Object.values(CURSOR_POOL_LABELS).every(label => new RegExp("^\\s*" + label + "\\b", "mi").test(panel));
-  if (!legacy && !named) return undefined;
-  const reset = panel.match(new RegExp("\\bResets?\\b(?:\\s+on)?\\s*:?\\s*(" + MONTH + "\\s+\\d{1,2}(?:,\\s*\\d{4})?)", "i"))?.[1]?.replace(/\s+/g, " ");
-  return { pools, ...(reset ? { resetsOn: reset } : {}), onDemand: onDemandOf(panel), observedAt };
+  return usage;
 }
 
-/** The On-Demand row: off, on with its monthly limit when it names one, or unknown. */
-function onDemandOf(panel: string): CursorUsage["onDemand"] {
-  const row = panel.match(/^\s*On-Demand[ \t]+([^\r\n]+)/im)?.[1]?.trim();
-  if (row?.startsWith("Disabled") || /On-demand usage is off/i.test(panel)) return { state: "off" };
-  const cap = row?.match(/^\$[\d,.]+\s*\/\s*\$([\d,]+(?:\.\d{2})?)\b/);
-  if (cap) return { state: "on", limit: `USD ${cap[1]} per month` };
-  if (/No monthly limit/i.test(panel)) return { state: "on", limit: "No monthly spending limit" };
-  if (row?.startsWith("Enabled") || row && Number(row.match(/^\$([\d,.]+)/)?.[1]?.replaceAll(",", "")) > 0) return { state: "on" };
+/** The pay-as-you-go mode as the on-demand setting: `disabled` is off, any other mode is on with no limit Kiln can read, none is unknown. */
+function onDemandOf(payAsYouGo: unknown): CursorUsage["onDemand"] {
+  const mode = payAsYouGo && typeof payAsYouGo === "object" ? (payAsYouGo as { mode?: unknown }).mode : undefined;
+  if (mode === "disabled") return { state: "off" };
+  if (typeof mode === "string" && mode.trim()) return { state: "on" };
   return { state: "unknown" };
 }
 
-/** The billing review's status and exposure for the on-demand setting a panel read. */
+/** The billing review's status and exposure for the on-demand setting a read gave. */
 export function onDemandSpending(onDemand: CursorUsage["onDemand"]): { status: "overflow-off" | "payable" | "overflow-unknown"; exposure?: string } {
   if (onDemand.state === "off") return { status: "overflow-off" };
   if (onDemand.state === "on") return { status: "payable", ...(onDemand.limit ? { exposure: onDemand.limit } : {}) };
@@ -79,48 +62,15 @@ export function onDemandSpending(onDemand: CursorUsage["onDemand"]): { status: "
 }
 
 /**
- * One panel read, bracketed by `sameAccount`, which reads the account before and after the panel:
- * a sign-in that changed during the read gives no usage. Without `tmux` nothing is read.
- * `onCapture` sees each screen captured, as captured, for a person checking a real panel.
+ * One usage read, bracketed by `sameAccount`, which reads the account before and after it: a
+ * sign-in that changed during the read gives no usage. The reading is timed when the CLI answers.
  */
-export async function readCursorUsage(executable: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: (env: NodeJS.ProcessEnv) => Promise<boolean>, onCapture?: (screen: string) => void): Promise<CursorPanelRead> {
-  const tmux = findExecutable("tmux", env);
-  if (!tmux) return { problem: CURSOR_USAGE_NEEDS_TMUX, failed: false };
-  const directory = await mkdtemp(join(tmpdir(), "kiln-cursor-usage-"));
-  // macOS sockets have a short pathname limit. Use tmux's socket directory.
-  const socket = basename(directory);
-  const isolated = { ...env, CURSOR_CONFIG_DIR: join(directory, "profile") };
-  const options = { cwd: directory, env: isolated, signal, timeoutMs: 5_000 };
-  const call = (args: string[]) => runHelper(tmux, ["-L", socket, "-f", "/dev/null", ...args], options);
-  const unreadable: CursorPanelRead = { problem: CURSOR_USAGE_UNREADABLE, failed: true };
-  const screen = async (matches: (text: string) => boolean, timeout: number) => {
-    const until = Date.now() + timeout;
-    do {
-      const capture = await call(["capture-pane", "-p", "-J", "-t", "usage"]);
-      if (capture.exitCode !== 0) return;
-      onCapture?.(capture.stdout);
-      if (matches(capture.stdout)) return capture.stdout;
-      await delay(100, undefined, { signal });
-    } while (Date.now() < until);
-  };
-  try {
-    if (!await sameAccount(isolated)) return { problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true };
-    const hooks = join(directory, ".cursor");
-    await mkdir(hooks);
-    await writeFile(join(hooks, "hooks.json"), JSON.stringify({ version: 1, hooks: { beforeSubmitPrompt: [{ command: "echo '{\"continue\":false}'", failClosed: true }] } }));
-    const spawned = await call(["new-session", "-d", "-s", "usage", "-x", "120", "-y", "42", executable, "--trust", "--mode", "ask"]);
-    if (spawned.exitCode !== 0 || !await screen(s => /Plan, search, build anything|Add a follow-up|Ask anything|Type a message|for commands/i.test(s), 8_000)) return unreadable;
-    if ((await call(["send-keys", "-t", "usage", "-l", "/usage"])).exitCode !== 0) return unreadable;
-    if (!await screen(s => /plan and on-demand usage/i.test(s) && /\/usage/.test(s), 3_000)) return unreadable;
-    if ((await call(["send-keys", "-t", "usage", "Enter"])).exitCode !== 0) return unreadable;
-    // The reading is timed when its panel is captured (technical design, "The schedule").
-    let usage: CursorUsage | undefined;
-    const panel = await screen(s => (usage = parseCursorPanel(s, new Date().toISOString())) !== undefined, 8_000);
-    if (!panel || !usage) return unreadable;
-    if (!await sameAccount(isolated)) return { problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true };
-    return { usage };
-  } finally {
-    await runHelper(tmux, ["-L", socket, "kill-server"], { cwd: directory, env, timeoutMs: 3_000 });
-    await rm(directory, { recursive: true, force: true });
-  }
+export async function readCursorUsage(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: () => Promise<boolean>): Promise<CursorUsageRead> {
+  if (!await sameAccount()) return { problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true };
+  // The CLI asks its background service, which may need to start first.
+  const result = await runHelper(executable, ["usage", "--json"], { cwd, env, signal, timeoutMs: 20_000 });
+  const usage = result.exitCode === 0 ? parseCursorUsage(result.stdout, new Date().toISOString()) : undefined;
+  if (!usage) return { problem: CURSOR_USAGE_UNREADABLE, failed: true };
+  if (!await sameAccount()) return { problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true };
+  return { usage };
 }

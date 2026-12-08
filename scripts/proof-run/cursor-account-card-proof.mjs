@@ -20,7 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const CLI = fileURLToPath(new URL('../../dist/cli.js', import.meta.url));
 const STAND_INS = fileURLToPath(new URL('../../test/stand-ins/', import.meta.url));
 const FOLDER = 'docs/prds/card-proof';
-// One model from each of the pools Kiln reads usage for on a personal Pro account.
+// One model from each of Cursor's pools on a personal Pro account: Cursor models, which Cursor CLI reports, and Other models, which it doesn't.
 const MODELS = { 1: process.env.KILN_PROOF_MODEL_ONE ?? 'composer-2.5', 2: process.env.KILN_PROOF_MODEL_TWO ?? 'claude-opus-4-8' };
 const log = (what, data = {}) => console.error(JSON.stringify({ at: new Date().toISOString(), what, ...data }));
 async function waitFor(check, ms, what) {
@@ -60,6 +60,8 @@ const run = spawn(process.execPath, [CLI, 'run', FOLDER], { cwd: repository, env
 let out = '';
 run.stdout.setEncoding('utf8').on('data', text => (out += text)); run.stderr.setEncoding('utf8').on('data', text => (out += text));
 const result = { root, models: MODELS };
+// The Cursor agent as the last snapshot showed it, reported when a wait times out.
+let lastCursor;
 try {
   const address = await waitFor(() => /(http:\/\/(?:127\.0\.0\.1|localhost):\d+[^\s]*?)[.,]?(?:\s|$)/.exec(out)?.[1], 60_000, "the run's address");
   const origin = new URL(address).origin;
@@ -69,6 +71,7 @@ try {
   // The exact configurations the signed-in account offers for the two models, as the row editor lists them.
   const offered = await waitFor(async () => {
     const cursor = (await snapshot()).agents?.find(agent => agent.agentId === 'cursor');
+    lastCursor = cursor && { installed: cursor.installed, models: cursor.models?.map(one => one.value).slice(0, 12), fields: Object.keys(cursor) };
     if (cursor && !cursor.installed) throw new Error('Cursor CLI is not installed on this machine.');
     const presets = Object.fromEntries(Object.entries(MODELS).map(([phase, model]) => [phase, cursor?.models?.find(one => one.model === model)]));
     return Object.values(presets).every(Boolean) && presets;
@@ -98,9 +101,12 @@ try {
   assert.equal(card.title, 'Cursor account');
   assert.equal(card.identity, email, 'the card names the signed-in account');
   assert.equal(card.plan, about.subscriptionTier, "the card names the account's plan");
-  assert.equal(card.line, 'Billing follows your Cursor account settings.');
-  assert.equal(card.billed, 'subscription');
-  assert.equal(card.unusable, undefined);
+  // Until Kiln's session driver is qualified on Cursor CLI 2.x (Grok Build), its billing check refuses a launch there,
+  // before any usage read, with the hold's sentence.
+  const held = !/^\d{4}\.\d{1,2}\.\d{1,2}(?:-|$)/.test(about.cliVersion);
+  result.held = held;
+  if (held) assert.equal(card.unusable?.reason, "Kiln can't run Cursor sessions on Cursor CLI 2.x (Grok Build) yet. Its usage and models still show; choose another agent to run this work.");
+  else { assert.equal(card.line, 'Billing follows your Cursor account settings.'); assert.equal(card.billed, 'subscription'); assert.equal(card.unusable, undefined); }
   assert.equal(card.separate, undefined, 'a subscription shows no separate-charges warning');
   assert.equal(card.lastLaunch, undefined, 'nothing has launched');
   const readAfter = Date.now() - 15 * 60_000;
@@ -109,17 +115,22 @@ try {
     assert.ok(Number.isFinite(meter.percent) && meter.percent >= 0, `${meter.label} is a percentage`);
     assert.ok(Date.parse(meter.readAt) > readAfter && Date.parse(meter.readAt) <= Date.now(), `${meter.label} carries the time it was read`);
   }
-  // An account whose usage report names a pool for each model shows both; one that names none shows one unknown line.
+  // A read pool shows Cursor models with its figure and Other models unknown, never 0%, for the Opus phase; with no
+  // payer Kiln can confirm, as under the hold, the card has one unknown line.
   const pools = card.usage.map(meter => meter.label).sort();
-  if (card.usage.some(meter => meter.percent !== null)) assert.deepEqual(pools, ['Cursor Models', 'Other Models']);
+  if (card.usage.some(meter => meter.percent !== null)) assert.deepEqual(pools, ['Cursor models', 'Other models']);
   else assert.deepEqual(card.usage, [{ label: 'Usage', percent: null, unread: "Kiln couldn't read the usage that applies to the selected model." }]);
-  // The real usage panel was read: the reviewed charge carries what it says of on-demand charges.
-  const charge = view.agents.find(agent => agent.agentId === 'cursor').spendingRoutes[0].billing.next.spending.charges[0];
-  result.onDemand = { status: charge.required, exposure: charge.exposure };
+  if (!held) {
+    // The real usage report was read: the reviewed charge carries what it says of on-demand charges.
+    const charge = view.agents.find(agent => agent.agentId === 'cursor').spendingRoutes[0].billing.next.spending.charges[0];
+    result.onDemand = { status: charge.required, exposure: charge.exposure };
+  }
   // Each phase's row carries its one choice, used.
   const rows = (view.activities ?? view.phases).filter(row => ['1', '2'].includes(row.id));
   for (const row of rows) assert.deepEqual(row.model.choices.map(choice => [choice.slot, choice.choice.agentId, choice.standing]), [[0, 'cursor', 'used']]);
-  assert.equal(view.settings.models.spendingHold, undefined);
+  // Under the hold, billing holds the first phase and points at the card; otherwise nothing is held.
+  if (held) assert.equal(view.settings.models.spendingHold, "Billing holds Phase 1. Read why Kiln can't use the account in the Cursor account card.");
+  else assert.equal(view.settings.models.spendingHold, undefined);
   // `kiln status` carries the same card.
   const statusAnswer = JSON.parse(execFileSync(process.execPath, [CLI, 'status', FOLDER, '--json'], { cwd: repository, env, encoding: 'utf8', timeout: 60_000 }));
   const statusCard = statusAnswer.billing_cards?.find(one => one.agentId === 'cursor');
@@ -131,7 +142,7 @@ try {
     matchesAbout: { email: card.identity === email, plan: card.plan === about.subscriptionTier }, statusCarriesCard: true, featureState: view.feature.state, passed: true,
   });
 } catch (error) {
-  result.passed = false; result.error = String(error?.stack ?? error); result.runOutput = out.slice(-3000);
+  result.passed = false; result.error = String(error?.stack ?? error); result.lastCursor = lastCursor; result.runOutput = out.slice(-3000);
 } finally {
   if (run.exitCode === null && run.signalCode === null) { run.kill('SIGINT'); await Promise.race([new Promise(resolve => run.once('exit', resolve)), delay(15_000)]); if (run.exitCode === null && run.signalCode === null) run.kill('SIGKILL'); }
   console.log(JSON.stringify(result));

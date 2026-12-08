@@ -201,16 +201,18 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
   await waitFor(() => !h!.engine.readers.claude_code.state.pending && !h!.engine.readers.codex.state.pending);
   const { page } = await open(h);
   const card = `document.querySelector("main [data-accounts]")`;
-  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 2`);
+  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 3`);
   // Under the panel and above the table.
   expect(await page.evaluate<boolean>(`!!(document.querySelector("[data-scope]").compareDocumentPosition(${card}) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(${card}.compareDocumentPosition(document.querySelector(".table")) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
-  expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".aname")].map(name => name.textContent.trim())`)).toEqual(["Claude Code", "Codex"]);
+  expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".aname")].map(name => name.textContent.trim())`)).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
   const shown = await page.evaluate<string>(`${card}.innerText`);
   expect(await page.evaluate<number>(`${card}.querySelectorAll("[data-tag]").length`)).toBe(0);
   expect(shown).not.toMatch(/In use now|First choice|Fallback 1|Not used by this run|Show usage|Details|Claude subscription|Usage credits/);
   // Each agent's mark from its own threshold in view.
   const ticks = () => page.evaluate<string[]>(`[...${card}.querySelectorAll("[data-account]")].map(entry => [...new Set([...entry.querySelectorAll(".tick")].map(tick => tick.dataset.threshold))].join(","))`);
-  expect(await ticks()).toEqual(["95", "80"]);
+  expect(await ticks()).toEqual(["95", "80", ""]);
+  // Cursor CLI isn't installed: its entry says how to install it (AC-ACCT-01).
+  expect(await page.evaluate<string>(`${card}.querySelector('[data-account^="cursor:"] [data-no-account="not_installed"]').innerText`)).toMatch(/^Not installed\. Install the Cursor CLI/);
   expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".key")].map(key => key.textContent.trim())`)).toEqual(["Falls back at 95%", "Falls back at 80%"]);
   // One percentage for each installed agent, each with its own field and its own line (AC-THRESH-01).
   const fields = await page.evaluate<{ agent: string; value: string; line: string }[]>(`[...document.querySelectorAll("[data-threshold-agent]")].map(row => ({ agent: row.dataset.thresholdAgent, value: row.querySelector("input").value, line: row.querySelector(".tline").textContent.trim() }))`);

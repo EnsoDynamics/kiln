@@ -1,5 +1,5 @@
-// Native picker protocol fixture: a shared model ID, two contexts and an automatic router.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// Cursor CLI fixture: the account commands, `usage --json`, ACP's read-only model list, and the build terminal.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -13,7 +13,6 @@ const build = !!process.env.KILN_CURSOR_TEST_ROOT;
 const variants = !!process.env.KILN_CURSOR_FIXTURE_VARIANTS;
 const variant = "claude-opus-4-8-thinking";
 const values = { context: "300k", fast: "false", ...(build ? { thinking: "true", effort: "high" } : variants ? { effort: "high" } : {}) };
-let current = model;
 // The catalog as it stands since 2026-11-30 UTC, with no fast parameter for this model.
 if (process.env.KILN_CURSOR_FIXTURE_PRESET === "current") delete values.fast;
 // KILN_CURSOR_FIXTURE_SPEEDS offers fast on and off, so speed variants are separate presets.
@@ -34,33 +33,52 @@ if (process.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS && ["status", "about", "team"]
 switch (process.argv[2]) {
   // KILN_CURSOR_FIXTURE_USER signs a different person in, as after `agent login` on another account.
   case "status": result({ isAuthenticated: signedIn, userInfo: { userId: user ?? "fixture-user" } }); break;
-  // KILN_CURSOR_FIXTURE_TIER, KILN_CURSOR_FIXTURE_HOST and KILN_CURSOR_FIXTURE_NO_VERSION change the plan, set an agent host and drop the CLI version.
-  case "about": result({ ...(process.env.KILN_CURSOR_FIXTURE_NO_VERSION ? {} : { cliVersion: "fixture" }), ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: process.env.KILN_CURSOR_FIXTURE_TIER ?? "Pro", agentHost: process.env.KILN_CURSOR_FIXTURE_HOST ?? null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
+  // KILN_CURSOR_FIXTURE_TIER, KILN_CURSOR_FIXTURE_HOST and KILN_CURSOR_FIXTURE_NO_VERSION change the plan, set an agent host and drop the CLI version;
+  // KILN_CURSOR_FIXTURE_VERSION reports another version, such as Cursor CLI 2.x's "2.0.13". The default has the form Kiln's session driver was qualified on.
+  case "about": result({ ...(process.env.KILN_CURSOR_FIXTURE_NO_VERSION ? {} : { cliVersion: process.env.KILN_CURSOR_FIXTURE_VERSION ?? "2026.11.22-fixture" }), ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: process.env.KILN_CURSOR_FIXTURE_TIER ?? "Pro", agentHost: process.env.KILN_CURSOR_FIXTURE_HOST ?? null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
   // KILN_CURSOR_FIXTURE_TEAM_FAILS names a file holding how many team reads exit 1 first, as the native CLI now and then does.
   case "team": {
     const fails = process.env.KILN_CURSOR_FIXTURE_TEAM_FAILS;
     if (fails && existsSync(fails) && Number(readFileSync(fails, "utf8")) > 0) { writeFileSync(fails, String(Number(readFileSync(fails, "utf8")) - 1)); process.exit(1); }
   }
     result({ teams: process.env.KILN_CURSOR_FIXTURE === "managed" ? [{ isActive: true, id: 9 }] : process.env.KILN_CURSOR_FIXTURE === "unidentified-team" ? [{ isActive: true }] : [] }); break;
+  // KILN_CURSOR_USAGE_REPORT names a file whose text replaces the report; in a build test, cursor-usage.json in its root does,
+  // and with no file the read exits 1, so usage reads as unknown. KILN_CURSOR_USAGE_FAILS makes the read exit 1;
+  // KILN_CURSOR_USAGE_SWITCH_USER names a file the read writes another user into, as a sign-in on another account during it
+  // (read back through KILN_CURSOR_FIXTURE_USER_FILE); KILN_CURSOR_USAGE_COUNT names a file that gains one line per read.
+  case "usage": {
+    if (process.argv[3] !== "--json") throw new Error("Unexpected usage command");
+    if (process.env.KILN_CURSOR_USAGE_COUNT) appendFileSync(process.env.KILN_CURSOR_USAGE_COUNT, "read\n");
+    if (process.env.KILN_CURSOR_USAGE_FAILS) process.exit(1);
+    if (process.env.KILN_CURSOR_USAGE_SWITCH_USER) writeFileSync(process.env.KILN_CURSOR_USAGE_SWITCH_USER, "other-user");
+    const report = process.env.KILN_CURSOR_USAGE_REPORT ?? (build ? join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-usage.json") : undefined);
+    if (report && existsSync(report)) process.stdout.write(readFileSync(report, "utf8"));
+    else if (build) process.exit(1);
+    else result({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 97, resetsAt: "2026-12-24T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null });
+    break;
+  }
   case "bedrock": process.stdout.write("Enabled: " + (process.env.KILN_CURSOR_FIXTURE === "external" ? "yes" : "no") + "\n"); break;
   case "acp":
     for await (const line of createInterface({ input: process.stdin })) {
-      const { id, method, params } = JSON.parse(line);
+      const { id, method } = JSON.parse(line);
       let response;
       switch (method) {
         case "initialize": case "authenticate": response = {}; break;
-        case "cursor/list_available_models":
+        case "cursor/list_available_models": {
           if (process.env.KILN_CURSOR_FIXTURE === "unreadable") { result({ id, error: { code: -1 } }); continue; }
-          response = { models: [{ value: "auto", name: "Auto", configOptions: [] }, ...(router ? [{ value: router, name: "Opus Router", configOptions: configOptions() }] : []), ...(process.env.KILN_CURSOR_FIXTURE === "empty" ? [] : [{ value: model, name: displayName, configOptions: configOptions() }]), ...(variants ? [{ value: variant, name: "Quill Thinker", configOptions: configOptions() }] : []), ...(unqualified ? [{ value: unqualified, name: "GPT-6.2-Sol", configOptions: configOptions() }] : [])] };
+          // KILN_CURSOR_FIXTURE_GROK lists the models as Cursor CLI 2.0.13 did on 2026-12-07: settings with labelled values.
+          if (process.env.KILN_CURSOR_FIXTURE_GROK) {
+            const setting = (id, currentValue, values) => ({ id, currentValue, options: values.map(value => ({ value, name: value })) });
+            response = { models: [{ value: "auto", name: "Auto", configOptions: [] }, { value: "composer-2.5", name: "Composer 2.5", configOptions: [setting("fast", "false", ["false", "true"])] },
+              { value: "claude-opus-4-8", name: "Claude Opus 4.8", configOptions: [setting("reasoning_effort", "high", ["low", "medium", "high"])] }] };
+            break;
+          }
+          // KILN_CURSOR_FIXTURE_COMPOSER also lists Composer 2.5, the one model Cursor's reported limit counts for.
+          const composer = process.env.KILN_CURSOR_FIXTURE_COMPOSER ? [{ value: "composer-2.5", name: "Composer 2.5", configOptions: [{ id: "fast", currentValue: "false", options: [{ value: "false" }, { value: "true" }] }] }] : [];
+          response = { models: [{ value: "auto", name: "Auto", configOptions: [] }, ...composer, ...(router ? [{ value: router, name: "Opus Router", configOptions: configOptions() }] : []), ...(process.env.KILN_CURSOR_FIXTURE === "empty" ? [] : [{ value: model, name: displayName, configOptions: configOptions() }]), ...(variants ? [{ value: variant, name: "Quill Thinker", configOptions: configOptions() }] : []), ...(unqualified ? [{ value: unqualified, name: "GPT-6.2-Sol", configOptions: configOptions() }] : [])] };
           break;
-        case "session/new":
-          response = { sessionId: "picker", models: { availableModels: [{ modelId: "auto[]", name: "Auto" }, ...(router ? [{ modelId: router + "[context=300k]", name: "Opus Router" }] : []), { modelId: model + "[" + Object.entries(values).map(([k, v]) => k + "=" + v).join(",") + "]", name: displayName }, ...(variants ? [{ modelId: variant + "[" + Object.entries(values).map(([k, v]) => k + "=" + v).join(",") + "]", name: "Quill Thinker" }] : []), ...(unqualified ? [{ modelId: unqualified + "[" + Object.entries(values).map(([k, v]) => k + "=" + v).join(",") + "]", name: "GPT-6.2-Sol" }] : [])] } };
-          break;
-        case "session/set_config_option":
-          if (params.configId === "model") current = params.value; else values[params.configId] = params.value;
-          writeFileSync(join(process.env.CURSOR_CONFIG_DIR, "cli-config.json"), JSON.stringify({ selectedModel: { modelId: current, parameters: Object.entries(values).map(([id, value]) => ({ id, value })) } }));
-          response = { configOptions: [{ id: "model", currentValue: current }, ...configOptions()] };
-          break;
+        }
+        // A picker change would rewrite the person's own preference on Cursor CLI 2.x, so any other method fails the test.
         default: throw new Error("Unexpected picker method " + method);
       }
       result({ jsonrpc: "2.0", id, result: response });
