@@ -1963,6 +1963,18 @@ describe("a loop limit of 0 set on the page, in a real browser against Kiln's en
       // The run's settings, while phase 1 works and no test audit has run.
       await harness.engine.start({ refinementConfirmed: true });
       await waitFor(() => harness.claudeCalls().length === 1);
+      // The page sends the status token of the last snapshot it saw, and Kiln refuses a change made
+      // against an older one. The token moves while the phase's session comes up, so wait until the
+      // session is live with its controls offered and the token has held still, as a person sees
+      // the page settle before typing.
+      await waitFor(() => harness.engine.controlView().controls.find(control => control.name === "take-over")?.available === true);
+      let token = harness.engine.controlView().token;
+      let since = Date.now();
+      await waitFor(() => {
+        const now = harness.engine.controlView().token;
+        if (now !== token) { token = now; since = Date.now(); }
+        return Date.now() - since >= 500;
+      });
       await page.waitFor(`document.body.innerText.includes("Implementing phase 1") && document.querySelector("#loops-testLimit") && !document.querySelector("#loops-testLimit").disabled`);
       await type("testLimit", "0");
       await waitFor(() => loops()?.testLimit === 0);
