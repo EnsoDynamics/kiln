@@ -161,7 +161,7 @@ async function openFromHome(homeAddress: string, itemId: string, action: string,
   const homeCounts = async () => countsText(((await (await fetch(`${new URL(homeAddress).origin}/api/home/list`, { headers: { "X-Kiln-Token": homeToken } })).json()) as HomeList).counts);
   await waitFor(async () => await page.evaluate<string>(`document.querySelector('[data-testid="counts"]').textContent`) === await homeCounts(), 20_000);
   // Back returns to the list with the line ready to open again, never stuck on "Opening…".
-  await page.evaluate("history.back()");
+  await page.navigate("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(homeAddress)} && ${button}?.textContent.trim() === ${JSON.stringify(action)} && !${button}.disabled`, 20_000);
   await page.close();
   return opened;
