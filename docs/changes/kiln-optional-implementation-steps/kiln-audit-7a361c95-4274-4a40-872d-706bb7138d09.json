@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "executionId": "ac905a72-c469-49a5-9353-29fc45ea3646",
+  "activityId": "7a361c95-4274-4a40-872d-706bb7138d09",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "This session fixed test batch 2 of 3. Fresh reviewers re-graded AC-STEPS-01, AC-STEPS-03, AC-STEPS-04, AC-STEPS-05, AC-ZERO-01, AC-ZERO-03 and AC-BOT-01 as Adequate, and each new test was seen to fail with its behavior broken. The new tests drive the skip question in a real browser against the engine, set a limit of 0 on the page, bring an audit back by raising its limit from 0, and check kiln status and the finished page at a limit of 0. Six Weak rows are left, all in batch 3 of test-audit.md. No criterion is high risk, and no runtime code changed.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "The live proof that the installed Enso Method honors a skip request, and that Kiln's sign tells a full deliverable review or test hardening from other use of the skill (STEPS-004), has not run. Phase 1 lists it under Pending human actions because the build computer's method copies predated the section Steps the User Can Skip.",
+      "action": "Update the Enso Method in Claude Code and Codex on the build computer to the copy with Steps the User Can Skip (5 December 2026 or later), then run the technical design's Delivery-section proof: one phase on each agent, asked to skip deliverable review and test hardening."
+    },
+    {
+      "id": "item-2",
+      "problem": "Two tests in src/kiln-run-exit.integration.test.ts fail on this computer whether or not this session's changes are in, because Kiln's exit control reads as unavailable there. This branch does not change that file, and the tests are outside this PRD's criteria. They failed again in this session's full run and alone.",
+      "action": "Check whether the two kiln-run-exit tests pass in CI on the pull request. If they fail there too, have someone look at the exit control's availability check."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-STEPS-04", "AC-ZERO-03", "AC-BOT-01", "AC-STEPS-01", "AC-STEPS-03", "AC-ZERO-01", "AC-STEPS-05"],
+  "fixBatches": [
+    { "criteria": ["AC-PASS-01", "AC-PASS-03", "AC-BOT-02", "AC-PASS-02", "AC-SHOW-03", "AC-SHOW-04"] }
+  ]
+}
