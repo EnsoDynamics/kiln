@@ -21,9 +21,12 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 
 <div style="background: #2a2822; border-bottom: 1px solid rgba(237,232,221,0.24); font-size: 13px; color: #bdb6a8">
 <div style="max-width: 1120px; margin: 0 auto; padding: 6px clamp(16px, 4vw, 32px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px">
-<span>Mockup only, not part of the page. Draw the list with the installed method's plan:</span>
+<span>Mockup only, not part of the page. Its sample lines come from two repositories. Draw the list with the installed method's plan:</span>
 <button type="button" onClick="{{ planRead }}" aria-pressed="{{ planIsRead }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ planReadBorder }}; font-size: 13px">read</button>
 <button type="button" onClick="{{ planUnread }}" aria-pressed="{{ planIsUnread }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ planUnreadBorder }}; font-size: 13px">not read</button>
+<span style="margin-left: 12px">Run in:</span>
+<button type="button" onClick="{{ scopeRepo }}" aria-pressed="{{ isRepo }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ repoBorder }}; font-size: 13px">one repository</button>
+<button type="button" onClick="{{ scopeFolder }}" aria-pressed="{{ isFolder }}" style="min-height: 32px; padding: 0 12px; border-radius: 999px; background: none; color: #ede8dd; border: 1px solid {{ folderBorder }}; font-size: 13px">a folder of repositories</button>
 </div>
 </div>
 
@@ -46,8 +49,13 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 
 <section style="display: flex; flex-direction: column; gap: 18px">
 <p style="margin: 0; display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13.5px; color: #8c8577">
+<sc-if value="{{ isRepo }}" hint-placeholder-val="{{ true }}">
 <span>Repository <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; color: #ede8dd">kiln</span></span>
 <span>Shared branch <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; color: #ede8dd">develop</span></span>
+</sc-if>
+<sc-if value="{{ isFolder }}" hint-placeholder-val="{{ false }}">
+<span>Folder <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; color: #ede8dd">devel</span> · 2 repositories</span>
+</sc-if>
 <span>Every branch, on this machine and on origin</span>
 <span style="display: inline-flex; align-items: center; gap: 12px">Origin fetched just now<button type="button" style="min-height: 44px; margin: -12px 0; padding: 0 4px; border: 0; background: none; color: #e2694f; font-size: 13.5px">Fetch</button></span>
 </p>
@@ -74,7 +82,7 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 
 <div style="display: flex; flex-direction: column; gap: 4px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px">
-<h3 style="flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3">{{ line.title }}</h3>
+<h3 style="flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3">{{ line.title }}<sc-if value="{{ line.showRepo }}" hint-placeholder-val="{{ false }}"><span style="margin-left: 12px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; font-weight: 400; color: #8c8577">{{ line.repo }}</span></sc-if></h3>
 <div style="flex: 0 0 auto; display: flex; align-items: center; gap: 6px">
 <sc-if value="{{ line.isWorking }}" hint-placeholder-val="{{ false }}">
 <div style="margin-right: 14px; display: flex; flex-direction: column; align-items: flex-end">
@@ -112,6 +120,9 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 </div>
 </div>
 </sc-if>
+<sc-if value="{{ line.hasDetail }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 13.5px; color: #bdb6a8">{{ line.detail }}</p>
+</sc-if>
 </div>
 
 <div style="display: flex; flex-direction: column; gap: 16px">
@@ -121,6 +132,9 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14.5px; font-weight: 500; padding: 4px 11px; border-radius: 8px; background: #1b1a16; border: 1px solid rgba(237,232,221,0.18); overflow-wrap: anywhere">{{ line.skill }}</span>
 </sc-if>
 <span style="font-size: {{ line.glossSize }}; font-weight: {{ line.glossWeight }}; color: {{ line.glossColor }}">{{ line.gloss }}</span>
+<sc-if value="{{ line.hasWhy }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 13.5px; color: #8c8577">{{ line.why }}</span>
+</sc-if>
 <sc-if value="{{ line.hasThen }}" hint-placeholder-val="{{ false }}">
 <span style="font-size: 13.5px; color: #8c8577">then <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; color: #bdb6a8">{{ line.thenSkill }}</span></span>
 </sc-if>
@@ -128,7 +142,7 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 
 <div style="display: flex; align-items: flex-start; gap: 18px">
 <div style="flex: none; display: flex; flex-direction: column; align-items: flex-start">
-<span style="font-size: 12.5px; line-height: 1.4; white-space: nowrap; color: #bdb6a8">Source material</span>
+<span style="font-size: 12.5px; line-height: 1.4; white-space: nowrap; font-weight: {{ line.sourceWeight }}; color: {{ line.sourceColor }}">Source material</span>
 <span style="position: relative; display: flex">
 <button type="button" aria-label="{{ line.source.aria }}" onMouseEnter="{{ line.source.show }}" onMouseLeave="{{ line.source.hide }}" onFocus="{{ line.source.show }}" onBlur="{{ line.source.hide }}" style="height: 24px; padding: 0 4px; margin: 0 -4px; border: 0; background: none; cursor: default; display: flex; align-items: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ line.source.bg }}; box-shadow: {{ line.source.ring }}"></span></button>
 <sc-if value="{{ line.source.open }}" hint-placeholder-val="{{ false }}">
@@ -156,6 +170,9 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 <span style="font-size: 13.5px; font-weight: 600; line-height: 1.35; color: #ede8dd">{{ seg.tipName }}</span>
 <sc-if value="{{ seg.hasSkill }}" hint-placeholder-val="{{ true }}">
 <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; color: #bdb6a8">{{ seg.tipSkill }}</span>
+</sc-if>
+<sc-if value="{{ seg.hasWhy }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 12.5px; line-height: 1.4; color: #bdb6a8">{{ seg.tipWhy }}</span>
 </sc-if>
 </span>
 </sc-if>
@@ -204,7 +221,7 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 <sc-if value="{{ done.more }}" hint-placeholder-val="{{ false }}">
 <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #8c8577">{{ done.summary }} <button type="button" onClick="{{ done.toggleMore }}" aria-expanded="true" style="min-height: 44px; margin: -12px 0; padding: 0 4px; border: 0; background: none; color: #e2694f; font-size: 13.5px">Less</button></p>
 </sc-if>
-<p style="margin: 0; font-size: 13px; color: #8c8577">{{ done.built }}</p>
+<p style="margin: 0; font-size: 13px; color: #8c8577"><sc-if value="{{ done.showRepo }}" hint-placeholder-val="{{ false }}"><span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px">kiln</span> · </sc-if>{{ done.built }}</p>
 </div>
 <div style="flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end">
 <p style="margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #9cc49a; white-space: nowrap"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"></path></svg>{{ done.merged }}</p>
@@ -296,13 +313,14 @@ function render() {
 }
 
 class Component extends DCLogic {
-  state = { more: {}, aside: { portal: true }, finishedOpen: false, asideOpen: false, tip: null, plan: 'read' };
+  state = { more: {}, aside: { portal: true }, finishedOpen: false, asideOpen: false, tip: null, plan: 'read', scope: 'repo' };
 
-  // The address can open a state, so it can be linked to: ?plan=unread, and ?open=all for Finished, Set aside and every More.
+  // The address can open a state, so it can be linked to: ?plan=unread, ?scope=folder, and ?open=all for Finished, Set aside and every More.
   constructor() {
     super();
     const asked = new URLSearchParams(location.search);
     if (asked.get('plan') === 'unread') this.state.plan = 'unread';
+    if (asked.get('scope') === 'folder') this.state.scope = 'folder';
     if (asked.get('open') === 'all') {
       this.state.finishedOpen = true; this.state.asideOpen = true;
       this.lines().forEach((line) => { this.state.more[line.id] = true; });
@@ -312,9 +330,11 @@ class Component extends DCLogic {
   }
 
   // The requirements steps, as the installed method's plan names them. Kiln holds no list of its own.
+  // The source material step is not the plan's. Its skill, set per line: once done, requirements-intake for material that has an intake record;
+  // while next, the skill the line leads with (`session`), so a record committed only on another branch shows none, as its commit step has none.
   steps() {
     return [
-      { stage: 0, name: 'Source material brought in', skill: '' },
+      { stage: 0, name: 'Bring in the source material', skill: '' },
       { stage: 1, name: 'Write the PRD', skill: 'prd-writing-standards' },
       { stage: 1, name: 'Refine the PRD', skill: 'autonomous-prd-refinement' },
       { stage: 2, name: 'Write the technical design', skill: 'technical-design-writing-standards' },
@@ -326,10 +346,11 @@ class Component extends DCLogic {
     ];
   }
 
-  // Without the plan Kiln knows the three requirements stages and the documents that exist, not the steps inside a stage.
+  // Without the plan Kiln knows the three requirements stages and what the documents and the method's commits show, not the steps inside a stage.
+  // A line Kiln holds a run of still names the skill its run's last report put next (`run`).
   stepsUnread() {
     return [
-      { stage: 0, name: 'Source material brought in', skill: '', upTo: 1 },
+      { stage: 0, name: 'Bring in the source material', skill: '', upTo: 1 },
       { stage: 1, name: 'PRD', skill: '', upTo: 3 },
       { stage: 2, name: 'Technical design', skill: '', upTo: 7 },
       { stage: 3, name: 'Review & plan', skill: '', upTo: 9 }
@@ -340,51 +361,67 @@ class Component extends DCLogic {
     const ph = (id, name, closed) => ({ id: id, name: name, closed: closed });
     const DESIGN = ['technical-design-writing-standards', 'review-technical-design', 'technical-design-overview', 'autonomous-design-refinement'];
     return [
-      { id: 'cursor', group: 'needs', title: 'Kiln Cursor CLI and Ordered Fallbacks', done: 9, audits: 2, pill: 'Ready to merge', mark: 'Not merged',
-        phases: ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((id) => ph(id, '', true)),
+      { id: 'slots', run: true, group: 'needs', title: 'Delivery Slot Booking', done: 9, audits: 2, pill: 'Ready to merge', mark: 'Not merged',
+        phases: [ph('1', 'Delivery slots in the settings', true), ph('2', 'Slot picker at checkout', true), ph('3', 'Slots per van', true), ph('4', 'The slot on the order', true), ph('5', 'Route plan per van', true), ph('6', 'Driver route sheet', true), ph('7', 'Changing a booked slot', true), ph('8', 'Slot reminder email', true), ph('9', 'Cut-off times and full slots', true)],
         mergeWords: 'All 9 phases are built and both audits are done.',
-        summary: 'A Kiln user can run an Enso Method build with Cursor CLI, Claude Code, Codex, or a different agent for each activity.',
-        path: 'docs/changes/kiln-cursor-cli-and-ordered-fallbacks/', branch: 'feature/kiln-cursor-cli-and-ordered-fallbacks', changed: '3h ago' },
+        summary: 'Customers pick a two-hour delivery slot at checkout, and each van’s route is planned from the slots booked for it.',
+        path: 'docs/changes/delivery-slot-booking/', branch: 'feature/delivery-slot-booking', changed: '3h ago' },
       { id: 'footer', group: 'needs', title: 'Footer Links', done: 9, auditsOff: true, pill: 'Ready to merge', mark: 'Not merged', skipped: DESIGN,
         phases: [ph('1', 'Footer links from the settings page', true)],
         mergeWords: 'Its 1 phase is built. Both audits are turned off for this PRD.',
         summary: 'The shop’s footer links are edited on the settings page instead of in the theme.',
         path: 'docs/changes/footer-links/', branch: 'feature/footer-links', changed: '1d ago' },
-      { id: 'hours', group: 'needs', title: 'Store Hours Banner', done: 3, pill: 'Waiting for your review', mark: 'Not merged',
+      // Built whole by hand: its Closed line is under the PRD's title.
+      { id: 'receipt', group: 'needs', title: 'Gift Receipt Option', done: 9, unsplit: true, pill: 'Ready to merge', mark: 'Not merged',
+        mergeWords: 'The whole PRD is built in one session. The method runs no audits on it.',
+        summary: 'A customer can ask for a gift receipt at checkout, and the packing slip then leaves out the prices.',
+        path: 'docs/changes/gift-receipt-option/', branch: 'feature/gift-receipt-option', changed: '5h ago' },
+      { id: 'hours', run: true, group: 'needs', title: 'Store Hours Banner', done: 3, pill: 'Waiting for your review', mark: 'Not merged',
         needWords: 'Read the review of the refined PRD. It has been ready since 9:14 AM.',
         summary: 'A banner on every page says when the shop is closed for a holiday, from dates the owner enters once a year.',
         path: 'docs/changes/store-hours-banner/', branch: 'feature/store-hours-banner', changed: '2h ago' },
-      { id: 'loyalty', group: 'needs', title: 'Loyalty Points Import', done: 2, pill: 'Needs you', mark: 'Not merged',
-        needWords: 'Refine the PRD is committed. Kiln couldn’t push the branch.',
+      { id: 'loyalty', run: true, group: 'needs', title: 'Loyalty Points Import', done: 3, intake: true, pill: 'Needs you', mark: 'Not merged',
+        needWords: 'The refined PRD is committed. Kiln couldn’t push the branch.',
         summary: 'Points customers earned in the old loyalty program show on their account the day the new one opens.',
         path: 'docs/changes/loyalty-points-import/', branch: 'feature/loyalty-points-import', changed: '40m ago' },
-      { id: 'tax', group: 'needs', title: 'Tax Region Lookup', done: 5, pill: 'Folder missing', mark: 'Not merged',
+      { id: 'tax', run: true, group: 'needs', title: 'Tax Region Lookup', done: 5, pill: 'Folder missing', mark: 'Not merged',
         needWords: 'The folder Kiln set this run up in is gone. Open it to set the run up again.',
         summary: 'An order with no tax region gets one from its delivery address before it is exported.',
         path: 'docs/changes/tax-region-lookup/', branch: 'feature/tax-region-lookup', changed: '4d ago' },
-      { id: 'notes', group: 'working', title: 'Customer Notes Sync', done: 6, doing: 'Pass 2 of the technical design refinement', doingWord: 'Refining the design', atIt: '1h 12m on this step', mark: 'Not merged',
+      { id: 'notes', run: true, group: 'working', title: 'Customer Notes Sync', done: 6, doing: 'Pass 2 of the technical design refinement', doingWord: 'Refining the design', atIt: '1h 12m on this step', mark: 'Not merged',
         summary: 'A note a support agent writes on a customer shows up on that customer’s open orders in the warehouse app within a minute.',
         path: 'docs/changes/customer-notes-sync/', branch: 'feature/customer-notes-sync', changed: '12m ago' },
       { id: 'shelf', group: 'working', title: 'Price Tag Sheets', done: 9, doingWord: 'Implementing phase 3', atIt: '24m on this step', mark: 'Not merged',
         phases: [ph('1', 'One tag from a product page', true), ph('2', 'A sheet of tags for a delivery', true), ph('3', 'Replace a damaged tag', false), ph('4', 'Sale prices', false), ph('5', 'Tag sizes', false)],
         summary: 'Staff make a price tag for any product from the stock room, with the sale price when there is one.',
         path: 'docs/changes/price-tag-sheets/', branch: 'feature/price-tag-sheets', changed: '2m ago' },
-      { id: 'invoice', group: 'working', title: 'Invoice Email Wording', done: 4, doing: 'Review the technical design', doingWord: 'Waiting for Claude Code’s usage limit', atIt: 'Resets at 3:00 PM', still: true, mark: 'Not merged',
+      { id: 'invoice', run: true, group: 'working', title: 'Invoice Email Wording', done: 4, doing: 'Review the technical design', doingWord: 'Waiting for the 5-hour usage limit, resets 3:00 PM', atIt: '48m on this step', waits: true, mark: 'Not merged',
         summary: 'The email that carries an invoice says what it is for and when it is due in its first line.',
         path: 'docs/changes/invoice-email-wording/', branch: 'feature/invoice-email-wording', changed: '51m ago' },
       { id: 'slips', group: 'working', title: 'Packing Slip Notes', done: 9, audits: 2, doingWord: 'Merging', atIt: '1m on this step', mark: 'Not merged',
         phases: [ph('1', 'Gift notes', true), ph('2', 'Notes from support', true)],
         summary: 'A packing slip carries the gift note and any note support added, in that order.',
         path: 'docs/changes/packing-slip-notes/', branch: 'feature/packing-slip-notes', changed: '1m ago' },
-      { id: 'recovery', group: 'idle', mark: 'Not merged', title: 'Kiln delivery check recovery', done: 2,
+      // Real: merged into develop by pull request #30; phase 10 was added on develop afterwards by implement-from-discovery, so the audits and the merge come again.
+      // Its design overview is Skipped: the method added that step after this PRD's design was finished.
+      { id: 'cursor', group: 'idle', title: 'Kiln Cursor CLI and Ordered Fallbacks', done: 9, audits: 0, repo: 'kiln', intake: true, skipped: ['technical-design-overview'],
+        phases: [ph('1', 'Choose and save a model', true), ph('2', 'Review spending before work', true), ph('3', 'Choose the next agent', true), ph('4', 'Run the build with Cursor', true), ph('5', 'Steer, pause, and hand back', true), ph('6', 'Publish the run evidence', true), ph('7', 'Show saved choices and stand-in positions, and correct the published Cursor guidance', true), ph('8', 'Resume Claude Code and Codex without requiring optional account readings', true), ph('9', 'Label the remaining release evidence and correct the Claude cloud route', true), ph('10', 'Run Cursor sessions on Cursor CLI 2.x (Grok Build)', false)],
+        summary: 'A Kiln user can run an Enso Method build with Cursor CLI, Claude Code, Codex, or a different agent for each activity. Someone with a Cursor subscription can use its model catalog directly in Kiln. Someone with several accounts can choose which one should take the next phase when another approaches its usage limit.',
+        path: 'docs/changes/kiln-cursor-cli-and-ordered-fallbacks/', branch: 'develop', changed: '1d ago' },
+      { id: 'recovery', group: 'idle', mark: 'Not merged', title: 'Kiln delivery check recovery', done: 2, repo: 'kiln',
         summary: 'Let the implementing agent correct a mistaken deployment or verification check and continue through the existing delivery, without the run stopping for a person.',
-        path: 'docs/changes/kiln-delivery-check-recovery/', branch: 'feature/delivery-matcher-correction', changed: '3d ago' },
+        path: 'docs/changes/kiln-delivery-check-recovery/', branch: 'feature/delivery-matcher-correction', changed: '4w ago' },
       { id: 'labels', group: 'idle', title: 'Return Labels', done: 3,
         summary: 'Customers start a return by email and get a prepaid label, so the support team stops making each label by hand.',
         path: 'docs/changes/return-labels/', branch: 'develop', changed: '5d ago' },
-      { id: 'export', group: 'idle', title: 'Order Export Rules', done: 5, badge: 'Paused',
+      { id: 'export', run: true, group: 'idle', title: 'Order Export Rules', done: 5, badge: 'Paused',
         summary: 'The nightly order export leaves out cancelled and test orders, and says in its summary how many it left out and why.',
         path: 'docs/changes/order-export-rules/', branch: 'develop', changed: '34h ago' },
+      // Kiln can't read its run's state: its Kiln may still be working, so the line gives that Kiln's address and can't be set aside.
+      { id: 'coupons', run: true, group: 'idle', mark: 'Not merged', title: 'Coupon Limits', done: 7, badge: 'Kiln can’t read its state', noAside: true,
+        detail: 'Its Kiln is at http://127.0.0.1:4712/.',
+        summary: 'A coupon can be limited to one use per customer, and checkout says why a coupon was turned down.',
+        path: 'docs/changes/coupon-limits/', branch: 'feature/coupon-limits', changed: '3h ago' },
       { id: 'checkout', group: 'idle', mark: 'Not merged', title: 'Checkout Button Wording', done: 9, skipped: DESIGN,
         phases: [ph('1', 'The button and its confirmation', false)],
         summary: 'The checkout button says Pay now, and the page after it says the order is placed.',
@@ -404,30 +441,43 @@ class Component extends DCLogic {
         path: 'source-material/supplier-price-updates/', branch: 'develop', changed: '2d ago' },
       { id: 'timers', group: 'notready', title: 'Kitchen Display Timers', done: 0, kind: 'Brief', mark: 'Not committed', noOpen: true,
         plainNext: 'Commit the brief on develop and it moves up.',
-        path: 'source-material/kitchen-display-timers/', branch: 'develop', changed: '20m ago' }
+        path: 'source-material/kitchen-display-timers/', branch: 'develop', changed: '20m ago' },
+      { id: 'bakery', group: 'notready', title: 'Bakery Wholesale Orders', done: 0, session: 'requirements-intake', noOpen: true,
+        plainNext: 'Material brought in under received/, and its intake record isn’t written yet. When it is, this moves up.',
+        path: 'source-material/bakery-wholesale-orders/', branch: 'develop', changed: '1h ago' }
     ];
   }
 
   view(line, aside) {
     const unread = this.state.plan === 'unread';
     const working = line.group === 'working' && !aside;
+    // A working line leads Running now; one whose run waits for a usage limit leads Waiting for usage, on the step the wait interrupted, and nothing moves (NEXT-003).
+    const running = working;
+    const waits = working && !!line.waits;
+    const workLead = waits ? 'Waiting for usage' : 'Running now';
     const needs = line.group === 'needs' && !aside;
     const ACCENT = working ? '#9cc49a' : '#e2694f';
     const skipped = line.skipped || [];
     const flat = unread
-      ? this.stepsUnread().map((s) => ({ stage: s.stage, name: s.name, skill: '', status: line.done < s.upTo ? 'todo' : s.stage === 2 && skipped.length ? 'skipped' : 'done', why: 'Not run', whole: s.stage > 0 }))
-      : this.steps().map((s, i) => ({ stage: s.stage, name: s.name, skill: s.skill, status: i >= line.done ? 'todo' : skipped.includes(s.skill) ? 'skipped' : 'done', why: 'Not run' }));
+      ? this.stepsUnread().map((s) => ({ stage: s.stage, name: s.name, skill: '', status: line.done < s.upTo ? 'todo' : s.stage === 2 && this.steps().every((t) => t.stage !== 2 || skipped.includes(t.skill)) ? 'skipped' : 'done', why: 'The method doesn’t run it for this PRD.', whole: s.stage > 0 }))
+      : this.steps().map((s, i) => ({ stage: s.stage, name: s.name, skill: s.skill, status: i >= line.done ? 'todo' : skipped.includes(s.skill) ? 'skipped' : 'done', why: 'The method doesn’t run it for this PRD.' }));
+    flat[0].skill = line.done ? (line.intake ? 'requirements-intake' : '') : (line.session || '');
     const phases = line.phases || [];
     const closed = phases.filter((p) => p.closed).length;
     const only = phases.length === 1;
     if (phases.length) phases.forEach((p, i) => flat.push({ stage: 4, name: 'Phase ' + p.id + (p.name ? ': ' + p.name : '') + (only ? ' (the only phase)' : ' (' + (i + 1) + ' of ' + phases.length + ')'), skill: 'implement-from-requirements', status: p.closed ? 'done' : 'todo' }));
-    else flat.push({ stage: 4, name: 'Build each phase the plan names', skill: 'implement-from-requirements', status: 'todo' });
-    [['Delivery audit', 'delivery-audit'], ['Test audit', 'test-audit']].forEach((a, i) => flat.push({ stage: 5, name: a[0] + ' of the whole PRD', skill: a[1], status: line.auditsOff ? 'skipped' : i < (line.audits || 0) ? 'done' : 'todo', why: 'Turned off for this PRD' }));
+    else flat.push({ stage: 4, name: line.unsplit ? 'Build the whole PRD in one session' : 'Build each phase the plan names', skill: 'implement-from-requirements', status: line.unsplit ? 'done' : 'todo' });
+    // A PRD built whole gets no audits from the method; turned-off audits say so.
+    [['Delivery audit', 'delivery-audit'], ['Test audit', 'test-audit']].forEach((a, i) => flat.push({ stage: 5, name: a[0] + ' of the whole PRD', skill: a[1], status: line.auditsOff || line.unsplit ? 'skipped' : i < (line.audits || 0) ? 'done' : 'todo', why: line.unsplit ? 'The method doesn’t run it for this PRD.' : 'Turned off in this PRD’s settings.' }));
     const shared = 'develop';
-    flat.push({ stage: 6, name: 'Merge ' + line.branch + ' into ' + shared, skill: '', status: 'todo' });
+    // Work whose documents are on the shared branch has no branch of its own yet: the merge is of the finished build.
+    const mergeName = 'Merge ' + (line.branch === shared ? 'the finished build' : line.branch) + ' into ' + shared;
+    flat.push({ stage: 6, name: mergeName, skill: '', status: 'todo' });
     const at = flat.findIndex((s) => s.status === 'todo');
     flat[at].status = 'next';
     const next = flat[at];
+    // Without the plan, the uncut bar a line's run is on names the skill its run's last report put next (AC-NEXT-07).
+    if (unread && next.whole && line.run) next.skill = this.steps()[line.done].skill;
     const after = flat.slice(at + 1).find((s) => s.status === 'todo');
     const names = ['PRD', 'Technical design', 'Review & plan', 'Build', 'Audits'];
     const widths = [4, 5, 2.4, 8, 3];
@@ -435,18 +485,19 @@ class Component extends DCLogic {
       const key = (aside ? 'aside:' : '') + line.id + ':' + i;
       const isNext = step.status === 'next';
       const isDone = step.status === 'done';
-      const status = isDone ? 'Done' : step.status === 'skipped' ? step.why : !isNext ? 'To come' : working ? 'Running now' : needs ? 'Needs you' : 'Next';
+      const isSkipped = step.status === 'skipped';
+      const status = isDone ? 'Done' : isSkipped ? 'Skipped' : !isNext ? 'To come' : running ? workLead : needs && step.stage === 6 ? 'Needs you' : 'Next';
       const right = step.stage >= 4;
       return {
         bg: isDone ? '#bdb6a8' : isNext ? 'transparent' : 'rgba(237,232,221,0.14)',
         ring: isNext ? 'inset 0 0 0 1.5px ' + ACCENT : 'none',
-        aria: step.name + (step.skill ? ', ' + step.skill : '') + '. ' + status + '.',
+        aria: step.name + (step.skill ? ', ' + step.skill : '') + '. ' + status + '.' + (isSkipped ? ' ' + step.why : ''),
         open: this.state.tip === key,
         show: () => this.setState({ tip: key }),
         hide: () => this.setState((st) => (st.tip === key ? { tip: null } : null)),
         tipLeft: right ? 'auto' : '0', tipRight: right ? '0' : 'auto',
         tipStatus: status, tipColor: isNext ? ACCENT : isDone ? '#bdb6a8' : '#8c8577',
-        tipName: step.name, hasSkill: !!step.skill, tipSkill: step.skill
+        tipName: step.name, hasSkill: !!step.skill, tipSkill: step.skill, hasWhy: isSkipped, tipWhy: isSkipped ? step.why : ''
       };
     };
     flat.forEach((step, i) => { step.mark = mark(step, i); });
@@ -468,31 +519,38 @@ class Component extends DCLogic {
     const panel = needs;
     const solid = needs || line.group === 'ready';
     // What the lead says: a session's skill and its step, or plain words for a step that is no session.
-    const stand = ['', 'Source material ready', 'PRD written', 'PRD written', 'Technical design written', 'Technical design written', 'Technical design written', 'Technical design written', 'Technical design written', 'Phase plan written'][line.done] || '';
-    const sessionGloss = working && line.doing ? line.doing : unread && next.whole ? stand + '. Kiln continues from there.' : next.name;
-    const mergeGloss = (working ? 'Merging ' : 'Merge ') + line.branch + ' into ' + shared + '.' + (line.mergeWords && !working ? ' ' + line.mergeWords : '');
+    // Without the plan, a line Kiln holds a run of names the step its run's last report put next; any other line says where the work stands, and why no skill is named.
+    const reported = unread && next.whole && line.run ? this.steps()[line.done] : null;
+    const blind = unread && next.whole && !line.run;
+    const skill = reported ? reported.skill : next.skill;
+    const stand = ['', 'The step after the source material', 'The step after the PRD draft', 'The step after the PRD refinement', 'The step after the technical design draft', 'The step after the technical design draft', 'The step after the technical design draft', 'The step after the technical design refinement', 'The step after the stakeholder review'][line.done] || '';
+    const sessionGloss = running && line.doing ? line.doing : blind ? stand + '.' : reported ? reported.name : next.name;
+    const mergeGloss = (running ? mergeName.replace(/^Merge/, 'Merging') : mergeName) + '.' + (line.mergeWords && !running ? ' ' + line.mergeWords : '');
     const gloss = line.plainNext || (needs && line.needWords) || (isMerge ? mergeGloss : sessionGloss);
-    const hasSkill = !!next.skill && !line.plainNext && !(needs && line.needWords);
+    const hasSkill = !!skill && !(needs && line.needWords);
     const pill = needs ? line.pill : !working && !aside ? line.badge : '';
     return {
       id: line.id, title: line.title, summary: line.summary || line.kind || '', path: line.path, branch: line.branch, changed: line.changed,
+      showRepo: this.state.scope === 'folder', repo: line.repo || 'shop',
       gap: panel ? '14px' : '0', pad: panel ? '24px 26px 26px' : '28px 0 30px', rule: panel ? 'none' : '1px solid rgba(237,232,221,0.12)', radius: panel ? '14px' : '0',
       bg: panel ? 'rgba(226,105,79,0.09)' : 'transparent', edge: panel ? 'inset 0 0 0 1.5px #e2694f' : 'none',
-      lead: working ? 'Running now' : needs ? 'Needs you' : line.plainNext ? 'Next step' : unread && next.whole ? 'Stands at' : 'Next session runs',
+      lead: running ? workLead : needs ? 'Needs you' : line.plainNext && !next.skill ? 'Next step' : 'Next session runs',
       leadColor: needs ? '#12110e' : ACCENT, leadBg: needs ? '#e2694f' : 'transparent', leadPad: needs ? '5px 10px' : '0', leadSize: needs ? '12.5px' : '11.5px',
       glossWeight: needs ? 600 : 400,
       source: flat[0].mark, merge: flat[flat.length - 1].mark,
-      skill: next.skill, hasSkill: hasSkill, gloss: gloss,
+      skill: skill, hasSkill: hasSkill, gloss: gloss, hasWhy: blind, why: 'Kiln couldn’t read the requirements plan.',
       glossSize: needs ? '16px' : hasSkill ? '14px' : '15px', glossColor: hasSkill ? '#bdb6a8' : '#ede8dd',
-      hasThen: working && !!after && !!after.skill, thenSkill: after ? after.skill : '',
-      isWorking: working, spins: working && !line.still, doingWord: line.doingWord || '', atIt: line.atIt || '',
+      hasThen: running && !!after && !!after.skill, thenSkill: after ? after.skill : '',
+      isWorking: working, spins: running && !waits, doingWord: line.doingWord || '', atIt: line.atIt || '',
       hasPill: !!pill, pill: pill || '',
       pillBg: needs ? '#e2694f' : 'transparent', pillColor: needs ? '#12110e' : '#bdb6a8', pillBorder: needs ? '#e2694f' : 'rgba(237,232,221,0.24)', pillWeight: needs ? 700 : 500,
       hasMark: !!line.mark, mark: line.mark || '',
       openBg: solid ? '#ede8dd' : 'transparent', openColor: solid ? '#12110e' : '#ede8dd', openBorder: solid ? '#ede8dd' : 'rgba(237,232,221,0.24)',
       openLabel: line.openLabel || 'Open', hasOpen: !aside && !line.noOpen,
       mergeWeight: isMerge ? 600 : 400, mergeColor: isMerge ? '#ede8dd' : '#8c8577',
-      canAside: !working && !aside, canPutBack: !!aside,
+      sourceWeight: next.stage === 0 ? 600 : 400, sourceColor: next.stage === 0 ? '#ede8dd' : '#bdb6a8',
+      canAside: !working && !aside && !line.noAside, canPutBack: !!aside,
+      hasDetail: !!line.detail, detail: line.detail || '',
       stages: stages, more: more, clamped: !more,
       toggleMore: flip('more'), setAside: flip('aside'), putBack: flip('aside')
     };
@@ -508,6 +566,7 @@ class Component extends DCLogic {
     const asideOpen = this.state.asideOpen;
     const foldedGroups = aside.length ? [{ heading: 'Set aside', shownLines: asideOpen ? aside : [], count: aside.length, plain: false, folds: true, open: asideOpen, foldLabel: asideOpen ? 'Hide' : 'Show', toggle: () => this.setState((st) => ({ asideOpen: !st.asideOpen })) }] : [];
     const repo = 'https://github.com/EnsoDynamics/kiln/';
+    const folder = this.state.scope === 'folder';
     const finished = [
       { title: 'Kiln Optional Implementation Steps', built: '2 phases', merged: 'Merged into develop Dec 8, 2026', link: 'Pull request #36', href: repo + 'pull/36',
         summary: 'A person can tell Kiln to leave out some of the checking a PRD normally gets, so a low-risk PRD finishes sooner. Each PRD’s settings let the person turn off deliverable review, test hardening or the refactor pass for that PRD.' },
@@ -524,7 +583,7 @@ class Component extends DCLogic {
     ].map((done, i) => {
       const key = 'finished-' + i;
       const more = !!this.state.more[key];
-      return { title: done.title, built: done.built, merged: done.merged, summary: done.summary, hasLink: !!done.link, link: done.link || '', href: done.href || '',
+      return { title: done.title, built: done.built, merged: done.merged, summary: done.summary, hasLink: !!done.link, link: done.link || '', href: done.href || '', showRepo: folder,
         more: more, clamped: !more, toggleMore: () => this.setState((st) => ({ more: { ...st.more, [key]: !st.more[key] } })) };
     });
     const unread = this.state.plan === 'unread';
@@ -538,7 +597,10 @@ class Component extends DCLogic {
       toggleFinished: () => this.setState((st) => ({ finishedOpen: !st.finishedOpen })),
       planIsRead: !unread, planIsUnread: unread,
       planReadBorder: unread ? 'rgba(237,232,221,0.24)' : '#ede8dd', planUnreadBorder: unread ? '#ede8dd' : 'rgba(237,232,221,0.24)',
-      planRead: () => this.setState({ plan: 'read' }), planUnread: () => this.setState({ plan: 'unread' })
+      planRead: () => this.setState({ plan: 'read' }), planUnread: () => this.setState({ plan: 'unread' }),
+      isRepo: !folder, isFolder: folder,
+      repoBorder: folder ? 'rgba(237,232,221,0.24)' : '#ede8dd', folderBorder: folder ? '#ede8dd' : 'rgba(237,232,221,0.24)',
+      scopeRepo: () => this.setState({ scope: 'repo' }), scopeFolder: () => this.setState({ scope: 'folder' })
     };
   }
 }

@@ -21,53 +21,9 @@
 **Last Updated**: 2026-12-08
 **Status**: DRAFT - Pending business validation
 
-**Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Home Next Step. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
+**Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Home Next Step. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Validated Assumptions table is a business assumption.
 
 **Technical details** will be documented in the technical design, which is not written yet.
-
----
-
-## Reading a Phase Plan
-
-### PHASE-001. Does a phase marked `**Cancelled:**` count out of its plan, so a plan whose other phases are all built is finished?
-
-**Assumption**: Yes: a phase document with a **`**Cancelled:**` line before its first section** is **neither built nor left to build**. Kiln leaves it out of the phase count and the track, never names it as next and never starts it, on the home screen and in a run. A plan whose other phases are all built is **finished**, and its Finished line says "11 phases built, 1 cancelled".
-
-You cancelled phase 9 of Kiln Continue Added Phases on 2026-10-31 and wrote that line yourself. Kiln reads only `**Closed:**` today, so the home screen says "11 of 12 phases built. Next: phase 9."
-
-The Enso Method has **no rule for a cancelled phase**. The same rule is **proposed to the method on its own**, since a person running the method by hand meets the same question. Kiln does not wait for it and writes nothing itself.
-
-**If they choose otherwise**: Kiln keeps reading only `**Closed:**`. A cancelled phase is taken out of a plan by closing it, with its reason in the document, and counts as built: "12 phases", with no mention of a cancellation.
-
-**Example**: `docs/changes/kiln-continue-added-phases/phase-9-preparation-recovery-diagnostics.md`, which opens with a `**Cancelled:**` line dated 2026-10-31.
-
-**Confirm or Correct**:
-- [ ] Correct — a `**Cancelled:**` line counts the phase out, and Kiln never builds it
-- [ ] Wrong — a cancelled phase is closed like a built one, and Kiln reads only `**Closed:**`
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
-
----
-
-## The Track
-
-### TRACK-002. Is a step that was skipped, or is turned off, drawn like a step to come, with its tip saying why?
-
-**Assumption**: Yes: a step the work went past without running, and an audit turned off for the PRD, are **drawn faint like a step to come**. The tip says **"Not run"** or **"Turned off for this PRD"**, and the step is never named as next.
-
-The approved design has three looks: done, next and to come. It draws no skipped step. Two cases need one: a PRD built **without a technical design**, and a PRD whose **audits are turned off** in its settings.
-
-Filling such a step would say it was done when it was not. The mockup's Footer Links and Checkout Button Wording lines show the faint version.
-
-**If they choose otherwise**: the skipped step is **filled like a done step**, so the filled part of the track never has a gap, and only the tip says it did not run.
-
-**Confirm or Correct**:
-- [ ] Correct — faint like a step to come, and the tip says why
-- [ ] Wrong — filled like a done step, and the tip says it did not run
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 70% | **Impact**: 🟢 LOW
 
 ---
 
@@ -75,20 +31,48 @@ Filling such a step would say it was done when it was not. The mockup's Footer L
 
 ### LINE-001. Does an Idle line still say when its run is paused, waiting for Start, held for an exit, or can't be read?
 
-**Assumption**: Yes: only **"Not running" goes**. An Idle line whose run is **paused**, **open with Start not yet pressed**, **held until the home screen exits**, or **can't be read** still says so beside its buttons.
+**Assumption**: Yes: only **"Not running" goes**. An Idle line whose run is **paused**, **open with Start not yet pressed**, **held until the home screen exits** (today "Step finished · ends when the home screen exits", once you choose Exit Kiln's "Exit after the current step"), or **can't be read** ("Kiln can't read its state") still says so beside its buttons, in the words it has today.
 
-You said an idle line carries no state because the Idle heading already says it. That holds for "Not running". The other four tell you something the heading does not: opening a paused run and opening one that never started lead to different pages.
+The design you accepted on 2026-12-08 takes the state badge off an idle line because **the Idle heading already says it**. That reason covers "Not running" only. The prototype you approved that day draws **no Idle line in any of the other four states**.
 
-This **narrows what you said**, so it is yours to check. The mockup's Order Export Rules line shows a paused one.
+Those four are on the home screen today, from your review of it on 2026-12-02, and the prototype you clicked through then ("it works reasonably well") drew a paused line with a **Paused** badge. A line Kiln **can't read may in fact be working**: Kiln still has the run open but gets no answer from it, and the line gives the address of the run's own page.
 
-**If they choose otherwise**: no Idle line shows a state. A paused run, and one waiting for Start, look the same as one that is not running until the line is opened.
+This **narrows what you said**, so it is yours to check. The mockup's Order Export Rules line shows a paused one, and its Coupon Limits line one Kiln can't read.
+
+**If they choose otherwise**: no Idle line shows a state. A paused run, one waiting for Start and one Kiln can't read look the same as one that is not running until the line is opened.
+
+**Researched**: 2026-12-08 (two passes; the second found nothing new); Kiln's code and tests for an Idle line's states, the approved brief and prototype for this change, the brief, prototype, PRD and assumptions of Kiln Home Status and Navigation, the home screen criteria of Kiln Requirements Stages, the registers of Kiln Pause Now, Build Preflight, Accounts and Usage, Continue Added Phases, Find Repositories Anywhere, Multi-repo Delivery and v1, the roadmap and design documents, the README, commit messages. Untried: the owner's own chat transcripts (no read access)
 
 **Confirm or Correct**:
 - [ ] Correct — only "Not running" goes; the other four states still show
 - [ ] Wrong — no Idle line shows any state
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 80% | **Impact**: 🟢 LOW
+**Confidence**: 70% | **Impact**: 🟢 LOW
+
+---
+
+## The Next Step
+
+### NEXT-003. Does a run waiting for a usage limit lead with "Waiting for usage"?
+
+**Assumption**: Yes. A line under Working now whose run waits for a usage limit leads with **Waiting for usage** in place of **Running now**, the lead a working line has in this change, then the skill of the step the wait interrupted, and the word "then" with the skill of the step after it. That step's tip says Waiting for usage. It keeps the working line's look: a green outline, and nothing moves. Beside its buttons it still says which limit it waits for and when that resets.
+
+Kiln's run pages, built for usage limits on 2026-10-29, already call this state **Waiting for usage** in a run's header, with a clock and no spinner. Kiln Usage Limit Recovery's criterion for its waiting screen, written 2026-10-29 and built, says that screen "never claims work is running while it still waits". A run shows as working again only once it resumes. Nor is there a session for you to start: the line is under Working now, and when the limit resets Kiln goes on by itself. The mockup's Invoice Email Wording line shows it.
+
+Against it: the brief you approved on 2026-12-08 says "A line Kiln is working on says **Running now** and the skill it is running", and a waiting run is listed under Working now. The prototype you approved that day leads every working line that way, but draws no waiting run.
+
+**If they choose otherwise**: it leads with **Running now** like any working line, its tip saying Running now; or with **Next session runs**, the lead most unfinished lines have in this change, and the interrupted step, with no "then" and no skill after it, its tip saying Next.
+
+**Researched**: 2026-12-08 (one pass); the approved brief, prototype and design canvas for this change; the brief, PRD, register, design and phases of Kiln Home Status and Navigation; the PRD, register and history of Kiln Usage Limit Recovery; Kiln Pause Now's PRD; the run pages' code; earlier archives of Kiln's screens and product notes. Untried: the design-canvas chat and the brief's chat (not in the repository)
+
+**Confirm or Correct**:
+- [ ] Correct — "Waiting for usage", the interrupted step and the one after it
+- [ ] Wrong — "Running now", like any working line
+- [ ] Wrong — "Next session runs" and the interrupted step, tip "Next"
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 65% | **Impact**: 🟢 LOW
 
 ---
 
@@ -96,50 +80,45 @@ This **narrows what you said**, so it is yours to check. The mockup's Order Expo
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### TRACK-001. Keep the stage widths as you approved them, without measuring them from recorded runs?
+### READ-002. Does a line Kiln delivered stay Ready to merge, its audits done, when someone pushes a fix to its branch afterwards?
 
-**Assumption**: Yes: the five bars keep the proportions drawn: **PRD 4, Technical design 5, Review & plan 2.4, Build 8, Audits 3**. They are an estimate of the usual time, approved as drawn on 2026-12-08, and **not checked against real runs**.
+**Assumption**: Yes. Once Kiln has delivered a run, its line stays under Needs you as **Ready to merge**, with the delivery audit and the test audit drawn done, even after someone pushes a fix to its branch, such as one made while reviewing the pull request. It does **not** go back to naming the delivery audit as next. A phase added to the plan is different: Kiln audits again when it continues the run, so the line shows the audits to come. The mockup's Delivery Slot Booking line shows such a line, Ready to merge with both audits done; nothing on it differs after such a push.
 
-You read the track as time, and corrected three earlier versions for stages that looked too long or too short. The drawn widths are the ones you accepted.
+Today's home screen does this. On 2026-11-18 you ruled that at its loop limit Kiln delivers **without auditing again**, and the PRD written from that ruling says "The pull request is where that work is reviewed." On 2026-11-21 you approved a merge session that may "fix failures caused by the merge or by the delivery's own work, and push again" with **no new audit**, and said you would "just close Kiln and say, 'Hey, go merge PR number 20 and solve anything that's needed.'" A fix made in that review is part of it.
 
-**If they choose otherwise**: the widths are set from the time Kiln's recorded runs spent in each stage, and may differ from the drawing.
+Against it: run by hand, the Enso Method runs a fresh delivery audit after any change to what was built, so here a line Kiln delivered and one built by hand part ways. On 2026-12-02 you said of work started in Kiln or by hand: "Ideally, it shouldn't matter."
 
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — correct answer: _______________
+**If they choose otherwise**: a fix pushed after delivery takes the line out of Ready to merge. It moves under Idle, names the delivery audit as next, and its audits are drawn to come.
 
-**Confidence**: 80% | **Impact**: 🟢 LOW
-
-### LINE-002. Does a Set aside line keep the whole line, track included, though the prototype draws it short?
-
-**Assumption**: Yes: a line under Set aside is **the same line as anywhere else**, with its next step and its track, and **Put back** as its only button.
-
-You ruled on 2026-12-02 that every line shows its steps, "the folded Finished and Set aside lines included". On 2026-12-08 you asked for "a track on every line" and took it off Finished lines only.
-
-The prototype you approved that day draws a Set aside line as **a title and "Next when put back"**, with no track. We read that as a shortcut in the drawing, not a decision.
-
-**If they choose otherwise**: a Set aside line shows only its title, "Next when put back:" with the skill, and Put back, as the prototype draws it.
+**Researched**: 2026-12-08 (two passes; the second found nothing new); the approved brief for this change; the brief and register of Kiln Home Status and Navigation; the PRDs and registers of Kiln Deliver When Audit Loops Run Out, After Delivery, Continue Added Phases, Completion Audits, Completion Waivers and Method-Neutral Audits; the registers of Kiln's other PRDs; the roadmap, the architecture principles and the README; the method's audit skills; Kiln's home code and its check that audit evidence is current; git history; the changelog. Untried: the owner's own chat transcripts (no read access)
 
 **Confirm or Correct**:
-- [ ] Correct — a Set aside line is a whole line with its track
-- [ ] Wrong — short, as the prototype draws it
+- [ ] Correct — it stays Ready to merge, its audits done
+- [ ] Wrong — a later fix takes it out of Ready to merge and names the delivery audit next
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 85% | **Impact**: 🟢 LOW
 
-### NEXT-001. Does a Not ready yet line lead with its one step left, in plain words?
+---
 
-**Assumption**: Yes: a line under Not ready yet says **"Next step"** and the one step left, in the words it has today, such as "Commit the brief on develop and it moves up." It names **no skill**, and its **Source material mark is drawn as next**.
+### TRACK-002. Is a step that was skipped, or is turned off, drawn like a step to come, with its tip saying why?
 
-The prototype draws no Not ready yet line. Each step left there is something a person does (a commit, a pull, or bringing material in in their own session), so "Next session runs" would be wrong for it.
+**Assumption**: Yes: a step the work went past without running, and an audit turned off in the PRD's settings, are **drawn faint like a step to come**, never filled and never named as next. The tip says **Skipped** and why: "The method doesn't run it for this PRD." or "Turned off in this PRD's settings."
 
-**If they choose otherwise**: a Not ready yet line keeps today's sentence and shows no track until its source material is ready.
+The design you approved on 2026-12-08 has three looks, done, next and to come, and draws no skipped step. Two cases need one: a PRD built **without a technical design**, and a PRD whose **audits are turned off**. Filling it is out: you said "If it's done, you should be able to tell that from the bar below it." in the design rounds of 2026-12-07 and 2026-12-08, recorded in the brief you approved on 2026-12-08.
+
+That leaves faint or a look of its own. On 2026-12-04 you approved skipped steps on a run's pages **struck through and marked "skipped"**, where there is room for the word. A bar on the home screen is too small to strike through, and you asked for no key in the same rounds ("I feel like it should be kind of self-explanatory"), so we chose faint, with the run pages' word in the tip. The mockup's Footer Links, Checkout Button Wording and Kiln Cursor CLI lines show it.
+
+**If they choose otherwise**: a skipped step gets a look of its own on the track, such as a dashed outline, and can be told from a step still to come without opening its tip.
+
+**Researched**: 2026-12-08 (two passes; the second found nothing new); the approved brief, prototype and design canvas for this change; the briefs, registers and designs of Kiln Optional Steps, Optional Implementation Steps, Home Status and Navigation, Requirements Stages and Phase Progress Steps, and earlier mockups; Kiln's track code and its words for a skipped step; the method's rules for skipping a step; the README; the changelog and commit messages; how build tools show a skipped job. Untried: the owner's own chat transcripts (no read access)
 
 **Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — correct answer: _______________
+- [ ] Correct — faint like a step to come, and the tip says Skipped and why
+- [ ] Wrong — a look of its own, such as a dashed outline
+- [ ] Wrong — different approach: _______________
 
-**Confidence**: 85% | **Impact**: 🟢 LOW
+**Confidence**: 70% | **Impact**: 🟢 LOW
 
 ---
 
@@ -147,5 +126,10 @@ The prototype draws no Not ready yet line. Each step left there is something a p
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
-| LINK-001 | A Finished line's pull request is found from the repository, without asking the host | Left to the design 2026-12-08 | A build choice. Chosen: read the number from the merge commit a pull request leaves on the shared branch ("Merge pull request #36 from …") and make the link from origin's address. It beat asking GitHub, which needs a sign-in and a network. PRD AC-FIN-01, AC-FIN-02 |
-| READ-001 | Kiln tells which stage hand-run work has reached from what the method leaves in the repository | Left to the design 2026-12-08 | A build choice. Chosen: read the commits the method makes for a stage that writes no file (a finished PRD refinement, the design review, a finished design refinement, a clean delivery audit), as the method's own map does. It beat running a session per line to ask the method, which costs a session for every line shown. The design also says how this sits with Kiln holding no list of the method's stages. PRD AC-NEXT-03, AC-PATH-03 |
+| PHASE-001 | A phase with a `**Cancelled:**` line is out of its plan: never built, never next, never started; a plan whose other phases are built is finished, its Finished line saying "11 phases built, 1 cancelled" | Answered 2026-12-08 | The owner, 2026-10-31, ending Kiln Continue Added Phases with its phase 9 prepared: "let's not launch any more phases or audits. So let's wrap the whole thing up and commit, push, and merge to develop." The phase's document has carried a `**Cancelled:**` line since, the only one in the repository. The owner approved the prototype on 2026-12-08 ("All right, I think it's good now."), which lists that PRD under Finished as "11 phases built, 1 cancelled". Kiln only reads the line; a rule for it is proposed to the Enso Method on its own. Leaving the phase off the track of a plan still in progress follows from the rule. In the PRD: AC-READ-01, AC-READ-03, Out of Scope |
+| NEXT-002 | While Kiln hasn't read the method's plan, a line with no Kiln run to name its next requirements stage keeps "Next session runs" with no skill, says in plain words where the work stands, as in "The step after the PRD draft.", and then, more quietly, why | Written up 2026-12-08 | The team's call, one sensible answer given the owner's words on 2026-12-07, reporting on the home screen and recorded in the brief he approved on 2026-12-08: "I'd like it to be more explicit about, 'Hey, here is the exact next step,'" and "It doesn't necessarily have to be the exact skill name, although it could."; and of a line that said only where the work stood, "it's saying 'phase plan of 1 written,' which I don't really know what that means." Weighed: leading with "Stands at" and the documents written ("PRD written. Kiln continues from there."), the kind of wording he didn't understand; and saying only that the next step shows once the plan is read, which drops the step he asked for. In the PRD: AC-NEXT-07 |
+| LINK-001 | A Finished line's pull request is found from the repository, without asking the host | Left to the design 2026-12-08 | A build choice. Chosen: read the number from the merge commit a pull request leaves on the shared branch ("Merge pull request #36 from …") and make the link from origin's address. It beat asking GitHub, which needs a sign-in and a network. The design must also settle the other two ways a pull request merges. A squash merge's commit subject ends "(#36)" and can be read the same way. From the repository alone a rebase merge looks like commits made straight on the branch, so such a line shows AC-FIN-02's commit form unless the design finds the pull request another way; the design settles it. Kiln's own repository has used merge commits only. PRD AC-FIN-01, AC-FIN-02 |
+| READ-001 | Kiln tells which stage hand-run work has reached from what the method leaves in the repository | Left to the design 2026-12-08 | A build choice. Chosen: read the commits the method makes for a stage that writes no file (a finished PRD refinement, the design review, a finished design refinement, a clean delivery audit), as the method's map does. It beat running a session per line to ask the method, which costs a session for every line shown. The design also says how this sits with Kiln holding no list of the method's stages. Two more choices of the same kind: how Kiln tells that an audit of work it holds no run of is still current (AC-PATH-09), chosen: compare the files changed since the audit's commit with what `delivery-audit` counts as a change, as its repair audit does, which beat treating any later commit as a change, since the audit's own record and test-only commits would then re-open it; and how Kiln knows a PRD line's source material has an intake record (AC-PATH-08), chosen: the record where the method keeps it, `source-material/{name}/{name}-requirements-intake.md` for the PRD's name, which beat following the PRD's optional **Source:** line, which no skill writes in a fixed form. PRD AC-NEXT-03, AC-PATH-03, AC-PATH-08, AC-PATH-09 |
+| TRACK-001 | The five bars keep the widths drawn, PRD 4, Technical design 5, Review & plan 2.4, Build 8, Audits 3, not measured from recorded runs | Answered 2026-12-08 | The owner reads the track as time ("which is how I tend to read it", design rounds of 2026-12-07 and 2026-12-08), corrected three earlier versions to these widths, and approved the prototype drawn with them on 2026-12-08: "All right, I think it's good now, so we should bring this to the next step." The brief he approved still lists checking them against real runs as open, with "as drawn" its proposed default; nobody has asked for the check. In the PRD: AC-PATH-06, Out of Scope |
+| LINE-002 | A Set aside line is a whole line, with its next step, its track and Put back | Answered 2026-12-08 | The brief the owner approved on 2026-12-02 ("I think this looks good now, so I guess we should continue to build it.") has "a five-step track on every line", with Finished and Set aside folded at the bottom. The one he approved on 2026-12-08 keeps "a track on every line" and takes it off Finished lines only. The approved prototype's short Set aside line is a shortcut in the drawing. In the PRD: AC-PATH-01, Design to Build |
+| NEXT-001 | A Not ready yet line names its one step left in today's words: a step the person takes follows "Next step", and writing the intake record leads with "Next session runs" `requirements-intake` | Written up 2026-12-08 | The team's call, one sensible answer: a commit or a pull is the person's own step, and writing the intake record is the `requirements-intake` session a person running the method by hand would name. Its Source material mark is next, the first step not done, and its tip names the skill only when the line leads with one. In the PRD: AC-NEXT-06, AC-PATH-03, AC-PATH-08 |
