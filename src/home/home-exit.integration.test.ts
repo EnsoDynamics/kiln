@@ -559,6 +559,8 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
     await openExitPage();
     await page.evaluate(`document.querySelector(".choice [data-keep-open]").click()`);
     await waitFor(async () => (await stock.snapshot()).exit?.waiting === undefined, 15_000);
+    // The page shows the wait cancelled before the next press: a press sent with the status the page held while it waited is refused as out of date.
+    await page.waitFor(`!document.querySelector("[data-exit-waiting]") && !document.querySelector("[data-exit-banner]")`, 15_000);
     expect(stock.child.exitCode).toBeNull();
     // Exit now reaches the run: interrupted as Ctrl+C interrupts it, and the page names where, keeping All work.
     const homeAddress = `${s.homeOrigin}/home`;
