@@ -150,6 +150,15 @@ section to the new version.
   clean delivery audit and a finished test audit cover the work as it stands. A PRD built whole in
   one session skips both audits and goes straight to Ready to merge, and a run Kiln delivered
   keeps its audits done after a later fix to its branch.
+- Home reads work done by hand more carefully. A follow-on PRD with no review package is sent to
+  the package first, a stale design overview or a package made before the design doesn't count
+  as done, and stakeholder feedback waiting to be applied comes first even once the build has
+  begun. A shallow clone, records that disagree, or a run's report older than the work now leave
+  the next step unknown instead of guessing, and a PRD folder that was renamed keeps its earlier
+  history. On the track, a step the work went past without running, such as a design overview
+  never made, shows as skipped rather than done. A hand-run delivery audit stops counting as
+  current after any later change to the build, including a new file or a change in another
+  repository the plan names.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.

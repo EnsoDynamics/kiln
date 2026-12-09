@@ -12,12 +12,13 @@ import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
 import { readPhasePlan, leavesOf, cancelledLeavesOf, structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
-import { recordedName } from "../engine/plan-repositories.js";
+import { besideAddressPath, recordedName } from "../engine/plan-repositories.js";
+import { repositoriesParent } from "../engine/repositories.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
-import { auditsSettled, handRunAudits, runAudits, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
+import { auditsSettled, handRunAudits, runAudits, unchangedElsewhere, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
 import { auditCurrentness } from "../audit/admission.js";
 import { untouchedBetweenAudits } from "../audit/workflow.js";
 import { createHash } from "node:crypto";
@@ -39,7 +40,7 @@ import { needsYouRow, placeWork, waitsForPerson, type Group, type PlaceFacts } f
 import { isSetAside, setAsideAt, type SetAsideFile } from "./set-aside.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, INTAKE_SKILL, TEST_AUDIT, checking, commitReader, handRunStage, known, mergeStep, phaseStep, unknown, type HandRunAnswer, type NextStep } from "./next-step.js";
 import { planKeys, type RequirementsPlan } from "../requirements/plan.js";
-import { buildTrack, type TrackAt, type TrackInput, type TrackStage } from "./track.js";
+import { barsOf, buildTrack, type RequirementStatus, type TrackAt, type TrackInput, type TrackStage } from "./track.js";
 
 export type HomeKind = "brief" | "intake" | "planned_prd";
 export type BranchMark = "not_merged" | "origin_only" | "not_committed";
@@ -686,9 +687,25 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const audits: AuditSteps = builtWhole ? wholeBuildAudits()
       : begun && work ? await runAudits(begun, work.directory, leaves, auditCurrent(begun, work.directory), chain => { try { return untouchedBetweenAudits({ record: begun, stateDirectory: work.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
       : phased && everyPhaseBuilt && !merged && commit && !fromWorktree ? await cached(`audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`, async () => handRunAudits({ git, cwd, tip: commit, directory, shared: baseTips, leaves,
-        leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" }))
+        leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" })).then(async ({ verdict, ...found }) => {
+          // A change in another repository the plan names since the verdict leaves both to come, as one in this repository does.
+          if (found.delivery.status !== "done" || !verdict) return found;
+          const since = (await text(git, cwd, ["show", "-s", "--format=%cI", verdict]))?.trim();
+          const checkouts = alsoChanges.map(checkoutBeside);
+          const sharedOf = async (other: string) => { const theirs = await readBranchRefs(git, other); const branch = await sharedBranchOf(git, other, new Set(theirs.remote.keys()));
+            return branch ? [theirs.local.get(branch)?.tip, theirs.remote.get(branch)?.tip].filter((tip): tip is string => !!tip) : []; };
+          return since && await unchangedElsewhere({ git, checkouts, branch: holdingBranch?.name, since, sharedOf }) ? found : { delivery: { status: "to_come" as const }, test: { status: "to_come" as const } };
+        })
       : { delivery: { status: "to_come" }, test: { status: "to_come" } };
-    const noAuditLeft = auditsSettled(audits);
+    // The repository's evidence for the copy the line reads, where the plan says what each stage shows (AC-NEXT-03, AC-PATH-03):
+    // the step a hand-run PRD stands before, what each stage shows for the track, and a route the method takes at any stage.
+    const evidenceTip = fromWorktree ? refOf(begun!.settings.featureBranch)?.tip : commit;
+    // A build reads its own copy alone: other branches are weighed only for where its requirements stand.
+    const lineEvidence: LineEvidence = merged ? {} : await evidenceFor({ directory, folder, names, tip: evidenceTip, held: runRef || fromWorktree ? undefined : held, ownCopy: phased || builtWhole || buildReached({ record: begun, leaves, builtWhole }) });
+    // Stakeholder feedback not yet applied comes before any stage, the build's and the merge included (AC-NEXT-03).
+    const outside = lineEvidence.evidence?.answer.kind === "route" ? lineEvidence.evidence.answer.skill : undefined;
+    // While the evidence is still being read, a route it may hold could still stand before the merge (AC-NEXT-08).
+    const noAuditLeft = auditsSettled(audits) && !outside && !lineEvidence.pending;
 
     // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
     const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
@@ -765,10 +782,15 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       }
     } else if (behindOnly) nextStep = known("Next step", `Bring your local ${shared} up to date to open it.`);
     else if (!shared && !begun) nextStep = known("Next step", "Run git remote set-head origin --auto, so Kiln can tell this repository's shared branch.");
-    else if (probe?.line) {
-      nextStep = liveNext(probe.line, placed.state, leaves);
+    // A live run says what it is on; one that isn't working, before its build, is weighed against the repository's evidence like work done by hand (AC-NEXT-03).
+    else if (probe?.line && (probe.line.working || buildFrom && !outside && !lineEvidence.pending)) {
+      nextStep = liveNext(probe.line, placed.state, leaves, stand);
       requirementsDone = begun ? recordedDone(begun) : undefined;
       at = liveAt(probe.line, nextStep, { leaves, building: buildFrom, done: requirementsDone });
+    } else if (outside && buildFrom) {
+      nextStep = known("Next session runs", outside.title, { skill: outside.skill, detail: builtCount });
+    } else if (lineEvidence.pending && buildFrom) {
+      nextStep = checking(builtCount);
     } else if (buildFrom && !phased && !builtWhole) {
       // The requirements finished with no phase plan and the PRD not built: the method builds it whole next, and runs no audit after (AC-NEXT-02, AC-PATH-09).
       nextStep = known("Next session runs", "Build the whole PRD", { skill: BUILD_SKILL });
@@ -783,7 +805,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const where: TrackAt | undefined = first ? { phase: first.id } : audit ? (audit === DELIVERY_AUDIT ? "delivery_audit" : "test_audit") : begun && !begun.completedAt || base ? "merge" : undefined;
       if (where) at = { at: where, status: "next" };
     } else {
-      const answer = await requirementsNext({ record: begun, directory, folder, names, cancelled: cancelledNames, tip: fromWorktree ? refOf(begun!.settings.featureBranch)?.tip : commit, held: runRef || fromWorktree ? undefined : held, dirty: fromWorktree && await worktreeChanged(worktree!, directory) });
+      const answer = await requirementsNext({ record: begun, folder, names, cancelled: cancelledNames, tip: evidenceTip, dirty: fromWorktree && await worktreeChanged(worktree!, directory), evidence: lineEvidence, leaves });
       nextStep = answer.next;
       evidenceBranch = answer.branch;
       requirementsDone = answer.done;
@@ -796,7 +818,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const track = group === "finished" ? undefined : buildTrack({
       ...(method.plan ? { stages: method.plan.stages } : {}),
       source: { done: true, ...(await fromIntake(folder, begun) ? { skill: INTAKE_SKILL } : {}) },
-      requirements: buildFrom ? { finished: true, designSkipped: !hasDesign } : { finished: false, done: requirementsDone ?? 0, reached: reachedMilestones(begun, hasDesign, phased) },
+      requirements: { finished: buildFrom, done: buildFrom ? method.plan?.stages.length ?? 0 : requirementsDone ?? 0, ...(buildFrom || wholeNext ? { designSkipped: !hasDesign } : { reached: reachedMilestones(begun, hasDesign, phased) }),
+        ...statusesOf(begun, lineEvidence, buildFrom ? method.plan?.stages.length ?? 0 : requirementsDone ?? 0, (buildFrom || wholeNext) && !hasDesign) },
       build: leaves.length ? { kind: "phases", leaves } : builtWhole || wholeNext ? { kind: "whole", done: builtWhole } : { kind: "placeholder" },
       // While Kiln delivers (the pull request, or its delivery), the Merge mark names that step, as the line does (AC-PATH-08).
       audits: wholeNext ? wholeBuildAudits() : audits, merge: at?.at === "merge" && nextStep?.lead === "Next step" ? nextStep.title : base ? mergeStep(readName, base) : "Merge into the shared branch", ...(at ? { next: at } : {}) });
@@ -829,12 +852,16 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       needsWords = row === "folder_missing" ? `The folder Kiln set this run up in is gone. ${sentenceEnd(lastStageTitle(record) ?? documentsStand([], ""))} Open it to set the run up again.` : row === "review" ? reviewSentence(record, probe) : `${stop ? activityName(record, stop.key) : "The run"} ${stop?.ownStep ? "is committed" : "stopped"}.${stopWords(stop)}`;
     }
     const done = recordedDone(record);
-    const answer = waits || probe.line ? undefined : await requirementsNext({ record, directory: undefined, folder: "", names: [], tip: undefined, held: undefined, dirty: false });
-    const nextStep = waits ? known("Needs you", needsWords) : probe.line ? liveNext(probe.line, state) : answer!.next;
-    const at: TrackInput["next"] = waits ? (done !== undefined || !method.plan ? { at: "frontier", status: "next" } : undefined) : probe.line ? liveAt(probe.line, nextStep, { leaves: [], building: false, done })
+    const live = !!probe.line?.working;
+    // The run's report is checked against its branch's tip and its worktree's changes before it is named (AC-NEXT-07).
+    const runWorktree = record.settings.worktreePath ? expandHome(record.settings.worktreePath) : undefined;
+    const dirty = !!runWorktree && existsSync(join(runWorktree, record.origin.path)) && await worktreeChanged(runWorktree, record.origin.path);
+    const answer = waits || live ? undefined : await requirementsNext({ record, folder: "", names: [], tip: refOf(record.settings.featureBranch)?.tip, dirty, evidence: {}, fact: lastStageTitle(record) ?? documentsStand([], "") });
+    const nextStep = waits ? known("Needs you", needsWords) : live ? liveNext(probe.line!, state, [], lastStageTitle(record)) : answer!.next;
+    const at: TrackInput["next"] = waits ? (done !== undefined || !method.plan ? { at: "frontier", status: "next" } : undefined) : live ? liveAt(probe.line!, nextStep, { leaves: [], building: false, done })
       : answer!.at !== undefined && nextStep.state === "known" ? { at: answer!.at, status: "next" } : undefined;
     const track = buildTrack({ ...(method.plan ? { stages: method.plan.stages } : {}), source: { done: true, ...(record.origin.kind === "intake" ? { skill: INTAKE_SKILL } : {}) },
-      requirements: { finished: false, done: answer?.done ?? done ?? 0, reached: recordedMilestones(record).map(one => one.name) }, build: { kind: "placeholder" }, audits: await runAudits(record, work.directory, []),
+      requirements: { finished: false, done: answer?.done ?? done ?? 0, reached: recordedMilestones(record).map(one => one.name), ...statusesOf(record, {}, answer?.done ?? done ?? 0) }, build: { kind: "placeholder" }, audits: await runAudits(record, work.directory, []),
       merge: mergeStep(record.settings.featureBranch, shared ?? record.settings.baseBranch), ...(at ? { next: at } : {}) });
     const runRef = refOf(record.settings.featureBranch);
     // Not merged: the run's branch holds documents its base lacks, such as a PRD drafted there before Kiln recorded its directory (AC-BRANCH-02).
@@ -868,7 +895,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    * A live run's next step (AC-NEXT-04): working, what it is on and what follows; waiting for a usage limit, the step the wait
    * interrupted. A run that isn't working names what it runs next, by the run's own words where it gives no skill (an older Kiln).
    */
-  function liveNext(line: NonNullable<RunProbe["line"]>, state: HomeItem["state"], leaves: readonly PlannedPhase[] = []): NextStep {
+  function liveNext(line: NonNullable<RunProbe["line"]>, state: HomeItem["state"], leaves: readonly PlannedPhase[] = [], fact?: string): NextStep {
     // A run that names its steps and leaves the following one out leaves it out because it isn't certain (AC-NEXT-07); only an older Kiln's line falls back to its words.
     const namesSteps = !!line.current || !!line.following;
     // A phase is named with its title and place in the plan, as the build's next step is (AC-NEXT-02, third row).
@@ -879,7 +906,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       return known(lead, line.current?.title ?? line.doing?.text ?? "Working", { skill: line.current?.skill, then });
     }
     if (then) return then.skill ? known("Next session runs", then.title, { skill: then.skill }) : known("Next step", then.title);
-    return unknown("Its run doesn't say what it runs next.");
+    return unknown("Its run doesn't say what it runs next.", fact);
   }
 
   /**
@@ -887,38 +914,89 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    * bindings, what the repository shows, whichever is further on; with neither reliable, unknown with the last fact established.
    * The history read is cached by the commit it reads: a deferred scan leaves the line Checking and queues the read (AC-NEXT-08).
    */
-  async function requirementsNext(input: { record: PrdRecord | undefined; directory: string | undefined; folder: string; names: string[]; cancelled?: string[]; tip: string | undefined; held: HoldingBranch[] | undefined; dirty: boolean }): Promise<{ next: NextStep; branch?: { name: string; remote: boolean }; at?: TrackAt; done?: number }> {
+  async function requirementsNext(input: { record: PrdRecord | undefined; folder: string; names: string[]; cancelled?: string[]; tip: string | undefined; dirty: boolean; evidence: LineEvidence; leaves?: readonly PlannedPhase[]; fact?: string }): Promise<{ next: NextStep; branch?: { name: string; remote: boolean }; at?: TrackAt; done?: number }> {
     const { record, folder, names } = input;
     const plan = method.plan;
     // How many of the plan's stages the run's record shows done, for the track (AC-PATH-03).
     const recorded = record ? recordedDone(record) : undefined;
     const counted = recorded !== undefined ? { done: recorded } : {};
-    const fallbackFact = record ? lastStageTitle(record) ?? documentsStand(names, folder, input.cancelled) : documentsStand(names, folder, input.cancelled);
+    const fallbackFact = input.fact ?? (record ? lastStageTitle(record) ?? documentsStand(names, folder, input.cancelled) : documentsStand(names, folder, input.cancelled));
     const fromRecord = recordedStep(record, plan, input.tip, input.dirty);
-    if (method.status === "reading" && !plan) return { next: checking(fallbackFact), ...counted };
-    // The repository's evidence, where the plan says what it shows.
-    let evidence: { answer: HandRunAnswer; branch?: { name: string; remote: boolean } } | undefined;
-    if (plan?.bindings && input.directory && input.tip) {
-      // Keyed by everything the read looks at: the files the copy holds and every branch tip it may weigh.
-      const tips = [...refs.local.values(), ...refs.remote.values()].map(ref => `${ref.ref}=${ref.tip}`).sort().join(",");
-      const key = `evidence\0${cwd}\0${input.tip}\0${input.directory}\0${names.join("/")}\0${tips}\0${JSON.stringify(plan.bindings)}\0${plan.stages.map(one => one.skill).join(",")}`;
-      const read = () => evidenceAt({ plan, directory: input.directory!, folder, names, tip: input.tip!, held: input.held ?? [] });
-      if (cache.has(key) || evidenceMode() !== "defer") evidence = await cached(key, read);
-      else { scan.checks.push(async () => { await cached(key, read); }); return { next: checking(fallbackFact), ...counted }; }
-    }
-    const fromEvidence = evidence ? answerStep(evidence.answer, plan!) : undefined;
+    if (method.status === "reading" && !plan || input.evidence.pending) return { next: checking(fallbackFact), ...counted };
+    const evidence = input.evidence.evidence;
+    const fromEvidence = evidence ? answerStep(evidence.answer, plan!, input.leaves ?? []) : undefined;
     // The further on of the two, by the plan's order; the run's own record where the repository shows nothing it doesn't.
     const order = (step: { index?: number } | undefined) => step?.index ?? -1;
     const stages = plan?.stages.length ?? 0;
     // The track's highlight: a stage of the plan by its index, or the build once the requirements are finished; a route to a skill outside the plan has no piece.
     const atOf = (index: number | undefined): { at?: TrackAt } => index === undefined || index > stages ? {} : index === stages ? { at: "build" } : { at: { requirement: index } };
-    if (fromRecord && "next" in fromRecord && (!fromEvidence || !("next" in fromEvidence) || order(fromRecord) >= order(fromEvidence))) return { next: fromRecord.next, ...atOf(fromRecord.index), ...(fromRecord.index !== undefined ? { done: fromRecord.index } : counted) };
-    if (fromEvidence && "next" in fromEvidence) return { next: fromEvidence.next, ...(evidence?.branch ? { branch: evidence.branch } : {}), ...atOf(fromEvidence.index), done: Math.max(evidence!.answer.done ?? 0, recorded ?? 0) };
+    const recordNext = fromRecord && "next" in fromRecord ? fromRecord : undefined;
+    const evidenceNext = fromEvidence && "next" in fromEvidence ? fromEvidence : undefined;
+    // The run's report stands where the repository shows nothing past it; where the evidence names no step, only while the report
+    // still covers the copy read: its last pushed commit is the tip, with nothing changed on disk (AC-NEXT-07).
+    const recordStands = !!recordNext && (!plan || (evidenceNext ? order(recordNext) >= order(evidenceNext) : (evidence?.answer.done ?? 0) <= order(recordNext) && reportCovers(record!, input.tip, input.dirty)));
+    if (recordStands) return { next: recordNext!.next, ...atOf(recordNext!.index), ...(recordNext!.index !== undefined ? { done: recordNext!.index } : counted) };
+    if (evidenceNext) return { next: evidenceNext.next, ...(evidence?.branch ? { branch: evidence.branch } : {}), ...(evidenceNext.at ? { at: evidenceNext.at } : atOf(evidenceNext.index)), done: Math.max(evidence!.answer.done ?? 0, recorded ?? 0) };
     const fact = evidence?.answer.fact ?? fallbackFact;
     const reason = fromRecord && "reason" in fromRecord ? fromRecord.reason : evidence?.answer.kind === "unknown" ? evidence.answer.reason
+      : recordNext ? "The work changed after the run last reported what runs next."
       : !plan ? "Kiln couldn't read the installed method's plan." : "Kiln hasn't read how the installed method's stages show in a repository.";
     const shown = Math.max(evidence?.answer.done ?? 0, recorded ?? 0);
     return { next: unknown(reason, fact), ...(shown ? { done: shown } : {}) };
+  }
+
+  /**
+   * The repository's evidence for a line's copy (AC-NEXT-03, AC-NEXT-08), read once per copy and every branch tip it may weigh. A
+   * deferred scan leaves it pending and queues the read; none without the plan's bindings or a commit to read.
+   */
+  async function evidenceFor(input: { directory: string; folder: string; names: string[]; tip: string | undefined; held: HoldingBranch[] | undefined; ownCopy: boolean }): Promise<LineEvidence> {
+    const plan = method.plan;
+    if (!plan?.bindings || !input.tip) return {};
+    // Keyed by everything the read looks at: the files the copy holds and every branch tip it may weigh.
+    const tips = input.ownCopy ? "" : [...refs.local.values(), ...refs.remote.values()].map(ref => `${ref.ref}=${ref.tip}`).sort().join(",");
+    const key = `evidence\0${input.ownCopy}\0${cwd}\0${input.tip}\0${input.directory}\0${input.names.join("/")}\0${tips}\0${JSON.stringify(plan.bindings)}\0${plan.stages.map(one => one.skill).join(",")}`;
+    const read = () => evidenceAt({ plan, directory: input.directory, folder: input.folder, names: input.names, tip: input.tip!, held: input.held ?? [], ownCopy: input.ownCopy });
+    if (cache.has(key) || evidenceMode() !== "defer") return { evidence: await cached(key, read) };
+    scan.checks.push(async () => { await cached(key, read); });
+    return { pending: true };
+  }
+
+  /**
+   * Each plan stage's status on the track, by its own record or evidence (AC-PATH-03, AC-PATH-05): done when the run's record says
+   * a session ran it, by its occurrence key, or the repository shows it done; skipped when the work went past it and the repository
+   * shows it not done; to come otherwise. A stage behind the frontier the method leaves nothing for Kiln to read of is done, the
+   * work having gone past it in the method's order, as is every stage behind it while the evidence is still being read. None
+   * without the plan.
+   */
+  function statusesOf(record: PrdRecord | undefined, evidence: LineEvidence, frontier: number, designAbsent = false): { status?: RequirementStatus[] } {
+    const plan = method.plan;
+    if (!plan) return {};
+    const ran = ranStages(record?.requirements, plan);
+    const shows = evidence.evidence?.answer.stages;
+    // The stages up to the last milestone the run's record accepted, which its record says finished.
+    const reached = new Set(recordedMilestones(record).map(one => one.name));
+    const covered = record?.requirements?.phase === "closed" ? plan.stages.length : plan.stages.reduce((last, stage, index) => stage.reaches.some(name => reached.has(name)) ? index + 1 : last, 0);
+    // With no technical design, a design stage no session ran was gone past without running (AC-PATH-05).
+    const bars = barsOf(plan.stages);
+    const bypassed = (index: number) => designAbsent && !ran.has(index) && "bar" in bars[index]! && bars[index].bar === 1;
+    return { status: plan.stages.map((_, index): RequirementStatus => bypassed(index) ? "skipped" : ran.has(index) || shows?.[index] === "done" || index < covered ? "done" : index >= frontier ? "to_come"
+      : shows?.[index] === "not_done" ? "skipped" : "done") };
+  }
+
+  /**
+   * The checkout of another repository a plan names, beside this one as the engine finds it (`besideAddressPath`): the folder
+   * whose origin has that address path, or, for a name that is no address, the folder of exactly that name. Undefined when none.
+   */
+  function checkoutBeside(other: string): string | undefined {
+    let parent: string;
+    try { parent = repositoriesParent(cwd); } catch { return undefined; }
+    let folders: string[];
+    try { folders = readdirSync(parent); } catch { return undefined; }
+    const wanted = other.toLowerCase();
+    const byAddress = folders.find(folder => besideAddressPath(cwd, folder, git.env)?.toLowerCase() === wanted);
+    const byName = folders.find(folder => folder === other.split("/").at(-1) && besideAddressPath(cwd, folder, git.env) === undefined && existsSync(join(parent, folder, ".git")));
+    const found = byAddress ?? byName;
+    return found ? join(parent, found) : undefined;
   }
   /** Whether a run's worktree holds changes to the PRD's folder its commits don't; a status that can't be read counts as changed. */
   async function worktreeChanged(worktree: string, directory: string): Promise<boolean> {
@@ -964,22 +1042,32 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
   /**
    * Which entry of the plan a run's step is, by its occurrence key (`planKeys`), so a plan that repeats a skill names the occurrence
-   * that is next: the unfinished stage's own key, else the entry the run's cursor is at, else the first occurrence from the cursor.
+   * that is next: the unfinished stage's own key, else the first occurrence from the run's cursor and past every entry a session
+   * ran, else the first occurrence from the cursor.
    */
   function occurrence(plan: RequirementsPlan, requirements: NonNullable<PrdRecord["requirements"]>, key: string | undefined, skill: string): number {
     const keys = planKeys(plan.stages);
     const keyed = key ? keys.indexOf(key) : -1;
     if (keyed >= 0 && plan.stages[keyed]!.skill === skill) return keyed;
     const from = Math.max(0, requirements.cursor);
+    const past = Math.max(from, ...[...ranStages(requirements, plan)].map(index => index + 1));
+    const beyond = plan.stages.findIndex((stage, at) => at >= past && stage.skill === skill);
+    if (beyond >= 0) return beyond;
     const ahead = plan.stages.findIndex((stage, at) => at >= from && stage.skill === skill);
     return ahead >= 0 ? ahead : plan.stages.findIndex(stage => stage.skill === skill);
   }
 
   /** What the evidence answers, as a line's next step with its place in the plan. */
-  function answerStep(answer: HandRunAnswer, plan: RequirementsPlan): { next: NextStep; index: number } | { reason: string } {
+  function answerStep(answer: HandRunAnswer, plan: RequirementsPlan, leaves: readonly PlannedPhase[]): { next: NextStep; index: number; at?: TrackAt } | { reason: string } {
     if (answer.kind === "stage") { const stage = plan.stages[answer.index]!; return { next: known("Next session runs", stage.title, { skill: stage.skill, detail: answer.fact }), index: answer.index }; }
     if (answer.kind === "route") return { next: known("Next session runs", answer.skill.title, { skill: answer.skill.skill, detail: answer.fact }), index: Number.MAX_SAFE_INTEGER };
-    if (answer.kind === "requirements_finished") return { next: known("Next session runs", "Build the whole PRD", { skill: BUILD_SKILL, detail: answer.fact }), index: plan.stages.length };
+    if (answer.kind === "requirements_finished") {
+      // Phase documents written by hand, such as after a run stopped with its requirements still open: the first open phase is next (AC-NEXT-02, third row).
+      const first = leaves.find(leaf => !leaf.closed);
+      if (first) return { next: known("Next session runs", phaseStep(leaves, first), { skill: BUILD_SKILL, detail: answer.fact }), index: plan.stages.length, at: { phase: first.id } };
+      if (leaves.length) return { reason: "Every phase is built while the run still holds its requirements open." };
+      return { next: known("Next session runs", "Build the whole PRD", { skill: BUILD_SKILL, detail: answer.fact }), index: plan.stages.length };
+    }
     return { reason: answer.reason };
   }
 
@@ -987,16 +1075,18 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    * The evidence at the copy a line reads, and at each branch that holds stage commits for the PRD beyond it, such as an empty
    * review commit on a branch whose tree is the same (technical design, "Evidence for hand-run work"): the furthest on wins.
    */
-  async function evidenceAt(input: { plan: RequirementsPlan; directory: string; folder: string; names: string[]; tip: string; held: HoldingBranch[] }): Promise<{ answer: HandRunAnswer; branch?: { name: string; remote: boolean } }> {
+  async function evidenceAt(input: { plan: RequirementsPlan; directory: string; folder: string; names: string[]; tip: string; held: HoldingBranch[]; ownCopy?: boolean }): Promise<{ answer: HandRunAnswer; branch?: { name: string; remote: boolean } }> {
     const at = async (tip: string, names: readonly string[]) => {
       const reader = await commitReader(git, cwd, tip, input.directory);
-      if (!reader) return { answer: { kind: "unknown" as const, reason: "Kiln couldn't read this PRD's history." }, since: undefined };
-      return { answer: await handRunStage(input.plan, input.folder, names, reader.read), since: reader.since };
+      if ("problem" in reader) return { answer: { kind: "unknown" as const, reason: reader.problem }, since: undefined };
+      // A file's content at the same commit, by its path in the PRD's folder: a header marker, or an artifact's recorded source hashes.
+      const content = async (file: string) => showAt(git, cwd, tip, `${input.directory}/${file}`);
+      return { answer: await handRunStage(input.plan, { folder: input.folder, directory: input.directory, files: names, content, commits: reader.read }), since: reader.since };
     };
     const here = await at(input.tip, input.names);
     const rank = (answer: HandRunAnswer) => answer.kind === "stage" ? answer.index : answer.kind === "requirements_finished" ? input.plan.stages.length : answer.kind === "route" ? Number.MAX_SAFE_INTEGER : -1;
     let best: { answer: HandRunAnswer; branch?: { name: string; remote: boolean } } = { answer: here.answer };
-    if (!here.since) return best;
+    if (!here.since || input.ownCopy) return best;
     for (const ref of [...refs.local.values(), ...refs.remote.values()]) {
       if (ref.tip === input.tip || ref.name === shared || sharedTips.includes(ref.tip) || runBranches.some(other => other.branch === ref.name)) continue;
       // Only a branch that descends from the PRD's first commit and holds commits the copy read lacks.
@@ -1212,6 +1302,36 @@ export function allBuiltWords(built: number, cancelled: number): string {
   const also = cancelled ? `, ${cancelled} cancelled` : "";
   if (built === 0) return cancelled === 1 ? "Its 1 phase is cancelled" : `Its ${cancelled} phases are cancelled`;
   return `${built === 1 ? "Its 1 phase is built" : `All ${built} phases are built`}${also}`;
+}
+
+/** A line's repository evidence: read, or still being read by a deferred scan. */
+type LineEvidence = { evidence?: { answer: HandRunAnswer; branch?: { name: string; remote: boolean } }; pending?: true };
+
+/** Whether a run's last report still covers the copy read: its last pushed commit is the tip, with nothing changed on disk (AC-NEXT-07). */
+function reportCovers(record: PrdRecord, tip: string | undefined, dirty: boolean): boolean {
+  const pushed = record.requirements?.stages.filter(stage => stage.pushedSha).at(-1)?.pushedSha;
+  return !dirty && (pushed ? tip === pushed : true);
+}
+
+/**
+ * The plan stages a run's record shows a session ran, by occurrence key (technical design, "Evidence for hand-run work"): each
+ * pushed stage session's own entry, and each other skill it ran at that skill's first occurrence from there not already counted.
+ */
+function ranStages(requirements: PrdRecord["requirements"], plan: Pick<RequirementsPlan, "stages">): Set<number> {
+  const out = new Set<number>();
+  const keys = planKeys(plan.stages);
+  for (const stage of requirements?.stages ?? []) {
+    if (stage.task !== "stage" || !stage.pushedSha) continue;
+    const own = keys.indexOf(stage.key);
+    const ownRan = own >= 0 && (!stage.ran.length || stage.ran.some(one => one.skill === plan.stages[own]!.skill));
+    if (ownRan) out.add(own);
+    for (const one of stage.ran) {
+      if (ownRan && one.skill === plan.stages[own]!.skill) continue;
+      const at = plan.stages.findIndex((entry, index) => index >= Math.max(own, 0) && entry.skill === one.skill && !out.has(index));
+      if (at >= 0) out.add(at);
+    }
+  }
+  return out;
 }
 
 /** Whether the work has reached its build: its requirements closed, a phase built or begun, or the PRD built whole (AC-PATH-03). */

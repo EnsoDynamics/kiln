@@ -31,13 +31,16 @@ it("reads a plan's display bindings as data, kept with its rows, and keeps the r
   const stages = [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" },
     { skill: "review-technical-design", title: "Review the design", reaches: [], done: [{ commit: "review technical design", after: "{name}-technical-design.md" }] }];
   const routes = [{ when: [{ file: "{name}-pending-feedback-changes.md" }], target: { skill: "assumptions-document-feedback", title: "Apply feedback" } }, { when: [{ noFile: "phase-*.md" }, { file: "{name}-prd-refinement-state.md" }], target: { stage: 0 } }];
-  const good = { kilnPlan: 1, evidence: 1, stages, routes, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } };
+  const good = { kilnPlan: 1, evidence: 2, stages, routes, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } };
   const read = readPlanBlock(block(good));
   expect(read).toMatchObject({ stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "review-technical-design" }],
-    bindings: { version: 1, stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "review technical design", after: "{name}-technical-design.md" }] }],
+    bindings: { version: 2, stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "review technical design", after: "{name}-technical-design.md" }] }],
       routes: [{ target: { skill: "assumptions-document-feedback" } }, { when: [{ noFile: "phase-*.md" }, { file: "{name}-prd-refinement-state.md" }], target: { stage: 0 } }] } });
   // The rows stay what every run reads: no binding field on them.
   expect((read as { stages: object[] }).stages[0]).toEqual({ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] });
+  // A header marker and an artifact's freshness read as data too.
+  const checked = readPlanBlock(block({ ...good, stages: [{ ...stages[0], done: [{ marker: "**Follow-on to:**" }, { marker: "**Owner:**", in: "{name}-technical-design.md" }] }, { ...stages[1], done: [{ fresh: "{name}-technical-design-overview.html", of: "{name}-technical-design.md" }] }] }));
+  expect(checked).toMatchObject({ bindings: { stages: [{ done: [{ marker: "**Follow-on to:**" }, { marker: "**Owner:**", in: "{name}-technical-design.md" }] }, { done: [{ fresh: "{name}-technical-design-overview.html", of: "{name}-technical-design.md" }] }] } });
   // No evidence: rows alone.
   expect(readPlanBlock(block({ ...good, evidence: undefined }))).not.toHaveProperty("bindings");
   const refused = (change: object) => readPlanBlock(block({ ...good, ...change }));
@@ -47,7 +50,9 @@ it("reads a plan's display bindings as data, kept with its rows, and keeps the r
     { stages: [{ ...stages[0], done: [{ commit: "x", run: "rm -rf /" }] }] },
     { stages: [{ ...stages[0], done: [] }] },
     { routes: [{ when: [{ file: "x.md" }], target: { stage: 5 } }] },
-    { evidence: 2 },
+    { evidence: 3 },
+    { stages: [{ ...stages[0], done: [{ marker: "**Follow-on to:**", in: "../x.md" }] }] },
+    { stages: [{ ...stages[0], done: [{ fresh: "{name}-overview.html", script: "x" }] }] },
   ]) {
     const answer = refused(bad);
     expect(answer, JSON.stringify(bad)).toMatchObject({ reviewSkill: { skill: "stakeholder-review-package" }, bindingsProblem: expect.any(String) });

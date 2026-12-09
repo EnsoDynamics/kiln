@@ -73,7 +73,7 @@ it("reports a read that couldn't launch without saving it, so the next scan read
 // Catches a plan saved before Kiln read its display bindings never upgraded, so hand-run lines stay unknown, or upgraded on every scan,
 // or an upgrade that replaces the rows a run already on this method holds its place against (Kiln Home Next Step).
 it("reads a plan saved without display bindings once more for them, keeps the rows when that read fails or gives other stages, and never again after (Kiln Home Next Step)", async () => {
-  const withEvidence = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }], fact: "PRD draft recorded" }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  const withEvidence = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }], fact: "PRD draft recorded" }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
   h = await createHarness({ planSessions: [{ actions: [{ result: withEvidence }, { exit: 0 }] }, { actions: [{ result: "No plan." }, { exit: 0 }] }, { actions: [{ result: withEvidence }, { exit: 0 }] }], sessions: [] });
   const skill = join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method");
   mkdirSync(skill, { recursive: true });
@@ -87,9 +87,9 @@ it("reads a plan saved without display bindings once more for them, keeps the ro
   expect(h.planReadCalls()).toHaveLength(0);
   const upgraded = await read(h);
   // The bindings join the saved rows, whose titles stand.
-  expect(upgraded).toMatchObject({ outcome: "read", plan: { stages: [{}, { title: "Split into phases" }], bindings: { version: 1, stages: [{ done: [{ file: "{name}-prd.md" }], fact: "PRD draft recorded" }, {}] } } });
+  expect(upgraded).toMatchObject({ outcome: "read", plan: { stages: [{}, { title: "Split into phases" }], bindings: { version: 2, stages: [{ done: [{ file: "{name}-prd.md" }], fact: "PRD draft recorded" }, {}] } } });
   expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.stages[1]?.title).toBe("Split into phases");
-  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.bindings?.version).toBe(1);
+  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.bindings?.version).toBe(2);
   expect((await read(h)).outcome).toBe("known");
   expect(h.planReadCalls()).toHaveLength(1);
 

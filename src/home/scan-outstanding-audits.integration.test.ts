@@ -4,7 +4,7 @@
 // audits done after a later fix, while the same fix to work built by hand makes the delivery audit
 // due again (READ-002). Real repositories, real records, read by the real scan.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { SavedWork } from "../control/private-state.js";
@@ -234,4 +234,53 @@ it("shows a run's audit done only once the run will not run it again, and an aud
   const source = scan.items.find(item => item.where === "source-material/fresh/")!;
   expect(statuses(source)).toMatchObject({ delivery_audit: "to_come", test_audit: "skipped" });
   expect(source.track!.find(stage => stage.key === "audits")!.steps[1]).toMatchObject({ status: "skipped", reason: TURNED_OFF });
+});
+
+// Catches a hand-run delivery audit kept current after a later commit adds a file the build's own commits never touched, or after
+// a change in another repository the plan's phases name.
+it("keeps a hand-run delivery audit current only while nothing it covered changed, in any repository the plan names (Phase 8 of Kiln Home Next Step, AC-PATH-09)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const labels = createRepository(sandbox, "labels", createBareOrigin(sandbox, "labels"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  git(sandbox, labels, "push", "-qu", "origin", "develop");
+  const at = (when: string) => { sandbox!.env.GIT_COMMITTER_DATE = when; sandbox!.env.GIT_AUTHOR_DATE = when; };
+  at("2026-11-01T10:00:00Z");
+  // Audited, then a new source file a refactor added: the audit no longer covers the work.
+  planned(repo, "added", ["1"]);
+  buildPhase(repo, "added", "1");
+  commitWholePrdAudits(sandbox, repo, "docs/changes/added");
+  commitFile(repo, "src/helpers/format.ts", "export const format = String;\n", "refactor(added): pull out a formatter");
+  // Audited, then a changelog note before the merge: nothing the build implements changed.
+  planned(repo, "noted", ["1"]);
+  buildPhase(repo, "noted", "1");
+  commitWholePrdAudits(sandbox, repo, "docs/changes/noted");
+  commitFile(repo, "CHANGELOG.md", "# Changelog\n\n- Noted.\n", "docs(noted): changelog entry");
+  // A plan whose phase also changes the labels repository, audited after its work there.
+  git(sandbox, repo, "switch", "-q", "develop");
+  commitFiles(sandbox, repo, "docs/changes/spanning", { "spanning-prd.md": prd("spanning"), "phase-1-part.md": `# Phase 1: Part 1\n\n**Repositories:** acme/labels\n\n## Acceptance criteria covered\nAC-X-01\n` });
+  git(sandbox, repo, "commit", "-q", "--allow-empty", "-m", "docs(spanning): phase plan");
+  git(sandbox, repo, "switch", "-q", "-c", "feature/spanning");
+  git(sandbox, labels, "switch", "-q", "-c", "feature/spanning");
+  commitFile(labels, "src/print.ts", "export const print = 1;\n", "feat(spanning): print labels");
+  at("2026-11-02T10:00:00Z");
+  commitFile(repo, "docs/changes/spanning/phase-1-part.md", `# Phase 1: Part 1\n\n**Closed:** 2026-11-02\n\n**Repositories:** acme/labels\n\n## Acceptance criteria covered\nAC-X-01\n`, "feat(spanning): build part 1 (Phase 1 of spanning)");
+  at("2026-11-03T10:00:00Z");
+  commitWholePrdAudits(sandbox, repo, "docs/changes/spanning");
+  git(sandbox, repo, "switch", "-q", "develop");
+  const scanned = async () => (await scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) })).items;
+  const line = async (title: string): Promise<HomeItem> => { const found = (await scanned()).find(item => item.title === title); expect(found, title).toBeDefined(); return found!; };
+
+  expect(await line("added")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
+  expect(await line("noted")).toMatchObject({ group: "needsYou", audits: { delivery: done, test: done } });
+  expect(await line("spanning")).toMatchObject({ group: "needsYou", audits: { delivery: done, test: done } });
+  // A fix in the labels repository after the audit: it no longer covers the work.
+  at("2026-11-04T10:00:00Z");
+  commitFile(labels, "src/print.ts", "export const print = 2;\n", "fix(spanning): print the right labels");
+  expect(await line("spanning")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
+  // A repository Kiln can't find beside this one can't show its baseline: the audit stays outstanding.
+  git(sandbox, labels, "reset", "-q", "--hard", "HEAD~1");
+  expect(await line("spanning")).toMatchObject({ audits: { delivery: done } });
+  renameSync(labels, `${labels}-moved`);
+  expect(await line("spanning")).toMatchObject({ audits: { delivery: toCome, test: toCome } });
 });

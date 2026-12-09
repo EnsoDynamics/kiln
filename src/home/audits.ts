@@ -126,8 +126,9 @@ async function commitsIn(git: GitContext, cwd: string, range: string[]): Promise
  * Work built by hand: its audits as the repository at `tip` shows them (AC-PATH-09, second row of the
  * table). The delivery audit is done when the newest delivery verdict for the whole PRD, under the
  * scope this PRD's commits use, found no gap, every phase was closed at it, no phase was added since,
- * and nothing the build owns changed after it: its PRD folder's documents, or a file its commits
- * changed, apart from test files and audit records. The test audit is done when the delivery audit is,
+ * and nothing changed after it on the build's own history: its PRD folder's documents or any other
+ * file, a new one included, apart from test files, audit records, another PRD's documents and
+ * Markdown notes outside the PRD's folder. The test audit is done when the delivery audit is,
  * and `test-audit.md` was last written after that verdict with a Status line that reads Done. History
  * Kiln can't read leaves both to come.
  *
@@ -136,7 +137,7 @@ async function commitsIn(git: GitContext, cwd: string, range: string[]): Promise
  *
  * `leavesAt` reads the plan at a commit: whether it is phased, and its eligible leaves.
  */
-export async function handRunAudits(input: { git: GitContext; cwd: string; tip: string; directory: string; shared: readonly string[]; leaves: readonly PlannedPhase[]; leavesAt: (commit: string) => Promise<{ phased: boolean; leaves: readonly PlannedPhase[] }>; testAudit: string }): Promise<AuditSteps> {
+export async function handRunAudits(input: { git: GitContext; cwd: string; tip: string; directory: string; shared: readonly string[]; leaves: readonly PlannedPhase[]; leavesAt: (commit: string) => Promise<{ phased: boolean; leaves: readonly PlannedPhase[] }>; testAudit: string }): Promise<AuditSteps & { verdict?: string }> {
   const { git, cwd, tip, directory } = input;
   const unknown = { delivery: toCome, test: toCome };
   const inFolder = (file: string) => file.startsWith(`${directory}/`);
@@ -162,16 +163,38 @@ export async function handRunAudits(input: { git: GitContext; cwd: string; tip: 
   const clean = !VERDICT_GAPS.test(verdict.subject) && atVerdict.phased && atVerdict.leaves.every(leaf => leaf.closed) && input.leaves.every(leaf => ids.has(leaf.id));
   if (!clean) return unknown;
 
-  // What the build owns: the files changed by the commits that changed its PRD folder, as a phase's build commits its closure with its code.
-  const owned = new Set(history.filter(commit => commit.files.some(inFolder)).flatMap(commit => commit.files).filter(file => !inFolder(file) && !isTestPath(file)));
+  // Every commit after the verdict on the build's own history is this build's work: the shared branch's are excluded below.
   const after = await commitsIn(git, cwd, [tip, `^${verdict.sha}`, ...notShared]);
   if (!after) return unknown;
   // An audit's record commit may amend criteria in the PRD folder; one that also changes code is a fix like any other.
   const auditRecord = (commit: Commit) => scoped(commit) && AUDIT_RECORD.test(commit.subject) && commit.files.every(file => inFolder(file) || isTestPath(file));
-  const changesBuild = (commit: Commit) => !auditRecord(commit) && commit.files.some(file => inFolder(file) ? file !== auditFile : owned.has(file) && !isTestPath(file));
+  // Work no implementation owns stays out: another PRD's documents, and notes in Markdown outside the PRD's folder, such as a changelog entry.
+  const otherWork = (file: string) => /^docs\/(?:prds|changes)\/[^/]+\//.test(file) || /\.md$/i.test(file);
+  const changesBuild = (commit: Commit) => !auditRecord(commit) && commit.files.some(file => inFolder(file) ? file !== auditFile : !isTestPath(file) && !otherWork(file));
   if (after.some(changesBuild)) return unknown;
 
   const testWritten = after.some(commit => commit.files.includes(auditFile) || scoped(commit) && /test audit/i.test(commit.subject));
   const testDone = testWritten && /^\*\*Status:\*\*\s*Done\b/m.test(input.testAudit);
-  return { delivery: done, test: testDone ? done : toCome };
+  return { delivery: done, test: testDone ? done : toCome, verdict: verdict.sha };
+}
+
+/**
+ * Whether nothing changed in another repository a hand-run plan names since its delivery verdict (AC-PATH-09; technical design,
+ * "Phase membership and audit decisions"): its checkout beside this one, its copy of the build's branch, and no commit there after
+ * the verdict's time that its shared branch lacks and that changes a file other than a test. A SHA in the PRD's repository
+ * establishes ancestry only there, so the verdict's time is the baseline; a checkout or branch Kiln can't find can't establish it,
+ * and the audit stays outstanding.
+ */
+export async function unchangedElsewhere(input: { git: GitContext; checkouts: readonly (string | undefined)[]; branch: string | undefined; since: string; sharedOf: (cwd: string) => Promise<readonly string[]> }): Promise<boolean> {
+  if (!input.checkouts.length) return true;
+  if (!input.branch) return false;
+  for (const cwd of input.checkouts) {
+    if (!cwd) return false;
+    const tip = (await runGit(input.git, cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}^{commit}`])).stdout.trim()
+      || (await runGit(input.git, cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${input.branch}^{commit}`])).stdout.trim();
+    if (!tip) return false;
+    const changes = await commitsIn(input.git, cwd, [`--since=${input.since}`, tip, ...(await input.sharedOf(cwd)).map(one => `^${one}`)]);
+    if (!changes || changes.some(commit => commit.files.some(file => !isTestPath(file)))) return false;
+  }
+  return true;
 }

@@ -15,6 +15,8 @@ import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT, phaseStep } from "./next-step.
 import { planKeys, type PlanStage } from "../requirements/plan.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 
+/** A requirements stage's own status, by its record or evidence (AC-PATH-03, AC-PATH-05). */
+export type RequirementStatus = "done" | "skipped" | "to_come";
 export type TrackStatus = "done" | "next" | "to_come" | "skipped" | "running_now" | "waiting_for_usage" | "needs_you";
 export interface TrackStep { key: string; title: string; skill?: string; status: TrackStatus; reason?: string }
 export type StageKey = "source" | "prd" | "design" | "review_plan" | "build" | "audits" | "merge";
@@ -39,11 +41,12 @@ export interface TrackInput {
   /** The source mark: done once the material is ready or a PRD exists; its skill, `requirements-intake` once done from an intake record, or the skill the line leads with while next. */
   source: { done: boolean; skill?: string };
   /**
-   * How far the requirements reached: every stage done (a PRD in its build), or how many of the plan's stages are done, in order.
-   * `designSkipped`: the build went past the technical design without one (AC-PATH-05). `reached`: the milestones a run recorded, which
-   * fill a bar's one piece when the plan isn't read.
+   * How far the requirements reached. `status`: each plan stage's own status, by its record or evidence; without it, every stage is
+   * done once `finished` (a PRD in its build), else the first `done` of the plan's stages. `designSkipped`: the work goes past the
+   * technical design without one (AC-PATH-05). `reached`: the milestones a run recorded, which fill a bar's one piece when the plan
+   * isn't read.
    */
-  requirements: { finished: true; designSkipped?: boolean } | { finished: false; done: number; reached?: readonly string[] };
+  requirements: { finished: boolean; done?: number; status?: readonly RequirementStatus[]; designSkipped?: boolean; reached?: readonly string[] };
   /** The Build bar: one piece while the phases aren't known, one for a PRD built whole, or one per eligible leaf. */
   build: { kind: "placeholder" } | { kind: "whole"; done: boolean } | { kind: "phases"; leaves: readonly PlannedPhase[] };
   audits: AuditSteps;
@@ -88,8 +91,9 @@ export function buildTrack(input: TrackInput): TrackStage[] {
     const status: TrackStatus = key === nextKey && !extra.skipped ? input.next!.status : extra.skipped ? "skipped" : done ? "done" : "to_come";
     return { key, title, ...(extra.skill ? { skill: extra.skill } : {}), status, ...(status === "skipped" && extra.skipped ? { reason: extra.skipped } : {}) };
   };
-  const requirementsDone = (index: number) => input.requirements.finished || index < input.requirements.done;
-  const designSkip = input.requirements.finished && input.requirements.designSkipped ? METHOD_SKIPS : undefined;
+  const requirements = input.requirements;
+  const statusOf = (index: number): RequirementStatus => requirements.status?.[index] ?? (requirements.finished || index < (requirements.done ?? 0) ? "done" : "to_come");
+  const designSkip = requirements.designSkipped ? METHOD_SKIPS : undefined;
 
   // The requirements bars: each placed stage a piece of its own; one piece per bar for what can't be placed.
   const bars: TrackStep[][] = [[], [], []];
@@ -99,7 +103,9 @@ export function buildTrack(input: TrackInput): TrackStage[] {
     barsOf(input.stages).forEach((place, index) => {
       if ("bar" in place) {
         const stage = input.stages![index]!;
-        bars[place.bar]!.push(step(`requirement:${keys[index]}`, stage.title, requirementsDone(index), { skill: stage.skill, skipped: place.bar === 1 ? designSkip : undefined }));
+        const status = statusOf(index);
+        const skipped = status === "skipped" ? METHOD_SKIPS : place.bar === 1 && (status !== "done" || !requirements.status) ? designSkip : undefined;
+        bars[place.bar]!.push(step(`requirement:${keys[index]}`, stage.title, status === "done", { skill: stage.skill, skipped }));
       } else for (let bar = place.between[0]; bar <= place.between[1]; bar++) unplaced[bar]!.push(index);
     });
   }
@@ -110,8 +116,8 @@ export function buildTrack(input: TrackInput): TrackStage[] {
     // A bar the plan places no stage in, every stage placed: the method doesn't run it (AC-PATH-05).
     if (known && !covers.length) { bars[bar]!.push(step(`requirement:${stage}`, STAGE_NAMES[stage], false, { skipped: METHOD_SKIPS })); return; }
     // A bar with steps Kiln can't place, or no plan: one piece for its unknown steps, done when every stage it may stand for is.
-    const reached = !input.requirements.finished && !known && !!input.requirements.reached?.includes(BOUNDARIES[bar]!);
-    const done = input.requirements.finished || reached || known && covers.every(requirementsDone);
+    const reached = !requirements.finished && !known && !!requirements.reached?.includes(BOUNDARIES[bar]!);
+    const done = requirements.finished && !requirements.status || reached || known && covers.every(index => statusOf(index) === "done");
     bars[bar]!.push(step(`requirement:${stage}`, bars[bar]!.length ? `Other steps in ${STAGE_NAMES[stage]}` : STAGE_NAMES[stage], done, { skipped: bar === 1 ? designSkip : undefined }));
   });
 

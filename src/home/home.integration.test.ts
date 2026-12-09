@@ -954,7 +954,7 @@ it("settles a line's next step in place once its history is read, the other line
   const at = new Date().toISOString();
   updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => { file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: updatedAt, readAt: at, usedAt: at, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" },
     stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }],
-    bindings: { version: 1, routes: [], stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "PRD refinement complete" }] }] } } }; });
+    bindings: { version: 2, routes: [], stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "PRD refinement complete" }] }] } } }; });
 
   // With no home running, the list answers settled.
   let terminal = "";

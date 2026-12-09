@@ -22,15 +22,18 @@ export interface PlanStage extends Skill { reaches: MilestoneName[] }
  * What the repository shows of one stage, for the home screen (Kiln Home Next Step, technical design "Reading the method and the
  * repository"): read from the method by the plan read, as data. A file is PRD-relative, `{name}` standing for the PRD folder's
  * name and `*` for any run of characters within a name; a commit is a commit in the PRD's history, under the scope its commits
- * use, whose subject holds the words given, after the commit that added the file `after` names when it names one.
+ * use, whose subject holds the words given, after the commit that added the file `after` names when it names one; a marker is a
+ * header line beginning with the words given, such as `**Follow-on to:**`, in the file `in` names (the PRD when it names none); and
+ * a fresh artifact is a file whose recorded source hashes, such as an overview's or a review package's `source-manifest`, still
+ * match every source in the PRD's folder, and record the file `of` names when it names one.
  */
-export type Observation = { file: string } | { noFile: string } | { commit: string; after?: string };
+export type Observation = { file: string } | { noFile: string } | { commit: string; after?: string } | { marker: string; in?: string } | { fresh: string; of?: string };
 /** A stage's evidence: `done` holds when every observation does, and `underway` when a run of it is in progress. `fact` names it done, as in "PRD draft recorded". */
 export interface StageEvidence { done?: Observation[]; underway?: Observation[]; fact?: string }
 /** A case the method routes before its plan order: when every observation holds, the target is next, a stage by index or a skill outside the plan. */
 export interface PlanRoute { when: Observation[]; target: { stage: number } | Skill }
 /** The version of the display bindings Kiln reads; a plan saved with none, or an older version, is read again for the home screen. */
-export const BINDINGS_VERSION = 1;
+export const BINDINGS_VERSION = 2;
 export interface PlanBindings { version: typeof BINDINGS_VERSION; stages: StageEvidence[]; routes: PlanRoute[] }
 export interface RequirementsPlan {
   methodUpdatedAt: string; readAt: string; usedAt: string; stages: PlanStage[]; reviewSkill: Skill;
@@ -152,13 +155,15 @@ function readObservations(value: unknown): Observation[] | undefined {
     if (safePattern(one.file) && Object.keys(one).length === 1) out.push({ file: one.file });
     else if (safePattern(one.noFile) && Object.keys(one).length === 1) out.push({ noFile: one.noFile });
     else if (phrase(one.commit) && (one.after === undefined || safePattern(one.after)) && Object.keys(one).every(key => key === "commit" || key === "after")) out.push({ commit: one.commit, ...(one.after !== undefined ? { after: one.after as string } : {}) });
+    else if (phrase(one.marker) && (one.in === undefined || safePattern(one.in)) && Object.keys(one).every(key => key === "marker" || key === "in")) out.push({ marker: one.marker, ...(one.in !== undefined ? { in: one.in as string } : {}) });
+    else if (safePattern(one.fresh) && (one.of === undefined || safePattern(one.of)) && Object.keys(one).every(key => key === "fresh" || key === "of")) out.push({ fresh: one.fresh, ...(one.of !== undefined ? { of: one.of as string } : {}) });
     else return undefined;
   }
   return out;
 }
 
 /**
- * The display bindings of a `kiln-plan` block (`evidence: 1`): each stage's `done`, `underway` and `fact`, and the `routes` the
+ * The display bindings of a `kiln-plan` block (`evidence: 2`): each stage's `done`, `underway` and `fact`, and the `routes` the
  * method takes before its plan order. None when the block has no `evidence`; a problem when they don't read, the rows still kept.
  */
 function readBindings(value: Record<string, unknown>, count: number): { bindings?: PlanBindings } | { problem: string } {
