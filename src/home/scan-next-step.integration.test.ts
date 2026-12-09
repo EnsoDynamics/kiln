@@ -1,0 +1,278 @@
+// What runs next on each home line (Kiln Home Next Step AC-NEXT-01 to 08): the method's next session
+// by its skill and the method's words, read for work done by hand from the files and scoped commits
+// the installed method's plan says each stage leaves; the next phase, audit or merge of a build; the
+// person's step on a line one step from ready; a live run's current step and what follows; and
+// Unknown, with the last fact Kiln established, where the evidence doesn't settle it. Real
+// repositories, a plan as the plan read saves it, read by the real scan.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import type { SavedWork } from "../control/private-state.js";
+import type { RunProbe } from "../control/client.js";
+import { defaultSettings } from "../engine/worktree-setup.js";
+import { newPrdRecord } from "../state/new-record.js";
+import { newRequirements } from "../requirements/stages.js";
+import { BINDINGS_VERSION, type RequirementsPlan } from "../requirements/plan.js";
+import { commitWholePrdAudits, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { scanRepository, type HomeItem, type MethodForHome } from "./scan.js";
+
+let sandbox: Sandbox | undefined;
+afterEach(async () => { await sandbox?.cleanup(); sandbox = undefined; });
+
+/** A plan as the plan read saves it, with the display bindings it reads from the method's own table. */
+function methodPlan(change: (stages: RequirementsPlan["stages"], evidence: NonNullable<RequirementsPlan["bindings"]>["stages"]) => void = () => undefined): RequirementsPlan {
+  const stages: RequirementsPlan["stages"] = [
+    { skill: "prd-writing-standards", title: "Write the PRD", reaches: [] },
+    { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] },
+    { skill: "technical-design-writing-standards", title: "Write the technical design", reaches: [] },
+    { skill: "review-technical-design", title: "Review the technical design", reaches: [] },
+    { skill: "technical-design-overview", title: "Write the design overview", reaches: [] },
+    { skill: "autonomous-design-refinement", title: "Refine the design", reaches: ["design_ready"] },
+    { skill: "stakeholder-review-package", title: "Make the stakeholder review", reaches: ["review_made"] },
+    { skill: "phase-split", title: "Plan the phases", reaches: ["requirements_finished"] },
+  ];
+  const evidence: NonNullable<RequirementsPlan["bindings"]>["stages"] = [
+    { done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" },
+    { done: [{ commit: "PRD refinement complete" }], underway: [{ file: "{name}-prd-refinement-state.md" }], fact: "PRD refinement recorded" },
+    { done: [{ file: "{name}-technical-design.md" }], fact: "Technical design draft recorded" },
+    { done: [{ commit: "review technical design", after: "{name}-technical-design.md" }], fact: "Technical design review recorded" },
+    { done: [{ file: "{name}-technical-design-overview.html" }], fact: "Design overview recorded" },
+    { done: [{ commit: "design refinement complete" }], fact: "Design refinement recorded" },
+    // The package can be declined, which leaves nothing the method names: no completion evidence.
+    {},
+    { done: [{ file: "phase-*.md" }], fact: "Phase plan recorded" },
+  ];
+  change(stages, evidence);
+  return { methodUpdatedAt: "2026-12-01T00:00:00Z", readAt: "2026-12-01T00:00:00Z", usedAt: "2026-12-01T00:00:00Z", stages, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" },
+    bindings: { version: BINDINGS_VERSION, stages: evidence, routes: [
+      { when: [{ file: "{name}-pending-feedback-changes.md" }], target: { skill: "assumptions-document-feedback", title: "Apply the stakeholder feedback" } },
+      { when: [{ file: "{name}-prd-refinement-state.md" }], target: { stage: 1 } },
+    ] } };
+}
+
+/** Writes files under a folder and commits them with a subject the method would write. */
+function commit(repo: string, folder: string, files: Record<string, string>, subject: string): void {
+  const directory = join(repo, folder);
+  mkdirSync(directory, { recursive: true });
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(directory, name), content);
+  git(sandbox!, repo, "add", "-A");
+  git(sandbox!, repo, "commit", "-q", "--allow-empty", "-m", subject);
+}
+const empty = (repo: string, subject: string) => git(sandbox!, repo, "commit", "-q", "--allow-empty", "-m", subject);
+const prd = (title: string) => `# PRD: ${title}\n\n## Summary\n\n${title} work.\n`;
+const drafted = (repo: string, name: string) => commit(repo, `docs/changes/${name}`, { [`${name}-prd.md`]: prd(name) }, `docs(${name}): draft PRD`);
+
+const scanOf = (repo: string, method: MethodForHome | undefined, more: { works?: SavedWork[]; probe?: (work: SavedWork) => Promise<RunProbe>; evidence?: "wait" | "defer" } = {}) =>
+  scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: more.works ?? [], probe: more.probe ?? (async () => ({ state: "not_running" })), ...(method ? { method } : {}), ...(more.evidence ? { evidence: more.evidence } : {}) });
+const lineIn = (items: HomeItem[], folder: string): HomeItem => { const found = items.find(item => item.where === `docs/changes/${folder}/` || item.path === folder); expect(found, folder).toBeDefined(); return found!; };
+
+// Catches a hand-run PRD named at the wrong stage, a stage advanced by a file alone, an empty commit not counted, a review counted
+// from before the design it reviews, a route ignored, and a guess where the method leaves nothing to read.
+it("names the next session of work done by hand from the files and scoped commits each stage leaves (AC-NEXT-02, AC-NEXT-03)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  drafted(repo, "drafted");
+  drafted(repo, "refined"); empty(repo, "docs(refined): PRD refinement complete");
+  drafted(repo, "designed"); empty(repo, "docs(designed): PRD refinement complete");
+  commit(repo, "docs/changes/designed", { "designed-technical-design.md": "# Design\n" }, "docs(designed): write the technical design");
+  // A review commit from before the design was written doesn't review it.
+  drafted(repo, "early"); empty(repo, "docs(early): PRD refinement complete"); empty(repo, "docs(early): review technical design");
+  commit(repo, "docs/changes/early", { "early-technical-design.md": "# Design\n" }, "docs(early): write the technical design");
+  // A run of the refinement under way is resumed; stakeholder feedback not yet applied comes before any stage.
+  drafted(repo, "resumed"); commit(repo, "docs/changes/resumed", { "resumed-prd-refinement-state.md": "Round 2\n" }, "docs(resumed): PRD refinement round 1");
+  drafted(repo, "feedback"); empty(repo, "docs(feedback): PRD refinement complete");
+  commit(repo, "docs/changes/feedback", { "feedback-pending-feedback-changes.md": "Changes\n" }, "docs(feedback): record stakeholder feedback");
+  // The design refined: the stakeholder package is next, which leaves nothing Kiln reads when declined.
+  drafted(repo, "packaged"); empty(repo, "docs(packaged): PRD refinement complete");
+  commit(repo, "docs/changes/packaged", { "packaged-technical-design.md": "# Design\n" }, "docs(packaged): write the technical design");
+  empty(repo, "docs(packaged): review technical design");
+  commit(repo, "docs/changes/packaged", { "packaged-technical-design-overview.html": "<p>Overview</p>" }, "docs(packaged): design overview");
+  empty(repo, "docs(packaged): design refinement complete");
+  // A PRD file with no commit that records its draft: the file alone settles nothing.
+  commit(repo, "docs/changes/bare", { "bare-prd.md": prd("bare") }, "add a PRD");
+
+  const scan = await scanOf(repo, { status: "read", plan: methodPlan() });
+  const next = (name: string) => lineIn(scan.items, name).nextStep;
+  expect(next("drafted")).toEqual({ state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD", detail: "PRD draft recorded" });
+  expect(next("refined")).toMatchObject({ state: "known", skill: "technical-design-writing-standards", title: "Write the technical design" });
+  expect(next("designed")).toMatchObject({ state: "known", skill: "review-technical-design", title: "Review the technical design" });
+  expect(next("early")).toMatchObject({ state: "known", skill: "review-technical-design" });
+  expect(next("resumed")).toMatchObject({ state: "known", skill: "autonomous-prd-refinement", title: "Refine the PRD" });
+  expect(next("feedback")).toMatchObject({ state: "known", skill: "assumptions-document-feedback", title: "Apply the stakeholder feedback" });
+  expect(next("packaged")).toEqual({ state: "unknown", lead: "Next step unknown", title: "Design refinement recorded", detail: "The method leaves no record Kiln reads of whether make the stakeholder review ran." });
+  expect(next("bare")).toMatchObject({ state: "unknown", lead: "Next step unknown", title: "PRD written, no technical design yet" });
+  expect(next("bare")).not.toHaveProperty("skill");
+});
+
+// Catches Kiln naming stages from a list of its own rather than the installed method's plan.
+it("names a stage the installed method renamed or added, with no change to Kiln (AC-NEXT-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  drafted(repo, "drafted");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const renamed = methodPlan((stages, evidence) => {
+    stages.splice(1, 0, { skill: "prd-sanity-check", title: "Check the PRD reads", reaches: [] });
+    evidence.splice(1, 0, { done: [{ commit: "PRD checked" }] });
+  });
+  // The routes' stage indexes follow the inserted stage.
+  renamed.bindings!.routes = [];
+  expect(lineIn((await scanOf(repo, { status: "read", plan: renamed })).items, "drafted").nextStep).toMatchObject({ skill: "prd-sanity-check", title: "Check the PRD reads" });
+  empty(repo, "docs(drafted): PRD checked");
+  const retitled = methodPlan(stages => { stages[1] = { ...stages[1]!, title: "Refine the PRD until it holds" }; });
+  expect(lineIn((await scanOf(repo, { status: "read", plan: retitled })).items, "drafted").nextStep).toMatchObject({ skill: "autonomous-prd-refinement", title: "Refine the PRD until it holds" });
+});
+
+// Catches an empty review commit missed because its branch's tree is the shared branch's, so the line stays a stage behind.
+it("credits a stage commit on a branch whose tree is the shared branch's, and reads the line from that branch (AC-NEXT-03)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  drafted(repo, "reviewed"); empty(repo, "docs(reviewed): PRD refinement complete");
+  commit(repo, "docs/changes/reviewed", { "reviewed-technical-design.md": "# Design\n" }, "docs(reviewed): write the technical design");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  git(sandbox, repo, "switch", "-q", "-c", "prd/reviewed");
+  empty(repo, "docs(reviewed): review technical design, no changes needed");
+  // Another PRD's review on its own branch says nothing about this one.
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "switch", "-q", "-c", "prd/other");
+  empty(repo, "docs(other): review technical design");
+  git(sandbox, repo, "switch", "-q", "develop");
+
+  const line = lineIn((await scanOf(repo, { status: "read", plan: methodPlan() })).items, "reviewed");
+  expect(line.nextStep).toMatchObject({ state: "known", skill: "technical-design-overview", title: "Write the design overview", detail: "Technical design review recorded" });
+  expect(line.branch).toMatchObject({ name: "prd/reviewed", marks: ["not_merged"] });
+});
+
+// Catches a guessed skill while the plan is read or unreadable, and a slow history read holding the whole list up.
+it("says Checking while the plan or history is read and settles it after, and Unknown when the plan can't be read (AC-NEXT-07, AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  drafted(repo, "drafted");
+  commit(repo, "source-material/labels", { "labels-brief.md": "# Brief: Labels\n" }, "docs(labels): brief");
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+
+  const reading = await scanOf(repo, { status: "reading" });
+  expect(lineIn(reading.items, "drafted").nextStep).toEqual({ state: "checking", lead: "Checking next step…", title: "PRD written, no technical design yet" });
+  expect(lineIn(reading.items, "source-material/labels").nextStep).toEqual({ state: "checking", lead: "Checking next step…", title: "Source material ready" });
+
+  const unread = await scanOf(repo, { status: "unavailable" });
+  expect(lineIn(unread.items, "drafted").nextStep).toEqual({ state: "unknown", lead: "Next step unknown", title: "PRD written, no technical design yet", detail: "Kiln couldn't read the installed method's plan." });
+  expect(lineIn(unread.items, "source-material/labels").nextStep).toMatchObject({ state: "unknown", title: "Source material ready" });
+
+  // A deferred scan shows every line, the history read queued; the scan after it settles that line in place.
+  const plan = methodPlan(stages => { stages[1] = { ...stages[1]!, title: "Refine the PRD (deferred)" }; });
+  const first = await scanOf(repo, { status: "read", plan }, { evidence: "defer" });
+  expect(lineIn(first.items, "drafted")).toMatchObject({ nextStep: { state: "checking" }, button: "open", canSetAside: false });
+  expect(lineIn(first.items, "source-material/labels").nextStep).toEqual({ state: "known", lead: "Next session runs", skill: "prd-writing-standards", title: "Write the PRD" });
+  expect(first.checks).toHaveLength(1);
+  await Promise.all(first.checks.map(check => check()));
+  const second = await scanOf(repo, { status: "read", plan }, { evidence: "defer" });
+  expect(second.checks).toHaveLength(0);
+  expect(lineIn(second.items, "drafted")).toMatchObject({ id: lineIn(first.items, "drafted").id, nextStep: { state: "known", skill: "autonomous-prd-refinement", title: "Refine the PRD (deferred)" } });
+});
+
+/** A phase's build as the method commits it by hand. */
+function buildPhase(repo: string, name: string, id: string): void {
+  commit(repo, `docs/changes/${name}`, { [`phase-${id}-part.md`]: `# Phase ${id}: Part ${id}\n\n**Closed:** 2026-11-01\n\n## Acceptance criteria covered\nAC-X-0${id}\n` }, `feat(${name}): build part ${id}`);
+}
+function planned(repo: string, name: string, ids: string[]): void {
+  git(sandbox!, repo, "switch", "-q", "develop");
+  commit(repo, `docs/changes/${name}`, { [`${name}-prd.md`]: prd(name), ...Object.fromEntries(ids.map(id => [`phase-${id}-part.md`, `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-X-0${id}\n`])) }, `docs(${name}): phase plan`);
+  git(sandbox!, repo, "switch", "-q", "-c", `feature/${name}`);
+}
+
+// Catches a build line naming the phase without its place, the merge without its branch, or an audit as the merge.
+it("names the next phase with its place, the audit left, and the merge a person makes (AC-NEXT-02, AC-NEXT-05)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  planned(repo, "three", ["1", "2", "3"]); buildPhase(repo, "three", "1");
+  planned(repo, "only", ["1"]);
+  planned(repo, "unaudited", ["1", "2"]); buildPhase(repo, "unaudited", "1"); buildPhase(repo, "unaudited", "2");
+  planned(repo, "audited", ["1", "2"]); buildPhase(repo, "audited", "1"); buildPhase(repo, "audited", "2");
+  commitWholePrdAudits(sandbox, repo, "docs/changes/audited");
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "switch", "-q", "-c", "feature/whole");
+  commit(repo, "docs/changes/whole", { "whole-prd.md": prd("whole").replace("\n\n## Summary", "\n\n**Closed:** 2026-11-01\n\n## Summary") }, "feat(whole): build it whole");
+  git(sandbox, repo, "switch", "-q", "develop");
+
+  const scan = await scanOf(repo, { status: "unavailable" });
+  const next = (name: string) => lineIn(scan.items, name).nextStep;
+  expect(next("three")).toEqual({ state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Phase 2: Part 2 (2 of 3)", detail: "1 of 3 phases built" });
+  expect(next("only")).toMatchObject({ skill: "implement-from-requirements", title: "Phase 1: Part 1 (the only phase)" });
+  expect(next("unaudited")).toMatchObject({ lead: "Next session runs", skill: "delivery-audit", title: "Delivery audit" });
+  expect(lineIn(scan.items, "audited")).toMatchObject({ group: "needsYou", nextStep: { state: "known", lead: "Needs you", title: "Merge feature/audited into develop", detail: "All 2 phases are built and both audits are done." } });
+  expect(next("audited")).not.toHaveProperty("skill");
+  expect(next("whole")).toEqual({ state: "known", lead: "Needs you", title: "Merge feature/whole into develop", detail: "It is built whole, not split into phases." });
+});
+
+// Catches source material one step from ready named as a session the person should start, and the intake session left unnamed.
+it("names the step left on source material, the intake session or the person's own step (AC-NEXT-06)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  commit(repo, "source-material/raw/received", { "call.txt": "Notes\n" }, "docs(raw): bring in the call notes");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  mkdirSync(join(repo, "source-material", "draft"), { recursive: true });
+  writeFileSync(join(repo, "source-material", "draft", "draft-brief.md"), "# Brief: Draft\n");
+
+  const scan = await scanOf(repo, { status: "read", plan: methodPlan() });
+  expect(lineIn(scan.items, "source-material/raw").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "requirements-intake", title: "Write the intake record" });
+  expect(lineIn(scan.items, "source-material/draft").nextStep).toEqual({ state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." });
+});
+
+function record(repo: string, path: string, change: (one: ReturnType<typeof newPrdRecord>) => void): SavedWork {
+  const folder = path.split("/").at(-1)!;
+  const one = newPrdRecord({ mainCheckoutPath: repo, repositoryName: "shop", github: "acme/shop", prdDirectoryFromRoot: path, featureName: folder, settings: defaultSettings({ mainCheckoutPath: repo, repositoryName: "shop", folderName: folder, prdDirectoryFromRoot: path }, undefined) });
+  change(one);
+  const directory = join(sandbox!.root, "state", folder);
+  mkdirSync(directory, { recursive: true });
+  return { root: join(sandbox!.root, "state"), directory, record: one, canonical: path, observedAt: new Date().toISOString() };
+}
+
+// Catches a working line that shows the run's words with no skill, hides the step a usage wait interrupted, or loses what follows.
+it("says what a working run is on and what follows, and the step a usage wait interrupted (AC-NEXT-04)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  drafted(repo, "refining"); drafted(repo, "limited");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const started = (name: string) => record(repo, `docs/changes/${name}`, one => { one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = "develop"; });
+  const refining = started("refining");
+  const limited = started("limited");
+  const probe = async (work: SavedWork): Promise<RunProbe> => work === refining
+    ? { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Pass 2 of the technical design refinement", since: "2026-12-09T08:00:00Z" },
+        current: { title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement" }, following: { title: "Plan the phases", skill: "phase-split" } } }
+    : { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since: "2026-12-09T08:00:00Z" }, limit: { label: "5-hour limit", resets_at: "2026-12-09T12:00:00Z" },
+        current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } } };
+
+  const scan = await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [refining, limited], probe });
+  expect(lineIn(scan.items, "refining")).toMatchObject({ group: "workingNow", nextStep: { state: "known", lead: "Running now", skill: "autonomous-design-refinement", title: "Pass 2 of the technical design refinement", then: { skill: "phase-split", title: "Plan the phases" } } });
+  // The limit and its reset stay beside the buttons, in the line's state.
+  expect(lineIn(scan.items, "limited")).toMatchObject({ group: "workingNow", state: { kind: "usage_limit", resetsAt: "2026-12-09T12:00:00Z" },
+    nextStep: { state: "known", lead: "Waiting for usage", skill: "implement-from-requirements", title: "Phase 3", then: { skill: "implement-from-requirements" } } });
+});
+
+// Catches a stopped run's last recommendation shown after the work moved on, or for a skill no method Kiln read can place.
+it("names a run's reported next skill while the plan is unavailable only when that report still covers the work (AC-NEXT-07)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  drafted(repo, "reported");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const tip = git(sandbox, repo, "rev-parse", "HEAD").trim();
+  const reported = (skill: string) => record(repo, "docs/changes/reported", one => {
+    one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = "develop";
+    one.requirements = { ...newRequirements(), stages: [{ activityId: "1", key: "prd-writing-standards#1", task: "stage", ran: [{ skill: "prd-writing-standards", title: "Write the PRD" }], reaches: [], startedAt: "2026-12-01T00:00:00Z", pushedSha: tip }],
+      standing: { milestones: [], next: { skill, title: "Refine the PRD", kind: "requirements", reaches: ["prd_refined"] }, at: "2026-12-01T01:00:00Z" } };
+  });
+  const unavailable: MethodForHome = { status: "unavailable", retained: [methodPlan()] };
+
+  expect(lineIn((await scanOf(repo, unavailable, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toEqual({ state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD" });
+  // A skill no plan Kiln has read places.
+  expect(lineIn((await scanOf(repo, unavailable, { works: [reported("some-other-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "unknown", detail: "Kiln can't place the stage the run reported next in a method it has read." });
+  // The work moved on after the report.
+  empty(repo, "docs(reported): PRD refinement complete");
+  expect(lineIn((await scanOf(repo, unavailable, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "unknown", detail: "The work changed after the run last reported what runs next." });
+  // With the plan read, the repository's evidence carries the line past the report.
+  expect(lineIn((await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "known", skill: "technical-design-writing-standards" });
+});

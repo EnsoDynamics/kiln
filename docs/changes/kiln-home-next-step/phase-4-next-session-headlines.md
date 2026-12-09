@@ -1,5 +1,7 @@
 # Phase 4: Name the next session
 
+**Closed:** 2026-12-09
+
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Reading the method and the repository](kiln-home-next-step-technical-design.md#reading-the-method-and-the-repository) · [The home list contract](kiln-home-next-step-technical-design.md#the-home-list-contract)
 **Phase plan:** [Execution order](kiln-home-next-step-phase-plan.md)

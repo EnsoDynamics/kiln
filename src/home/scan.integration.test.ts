@@ -387,7 +387,9 @@ it("reads a live controller's state from Home and retains the stopped or unreada
       await waitFor(() => h.engine.current?.session?.firstResponseAt !== undefined);
       // The status answer carries the run's line over HTTP: its words and when its current session run began (AC-GROUP-03).
       const since = h.engine.current!.session!.runs.at(-1)!.startedAt;
-      expect(await probeRun(work())).toEqual({ state: "working", address, feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Next stage", since } },
+      expect(await probeRun(work())).toEqual({ state: "working", address, feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Next stage", since },
+        // The plan wasn't read: the stage has no skill Kiln can name, and what follows it is left out (Kiln Home Next Step AC-NEXT-07).
+        current: { title: "Next stage" } },
         // Whether it follows a home, and where the home sends its message (Kiln Home Status and Navigation, "One Tab").
         followsHome: false, controller: new URL(address).origin, takesHome: true });
       h.engine.pause();

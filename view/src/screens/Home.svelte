@@ -3,7 +3,7 @@
   // AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01 to 04; the prototype; Kiln Requirements Stages AC-HOME-01
   // to 13): what Kiln found where `kiln` was run, from one repository or every repository directly
   // inside a folder, grouped by what the person does next. Each line shows the same five steps, a
-  // sentence naming its stage and what comes next, its state and its branch. Finished and Set aside
+  // next step (Kiln Home Next Step AC-NEXT-01: NextStepLine), its state and its branch. Finished and Set aside
   // fold shut at the end. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
   // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
   // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
@@ -20,6 +20,7 @@
   import CopyButton from "../components/CopyButton.svelte";
   import FinishedLine from "../components/FinishedLine.svelte";
   import LineSummary from "../components/LineSummary.svelte";
+  import NextStepLine from "../components/NextStepLine.svelte";
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
@@ -167,7 +168,9 @@
       <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
       {#if item.summary}<LineSummary text={item.summary} />{/if}
       <span class="where mono">{#if folder}<b>{item.repository}</b> · {/if}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}</span>
-      {#if item.sentence}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
+      {#if item.nextStep}<NextStepLine step={item.nextStep} />{/if}
+      {#if item.buildWaitsFor?.length}<span class="detail" data-build-waits>Its build waits for {item.buildWaitsFor.join(", ")}.</span>{/if}
+      {#if quiet}<span class="detail age">{quiet}</span>{/if}
       {#if item.waitedFor && item.state?.kind !== "working" && item.state?.kind !== "usage_limit"}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}

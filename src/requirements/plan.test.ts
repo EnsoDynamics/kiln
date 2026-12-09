@@ -26,6 +26,36 @@ it("reads only a plan block that names known milestones, every stage and the rev
   expect(readPlanBlock("```kiln-plan\n{nope\n```")).toEqual({ problem: "The plan the session returned isn't valid JSON." });
 });
 
+// Catches bindings that could read outside the PRD folder or run a command, and a bad binding that throws the rows away (Kiln Home Next Step, technical design "Reading the method and the repository").
+it("reads a plan's display bindings as data, kept with its rows, and keeps the rows when the bindings don't read", () => {
+  const stages = [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" },
+    { skill: "review-technical-design", title: "Review the design", reaches: [], done: [{ commit: "review technical design", after: "{name}-technical-design.md" }] }];
+  const routes = [{ when: [{ file: "{name}-pending-feedback-changes.md" }], target: { skill: "assumptions-document-feedback", title: "Apply feedback" } }, { when: [{ noFile: "phase-*.md" }, { file: "{name}-prd-refinement-state.md" }], target: { stage: 0 } }];
+  const good = { kilnPlan: 1, evidence: 1, stages, routes, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } };
+  const read = readPlanBlock(block(good));
+  expect(read).toMatchObject({ stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "review-technical-design" }],
+    bindings: { version: 1, stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "review technical design", after: "{name}-technical-design.md" }] }],
+      routes: [{ target: { skill: "assumptions-document-feedback" } }, { when: [{ noFile: "phase-*.md" }, { file: "{name}-prd-refinement-state.md" }], target: { stage: 0 } }] } });
+  // The rows stay what every run reads: no binding field on them.
+  expect((read as { stages: object[] }).stages[0]).toEqual({ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] });
+  // No evidence: rows alone.
+  expect(readPlanBlock(block({ ...good, evidence: undefined }))).not.toHaveProperty("bindings");
+  const refused = (change: object) => readPlanBlock(block({ ...good, ...change }));
+  for (const bad of [
+    { stages: [{ ...stages[0], done: [{ file: "../../etc/passwd" }] }] },
+    { stages: [{ ...stages[0], done: [{ file: "/abs.md" }] }] },
+    { stages: [{ ...stages[0], done: [{ commit: "x", run: "rm -rf /" }] }] },
+    { stages: [{ ...stages[0], done: [] }] },
+    { routes: [{ when: [{ file: "x.md" }], target: { stage: 5 } }] },
+    { evidence: 2 },
+  ]) {
+    const answer = refused(bad);
+    expect(answer, JSON.stringify(bad)).toMatchObject({ reviewSkill: { skill: "stakeholder-review-package" }, bindingsProblem: expect.any(String) });
+    expect((answer as { stages: { skill: string }[] }).stages[0]?.skill).toBe("prd-writing-standards");
+    expect(answer).not.toHaveProperty("bindings");
+  }
+});
+
 it("fingerprints every SKILL.md in the folder the entry skill resolves into, and dates it by the newest file or the plugin registry", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "kiln-method-")));
   const skills = join(root, "method", "skills");

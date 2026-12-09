@@ -129,7 +129,7 @@ import { leavesOf, namedRepositories, structureOf, type PhasePlan, type PlannedP
 import { endProcessTree } from "../platform/helper-process.js";
 import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
-import { earlierPlan, findFailure, findPlan, methodOf, planChanges, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { earlierPlan, findFailure, findPlan, methodOf, planChanges, planEntry, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 import { advanceCursor, freeKey, plannedNext, plannedRows as plannedRowsOf } from "../requirements/rows.js";
 import { platformSleepReader, type SleepReader } from "../platform/sleep-readings.js";
@@ -7816,7 +7816,7 @@ export class Engine {
         const result = await runPlanRead({ agentId, choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal });
         const at = this.now().toISOString();
         if (result.ok) updatePlanFile(this.planRoot, file => {
-          (file.plans[agentId] ??= {})[method.fingerprint] = { methodUpdatedAt: method.updatedAt, readAt: at, usedAt: at, stages: result.stages, reviewSkill: result.reviewSkill };
+          (file.plans[agentId] ??= {})[method.fingerprint] = planEntry(method, result, at);
           delete file.failures[agentId]?.[method.fingerprint];
         }, this.now());
         else if (!result.stopped) updatePlanFile(this.planRoot, file => { (file.failures[agentId] ??= {})[method.fingerprint] = { reason: result.reason, at }; }, this.now());

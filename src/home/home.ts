@@ -20,12 +20,13 @@ import { probeRun, tellRun, type RunProbe } from "../control/client.js";
 import { runGit } from "../engine/git-reads.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { openBrowser, type BrowserOpening } from "../platform/open-browser.js";
-import { updatePlanFile } from "../requirements/plan.js";
+import { readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { modelDefaultsPath } from "../models/model-defaults.js";
 import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
 import { ensurePrivateDirectory, newToken, prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { readPlanForHome } from "./home-plan.js";
-import { newestFirst, repositoriesIn, scanRepository, type HomeItem, type RepositoryScan } from "./scan.js";
+import { newestFirst, repositoriesIn, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
 import { allLines, GROUPS, type Group } from "./place.js";
 import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-aside.js";
 import { OriginFetcher, type FetchState } from "./fetch.js";
@@ -61,6 +62,8 @@ export interface HomeExit {
 
 export interface HomeScope { kind: "repository" | "folder"; path: string; name: string; repositories: { name: string; path: string }[] }
 
+/** How many slow history reads run at once while lines show Checking (Kiln Home Next Step AC-NEXT-08). */
+const CHECKS_AT_ONCE = 2;
 /** How often the fingerprint is read (technical design, "Keeping the home list current"). */
 const FINGERPRINT_MS = 5_000;
 const HEARTBEAT_MS = 5_000;
@@ -103,7 +106,11 @@ async function mainCheckoutOf(context: { git: string; env: NodeJS.ProcessEnv }, 
  * One list across the scope's repositories (AC-HOME-09): each line names its repository, and those with nothing found are named.
  * `onProbe` sees each recorded run's probe, so the home can send each live run its message.
  */
-export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void; startedHere?: (line: HomeItem) => boolean; starting?: (work: SavedWork) => boolean; exitState?: HomeExit["state"] } = {}): Promise<HomeList> {
+export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, plan: HomeList["plan"], extra: { fetch?: FetchState; onProbe?: (work: SavedWork, probe: RunProbe) => void; startedHere?: (line: HomeItem) => boolean; starting?: (work: SavedWork) => boolean; exitState?: HomeExit["state"];
+  /** Each repository's installed method plan, by its path (Kiln Home Next Step): a repository absent here has none. */
+  methods?: Map<string, MethodForHome>;
+  /** `defer` leaves lines needing a slow history read Checking and pushes each read onto `checks` (AC-NEXT-08). */
+  evidence?: "wait" | "defer"; checks?: (() => Promise<void>)[] } = {}): Promise<HomeList> {
   const works = enumerateWork(env).work;
   const root = stateRoot(env);
   const aside = readSetAside(root);
@@ -111,7 +118,11 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
   const probed = new Set<SavedWork>();
   for (const repository of scope.repositories) {
     const own = works.filter(work => resolve(work.record.repository.mainCheckoutPath) === repository.path);
-    scans.push(await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(extra.starting ? { starting: extra.starting } : {}) }));
+    const method = extra.methods?.get(repository.path);
+    const scanned = await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(extra.starting ? { starting: extra.starting } : {}),
+      ...(method ? { method } : {}), ...(extra.evidence ? { evidence: extra.evidence } : {}) });
+    extra.checks?.push(...scanned.checks);
+    scans.push(scanned);
     // A live run the scan placed without asking it, such as one opened from source material and not yet started, is told about the home too.
     if (extra.onProbe) for (const work of own) if (!probed.has(work) && existsSync(join(work.directory, "instance.lock"))) extra.onProbe(work, await probeRun(work));
   }
@@ -153,6 +164,26 @@ export function homeExit(lines: HomeItem[], state: HomeExit["state"]): HomeExit 
   const keepsRunning = lines.filter(line => !line.startedHere && line.group === "workingNow").map(line => ({ id: line.id, title: line.title, ...doing(line) }));
   const token = createHash("sha256").update(JSON.stringify(stops.map(one => one.id).sort())).digest("base64url").slice(0, 22);
   return { state, token, stops, keepsRunning };
+}
+
+/**
+ * Each repository's installed method plan as already saved, with no read started (`kiln home list` with no home running), and
+ * the plans saved for earlier methods (Kiln Home Next Step AC-NEXT-07).
+ */
+export async function knownMethods(scope: HomeScope, env: NodeJS.ProcessEnv, homeState: string): Promise<Map<string, MethodForHome>> {
+  const tools = { claude: findExecutable("claude", env) ?? "claude", ...(findExecutable("codex", env) ? { codex: findExecutable("codex", env)! } : {}) };
+  const methods = new Map<string, MethodForHome>();
+  const retained = retainedPlans(env);
+  for (const repository of scope.repositories) {
+    const read = await readPlanForHome({ repository: repository.path, tools, env, homeState, signal: new AbortController().signal, knownOnly: true }).catch(() => undefined);
+    methods.set(repository.path, read?.plan ? { status: "read", plan: read.plan, retained } : { status: "unavailable", retained });
+  }
+  return methods;
+}
+
+/** Every plan saved on this computer, for any agent and method. */
+export function retainedPlans(env: NodeJS.ProcessEnv): RequirementsPlan[] {
+  return Object.values(readPlanFile(dirname(modelDefaultsPath(env))).plans).flatMap(plans => Object.values(plans));
 }
 
 /** Finished lines, the newest merge first (AC-DONE-01). */
@@ -270,9 +301,35 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     const directories = new Set([...children].filter(child => !child.ready && child.process.exitCode === null && child.process.signalCode === null).map(child => findWork(context.env, child.item)?.directory).filter((one): one is string => !!one));
     return (work: SavedWork) => directories.has(work.directory);
   };
+  // Each repository's installed method plan: being read until the home's own read of it ends (Kiln Home Next Step).
+  const methods = new Map<string, MethodForHome>(scope.repositories.map(one => [one.path, { status: "reading" }]));
+  // The slow history reads lines wait on: run a few at a time after the list is shown, each settling its line on the next scan (AC-NEXT-08).
+  const pendingChecks: (() => Promise<void>)[] = [];
+  let checking = 0;
+  let checksSettled: ReturnType<typeof setTimeout> | undefined;
+  // Until the home has its rescan, a read that lands only marks that one is owed.
+  const afterChecks: { scan?: () => void } = {};
+  let owedScan = false;
+  const runChecks = () => {
+    while (checking < CHECKS_AT_ONCE && pendingChecks.length) {
+      const check = pendingChecks.shift()!;
+      checking++;
+      void check().catch(() => undefined).finally(() => {
+        checking--;
+        // One scan once a batch of reads lands, not one per read.
+        clearTimeout(checksSettled);
+        checksSettled = setTimeout(() => { if (afterChecks.scan) afterChecks.scan(); else owedScan = true; }, 50);
+        runChecks();
+      });
+    }
+  };
   const build = async () => {
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
-    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), starting: starting(), exitState });
+    const checks: (() => Promise<void>)[] = [];
+    const built = await buildHomeList(scope, context.env, git, plan, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), startedHere: startedHere(), starting: starting(), exitState, methods, evidence: "defer", checks });
+    // A newer scan's reads replace an older one's: a read already queued for the same commit is a cache hit when it runs.
+    pendingChecks.splice(0, pendingChecks.length, ...checks);
+    queueMicrotask(runChecks);
     probed = seen;
     // The fetch state the page was last told, as it is when this build lands: builds overlap, and a slow one must not bring back "fetching".
     return { ...built, fetch: shownFetch };
@@ -303,6 +360,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     // Waiting to exit: once no run this home started is working, the home exits (AC-EXIT-04).
     if (exitState === "waiting" && !list.exit.stops.length) void exitHome(exitVia, false);
   };
+  afterChecks.scan = () => void rescan().catch(() => undefined);
+  if (owedScan) afterChecks.scan();
   const checkFingerprint = async () => {
     const next = await fingerprint(scope, context.env, git).catch(() => print);
     if (next !== print) { print = next; await rescan(); }
@@ -318,7 +377,11 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     void rescan();
     for (const repository of scope.repositories) {
       if (abort.signal.aborted) return;
-      results.push(await readPlanForHome({ repository: repository.path, tools, env: context.env, homeState: directory, signal: abort.signal }).catch(() => ({ outcome: "unavailable" as const })));
+      const result: Awaited<ReturnType<typeof readPlanForHome>> = await readPlanForHome({ repository: repository.path, tools, env: context.env, homeState: directory, signal: abort.signal }).catch(() => ({ outcome: "unavailable" as const }));
+      results.push(result);
+      methods.set(repository.path, result.plan ? { status: "read", plan: result.plan, retained: retainedPlans(context.env) } : { status: "unavailable", retained: retainedPlans(context.env) });
+      // Each repository's lines settle as its own plan arrives, not after every other repository's read (AC-NEXT-08).
+      if (repository !== scope.repositories.at(-1)) void rescan().catch(() => undefined);
     }
     const outcomes = results.map(one => one.outcome);
     // The reason of the read that failed, never an older failure saved for another method (AC-PLAN-05).
@@ -510,7 +573,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       ...(keepsRunning.length ? { keepsRunning: keepsRunning.map(one => ({ title: one.title, ...(one.doing ? { doing: one.doing.text } : {}) })) } : {}) };
     exitNotice = notice; exitVia = via;
     for (const stream of streams) void stream.writeSSE({ event: "exited", data: JSON.stringify(notice) });
-    abort.abort();
+    abort.abort(); clearTimeout(checksSettled); pendingChecks.length = 0;
     clearInterval(timer);
     await Promise.all([...children].map(child => stopChild(child, notice)));
     // The exit's answer and the pages' `exited` event go out before the server closes, as a run's own exit waits.
@@ -534,7 +597,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const stopped = new Promise<number>((done) => {
     finishHome = done;
     const stop = (signal: NodeJS.Signals) => {
-      abort.abort();
+      abort.abort(); clearTimeout(checksSettled); pendingChecks.length = 0;
       clearInterval(timer);
       const waits = [...children].map(child => new Promise<void>(ended => { child.process.once("exit", () => ended()); child.process.kill(signal); }));
       void Promise.all(waits).then(() => done(signal === "SIGINT" ? 130 : signal === "SIGHUP" ? 129 : 143));

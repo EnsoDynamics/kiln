@@ -86,6 +86,8 @@ A planned row whose directory line can't be read is still listed and started, na
 
 Everything else Kiln learns from a session's report: the name of every stage, the order, which stage reaches which milestone, and the skill that makes a stakeholder review.
 
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Reading the method and the repository (the plan read also returns, as data, the files and scoped commits each stage leaves, which the home screen reads to name the next step of work done by hand).
+
 ## Starting
 
 ### What `kiln run` accepts (AC-BEGIN-01 to 05, AC-BEGIN-08)
@@ -160,6 +162,8 @@ Whenever a report moves the cursor past an entry that didn't run, including thos
 Kiln adds two rows of its own, each on the review skill the plan names. **Early stakeholder review** follows the first row that reaches `prd_refined`, or, when no plan entry does, the done row whose report first gave `prd_refined`, unless the row after it reaches `review_made` or the early review was already held. **Final stakeholder review** is last, unless the row after the first row that reaches `requirements_finished` reaches `review_made`. Each stop is marked on the row it follows: the row before the stop's review row, whether that is Kiln's or the method's own review entry, and whether it is planned, running or done. A Kiln row whose review was current when the stop came is done with no session. One **Build** row follows.
 
 With no plan, the screen shows the done and current rows and the next stage from the standing's `next`, and fills in as stages run (AC-PLAN-05). When the standing is one the driver stops at, so that `next` names the stop's review, the next row is that review, keyed `kiln:early` or `kiln:final` as its launch is and running the skill `next` names, so its Change and a choice remembered for that skill are the ones the review session starts on (AC-MODEL-01, AC-MODEL-03).
+
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Reading the method and the repository (a plan is saved with its display bindings; a plan saved without them is read once more for the home screen, and a failed upgrade keeps its rows).
 
 ## Stage Sessions
 
@@ -337,6 +341,8 @@ Items are placed by AC-HOME-13's table, first row that fits. The rules the table
 - **A line's state** is its Kiln's, read as `kiln status` reads it: working, waiting for the person, paused, not running, or, when a live Kiln doesn't answer, its address and that its state could not be read.
 - **Order:** Under way first, lines waiting for the person on top (a review, Needs you), then by latest change.
 - **Several repositories:** a PRD's other repositories come from its record or its phase documents' `**Repositories:**` lines (AC-HOME-10). Filters and the repositories with nothing found are computed in the view from the one list.
+
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Reading the method and the repository (the home may read a PRD's scoped history, commit subjects included, and a branch holding its stage commits, to name its next step).
 
 ### Staying current (AC-HOME-07)
 

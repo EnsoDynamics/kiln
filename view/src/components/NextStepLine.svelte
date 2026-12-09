@@ -1,0 +1,31 @@
+<script lang="ts">
+  // A home line's next step (Kiln Home Next Step AC-NEXT-01 to 08): its lead, the skill the next
+  // session runs where there is one, and beside it, more quietly, the step in plain words. A working
+  // line says what follows; Checking and Unknown name no skill, Unknown saying why. A Needs you line's
+  // lead is filled and its action larger.
+  import type { NextStep } from "../../../src/home/next-step.js";
+  let { step }: { step: NextStep } = $props();
+  const needs = $derived(step.state === "known" && step.lead === "Needs you");
+  const skill = $derived(step.state === "known" ? step.skill : undefined);
+</script>
+
+<p class="next" data-next={step.state} data-lead={step.lead} aria-live="polite">
+  <span class="lead" class:needs>{step.lead}</span>
+  {#if skill}<span class="skill mono" data-skill>{skill}</span>{/if}
+  {#if step.title}<span class="words" class:plain={!skill} class:needs>{step.title}</span>{/if}
+  {#if step.state === "known" && step.detail}<span class="why">{step.detail}</span>{/if}
+  {#if step.state === "unknown"}<span class="why" data-why>{step.detail}</span>{/if}
+  {#if step.state === "known" && step.then}<span class="why" data-then>then {#if step.then.skill}<span class="mono then">{step.then.skill}</span>{:else}{step.then.title}{/if}</span>{/if}
+</p>
+
+<style>
+  .next { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .lead { font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--red); border-radius: 6px; }
+  .lead.needs { font-size: 12.5px; padding: 5px 10px; background: var(--red); color: var(--bg); }
+  .skill { font-size: 14.5px; font-weight: 500; padding: 4px 11px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-strong); overflow-wrap: anywhere; }
+  .words { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+  .words.plain { font-size: 15px; color: var(--text); }
+  .words.needs { font-size: 16px; font-weight: 600; color: var(--text); }
+  .why { font-size: 13.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .then { font-size: 13px; color: var(--muted); }
+</style>

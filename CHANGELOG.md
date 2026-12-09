@@ -52,6 +52,15 @@ section to the new version.
   plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
   `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
   or later in each agent.
+- Every unfinished line on Home now leads with its next step in place of its sentence: the skill
+  the next session would run and, beside it, the step in plain words, such as
+  `autonomous-prd-refinement` "Refine the PRD". For work done by hand, Kiln reads the step from the
+  files and commits the installed method says each stage leaves. A build names its next phase and
+  its place in the plan, or the audit left; a line waiting for you says what to do, such as the
+  merge. A working line says **Running now** or **Waiting for usage**, the step it is on and the
+  skill that follows. Where Kiln can't settle the step, the line says **Next step unknown**, the
+  last thing it could establish and why. A slow check shows **Checking next step…** on its own line
+  while the rest of Home stays usable, and settles without a reload.
 
 ### Changed
 

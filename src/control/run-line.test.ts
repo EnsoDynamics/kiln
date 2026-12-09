@@ -15,7 +15,8 @@ const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit:
 
 // Catches a "Pausing phase 3" line with no time once the session's process ended.
 it("gives a Pausing line the start of the paused activity's latest session run once its process has ended", () => {
-  expect(runLine(engine(undefined), pausing)).toEqual({ working: true, held: false, paused: false, next: "phase 4", doing: { text: "Pausing phase 3", since: "2026-12-04T08:15:00Z" } });
+  expect(runLine(engine(undefined), pausing)).toEqual({ working: true, held: false, paused: false, next: "phase 4", doing: { text: "Pausing phase 3", since: "2026-12-04T08:15:00Z" },
+    current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } });
   // While the process runs, its own run's start.
   const running = { phaseKey: "3", session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
   expect(runLine(engine(running), pausing).doing).toEqual({ text: "Pausing phase 3", since: "2026-12-04T08:20:00Z" });
@@ -26,6 +27,18 @@ it("gives a run waiting for usage the limit it waits for, when that resets and w
   const waiting = { feature: { state: "waiting", currentPhaseId: "3" }, phases: [{ id: "3", state: "waiting" }, { id: "4", state: "planned" }],
     waiting: { phaseId: "3", since: "2026-12-04T09:30:00Z", limit: { label: "5-hour limit", resetsAt: "2026-12-04T12:00:00Z" } } } as unknown as Snapshot;
   expect(runLine(engine(undefined), waiting)).toMatchObject({ working: true, doing: { text: "Waiting for usage", since: "2026-12-04T09:30:00Z" }, limit: { label: "5-hour limit", resets_at: "2026-12-04T12:00:00Z" } });
+  // The step the wait interrupted, and what follows it (Kiln Home Next Step AC-NEXT-04).
+  expect(runLine(engine(undefined), waiting)).toMatchObject({ current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4" } });
+});
+
+// Catches a working line that names its stage by the run's words with no skill, or names the build after it without one (Kiln Home Next Step AC-NEXT-04).
+it("names a running requirements stage by its skill and title, then the stage after it, and the build after the last", () => {
+  const stage = (rows: object[]) => ({ feature: { state: "implementing" }, phases: [], settings: {}, requirements: { rows } }) as unknown as Snapshot;
+  const refining = stage([{ key: "a#1", title: "Write the PRD", skill: "prd-writing-standards", state: "done" }, { key: "b#1", title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement", state: "running" },
+    { key: "c#1", title: "Phase plan", skill: "phase-split", state: "planned" }, { key: "build", title: "Build", state: "planned" }]);
+  expect(runLine(engine(undefined), refining)).toMatchObject({ current: { title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement" }, following: { title: "Phase plan", skill: "phase-split" } });
+  const planning = stage([{ key: "c#1", title: "Phase plan", skill: "phase-split", state: "running" }, { key: "build", title: "Build", state: "planned" }]);
+  expect(runLine(engine(undefined), planning).following).toEqual({ title: "Build", skill: "implement-from-requirements" });
 });
 
 // Catches a run carrying on its setup after Start that isn't working, or that says something else (AC-GROUP-05).

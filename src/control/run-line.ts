@@ -4,7 +4,7 @@
 // change: no relative times, so the home's fingerprint never rebuilds the list for the clock alone.
 
 import type { Engine } from "../engine/engine.js";
-import { nextWords, runWords, wordsAreWorking } from "../engine/run-words.js";
+import { nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
 import type { Snapshot } from "../engine/snapshot.js";
 
 export interface RunLine {
@@ -16,6 +16,9 @@ export interface RunLine {
   doing?: { text: string; since?: string };
   next?: string;
   limit?: { label: string; resets_at?: string };
+  /** The step the run is on, or the one a usage wait interrupted, and the step that follows: skill and words (Kiln Home Next Step AC-NEXT-04). */
+  current?: NamedStep;
+  following?: NamedStep;
 }
 
 /**
@@ -32,7 +35,10 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
   if (next) line.next = next;
+  const steps = words.kind === "setting_up" || engine.settingUp || folderMissing ? {} : runSteps(view);
+  if (steps.following) line.following = steps.following;
   if (!working) return line;
+  if (steps.current) line.current = steps.current;
   // Preparing a continuation's work: the page's words, since preparation began.
   const preparing = view.continuation?.acceptance?.state === "preparing";
   const since = view.waiting?.since ?? (preparing ? engine.preparingSince ?? view.continuation!.acceptance!.acceptedAt

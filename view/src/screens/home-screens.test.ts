@@ -24,18 +24,18 @@ const list = (change: Partial<HomeList> = {}): HomeList => ({
   counts: { needsYou: 1, working: 1 },
   exit: { state: "open", token: "t1", stops: [], keepsRunning: [] },
   fetch: { state: "idle", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: [] },
-  needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, sentence: "The early stakeholder review has been ready since 12:47 PM.", branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
-  workingNow: [item("Customer returns", { group: "workingNow", button: "open", steps: building, built: { done: 2, of: 5 }, moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, sentence: "2 of 5 phases built. Next: phase 4.", alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],
+  needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, sentence: "The early stakeholder review has been ready since 12:47 PM.", nextStep: { state: "known", lead: "Needs you", title: "The early stakeholder review has been ready since 12:47 PM." }, branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
+  workingNow: [item("Customer returns", { group: "workingNow", button: "open", steps: building, built: { done: 2, of: 5 }, moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, sentence: "2 of 5 phases built. Next: phase 4.", nextStep: { state: "known", lead: "Running now", skill: "implement-from-requirements", title: "Phase 3", then: { title: "Phase 4", skill: "implement-from-requirements" } }, alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],
   idle: [
-    item("Wholesale invoices", { button: "open", steps: building, built: { done: 2, of: 3 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4321/wholesale-invoices" }, sentence: "2 of 3 phases built. Next: phase 3." }),
-    item("Paused importer", { button: "open", canSetAside: true, state: { kind: "paused", words: "Paused in Write the PRD" }, sentence: "No PRD written yet. Next: write the PRD.", lastChanged: "2026-12-01T12:00:00Z" }),
-    item("Return labels", { button: "open", canSetAside: true, state: { kind: "not_running", words: "Not running" }, branch: { name: "prd/return-labels", marks: ["not_merged", "origin_only"] }, startBranch: "prd/return-labels", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", lastChanged: "2026-11-18T12:00:00Z" }),
+    item("Wholesale invoices", { button: "open", steps: building, built: { done: 2, of: 3 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4321/wholesale-invoices" }, sentence: "2 of 3 phases built. Next: phase 3.", nextStep: { state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Phase 3: Exports (3 of 3)", detail: "2 of 3 phases built" } }),
+    item("Paused importer", { button: "open", canSetAside: true, state: { kind: "paused", words: "Paused in Write the PRD" }, sentence: "No PRD written yet. Next: write the PRD.", nextStep: { state: "checking", lead: "Checking next step…", title: "No PRD written yet" }, lastChanged: "2026-12-01T12:00:00Z" }),
+    item("Return labels", { button: "open", canSetAside: true, state: { kind: "not_running", words: "Not running" }, branch: { name: "prd/return-labels", marks: ["not_merged", "origin_only"] }, startBranch: "prd/return-labels", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", nextStep: { state: "unknown", lead: "Next step unknown", title: "PRD draft recorded", detail: "Kiln couldn't read the installed method's plan." }, lastChanged: "2026-11-18T12:00:00Z" }),
   ],
   ready: [
-    item("Gift card balance lookup", { group: "ready", kind: "brief", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, where: "source-material/gift-card-balance/gift-card-balance-brief.md" }),
+    item("Gift card balance lookup", { group: "ready", kind: "brief", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, where: "source-material/gift-card-balance/gift-card-balance-brief.md", nextStep: { state: "known", lead: "Next session runs", skill: "prd-writing-standards", title: "Write the PRD" } }),
     item("Loyalty program: Redemption", { group: "ready", kind: "planned_prd", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, sentence: "Its build waits for Points earning.", buildWaitsFor: ["Points earning"] }),
   ],
-  notReady: [item("Email digest", { group: "notReady", canSetAside: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" }, sentence: "A brief not yet committed on develop. Commit it there and it moves up.", branch: { name: "develop", marks: ["not_committed"] } })],
+  notReady: [item("Email digest", { group: "notReady", canSetAside: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" }, sentence: "A brief not yet committed on develop. Commit it there and it moves up.", nextStep: { state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." }, branch: { name: "develop", marks: ["not_committed"] } })],
   finished: [item("Saved addresses", { group: "finished", steps: { source: "done", prd: "done", design: "done", plan: "done", build: "done" }, finished: { build: "phased", phases: 4, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z" } })],
   setAside: [item("Old idea", { group: "setAside", canPutBack: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } })],
   ...change,
@@ -43,22 +43,29 @@ const list = (change: Partial<HomeList> = {}): HomeList => ({
 const markup = (shown: HomeList) => render(Home, { props: { config: { token: "t", base: "/home" }, initial: shown } }).body;
 const page = (shown: HomeList) => text(markup(shown));
 
-it("groups lines by what the person does next, each with its five steps, its sentence, its state, its branch and its marks, with Finished and Set aside folded at the end (AC-TRACK-01 to 03, AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01)", () => {
+it("groups lines by what the person does next, each with its five steps, its next step, its state, its branch and its marks, with Finished and Set aside folded at the end (AC-TRACK-01 to 03, AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01)", () => {
   const shown = page(list());
   expect(shown).toContain("1 needs you · 1 working");
   expect(shown).toContain("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building? Bring in something new Everything Kiln found");
   const order = ["Needs you 1", "Working now 1", "Idle 3", "Ready to start 2", "Not ready yet 1", "Finished 1", "Set aside 1"].map(heading => shown.indexOf(heading));
   expect(order.every(at => at >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
-  expect(shown).toContain("Purchase approvals docs/prds/Purchase approvals/ prd/purchase-approvals Not merged The early stakeholder review has been ready since 12:47 PM. Source PRD Design Plan Build Waiting for your review Open");
-  expect(shown).toContain("Customer returns docs/prds/Customer returns/ feature/customer-returns Not merged 2 of 5 phases built. Next: phase 4. Also changes acme-admin. Source PRD Design Plan Build Implementing phase 3");
-  expect(shown).toContain("2 of 3 phases built. Next: phase 3. Its Kiln is at http://127.0.0.1:4321/wholesale-invoices. Source PRD Design Plan Build Kiln can't read its state Open");
-  expect(shown).toContain("No PRD written yet. Next: write the PRD. Documents changed");
+  expect(shown).toContain("Purchase approvals docs/prds/Purchase approvals/ prd/purchase-approvals Not merged Needs you The early stakeholder review has been ready since 12:47 PM. Source PRD Design Plan Build Waiting for your review Open");
+  expect(shown).toContain("Customer returns docs/prds/Customer returns/ feature/customer-returns Not merged Running now implement-from-requirements Phase 3 then implement-from-requirements Also changes acme-admin. Source PRD Design Plan Build Implementing phase 3");
+  expect(shown).toContain("Next session runs implement-from-requirements Phase 3: Exports (3 of 3) 2 of 3 phases built Its Kiln is at http://127.0.0.1:4321/wholesale-invoices. Source PRD Design Plan Build Kiln can't read its state Open");
+  expect(shown).toContain("Checking next step… No PRD written yet Documents changed");
   expect(shown).toContain("Paused in Write the PRD Set aside Open");
-  expect(shown).toContain("prd/return-labels Not merged On origin only PRD written, no technical design yet.");
-  expect(shown).toContain("Gift card balance lookup Brief source-material/gift-card-balance/gift-card-balance-brief.md Source PRD Design Plan Build Set aside Review and start");
+  expect(shown).toContain("prd/return-labels Not merged On origin only Next step unknown PRD draft recorded Kiln couldn't read the installed method's plan.");
+  expect(shown).toContain("Gift card balance lookup Brief source-material/gift-card-balance/gift-card-balance-brief.md Next session runs prd-writing-standards Write the PRD Source PRD Design Plan Build Set aside Review and start");
   expect(shown).toContain("Loyalty program: Redemption Planned PRD docs/prds/Loyalty program: Redemption/ Its build waits for Points earning.");
-  expect(shown).toContain("Email digest docs/prds/Email digest/ develop Not committed A brief not yet committed on develop. Commit it there and it moves up.");
+  expect(shown).toContain("Email digest docs/prds/Email digest/ develop Not committed Next step A brief not yet committed on develop. Commit it there and it moves up.");
+  // The next step replaces the sentence (Kiln Home Next Step AC-NEXT-01): a known session by its skill, Checking and Unknown with none.
+  expect(shown).not.toContain("Next: phase 4.");
+  const html0 = markup(list());
+  expect(html0).toMatch(/data-next="known" data-lead="Next session runs"[^>]*>[\s\S]*?<span class="skill mono[^"]*" data-skill[^>]*>prd-writing-standards<\/span>/);
+  expect(html0).toMatch(/data-next="checking"(?:(?!<\/p>)[\s\S])*<\/p>/);
+  expect(html0.match(/data-next="checking"(?:(?!<\/p>)[\s\S])*<\/p>/)![0]).not.toContain("data-skill");
+  expect(html0.match(/data-next="unknown"(?:(?!<\/p>)[\s\S])*<\/p>/)![0]).not.toContain("data-skill");
   // Folded shut: the heading and count, no lines.
   expect(shown).not.toContain("Saved addresses");
   expect(shown).not.toContain("Old idea");

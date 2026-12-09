@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, type Harness } from "../test-support/engine-harness.js";
-import { methodOf, readPlanFile, updatePlanFile } from "../requirements/plan.js";
+import { methodOf, readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { dirname } from "node:path";
 import { writeModelDefaults } from "../test-support/model-choices.js";
@@ -68,4 +68,43 @@ it("reports a read that couldn't launch without saving it, so the next scan read
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" } } });
   expect((await read(h)).outcome).toBe("read");
   expect(h.planReadCalls()).toHaveLength(1);
+});
+
+// Catches a plan saved before Kiln read its display bindings never upgraded, so hand-run lines stay unknown, or upgraded on every scan,
+// or an upgrade that replaces the rows a run already on this method holds its place against (Kiln Home Next Step).
+it("reads a plan saved without display bindings once more for them, keeps the rows when that read fails or gives other stages, and never again after (Kiln Home Next Step)", async () => {
+  const withEvidence = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }], fact: "PRD draft recorded" }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  h = await createHarness({ planSessions: [{ actions: [{ result: withEvidence }, { exit: 0 }] }, { actions: [{ result: "No plan." }, { exit: 0 }] }, { actions: [{ result: withEvidence }, { exit: 0 }] }], sessions: [] });
+  const skill = join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const root = dirname(modelDefaultsPath(h.env));
+  const { fingerprint, updatedAt } = methodOf(join(skill, "SKILL.md"), h.env);
+  const saved: RequirementsPlan = { methodUpdatedAt: updatedAt, readAt: "2026-11-01T00:00:00Z", usedAt: new Date().toISOString(), stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Split into phases", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } };
+  updatePlanFile(root, file => { file.plans.claude_code = { [fingerprint]: saved }; });
+  // The standalone list never starts a read: it uses the rows it has.
+  expect(await readPlanForHome({ repository: h.repository, tools: { claude: h.tools.claude }, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal, knownOnly: true })).toMatchObject({ outcome: "known", plan: { stages: [{ skill: "prd-writing-standards" }, { skill: "phase-split" }] } });
+  expect(h.planReadCalls()).toHaveLength(0);
+  const upgraded = await read(h);
+  // The bindings join the saved rows, whose titles stand.
+  expect(upgraded).toMatchObject({ outcome: "read", plan: { stages: [{}, { title: "Split into phases" }], bindings: { version: 1, stages: [{ done: [{ file: "{name}-prd.md" }], fact: "PRD draft recorded" }, {}] } } });
+  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.stages[1]?.title).toBe("Split into phases");
+  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.bindings?.version).toBe(1);
+  expect((await read(h)).outcome).toBe("known");
+  expect(h.planReadCalls()).toHaveLength(1);
+
+  // A saved plan whose upgrade read fails keeps its rows, with the reason saved, and isn't read again.
+  updatePlanFile(root, file => { file.plans.claude_code = { [fingerprint]: saved }; });
+  expect(await read(h)).toMatchObject({ outcome: "known", plan: { stages: [{ skill: "prd-writing-standards" }, { skill: "phase-split" }], bindingsFailure: { reason: expect.any(String) } } });
+  expect(readPlanFile(root).failures.claude_code?.[fingerprint]).toBeUndefined();
+  expect((await read(h)).outcome).toBe("known");
+  expect(h.planReadCalls()).toHaveLength(2);
+
+  // A read that gives other stages than the saved ones attaches nothing: the rows stand, with the reason saved.
+  const other = { ...saved, stages: [saved.stages[0]!] };
+  updatePlanFile(root, file => { file.plans.claude_code = { [fingerprint]: other }; });
+  expect(await read(h)).toMatchObject({ outcome: "known", plan: { stages: [{ skill: "prd-writing-standards" }], bindingsFailure: { reason: "The plan read again for its evidence gave different stages." } } });
+  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.stages).toHaveLength(1);
+  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.bindings).toBeUndefined();
+  expect(h.planReadCalls()).toHaveLength(3);
 });

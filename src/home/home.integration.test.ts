@@ -367,7 +367,7 @@ it("opens a quiet PRD from Idle in its own Kiln (AC-GROUP-01, AC-GROUP-04)", asy
   await home(repo, async page => {
     const [saved] = (await page.list()).idle;
     expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: "2026-11-18T12:00:00Z" });
-    const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", "Documents changed", "Not running"] });
+    const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet", "Documents changed", "Not running"] });
     expect(new URL(address).pathname).toBe("/saved-addresses");
     expect((await (await openedRun(address)).snapshot()).feature.state).toBe("not_started");
     // The run showed in the home's tab, and its Kiln opened no tab or window of its own.
@@ -928,4 +928,45 @@ it("lists a run started with kiln run, opens it in the home's tab, leads every r
     await Promise.all([own.exited, homeProcess.exited]);
     if (startedPid) await waitFor(() => { try { process.kill(startedPid!, 0); return false; } catch { return true; } }, 15_000);
   }
+});
+
+// Catches a next step that needs a page reload to settle, a slow check holding the other lines back, and a terminal answer that
+// disagrees with the page's (Kiln Home Next Step AC-NEXT-08; technical design, "Progressive display").
+it("settles a line's next step in place once its history is read, the other lines usable meanwhile, as the terminal gives it (AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  git(sandbox, repo.path, "commit", "-q", "--allow-empty", "-m", "chore: start");
+  mkdirSync(join(repo.path, "docs/prds/returns"), { recursive: true });
+  writeFileSync(join(repo.path, "docs/prds/returns/returns-prd.md"), "# PRD: Returns\n\n## Summary\n\nReturns.\n");
+  git(sandbox, repo.path, "add", "-A");
+  git(sandbox, repo.path, "commit", "-q", "-m", "docs(returns): draft PRD");
+  commitFiles(sandbox, repo.path, "docs/prds/labels", { "labels-prd.md": "# PRD: Labels\n", "phase-1-print.md": "# Phase 1: Print\n\n## Acceptance criteria covered\nAC-1\n" });
+  git(sandbox, repo.path, "push", "-q", "origin", "develop");
+  const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const runEnv = env();
+  const { fingerprint, updatedAt } = methodOf(join(skill, "SKILL.md"), runEnv);
+  const at = new Date().toISOString();
+  updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => { file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: updatedAt, readAt: at, usedAt: at, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" },
+    stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }],
+    bindings: { version: 1, routes: [], stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "PRD refinement complete" }] }] } } }; });
+
+  // With no home running, the list answers settled.
+  let terminal = "";
+  expect(await runKilnCommand(["home", "list", "--json"], { cwd: repo.path, env: runEnv, stdout: { write: (text: string) => (terminal += text) }, stderr: { write: () => undefined } })).toBe(0);
+  const settled = (JSON.parse(terminal) as { data: Record<string, { title: string; next_step?: unknown }[]> }).data.idle!.find(one => one.title === "Returns")!.next_step;
+  expect(settled).toEqual({ state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD", detail: "PRD draft recorded" });
+
+  await home(repo.path, async page => {
+    const events = page.events();
+    // The build line is usable whatever the other line's check is doing.
+    const first = await page.list();
+    expect(first.idle.find(one => one.title === "Labels")).toMatchObject({ button: "open", nextStep: { state: "known", skill: "implement-from-requirements", title: "Phase 1: Print (the only phase)" } });
+    // The requirements line settles without a reload: the event stream carries it, under the same id.
+    const id = first.idle.find(one => one.title === "Returns")!.id;
+    await waitFor(() => events().includes("\"skill\":\"autonomous-prd-refinement\""), 20_000);
+    const later = await page.list();
+    expect(later.idle.find(one => one.id === id)?.nextStep).toEqual(settled);
+  });
 });

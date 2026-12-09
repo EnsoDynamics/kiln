@@ -16,7 +16,7 @@ import type { ParsedCommand } from "../control/help.js";
 import { ControlFailure, errorFact, result, type Result } from "../control/result.js";
 import type { InstanceLockContent } from "../state/instance-lock.js";
 import { stateRoot } from "../state/state-files.js";
-import { buildHomeList, homeScope, setAsideRefusal, type HomeList, type HomeScope } from "./home.js";
+import { buildHomeList, homeScope, knownMethods, setAsideRefusal, type HomeList, type HomeScope } from "./home.js";
 import { TOKEN_HEADER } from "../server/local-server.js";
 import { allLines, GROUPS } from "./place.js";
 import type { HomeItem } from "./scan.js";
@@ -46,7 +46,8 @@ export async function homeCommand(parsed: ParsedCommand, context: { cwd: string;
   const running = await runningHome(scope, context.env);
   const facts = running ? { running: true, address: running.address } : { running: false, reason: notRunning(scope) };
 
-  if (sub === "list") return result({ data: projectList(running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" }), facts) });
+  // With no home running, the list settles every line's checks before it answers, from the plan already saved (technical design, "Progressive display").
+  if (sub === "list") return result({ data: projectList(running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" }, { methods: await knownMethods(scope, context.env, join(stateRoot(context.env), "home")), evidence: "wait" }), facts) });
 
   if (sub === "set-aside" || sub === "put-back") {
     const list = running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" });
