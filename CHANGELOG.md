@@ -47,9 +47,10 @@ section to the new version.
   its batch and its number of gaps.
 - A PRD's settings have a section, **Each implementation phase runs**, where you can turn off
   deliverable review, test hardening or the refactor pass for the PRD's phases. Every step is on
-  until you turn it off. A phase is asked to skip what is off when it starts; a change made
-  during a phase applies from the next phase. Skipped steps show on the phase's card, on the
-  plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
+  until you turn it off. A requirements run shows it, with the audit loop limits, before Start
+  and at the final review, so both can be set before the build begins. A phase is asked to skip
+  what is off when it starts; a change made during a phase applies from the next phase.
+  Skipped steps show on the phase's card, on the plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
   `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
   or later in each agent.
 

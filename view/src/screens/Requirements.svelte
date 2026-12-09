@@ -4,14 +4,18 @@
   // run (AC-BEGIN-04, AC-BEGIN-08, AC-PLAN-01, AC-MODEL-01); the early review (AC-EARLY-02,
   // AC-EARLY-03); and the final review with the phase plan and Start the build on one screen
   // (AC-FINAL-02, AC-FINAL-04, AC-FINAL-06). Laid out as Documents found is: two panels, the same
-  // fields, choices and Start button.
+  // fields, choices and Start button. Both screens before a Start carry Each implementation phase runs
+  // and the Audit loops settings above the Accounts card, so both can be set before the run or the
+  // build starts (Kiln Optional Implementation Steps AC-STEPS-01, mockup 7).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AccountsCard from "../components/AccountsCard.svelte";
+  import AuditLoopSettings from "../components/AuditLoopSettings.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
   import CopyButton from "../components/CopyButton.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
   import ModelsCard from "../components/ModelsCard.svelte";
+  import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
   import PhaseCircle from "../components/PhaseCircle.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import RequirementsPlan from "../components/RequirementsPlan.svelte";
@@ -21,7 +25,9 @@
   import TierTag from "../components/TierTag.svelte";
   import { inUseAgent } from "../lib/agents.js";
   import { changeSettings, continueReview, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
+  import { shownLoopSettings } from "../lib/audit-loops.js";
   import { agentsHoldStart, plural } from "../lib/documents-found.js";
+  import { auditsCanRun } from "../lib/optional-steps.js";
   import { withPlannedPreflight } from "../lib/progress.js";
   import { rowSkipsLine } from "../../../src/state/optional-steps.js";
   import { stageRows } from "../lib/requirements.js";
@@ -89,6 +95,11 @@
     <span class="what">{text}</span>
     <div class="command"><span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact /><button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Resume</button></div>
   </div>
+{/snippet}
+
+{#snippet phaseSettings()}
+  <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected || busy} />
+  <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected || busy} />
 {/snippet}
 
 {#snippet reviewCard()}
@@ -169,6 +180,7 @@
               <label class="refined"><input type="checkbox" bind:checked={confirmed} disabled={!connected || busy} /><span>I confirm the documents have been through requirements refinement.</span></label>
             {:else}<span class="value">By Kiln</span><span class="help">Kiln ran the refinements, so it doesn't ask you to confirm the PRD has been refined.</span>{/if}
           </div>
+          {@render phaseSettings()}
           <AccountsCard {snapshot} {connected} {now} />
           <div class="go">
             <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
@@ -248,6 +260,8 @@
 
         <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }))} />
           <span class="check-text"><span class="check-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop's lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span></label>
+
+        {@render phaseSettings()}
 
         <AccountsCard {snapshot} {connected} {now} />
 

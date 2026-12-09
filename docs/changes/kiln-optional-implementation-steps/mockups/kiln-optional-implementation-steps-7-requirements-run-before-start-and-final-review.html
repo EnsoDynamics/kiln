@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup 7: Kiln Optional Implementation Steps, requirements run before Start and at the final review</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.panel{min-width:0;background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:28px;box-sizing:border-box;display:flex;flex-direction:column;gap:22px}
+.help{font-size:12.5px;color:#8c8577;line-height:1.55}
+.note{font-size:12.5px;color:#e6b450;line-height:1.5}
+.lab{font-size:13px;font-weight:500;color:#bdb6a8}
+.sep{padding-top:16px;border-top:1px solid rgba(237,232,221,.12)}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:2px 0 0;accent-color:#e2694f}
+.num{height:44px;width:96px;padding:0 12px;border-radius:10px;border:1px solid rgba(237,232,221,.18);background:#12110e;color:#ede8dd;font-size:14px;box-sizing:border-box;font-family:inherit}
+.txt{height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(237,232,221,.18);background:#12110e;color:#ede8dd;font-size:13px;box-sizing:border-box;width:100%}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border-radius:999px;font:600 13px Inter,sans-serif;background:transparent;color:#ede8dd;border:1px solid rgba(237,232,221,.24);cursor:pointer}
+.start{min-height:52px;width:100%;border-radius:999px;font:600 15.5px Inter,sans-serif;background:#ede8dd;color:#12110e;border:1px solid #ede8dd;cursor:pointer}
+.dot{width:18px;height:18px;margin-top:2px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:rgba(237,232,221,.07);box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;color:#bdb6a8}
+.step{position:relative;display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 12px;padding-bottom:14px}
+.step.line::before{content:"";position:absolute;left:8.5px;top:24px;bottom:2px;width:1px;background:rgba(237,232,221,.18)}
+.circle{flex:none;width:36px;height:36px;border-radius:999px;border:1px dashed rgba(237,232,221,.24);display:inline-flex;align-items:center;justify-content:center;font:12.5px "JetBrains Mono",monospace;color:#8c8577}
+
+.screen-label{max-width:1160px;margin:48px auto 0;padding:0 32px;box-sizing:border-box;font:600 12px Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#e2694f}
+</style>
+</head>
+<body>
+<p class="screen-label">A · Requirements run, before Start: every step on, both limits at their default</p>
+
+<main style="max-width:1160px;margin:0 auto;padding:48px 32px 96px;box-sizing:border-box;display:flex;flex-direction:column;gap:32px">
+<header style="display:flex;flex-direction:column;gap:10px">
+<span class="help mono">kiln · docs/changes/kiln-home-next-step/</span>
+<h1 style="margin:0;font:400 44px/1.1 'Instrument Serif',Georgia,serif">kiln-home-next-step</h1>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><span style="padding:6px 14px;border-radius:999px;font-size:13.5px;font-weight:600;border:1px solid rgba(237,232,221,.24)">Not started</span><span style="font-size:14px;color:#bdb6a8">No PRD yet. Review what Kiln found and what it will write, then start.</span></div>
+</header>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr));gap:24px;align-items:start">
+<section class="panel" aria-labelledby="found-h">
+<h2 id="found-h" class="eyebrow">What Kiln found</h2>
+<ul style="list-style:none;margin:0;padding:0 0 18px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid rgba(237,232,221,.12)">
+<li style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline"><span style="font-weight:500">Brief</span><code class="mono help">docs/changes/kiln-home-next-step/brief.md</code></li>
+<li style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline"><span style="font-weight:500">Committed</span><span style="font-size:14px;color:#bdb6a8"><code class="mono">59323d5a</code> on develop, at 6:42 PM</span></li>
+</ul>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:500">Requirements</span><span class="help">8 stages, then the build</span></div>
+<ol style="list-style:none;margin:0;padding:0">
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">1</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">PRD</span><span class="help">Claude Code · Opus 5.5 · high</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">2</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Refine the PRD</span><span class="help">Claude Code · Opus 5.5 · high</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">3</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Early stakeholder review</span><span class="help">Waits for you</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">4</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Technical design</span><span class="help">Claude Code · Opus 5.5 · high</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">5</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Review the technical design</span><span class="help">Claude Code · Opus 5.5 · high</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">6</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Refine the design</span><span class="help">Claude Code · Opus 5.5 · high</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">7</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Phase plan</span><span class="help">Claude Code · Opus 5.5 · medium</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">8</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Final stakeholder review</span><span class="help">Waits for you, then Start the build</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">B</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:500">Build</span><span class="help">Each phase runs the steps chosen on the right</span></span></li>
+</ol>
+</section>
+<section class="panel" aria-labelledby="how-h">
+<h2 id="how-h" class="eyebrow">How Kiln will run it</h2>
+<div style="display:flex;flex-direction:column;gap:10px"><span class="lab">Models</span>
+<div style="display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline"><span class="help">Using</span><span style="font-size:14.5px">Model for each kind of work</span></div>
+<div style="display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline"><span class="help">Fallbacks</span><span style="font-size:14.5px">At each account’s threshold</span></div>
+<a href="#" style="font-size:13px;font-weight:500;text-underline-offset:3px">Change in Model defaults</a></div>
+<label style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 12px;cursor:pointer"><input type="checkbox" checked><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:14.5px">Wait for me at the early review</span><span class="help">Turn it off for an overnight run. Kiln always stops at the final review. You can change this until the refinement finishes.</span></span></label>
+<div style="display:flex;flex-direction:column;gap:6px"><label class="lab" for="fb">Feature branch</label><input id="fb" class="txt mono" type="text" value="feature/kiln-home-next-step"><span class="help">Cut from <span class="mono">develop</span> when the first stage starts. Every stage and phase lands on it, with one PR into <span class="mono">develop</span> at the end of the build.</span></div>
+<label style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 12px;cursor:pointer"><input type="checkbox" checked><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:14.5px">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards.</span></span></label>
+<fieldset class="sep" style="margin:0;border-left:0;border-right:0;border-bottom:0;padding-left:0;padding-right:0;display:flex;flex-direction:column;gap:12px;min-width:0">
+<legend class="eyebrow" style="float:left;width:100%;padding:0">Each implementation phase runs</legend>
+<ol style="clear:both;list-style:none;margin:0;padding:0;display:flex;flex-direction:column">
+<li class="step line"><span class="dot"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px"><span>Build</span><span class="help" style="font-weight:400">Always runs</span></span></li>
+<li class="step line"><input id="s-dr" type="checkbox" checked><span style="display:flex;flex-direction:column;gap:3px;min-width:0"><label for="s-dr" style="font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer">Deliverable review</label><span style="font-size:13px;color:#bdb6a8;line-height:1.5">A fresh reviewer checks the phase against its acceptance criteria, and the phase fixes what it finds.</span>
+
+</span></li>
+<li class="step line"><input id="s-th" type="checkbox" checked><span style="display:flex;flex-direction:column;gap:3px;min-width:0"><label for="s-th" style="font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer">Test hardening</label><span style="font-size:13px;color:#bdb6a8;line-height:1.5">A second pass over the phase’s tests that adds missing proof and replaces weak or mocked tests.</span></span></li>
+<li class="step line"><span class="dot"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px"><span>Test &amp; commit</span><span class="help" style="font-weight:400">Always runs</span></span></li>
+<li class="step line"><input id="s-rp" type="checkbox" checked><span style="display:flex;flex-direction:column;gap:3px;min-width:0"><label for="s-rp" style="font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer">Refactor pass</label><span style="font-size:13px;color:#bdb6a8;line-height:1.5">Tidies the code the phase touched where its structure got in the way. Most phases need none.</span></span></li>
+<li class="step"><span class="dot"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px"><span>Push</span><span class="help" style="font-weight:400">Always runs</span></span></li>
+</ol>
+</fieldset>
+<fieldset class="sep" style="margin:0;border-left:0;border-right:0;border-bottom:0;padding-left:0;padding-right:0;display:flex;flex-direction:column;gap:14px;min-width:0">
+<legend class="eyebrow" style="float:left;width:100%;padding:0">Audit loops</legend>
+<span class="help" style="clear:both">After the planned phases close, two audits check the work. Each loop is one audit plus the work it finds. A run makes only the loops it needs; these are the most it will make. Set either limit to 0 to skip that audit.</span>
+<div style="display:flex;flex-direction:column;gap:6px"><label class="lab" for="l-d">Max delivery audit loops</label><input id="l-d" class="num" type="number" min="0" step="1" value="4"><span class="help">The delivery audit checks that every acceptance criterion is built, and Kiln builds the phases it adds. If a run reaches loop 4, Kiln builds the phases from it and goes on to the test audit.</span></div>
+<div style="display:flex;flex-direction:column;gap:6px"><label class="lab" for="l-t">Max test audit loops</label><input id="l-t" class="num" type="number" min="0" step="1" value="4"><span class="help">The test audit checks that the tests would notice if a criterion broke, and Kiln builds or fixes what it finds. If a run reaches loop 4, Kiln finishes the work from it and opens the pull request, after a delivery audit if one is left.</span></div>
+<span class="help">Both can be changed while Kiln runs, from the page or the command line.</span>
+</fieldset>
+<div style="border:1px solid rgba(237,232,221,.12);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:0">
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:12px;border-bottom:1px solid rgba(237,232,221,.12)"><span class="eyebrow">Accounts</span><span class="help">Read just now · <a href="#">Refresh</a></span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)"><span style="font-weight:600">Claude Code</span><span class="help">Weekly 0% used, resets in 5d</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)"><span style="font-weight:600">Codex</span><span class="help">Weekly 36% used, resets in 1d</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding-top:12px"><span style="font-weight:600">Cursor CLI</span><span class="help">Cursor models 8% used, resets in 15d</span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px;padding-top:20px;border-top:1px solid rgba(237,232,221,.12)">
+<button type="button" class="start">Start</button>
+<span class="help" style="text-align:center">Starts with the PRD. Stops at the early review, and at the final review before the build. Only Start the build begins implementation.</span>
+</div>
+</section>
+</div>
+</main>
+
+<p class="screen-label">B · Final review: the same two sections beside Start the build</p>
+
+<main style="max-width:1160px;margin:0 auto;padding:48px 32px 96px;box-sizing:border-box;display:flex;flex-direction:column;gap:32px">
+<header style="display:flex;flex-direction:column;gap:10px">
+<span class="help mono">kiln · docs/changes/kiln-home-next-step/</span>
+<h1 style="margin:0;font:400 44px/1.1 'Instrument Serif',Georgia,serif">kiln-home-next-step</h1>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><span style="padding:6px 14px;border-radius:999px;font-size:13.5px;font-weight:600;border:1px solid rgba(230,180,80,.55);color:#e6b450">Needs you</span><span style="font-size:14px;color:#bdb6a8">The requirements are done. Review them, then start the build.</span></div>
+</header>
+<section style="border:1px solid rgba(237,232,221,.18);border-radius:18px;padding:24px 28px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:center">
+<div style="display:flex;flex-direction:column;gap:4px;max-width:640px"><span class="eyebrow">After the design and the phase plan · ready since 6:58 PM</span><h2 style="margin:0;font:400 28px/1.2 'Instrument Serif',Georgia,serif">The final stakeholder review is ready</h2><span style="font-size:14px;color:#bdb6a8">4 assumptions not yet confirmed. The build can go ahead on them.</span></div>
+<a href="#" style="display:inline-flex;align-items:center;min-height:52px;padding:0 24px;border-radius:999px;background:#ede8dd;color:#12110e;font-weight:600;text-decoration:none">Open the review</a>
+</section>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr));gap:24px;align-items:start">
+<section class="panel" aria-labelledby="found-h">
+<h2 id="found-h" class="eyebrow">What Kiln will build from</h2>
+<ul style="list-style:none;margin:0;padding:0 0 18px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid rgba(237,232,221,.12)">
+<li style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline"><span style="font-weight:500">Stakeholder review</span><span class="mono help">kiln-home-next-step-stakeholder-review.html</span><span style="font-size:14px;color:#bdb6a8">4 assumptions not yet confirmed</span></li>
+<li style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline"><span style="font-weight:500">Documents</span><span class="mono help">docs/changes/kiln-home-next-step/</span><span style="font-size:14px;color:#bdb6a8">The PRD, its technical design and its assumptions, as the last stage left them</span></li>
+</ul>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:500">Phase plan <span class="mono help" style="margin-left:6px">5 phase docs</span></span><span class="help">Each phase runs on the model shown</span></div>
+<ol style="list-style:none;margin:0;padding:0">
+<li style="display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">PF</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font-size:17px;font-weight:500">Preflight</span></span><span style="font-size:14px">Claude Code · Opus 5.5 · medium <a href="#" style="margin-left:6px">Change</a></span><span class="help">Fallback: Codex · GPT-6.2-Sol · high, if Claude Code reaches 95% of its limit</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">1</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font-size:17px;font-weight:500">Exclude cancelled phases</span><span style="padding:2px 10px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12.5px;font-weight:600">Standard</span></span><span class="mono help">phase-1-eligible-build-phases.md</span><span style="font-size:14px">Claude Code · Opus 5.5 · medium <a href="#" style="margin-left:6px">Change</a></span><span class="help">Fallback: Codex · GPT-6.2-Sol · high, if Claude Code reaches 95% of its limit</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">2</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font-size:17px;font-weight:500">Show where finished work landed</span><span style="padding:2px 10px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12.5px;font-weight:600">Standard</span></span><span class="mono help">phase-2-finished-build-history.md</span><span style="font-size:14px">Claude Code · Opus 5.5 · medium <a href="#" style="margin-left:6px">Change</a></span><span class="help">Fallback: Codex · GPT-6.2-Sol · high, if Claude Code reaches 95% of its limit</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">3</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font-size:17px;font-weight:500">Show which audits remain</span><span style="padding:2px 10px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12.5px;font-weight:600">Standard</span></span><span class="mono help">phase-3-outstanding-build-audits.md</span><span style="font-size:14px">Claude Code · Opus 5.5 · medium <a href="#" style="margin-left:6px">Change</a></span><span class="help">Fallback: Codex · GPT-6.2-Sol · high, if Claude Code reaches 95% of its limit</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">4</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font-size:17px;font-weight:500">Name the next session</span><span style="padding:2px 10px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12.5px;font-weight:600">Standard</span></span><span class="mono help">phase-4-next-session-headlines.md</span><span style="font-size:14px">Claude Code · Opus 5.5 · medium <a href="#" style="margin-left:6px">Change</a></span><span class="help">Fallback: Codex · GPT-6.2-Sol · high, if Claude Code reaches 95% of its limit</span></span></li>
+<li style="display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)"><span class="circle">5</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font-size:17px;font-weight:500">Show the progress track and line details</span><span style="padding:2px 10px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12.5px;font-weight:600">Standard</span></span><span class="mono help">phase-5-home-progress-track.md</span><span style="font-size:14px">Claude Code · Opus 5.5 · medium <a href="#" style="margin-left:6px">Change</a></span><span class="help">Fallback: Codex · GPT-6.2-Sol · high, if Claude Code reaches 95% of its limit</span></span></li>
+</ol>
+</section>
+<section class="panel" aria-labelledby="how-h">
+<h2 id="how-h" class="eyebrow">How Kiln will deliver it</h2>
+<div style="display:flex;flex-direction:column;gap:10px"><span class="lab">Models</span>
+<div style="display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline"><span class="help">Using</span><span style="font-size:14.5px">Model for each kind of work</span></div>
+<div style="display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline"><span class="help">Fallbacks</span><span style="font-size:14.5px">At each account’s threshold</span></div>
+<a href="#" style="font-size:13px;font-weight:500;text-underline-offset:3px">Change in Model defaults</a></div>
+<div class="sep" style="display:flex;flex-direction:column;gap:3px;padding-top:18px"><span class="help">Feature branch</span><span class="mono" style="font-size:13px">feature/kiln-home-next-step</span><span class="help">Already holds the requirements. The build carries on from it and opens one PR into <span class="mono">develop</span>.</span></div>
+<div class="sep" style="display:flex;flex-direction:column;gap:3px;padding-top:18px"><span class="help">Refined</span><span style="font-size:14.5px">By Kiln</span><span class="help">Kiln ran the refinements, so it doesn’t ask you to confirm the PRD has been refined.</span></div>
+<fieldset class="sep" style="margin:0;border-left:0;border-right:0;border-bottom:0;padding-left:0;padding-right:0;display:flex;flex-direction:column;gap:12px;min-width:0">
+<legend class="eyebrow" style="float:left;width:100%;padding:0">Each implementation phase runs</legend>
+<ol style="clear:both;list-style:none;margin:0;padding:0;display:flex;flex-direction:column">
+<li class="step line"><span class="dot"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px"><span>Build</span><span class="help" style="font-weight:400">Always runs</span></span></li>
+<li class="step line"><input id="s-dr" type="checkbox" checked><span style="display:flex;flex-direction:column;gap:3px;min-width:0"><label for="s-dr" style="font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer">Deliverable review</label><span style="font-size:13px;color:#bdb6a8;line-height:1.5">A fresh reviewer checks the phase against its acceptance criteria, and the phase fixes what it finds.</span>
+
+</span></li>
+<li class="step line"><input id="s-th" type="checkbox" checked><span style="display:flex;flex-direction:column;gap:3px;min-width:0"><label for="s-th" style="font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer">Test hardening</label><span style="font-size:13px;color:#bdb6a8;line-height:1.5">A second pass over the phase’s tests that adds missing proof and replaces weak or mocked tests.</span></span></li>
+<li class="step line"><span class="dot"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px"><span>Test &amp; commit</span><span class="help" style="font-weight:400">Always runs</span></span></li>
+<li class="step line"><input id="s-rp" type="checkbox" checked><span style="display:flex;flex-direction:column;gap:3px;min-width:0"><label for="s-rp" style="font-size:14.5px;font-weight:600;line-height:22px;cursor:pointer">Refactor pass</label><span style="font-size:13px;color:#bdb6a8;line-height:1.5">Tidies the code the phase touched where its structure got in the way. Most phases need none.</span></span></li>
+<li class="step"><span class="dot"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14.5px;font-weight:600;line-height:22px"><span>Push</span><span class="help" style="font-weight:400">Always runs</span></span></li>
+</ol>
+</fieldset>
+<fieldset class="sep" style="margin:0;border-left:0;border-right:0;border-bottom:0;padding-left:0;padding-right:0;display:flex;flex-direction:column;gap:14px;min-width:0">
+<legend class="eyebrow" style="float:left;width:100%;padding:0">Audit loops</legend>
+<span class="help" style="clear:both">After the planned phases close, two audits check the work. Each loop is one audit plus the work it finds. A run makes only the loops it needs; these are the most it will make. Set either limit to 0 to skip that audit.</span>
+<div style="display:flex;flex-direction:column;gap:6px"><label class="lab" for="l-d">Max delivery audit loops</label><input id="l-d" class="num" type="number" min="0" step="1" value="4"><span class="help">The delivery audit checks that every acceptance criterion is built, and Kiln builds the phases it adds. If a run reaches loop 4, Kiln builds the phases from it and goes on to the test audit.</span></div>
+<div style="display:flex;flex-direction:column;gap:6px"><label class="lab" for="l-t">Max test audit loops</label><input id="l-t" class="num" type="number" min="0" step="1" value="4"><span class="help">The test audit checks that the tests would notice if a criterion broke, and Kiln builds or fixes what it finds. If a run reaches loop 4, Kiln finishes the work from it and opens the pull request, after a delivery audit if one is left.</span></div>
+<span class="help">Both can be changed while Kiln runs, from the page or the command line.</span>
+</fieldset>
+<div style="border:1px solid rgba(237,232,221,.12);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:0">
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:12px;border-bottom:1px solid rgba(237,232,221,.12)"><span class="eyebrow">Accounts</span><span class="help">Read just now · <a href="#">Refresh</a></span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)"><span style="font-weight:600">Claude Code</span><span class="help">Weekly 0% used, resets in 5d</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)"><span style="font-weight:600">Codex</span><span class="help">Weekly 36% used, resets in 1d</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding-top:12px"><span style="font-weight:600">Cursor CLI</span><span class="help">Cursor models 8% used, resets in 15d</span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px;padding-top:20px;border-top:1px solid rgba(237,232,221,.12)">
+<button type="button" class="start">Start the build</button>
+<span class="help" style="text-align:center">Starting the build is how you say the review is done. From here on, Kiln comes back to you only if a phase needs you.</span>
+</div>
+</section>
+</div>
+</main>
+
+</body>
+</html>
