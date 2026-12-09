@@ -156,7 +156,7 @@ export function homeExit(lines: HomeItem[], state: HomeExit["state"]): HomeExit 
 }
 
 /** Finished lines, the newest merge first (AC-DONE-01). */
-const newestMerge = (a: HomeItem, b: HomeItem) => (b.finished?.mergedAt ? Date.parse(b.finished.mergedAt) : 0) - (a.finished?.mergedAt ? Date.parse(a.finished.mergedAt) : 0);
+const newestMerge = (a: HomeItem, b: HomeItem) => (b.finished?.landedAt ? Date.parse(b.finished.landedAt) : 0) - (a.finished?.landedAt ? Date.parse(a.finished.landedAt) : 0);
 
 /** A cheap read that changes whenever the list could: each repository's refs and the status of the folders it lists, Kiln's records, each running Kiln's state. */
 async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string): Promise<string> {

@@ -1,6 +1,6 @@
 # PRD: Kiln Preflight and Pull Request Models
 
-**Closed:** 2026-12-02
+**Closed:** 2026-12-02 · [landed in 6be54f81](https://github.com/EnsoDynamics/kiln/commit/6be54f81)
 
 **Follow-on to:** [Kiln Model Modes](../kiln-model-modes/kiln-model-modes-prd.md)
 

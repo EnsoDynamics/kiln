@@ -34,8 +34,8 @@ it("counts cancelled phases apart, never names one next, and lists a plan cancel
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
   const line = (title: string) => scan.items.find(item => item.title === title)!;
 
-  expect(line("Lending")).toMatchObject({ group: "finished", finished: { phases: 11, cancelled: 1, mergedInto: "develop" } });
-  expect(line("Dropped")).toMatchObject({ group: "finished", finished: { phases: 0, cancelled: 2, mergedInto: "develop" } });
+  expect(line("Lending")).toMatchObject({ group: "finished", finished: { phases: 11, cancelled: 1, sharedBranch: "develop" } });
+  expect(line("Dropped")).toMatchObject({ group: "finished", finished: { phases: 0, cancelled: 2, sharedBranch: "develop" } });
   expect(line("Unread").group).not.toBe("finished");
   expect(line("Unread").group).not.toBe("needsYou");
   expect(line("Returns").group).not.toBe("finished");

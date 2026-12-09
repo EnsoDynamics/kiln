@@ -67,22 +67,59 @@ export function quietFor(item: Pick<HomeItem, "lastChanged">, now: Date): string
   return item.lastChanged ? `Documents changed ${ago(item.lastChanged, now)}` : undefined;
 }
 
-/** Whether a line names its repository: on a home screen over a folder, and on every Finished line (AC-DONE-01). */
-export const namesRepository = (item: Pick<HomeItem, "finished">, folder: boolean): boolean => folder || !!item.finished;
+type Finished = NonNullable<HomeItem["finished"]>;
 
 /**
- * How many phases a Finished line had, or that it was built whole, a closed PRD with no phase document (AC-DONE-01).
- * Cancelled phases are counted apart from the built ones (AC-READ-01).
+ * How a Finished line was built (AC-FIN-01): its phases, cancelled ones apart (AC-READ-01), or that it was built whole.
  *
- *   finishedPhases(11, 1)  // "11 phases built, 1 cancelled"
- *   finishedPhases(0, 2)   // "0 phases built, 2 cancelled"
+ *   finishedPhases({ build: "phased", phases: 11, cancelled: 1 })  // "11 phases built, 1 cancelled"
+ *   finishedPhases({ build: "phased", phases: 0, cancelled: 2 })   // "0 phases built, 2 cancelled"
+ *   finishedPhases({ build: "whole", phases: 0 })                  // "Built whole, not split into phases"
  */
-export const finishedPhases = (phases: number, cancelled = 0): string =>
-  cancelled ? `${phases} ${phases === 1 ? "phase" : "phases"} built, ${cancelled} cancelled` : phases === 0 ? "Not split" : `${phases} ${phases === 1 ? "phase" : "phases"}`;
+export function finishedPhases(finished: Pick<Finished, "build" | "phases" | "cancelled">): string {
+  const { phases, cancelled = 0 } = finished;
+  if (finished.build === "whole") return "Built whole, not split into phases";
+  return `${phases} ${phases === 1 ? "phase" : "phases"}${cancelled ? ` built, ${cancelled} cancelled` : ""}`;
+}
 
 /** A Finished line's date. */
 export function mergedOn(iso: string | undefined): string | undefined {
-  return iso ? new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : undefined;
+  return iso ? new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : undefined;
+}
+
+/**
+ * Where a Finished line's build, or its plan's final cancellation, reached the shared branch, and when (AC-FIN-01, AC-FIN-02):
+ * merged into it, or on it when it was committed there with no merge.
+ *
+ *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "build", kind: "pull_request", … } })     // "Merged into develop Dec 8, 2026"
+ *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "build", kind: "commit", … } })           // "On develop Oct 30, 2026"
+ *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "cancellation", kind: "commit", … } })    // "Cancellation on develop Nov 12, 2026"
+ */
+export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing">): string {
+  // Without a landing Kiln found, it says only what placing the line established: the build is on the shared branch.
+  const on = !finished.landing || finished.landing.kind === "commit";
+  const words = `${on ? "On" : "Merged into"} ${finished.sharedBranch}`;
+  const date = mergedOn(finished.landedAt);
+  const full = finished.landing?.subject === "cancellation" ? `Cancellation ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
+  return date ? `${full} ${date}` : full;
+}
+
+/**
+ * The link a Finished line gives to what brought its build to the shared branch (AC-FIN-01, AC-FIN-02): the pull request, or,
+ * with none, the merge or commit by its short id. `url` is absent when Kiln can't make an address for the repository's origin.
+ *
+ *   landingReference({ landing: { kind: "pull_request", number: 36, url, … } })     // { words: "Pull request #36", url }
+ *   landingReference({ landing: { kind: "local_merge", commit: "361d5412…", … } })  // { words: "No pull request · merge 361d5412", url }
+ *   landingReference({ landing: { kind: "commit", commit: "c21e655a…", … } })       // { words: "No pull request recorded · commit c21e655a", url }
+ */
+export function landingReference(finished: Pick<Finished, "landing">): { words: string; url?: string } | undefined {
+  const landing = finished.landing;
+  if (!landing) return undefined;
+  const short = landing.commit.slice(0, 8);
+  const words = landing.kind === "pull_request" ? `Pull request #${landing.number}`
+    : landing.kind === "local_merge" ? `No pull request · merge ${short}`
+    : `No pull request recorded · ${landing.kind === "merge" ? "merge" : "commit"} ${short}`;
+  return { words, ...(landing.url ? { url: landing.url } : {}) };
 }
 
 /** Each repository with the number of lines it holds, and the repositories with nothing found (AC-HOME-09). */

@@ -486,10 +486,11 @@ it("counts work merged only when a shared copy has every leaf closed and no bran
   const setAside = { schemaVersion: 1, repositories: { [repo]: { "docs/prds/quiet": { at: "2026-12-01T00:00:00Z" }, "source-material/labels": { at: "2026-12-01T00:00:00Z" }, "docs/prds/done": { at: "2026-12-01T00:00:00Z" } } } };
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }), setAside });
 
-  expect(of(scan, "finished").map(item => [item.title, item.finished])).toEqual([
-    ["done", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T15:00:00Z" }],
-    ["tidy", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T15:00:00Z" }],
-  ].sort());
+  // Each was committed straight on develop: on it, with no pull request recorded (AC-FIN-02).
+  expect(of(scan, "finished").map(item => [item.title, item.finished]).sort()).toMatchObject([
+    ["done", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z", landing: { subject: "build", kind: "commit" } }],
+    ["tidy", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z", landing: { subject: "build", kind: "commit" } }],
+  ]);
   // Finished lines carry no branch and no button, and a set-aside entry doesn't take them out of Finished.
   expect(of(scan, "finished")[0]).toMatchObject({ steps: { build: "done" }, canSetAside: false, canPutBack: false });
   expect(of(scan, "finished")[0]).not.toHaveProperty("branch");
@@ -604,7 +605,7 @@ it("places built work by its phase documents and Git, whatever the record says a
   const line = (title: string) => scan.items.find(item => item.title === title)!;
 
   expect(of(scan, "finished").map(item => item.title).sort()).toEqual(["moved", "started"]);
-  expect(line("moved")).toMatchObject({ group: "finished", finished: { phases: 2, mergedInto: "develop" } });
+  expect(line("moved")).toMatchObject({ group: "finished", finished: { phases: 2, sharedBranch: "develop" } });
   expect(line("open")).toMatchObject({ group: "idle", sentence: "2 of 2 phases built. Every phase is built. Kiln continues from there.", steps: { build: "current" }, branch: { name: "feature/open", marks: ["not_merged"] } });
   expect(line("completed")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge", words: "Ready to merge" }, branch: { name: "feature/completed", marks: ["not_merged"] } });
   expect(line("refining").group).toBe("idle");

@@ -1,5 +1,7 @@
 # Phase 2: Show where finished work landed
 
+**Closed:** 2026-12-08
+
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Finding the build's landing commit](kiln-home-next-step-technical-design.md#finding-the-builds-landing-commit) · [The home list contract](kiln-home-next-step-technical-design.md#the-home-list-contract)
 **Phase plan:** [Execution order](kiln-home-next-step-phase-plan.md)

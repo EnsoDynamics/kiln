@@ -2,7 +2,7 @@
 // AC-DONE-01, AC-DONE-02, AC-BRANCH-02, AC-ASIDE-01 to 04; Kiln Requirements Stages AC-HOME-02,
 // 03, 10, 13 for source material). One scan per repository reads Kiln's own records, the checkout
 // and its worktrees, and Git on every local branch and every branch of origin as last fetched,
-// never the wording of commit subjects; gathers the facts for each piece of work and places it with
+// reading commit subjects only to tell how a Finished line's work landed (landing.ts); gathers the facts for each piece of work and places it with
 // `placeWork` (place.ts). Reads are cached by the commit they read.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -15,7 +15,8 @@ import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js
 import { recordedName } from "../engine/plan-repositories.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
-import { prdClosed, summaryOf } from "./prd-facts.js";
+import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
+import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
 import { documentsStand, holdingByDirectory, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
 import { briefName, initiativeRows, MissingContractsFile, type InitiativeRow } from "../requirements/source.js";
 import { reviewDue, type Milestone } from "../requirements/stages.js";
@@ -77,10 +78,12 @@ export interface HomeItem {
   canSetAside: boolean;
   canPutBack: boolean;
   /**
-   * `phases` is the phases built: 0 for a PRD built whole, closed with no phase document (AC-DONE-01, AC-DONE-02),
-   * or for a plan whose every phase was cancelled; `cancelled` the cancelled phases, when any (AC-READ-01).
+   * A Finished line's record (AC-FIN-01, AC-FIN-02). `build` is how it was built: `whole` for a PRD closed with no phase
+   * document (AC-DONE-02). `phases` is the phases built, 0 for a PRD built whole or a plan whose every phase was
+   * cancelled; `cancelled` the cancelled phases, when any (AC-READ-01). `landing` is the commit that brought the build,
+   * or the final cancellation, to `sharedBranch`, and `landedAt` its date, when Kiln can find it.
    */
-  finished?: { phases: number; cancelled?: number; mergedInto: string; mergedAt?: string };
+  finished?: { build: "whole" | "phased"; phases: number; cancelled?: number; sharedBranch: string; landedAt?: string; landing?: Landing };
   alsoChanges: string[];
   buildWaitsFor?: string[];
 }
@@ -692,7 +695,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       if (placed.state) state = placed.state;
     }
 
-    const finished = group === "finished" ? { phases: leaves.length, ...(cancelled ? { cancelled } : {}), mergedInto: base!, ...(await mergedAtOf(mergedCopy!, directory, phaseNames, builtWhole ? `${folder}-prd.md` : undefined)) } : undefined;
+    const finished = group === "finished" ? { build: builtWhole ? "whole" as const : "phased" as const, phases: leaves.length, ...(cancelled ? { cancelled } : {}), sharedBranch: base!,
+      ...(await landingFor({ tip: mergedCopy!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
     const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, steps, ...(built ? { built } : {}), ...(summary ? { summary } : {}), sentence,
       ...(state ? { state } : {}), ...(branch ? { branch } : {}), ...(holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
@@ -789,12 +793,69 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     return { place, state, moving: working && !live?.line?.limit && !(live && !live.line && feature === "waiting"), starting: startingHere };
   }
 
-  /** The date on a Finished line: the newest commit on the shared branch's first-parent line that changes a phase document (Design Decisions, "The date on a Finished line"). */
-  // A PRD built whole has no phase document: its date is the newest such commit that adds or removes a line starting with the PRD's Closed mark.
-  async function mergedAtOf(tip: string, directory: string, phases: string[], closedPrd?: string): Promise<{ mergedAt?: string }> {
-    const paths = closedPrd ? ["-G^\\*\\*Closed:\\*\\*", "--", `${directory}/${closedPrd}`] : ["--", ...phases.map(file => `${directory}/${file}`)];
-    const at = await cached(`merged\0${cwd}\0${tip}\0${directory}`, async () => (await text(git, cwd, ["--literal-pathspecs", "log", "-1", "--first-parent", "--format=%cI", tip, ...paths]))?.trim() || undefined);
-    return at ? { mergedAt: at } : {};
+  /**
+   * Where a Finished line's work reached the shared branch, and when (AC-FIN-01, AC-FIN-02; technical design, "Finding the
+   * build's landing commit"). The build's anchors are the commits that first closed each built leaf, or, for a PRD built whole,
+   * the commit its Closed line links when that is on the shared branch, else the commit that added the line. A plan cancelled in
+   * full before any build is anchored on the change that left it with no phase to build (PHASE-002).
+   */
+  async function landingFor(input: { tip: string; base: string; directory: string; prd: string; phaseNames: string[]; leaves: PlannedPhase[]; builtWhole: boolean; record: PrdRecord | undefined }): Promise<{ landedAt?: string; landing?: Landing }> {
+    const { tip, directory } = input;
+    let anchors: string[] = [];
+    let subject: Landing["subject"] = "build";
+    if (input.builtWhole) {
+      const linked = prdClosedReference(input.prd);
+      const resolved = linked ? (await text(git, cwd, ["rev-parse", "--verify", "--quiet", `${linked}^{commit}`]))?.trim() : undefined;
+      const onShared = !!resolved && (await runGit(git, cwd, ["merge-base", "--is-ancestor", resolved, tip])).exitCode === 0;
+      const added = onShared ? undefined : (await closuresAt(tip, directory, [`${directory}/${posix.basename(directory)}-prd.md`])).values().next().value;
+      anchors = onShared ? [resolved!] : added ? [added] : [];
+    } else if (input.leaves.some(leaf => leaf.closed)) {
+      const first = await closuresAt(tip, directory, input.phaseNames.map(file => `${directory}/${file}`));
+      anchors = input.leaves.filter(leaf => leaf.closed).map(leaf => first.get(`${directory}/${leaf.fileName}`)).filter((one): one is string => !!one);
+    } else {
+      subject = "cancellation";
+      const at = await cancelledAt(tip, directory);
+      anchors = at ? [at] : [];
+    }
+    if (!anchors.length) return {};
+    // A run's saved delivery history can name the pull request a landing commit came by.
+    const receipts: SavedReceipt[] = (input.record?.deliveryHistory?.repositories ?? []).flatMap(one => one.events).map(event => ({ kind: event.kind, commit: event.commit, ...(event.number ? { number: event.number } : {}), url: event.url }));
+    const found = await cached(`landing\0${cwd}\0${tip}\0${subject}\0${anchors.join(",")}\0${receipts.map(one => `${one.kind}:${one.commit}:${one.number ?? ""}`).join(",")}`,
+      () => findLanding({ git, cwd, tip, shared: input.base, anchors, subject, ...(ownGithub ? { github: ownGithub } : {}), receipts }));
+    return found ? { landedAt: found.at, landing: found.landing } : {};
+  }
+
+  /** The commit that first added a `**Closed:**` line to each of `paths`, in `tip`'s history oldest first. */
+  function closuresAt(tip: string, directory: string, paths: string[]): Promise<Map<string, string>> {
+    return cached(`closures\0${cwd}\0${tip}\0${directory}\0${paths.join(",")}`, async () => {
+      const first = new Map<string, string>();
+      if (!paths.length) return first;
+      const out = (await text(git, cwd, ["--literal-pathspecs", "log", "--topo-order", "--reverse", "-G^\\*\\*Closed:\\*\\*", "--format=%x00%H", "--name-only", tip, "--", ...paths])) ?? "";
+      for (const chunk of out.split("\0").filter(Boolean)) {
+        const [sha, ...files] = chunk.split("\n").map(line => line.trim()).filter(Boolean);
+        for (const file of files) if (!first.has(file)) first.set(file, sha!);
+      }
+      return first;
+    });
+  }
+
+  /**
+   * The change that left a plan cancelled in full with no phase to build: the oldest of the newest run of commits whose plan
+   * reads with no eligible phase, which is the plan's first snapshot when it was recorded with every phase cancelled (PHASE-002).
+   */
+  function cancelledAt(tip: string, directory: string): Promise<string | undefined> {
+    return cached(`cancelled\0${cwd}\0${tip}\0${directory}`, async () => {
+      const commits = ((await text(git, cwd, ["--literal-pathspecs", "log", "--topo-order", "--format=%H", tip, "--", `${directory}/`])) ?? "").split("\n").filter(Boolean);
+      let found: string | undefined;
+      for (const sha of commits) {
+        const files = [...(await blobsAt(git, cwd, sha, directory)).keys()].filter(isPhaseFileName);
+        if (!files.length) break;
+        const plan = readPhasePlan(await Promise.all(files.map(async fileName => ({ fileName, markdown: await showAt(git, cwd, sha, `${directory}/${fileName}`) }))));
+        if (plan.problems.length || leavesOf(plan).length) break;
+        found = sha;
+      }
+      return found;
+    });
   }
 }
 

@@ -317,6 +317,8 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ### What it lists (AC-HOME-02 to 04, AC-HOME-10 to 13)
 
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Finding the build's landing commit (a Finished line's landing commit is classified by its subject, as a pull request's merge or squash, or a merge Git made).
+
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §The Home List (the groups, the five steps, each line's sentence, state, branch and marks, and the order).
 
 One scan function per repository returns its items; the home screen merges repositories into one list. It reads:

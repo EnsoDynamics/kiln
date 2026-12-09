@@ -65,6 +65,8 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 | What an account's card says about a route Kiln can't use (AC-BILL-06, BILL-002) | Only a reason about the account. A reason about one model shows on the rows of the activities that chose it, and on no card. The reading says which kind its reason is, where the reason is written | The owner found a card naming a model and a phase out of place. Each activity's row already says why a choice is skipped (AC-BILL-05), and a copy in each account's card is what the spending card did. Working the kind out from the reason's words would be a guess |
 | Where the home commands run (AC-CLI-02) | When a home screen is running for the folder, the command asks it. Otherwise the command builds the list, or does the work, itself with the same functions | Only a running home screen knows which runs it started and whether it is waiting to exit. The list, Set aside, Put back and Fetch must work with none running |
 
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Finding the build's landing commit (the date on a Finished line is the commit that brought its build, or its final cancellation, to the shared branch).
+
 ## The Home List
 
 ### Placing (AC-GROUP-01, AC-GROUP-05, AC-DONE-02)
@@ -408,6 +410,8 @@ needsYou[], workingNow[], idle[], ready[], notReady[], finished[], setAside[]:
     finished?: { phases, mergedInto, mergedAt },            phases is 0 for a closed PRD with no phase document
     alsoChanges[], buildWaitsFor? }
 ```
+
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §The home list contract (a Finished line's `finished` gives how it was built, the shared branch, and the landing commit and its date).
 
 `state.kind` is one of `folder_missing`, `review`, `needs_you`, `ready_to_merge`, `working`, `usage_limit`, `paused`, `not_started`, `held`, `not_running`, `unreadable`.
 

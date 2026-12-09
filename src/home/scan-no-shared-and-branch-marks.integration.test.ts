@@ -66,7 +66,7 @@ it("places a started run where Kiln can't tell the shared branch against its rec
   expect(more.group).not.toBe("finished");
   git(sandbox!, repo, "branch", "-qD", "feature/more");
   const local = line(await scanOf(repo, [work]), "Done");
-  expect([local.group, local.finished?.mergedInto]).toEqual(["finished", "trunk"]);
+  expect([local.group, local.finished?.sharedBranch]).toEqual(["finished", "trunk"]);
   git(sandbox!, repo, "reset", "-q", "--hard", "HEAD~1");
 
   // Merged into the base on origin only: Finished, read from origin's copy.
@@ -76,7 +76,7 @@ it("places a started run where Kiln can't tell the shared branch against its rec
   git(sandbox!, repo, "reset", "-q", "--hard", "HEAD~1");
   git(sandbox!, repo, "branch", "-qD", "feature/done");
   const merged = line(await scanOf(repo, [work]), "Done");
-  expect([merged.group, merged.finished?.mergedInto, merged.finished?.phases, merged.branch]).toEqual(["finished", "trunk", 2, undefined]);
+  expect([merged.group, merged.finished?.sharedBranch, merged.finished?.phases, merged.branch]).toEqual(["finished", "trunk", 2, undefined]);
 });
 
 // Catches the only line for a run from source material naming its unmerged branch with no Not merged when a Draft PRD session committed documents there.

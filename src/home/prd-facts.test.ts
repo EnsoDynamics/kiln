@@ -2,7 +2,7 @@
 // AC-DONE-02): the PRD's own Closed line, and its Summary's first paragraph as plain text.
 
 import { expect, it } from "vitest";
-import { prdClosed, summaryOf } from "./prd-facts.js";
+import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 
 it("reads a Closed line only before the PRD's first section, outside code fences (AC-DONE-02)", () => {
   expect(prdClosed("# PRD: Returns\n\n**Closed:** 2026-11-02\n\n## Summary\n\nText.\n")).toBe(true);
@@ -21,4 +21,11 @@ it("gives the Summary's first paragraph as plain text, and nothing without one (
   expect(summaryOf("# PRD: A\n\n## Summary\n\n## Next\n")).toBeUndefined();
   expect(summaryOf("# PRD: A\n\n## Business Context\n\nText.\n")).toBeUndefined();
   expect(summaryOf("# PRD: A\n\n```\n## Summary\n```\n\nText.\n")).toBeUndefined();
+});
+
+// Catches a restored Closed line dated by its repair, and a commit link elsewhere in the PRD read as the closure's (AC-READ-03).
+it("reads the commit a PRD's Closed line links, and nothing from a Closed line without one", () => {
+  expect(prdClosedReference("# PRD: Returns\n\n**Closed:** 2026-12-06 · [landed in 361d5412](https://github.com/o/r/commit/361d5412)\n\n## Summary\n")).toBe("361d5412");
+  expect(prdClosedReference("# PRD: Returns\n\n**Closed:** 2026-12-06\n\n## Summary\n\nSee [the fix](https://github.com/o/r/commit/361d5412).\n")).toBeUndefined();
+  expect(prdClosedReference("# PRD: Returns\n\n**Closed:** 2026-12-06 · [notes](notes.md)\n")).toBeUndefined();
 });

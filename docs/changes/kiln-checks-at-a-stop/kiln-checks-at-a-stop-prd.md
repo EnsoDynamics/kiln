@@ -1,6 +1,6 @@
 # PRD: Kiln Checks at a Stop
 
-**Closed:** 2026-11-14
+**Closed:** 2026-11-14 · [landed in c363f8fc](https://github.com/EnsoDynamics/kiln/commit/c363f8fc)
 
 **Source:** Doug's report on 2026-11-12, after a finished delivery audit stopped at Needs you showing one line under its checks, and three or four once he pressed Check again.
 

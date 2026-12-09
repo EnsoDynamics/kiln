@@ -124,6 +124,12 @@ section to the new version.
   and Home counts it apart: a plan whose other phases are built reads as built, and its Finished
   line says, for example, "11 phases built, 1 cancelled", or "0 phases built, 2 cancelled" when
   every phase was cancelled.
+- A Finished line on Home now says where its build reached the shared branch and when, and
+  links the pull request that brought it there. Work merged on the machine shows the merge, and
+  work committed straight to the shared branch shows its commit with "No pull request recorded".
+  The date is the build's own, not that of a later merge carrying it forward or of a later edit.
+  A plan cancelled in full shows where its cancellation landed. A Finished line has no track and
+  names its repository only on a Home over a folder of repositories.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.

@@ -1,6 +1,6 @@
 # PRD: Kiln method-neutral completion audits
 
-**Closed:** 2026-11-01
+**Closed:** 2026-11-01 · [landed in 242aa3ae](https://github.com/EnsoDynamics/kiln/commit/242aa3ae)
 
 **Follow-on to:** [Kiln automatic completion audits](../kiln-completion-audits/kiln-completion-audits-prd.md).
 **Source:** Doug's direction, 2026-11-01, recorded in [the direction and findings](kiln-method-neutral-audits-direction.md "kiln:reference").

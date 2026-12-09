@@ -231,7 +231,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     // A leaf closed puts it in the build: phases built out of how many, then the first leaf not closed (AC-TRACK-02, AC-TRACK-03).
     expect(list.idle.find(item => item.title === "Order export")).toMatchObject({ sentence: "1 of 4 phases built. Next: phase 1.", built: { done: 1, of: 4 }, steps: { plan: "done", build: "current" } });
     // Every leaf closed on develop: Finished, folded at the end with its phases and where it merged (AC-DONE-01, AC-DONE-02).
-    expect(list.finished.map(item => [item.title, item.finished?.phases, item.finished?.mergedInto, item.steps.build])).toEqual([["Customer returns", 4, "develop", "done"]]);
+    expect(list.finished.map(item => [item.title, item.finished?.phases, item.finished?.sharedBranch, item.steps.build])).toEqual([["Customer returns", 4, "develop", "done"]]);
     expect(list.counts).toEqual({ needsYou: 1, working: 0 });
 
     // Source material committed while the page is open appears under Ready to start, pushed to the open page (AC-HOME-07).
@@ -647,9 +647,9 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     const first = await page.list();
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
     const viewer = first.needsYou.find(item => item.title === "Data viewer")!;
-    expect(first.finished.map(item => [item.title, item.finished])).toEqual([
-      ["newer-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T12:00:00Z" }],
-      ["earlier-merge", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-10T12:00:00Z" }],
+    expect(first.finished.map(item => [item.title, item.finished])).toMatchObject([
+      ["newer-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T12:00:00Z", landing: { kind: "commit" } }],
+      ["earlier-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-10T12:00:00Z", landing: { kind: "commit" } }],
     ]);
     expect(brief.canSetAside).toBe(true);
     expect(viewer.canSetAside).toBe(true);
@@ -697,14 +697,17 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     await browser.evaluate(`document.querySelector('section[data-group="setAside"] ${row} button').click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     expect((await page.list()).setAside).toEqual([]);
-    // Finished folds shut; opened, each line says its repository, its phases, where it merged and when, with no buttons (AC-DONE-01).
+    // Finished folds shut; opened, each line says its phases, where its build reached develop and when, and links the commit
+    // that brought it there, with no track and no buttons (AC-DONE-01, AC-FIN-01, AC-FIN-02).
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li').length`)).toBe(0);
     await browser.click('section[data-group="finished"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="finished"] li').length === 2`);
     const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
-    expect(finished[0]).toMatch(/^newer-merge acme-shop · 2 phases · merged into develop · Nov 20, 2026/);
-    expect(finished[1]).toMatch(/^earlier-merge acme-shop · 2 phases · merged into develop · Nov 10, 2026/);
-    expect(await stepsIn("finished")).toEqual(Array(2).fill(["source:done", "prd:done", "design:done", "plan:done", "build:done"]));
+    expect(finished[0]).toMatch(/^newer-merge 2 phases On develop Nov 20, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
+    expect(finished[1]).toMatch(/^earlier-merge 2 phases On develop Nov 10, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
+    expect(await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li a'), a => a.getAttribute("href"))`)).toEqual(
+      first.finished.map(item => `https://github.com/acme/acme-shop/commit/${item.finished!.landing!.commit}`));
+    expect(await stepsIn("finished")).toEqual([[], []]);
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li button').length`)).toBe(0);
     expect((await page.list()).setAside).toEqual([]);
     await browser.close();

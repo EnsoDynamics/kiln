@@ -36,7 +36,7 @@ const list = (change: Partial<HomeList> = {}): HomeList => ({
     item("Loyalty program: Redemption", { group: "ready", kind: "planned_prd", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, sentence: "Its build waits for Points earning.", buildWaitsFor: ["Points earning"] }),
   ],
   notReady: [item("Email digest", { group: "notReady", canSetAside: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" }, sentence: "A brief not yet committed on develop. Commit it there and it moves up.", branch: { name: "develop", marks: ["not_committed"] } })],
-  finished: [item("Saved addresses", { group: "finished", steps: { source: "done", prd: "done", design: "done", plan: "done", build: "done" }, finished: { phases: 4, mergedInto: "develop", mergedAt: "2026-11-20T15:00:00Z" } })],
+  finished: [item("Saved addresses", { group: "finished", steps: { source: "done", prd: "done", design: "done", plan: "done", build: "done" }, finished: { build: "phased", phases: 4, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z" } })],
   setAside: [item("Old idea", { group: "setAside", canPutBack: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } })],
   ...change,
 });

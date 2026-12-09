@@ -8,6 +8,7 @@
   // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
   // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
   // to exit the list says so (AC-EXIT-05), and once it has exited the page says what exited (AC-EXIT-07).
+  // A Finished line is a record with no track or button (Kiln Home Next Step AC-FIN-01): FinishedLine.
   import { onDestroy, onMount } from "svelte";
   import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
   import ExitPage from "../components/ExitPage.svelte";
@@ -17,12 +18,13 @@
   import type { HomeList } from "../../../src/home/home.js";
   import type { HomeItem } from "../../../src/home/scan.js";
   import CopyButton from "../components/CopyButton.svelte";
+  import FinishedLine from "../components/FinishedLine.svelte";
   import LineSummary from "../components/LineSummary.svelte";
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, fetchWords, finishedPhases, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, namesRepository, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
   // the address to render at before the router reads the browser's, and `exited` a notice already heard.
@@ -164,8 +166,8 @@
     <div class="names">
       <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
       {#if item.summary}<LineSummary text={item.summary} />{/if}
-      <span class="where mono">{#if namesRepository(item, folder)}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{finishedPhases(item.finished.phases, item.finished.cancelled)} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
-      {#if item.sentence && !item.finished}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
+      <span class="where mono">{#if folder}<b>{item.repository}</b> · {/if}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}</span>
+      {#if item.sentence}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
       {#if item.waitedFor && item.state?.kind !== "working" && item.state?.kind !== "usage_limit"}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
@@ -194,7 +196,7 @@
 {#snippet folded(key: "finished" | "setAside", items: HomeItem[], open: boolean, toggle: () => void)}
   <section class="group folded" data-group={key}>
     <button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>
-    {#if open}<ul class="items">{#each items as item (item.id)}{@render line(item, key)}{/each}</ul>{/if}
+    {#if open}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} {folder} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
   </section>
 {/snippet}
 
