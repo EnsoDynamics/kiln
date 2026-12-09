@@ -1,5 +1,7 @@
 # Phase 1: Exclude cancelled phases
 
+**Closed:** 2026-12-08
+
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Phase membership and audit decisions](kiln-home-next-step-technical-design.md#phase-membership-and-audit-decisions)
 **Phase plan:** [Execution order](kiln-home-next-step-phase-plan.md)

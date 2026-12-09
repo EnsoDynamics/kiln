@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PHASES } from "../test-support/fixture-documents.js";
-import { dependencyIds, leavesOf, namedRepositories, planStartProblems, readPhasePlan, type PhaseFile } from "./phase-plan.js";
+import { cancelledLeavesOf, dependencyIds, leavesOf, namedRepositories, planStartProblems, readPhasePlan, structureOf, type PhaseFile } from "./phase-plan.js";
+import { nextLeaf } from "../engine/plan-reading.js";
 
 const files = (texts: Record<string, string>): PhaseFile[] => Object.entries(texts).map(([fileName, markdown]) => ({ fileName, markdown }));
 const leaf = (id: string, criteria = "AC-X-01", dependencies = "None.") =>
@@ -225,5 +226,58 @@ describe("the Attended and Early merge lines (build preflight AC-ATTEND-01, AC-A
   it("never makes a plan fail to read", () => {
     expect(readPhasePlan([doc("1", "**Attended:**\n**Early merge:**")]).problems).toEqual([]);
     expect(planStartProblems(readPhasePlan([doc("1", "**Attended:**\n**Early merge:**")]), "docs/prds/x")).toEqual(planStartProblems(readPhasePlan([doc("1", "")]), "docs/prds/x"));
+  });
+});
+
+describe("cancelled phases (Kiln Home Next Step AC-READ-01)", () => {
+  const cancelledLeaf = (id: string) => `# Phase ${id}: Title ${id}\n**Cancelled:** 2026-12-01 — no longer needed\n\n## Acceptance criteria covered\nAC-X-01\n`;
+  const split = (id: string, children: string[]) => `# Phase ${id}: Split\n\n## Split into\n\n| Phase | Covers |\n|---|---|\n${children.map((child) => `| [${child}](phase-${child}-x.md) | x |\n`).join("")}`;
+
+  it("leaves a phase with a Cancelled line before its first section out of the plan, and counts it apart", () => {
+    const plan = readPhasePlan(files({ "phase-1-a.md": leaf("1"), "phase-2-b.md": cancelledLeaf("2"), "phase-3-c.md": leaf("3") }));
+    expect(plan.problems).toEqual([]);
+    expect(leavesOf(plan).map((phase) => phase.id)).toEqual(["1", "3"]);
+    expect(cancelledLeavesOf(plan).map((phase) => phase.id)).toEqual(["2"]);
+    expect(structureOf(plan).map((phase) => [phase.id, !!phase.cancelled])).toEqual([["1", false], ["2", true], ["3", false]]);
+    expect(nextLeaf({ ...plan, phases: plan.phases.map((phase) => (phase.id === "1" ? { ...phase, closed: true } : phase)) })?.id).toBe("3");
+  });
+
+  it("reads a Cancelled line only before the first section and outside a code fence", () => {
+    const below = readPhasePlan(files({ "phase-1-a.md": "# Phase 1: A\n\n## Notes\n**Cancelled:** later\n" }));
+    const fenced = readPhasePlan(files({ "phase-1-a.md": "# Phase 1: A\n\n```\n**Cancelled:** example\n```\n" }));
+    expect(leavesOf(below).map((phase) => phase.id)).toEqual(["1"]);
+    expect(leavesOf(fenced).map((phase) => phase.id)).toEqual(["1"]);
+  });
+
+  it("takes a cancelled split's children out with it, and a split whose every child is cancelled", () => {
+    const plan = readPhasePlan(files({
+      "phase-1-x.md": leaf("1"),
+      "phase-2-x.md": split("2", ["2a", "2b"]).replace("# Phase 2: Split\n", "# Phase 2: Split\n**Cancelled:** 2026-12-01\n"),
+      "phase-2a-x.md": leaf("2a"), "phase-2b-x.md": leaf("2b"),
+      "phase-3-x.md": split("3", ["3a", "3b"]), "phase-3a-x.md": cancelledLeaf("3a"), "phase-3b-x.md": cancelledLeaf("3b"),
+      "phase-4-x.md": split("4", ["4a", "4b"]), "phase-4a-x.md": cancelledLeaf("4a"), "phase-4b-x.md": leaf("4b"),
+    }));
+    expect(plan.problems).toEqual([]);
+    expect(plan.phases.map((phase) => phase.id)).toEqual(["1", "4", "4b"]);
+    expect(cancelledLeavesOf(plan).map((phase) => phase.id)).toEqual(["2a", "2b", "3a", "3b", "4a"]);
+    // A split record keeps its whole table, so its structure compares unchanged across a cancellation.
+    expect(plan.phases.find((phase) => phase.id === "4")?.splitInto).toEqual(["4a", "4b"]);
+  });
+
+  it("keeps a plan whose every phase is cancelled phased, with no leaf left to build", () => {
+    const plan = readPhasePlan(files({ "phase-1-a.md": cancelledLeaf("1"), "phase-2-b.md": cancelledLeaf("2") }));
+    expect(plan.problems).toEqual([]);
+    expect(leavesOf(plan)).toEqual([]);
+    expect(cancelledLeavesOf(plan)).toHaveLength(2);
+    expect(nextLeaf(plan)).toBeUndefined();
+  });
+
+  it("lets a phase depend on a cancelled one, needs no criteria of a cancelled leaf, and still names an unknown dependency", () => {
+    const plan = readPhasePlan(files({
+      "phase-1-a.md": "# Phase 1: A\n**Cancelled:** 2026-12-01\n",
+      "phase-2-b.md": leaf("2", "AC-X-01", "1 (the records)"),
+      "phase-3-c.md": leaf("3", "AC-X-01", "7 (missing)"),
+    }));
+    expect(planStartProblems(plan, "docs/prds/x")).toEqual(["phase-3-c.md depends on phase 7, which has no phase document."]);
   });
 });

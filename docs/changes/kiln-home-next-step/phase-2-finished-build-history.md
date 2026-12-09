@@ -24,3 +24,5 @@ Audit readiness on unmerged work comes in phase 3. Phase 5 carries the Finished 
 ## Phase-specific notes
 
 Verify the three named changes against Kiln’s own Git history. The Finished summary disclosure and removal of its old track belong here so the line can be checked in the browser.
+
+From phase 1: `readPhasePlan` returns eligible phases in `phases` and every readable phase in `structure`, with cancelled ones marked; `cancelledLeavesOf` counts them. Home's `finished` carries `cancelled` beside `phases`, and a plan cancelled in full is placed under Finished once merged. Its landing date still comes from the existing `mergedAtOf`, which this phase replaces.

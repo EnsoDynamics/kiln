@@ -10,7 +10,7 @@ import { basename, join, posix, resolve } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
-import { readPhasePlan, leavesOf, type PlannedPhase } from "../plan/phase-plan.js";
+import { readPhasePlan, leavesOf, cancelledLeavesOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
 import { recordedName } from "../engine/plan-repositories.js";
 import { parseGithubOrigin } from "../github-origin.js";
@@ -76,8 +76,11 @@ export interface HomeItem {
   button?: "open" | "review_and_start";
   canSetAside: boolean;
   canPutBack: boolean;
-  /** `phases` is 0 for a PRD built whole, closed with no phase document (AC-DONE-01, AC-DONE-02). */
-  finished?: { phases: number; mergedInto: string; mergedAt?: string };
+  /**
+   * `phases` is the phases built: 0 for a PRD built whole, closed with no phase document (AC-DONE-01, AC-DONE-02),
+   * or for a plan whose every phase was cancelled; `cancelled` the cancelled phases, when any (AC-READ-01).
+   */
+  finished?: { phases: number; cancelled?: number; mergedInto: string; mergedAt?: string };
   alsoChanges: string[];
   buildWaitsFor?: string[];
 }
@@ -523,9 +526,14 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   const unplaced = [...firstFree.keys()];
   const directories = new Set<string>([...onShared, ...onOrigin, ...holding.keys(), ...unplaced, ...works.map(work => work.record.prdDirectory).filter((one): one is string => !!one)]);
   const worktreePaths = worktreePathsOf(listedWorktrees, cwd);
-  const leavesAt = async (tip: string, directory: string): Promise<PlannedPhase[]> => {
+  // The eligible leaves at a tip, and whether it holds a phase plan at all: a plan whose every phase was cancelled is still phased (AC-READ-01).
+  const leavesAt = async (tip: string, directory: string): Promise<{ phased: boolean; leaves: PlannedPhase[] }> => {
     const names = (await filesAt(git, cwd, tip, directory)).filter(file => posix.dirname(file) === directory).map(file => posix.basename(file)).filter(isPhaseFileName);
-    return names.length ? leavesOf(readPhasePlan(await Promise.all(names.map(async fileName => ({ fileName, markdown: await showAt(git, cwd, tip, `${directory}/${fileName}`) }))))) : [];
+    if (!names.length) return { phased: false, leaves: [] };
+    const plan = readPhasePlan(await Promise.all(names.map(async fileName => ({ fileName, markdown: await showAt(git, cwd, tip, `${directory}/${fileName}`) }))));
+    const leaves = leavesOf(plan);
+    // Only a plan that reads establishes that every phase was cancelled.
+    return { phased: leaves.length > 0 || cancelledLeavesOf(plan).length > 0 && plan.problems.length === 0, leaves };
   };
   // A PRD built whole in one session: no phase document, and the PRD itself closed (AC-DONE-02).
   const closedWholeAt = async (tip: string, directory: string): Promise<boolean> => prdClosed(await showAt(git, cwd, tip, `${directory}/${posix.basename(directory)}-prd.md`));
@@ -545,7 +553,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
     // When work counts as merged: either copy of the base holds the directory with every leaf closed, and no branch carries phase work the base lacks (AC-DONE-02).
     let mergedCopy: string | undefined;
-    for (const tip of baseTips) { const leaves = await leavesAt(tip, directory); if (leaves.length ? leaves.every(leaf => leaf.closed) : await closedWholeAt(tip, directory)) { mergedCopy = tip; break; } }
+    for (const tip of baseTips) { const at = await leavesAt(tip, directory); if (at.phased ? at.leaves.every(leaf => leaf.closed) : await closedWholeAt(tip, directory)) { mergedCopy = tip; break; } }
     const sharedBlobs = await Promise.all(baseTips.map(tip => blobsAt(git, cwd, tip, directory)));
     const held = shared ? holding.get(directory) ?? [] : ownHolding(directory, (await heldFor(base)).get(directory) ?? []);
     const phaseWork: HoldingBranch[] = [];
@@ -577,10 +585,15 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const summary = summaryOf(prd);
     const phaseNames = names.filter(isPhaseFileName);
     let leaves: PlannedPhase[] = [];
+    // Cancelled leaves: neither built nor left to build, counted apart (AC-READ-01).
+    let cancelled = 0;
+    let planReads = false;
     let repositories: string[] = [];
     if (phaseNames.length && (fromWorktree || commit)) {
       const plan = readPhasePlan(await Promise.all(phaseNames.map(async fileName => ({ fileName, markdown: await read(fileName) }))));
       leaves = leavesOf(plan);
+      cancelled = cancelledLeavesOf(plan).length;
+      planReads = plan.problems.length === 0;
       // Every phase document's **Repositories:** line, split records included (AC-HOME-10).
       repositories = plan.phases.flatMap(phase => phase.repositories);
     }
@@ -588,7 +601,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const builtWhole = !phaseNames.length && prdClosed(prd);
     const closed = builtWhole ? 1 : leaves.filter(leaf => leaf.closed).length;
     const phaseCount = builtWhole ? 1 : leaves.length;
-    const everyPhaseBuilt = phaseCount > 0 && closed === phaseCount;
+    // A plan whose every phase was cancelled is phased with nothing left to build, when the plan reads (AC-READ-01).
+    const everyPhaseBuilt = (phaseCount > 0 || cancelled > 0 && planReads) && closed === phaseCount;
     // Each name as Kiln names the repository, as the engine does, so the PRD's own and a repository written two ways drop out (AC-HOME-10).
     const kilnName = (written: string) => {
       if (running) return recordedName(running, written);
@@ -634,7 +648,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     let sentence = "";
     let state: HomeItem["state"];
     // How far the work has got: during the build, phases built out of how many; else the stage reached (AC-TRACK-03).
-    const builtCount = builtWhole ? "Built whole, not split into phases" : `${closed} of ${leaves.length} ${leaves.length === 1 ? "phase" : "phases"} built`;
+    const builtCount = builtWhole ? "Built whole, not split into phases" : `${closed} of ${leaves.length} ${leaves.length === 1 ? "phase" : "phases"} built${cancelled ? `, ${cancelled} cancelled` : ""}`;
     const stand = (() => {
       if (building) return builtCount;
       // Where Kiln can't tell the stage reached, the documents that exist (AC-TRACK-03).
@@ -661,7 +675,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         sentence = `${where}${stopWords(stop)}`;
       } else {
         state = { kind: row, words: "Ready to merge" };
-        sentence = `${builtWhole ? "It is built whole, not split into phases" : leaves.length === 1 ? "Its 1 phase is built" : `All ${leaves.length} phases are built`}${begun?.completedAt ? " and its audits are done" : ""}. ${readName && readName !== base ? `${readName} isn't` : "Its branch isn't"} merged into ${base} yet.`;
+        sentence = `${builtWhole ? "It is built whole, not split into phases" : allBuiltWords(leaves.length, cancelled)}${begun?.completedAt ? " and its audits are done" : ""}. ${readName && readName !== base ? `${readName} isn't` : "Its branch isn't"} merged into ${base} yet.`;
       }
     } else if (group !== "finished") {
       const next = (() => {
@@ -678,7 +692,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       if (placed.state) state = placed.state;
     }
 
-    const finished = group === "finished" ? { phases: leaves.length, mergedInto: base!, ...(await mergedAtOf(mergedCopy!, directory, phaseNames, builtWhole ? `${folder}-prd.md` : undefined)) } : undefined;
+    const finished = group === "finished" ? { phases: leaves.length, ...(cancelled ? { cancelled } : {}), mergedInto: base!, ...(await mergedAtOf(mergedCopy!, directory, phaseNames, builtWhole ? `${folder}-prd.md` : undefined)) } : undefined;
     const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, steps, ...(built ? { built } : {}), ...(summary ? { summary } : {}), sentence,
       ...(state ? { state } : {}), ...(branch ? { branch } : {}), ...(holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
@@ -799,6 +813,18 @@ export function latestActivity(work: SavedWork): string {
     times.push(readSessionRecord(work.directory, key, latest)?.runs.at(-1)?.startedAt);
   }
   return times.filter((one): one is string => !!one).map(one => new Date(one).toISOString()).sort().at(-1) ?? "";
+}
+
+/**
+ * A Ready to merge line's count of built phases, cancelled ones apart (AC-READ-01).
+ *
+ *   allBuiltWords(11, 1)  // "All 11 phases are built, 1 cancelled"
+ *   allBuiltWords(0, 2)   // "Its 2 phases are cancelled"
+ */
+export function allBuiltWords(built: number, cancelled: number): string {
+  const also = cancelled ? `, ${cancelled} cancelled` : "";
+  if (built === 0) return cancelled === 1 ? "Its 1 phase is cancelled" : `Its ${cancelled} phases are cancelled`;
+  return `${built === 1 ? "Its 1 phase is built" : `All ${built} phases are built`}${also}`;
 }
 
 /** Whether each step's own row holds (technical design, "Steps"). */

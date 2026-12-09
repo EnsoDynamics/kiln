@@ -70,8 +70,15 @@ export function quietFor(item: Pick<HomeItem, "lastChanged">, now: Date): string
 /** Whether a line names its repository: on a home screen over a folder, and on every Finished line (AC-DONE-01). */
 export const namesRepository = (item: Pick<HomeItem, "finished">, folder: boolean): boolean => folder || !!item.finished;
 
-/** How many phases a Finished line had, or that it was built whole, a closed PRD with no phase document (AC-DONE-01). */
-export const finishedPhases = (phases: number): string => phases === 0 ? "Not split" : `${phases} ${phases === 1 ? "phase" : "phases"}`;
+/**
+ * How many phases a Finished line had, or that it was built whole, a closed PRD with no phase document (AC-DONE-01).
+ * Cancelled phases are counted apart from the built ones (AC-READ-01).
+ *
+ *   finishedPhases(11, 1)  // "11 phases built, 1 cancelled"
+ *   finishedPhases(0, 2)   // "0 phases built, 2 cancelled"
+ */
+export const finishedPhases = (phases: number, cancelled = 0): string =>
+  cancelled ? `${phases} ${phases === 1 ? "phase" : "phases"} built, ${cancelled} cancelled` : phases === 0 ? "Not split" : `${phases} ${phases === 1 ? "phase" : "phases"}`;
 
 /** A Finished line's date. */
 export function mergedOn(iso: string | undefined): string | undefined {

@@ -1,8 +1,8 @@
 // A working line's words and how long it has been at it (Kiln Home Status and Navigation AC-GROUP-03).
 process.env.TZ = "America/New_York";
 
-import { expect, it } from "vitest";
-import { atItFor, doingWords, namesRepository, quietFor } from "./home.js";
+import { describe, expect, it } from "vitest";
+import { atItFor, doingWords, finishedPhases, namesRepository, quietFor } from "./home.js";
 
 const now = new Date("2026-12-03T15:42:00Z");
 
@@ -36,4 +36,13 @@ it("says how long ago an Idle line's documents last changed", () => {
   expect(quietFor({ lastChanged: "2026-12-03T15:30:00Z" }, now)).toBe("Documents changed 12 min ago");
   expect(quietFor({ lastChanged: "2026-12-03T13:12:00Z" }, now)).toBe("Documents changed 2h 30m ago");
   expect(quietFor({}, now)).toBeUndefined();
+});
+
+describe("finishedPhases (Kiln Home Next Step AC-READ-01)", () => {
+  it("counts cancelled phases apart from built ones, including a plan cancelled in full", () => {
+    expect(finishedPhases(11, 1)).toBe("11 phases built, 1 cancelled");
+    expect(finishedPhases(0, 2)).toBe("0 phases built, 2 cancelled");
+    expect(finishedPhases(2)).toBe("2 phases");
+    expect(finishedPhases(0)).toBe("Not split");
+  });
 });

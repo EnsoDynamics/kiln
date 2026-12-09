@@ -183,6 +183,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 
 Superseded in part by: [Kiln Build Preflight technical design](../../changes/kiln-build-preflight/kiln-build-preflight-technical-design.md), §Phase Document Lines (two more preamble lines, `**Attended:**` and `**Early merge:**`, read as display facts).
 
+Superseded in part by: [Kiln Home Next Step — phase membership](../../changes/kiln-home-next-step/kiln-home-next-step-technical-design.md#phase-membership-and-audit-decisions) (a `**Cancelled:**` phase is out of the eligible plan every consumer schedules from; the structure keeps it for links and counts).
+
 Kiln reads the plan the way `phase-split` writes it, and nothing older (proposal, "Never").
 
 - **Documents.** In the PRD directory: `<folder name>-prd.md`, `technical-design.md` or `<folder name>-technical-design.md`, optional `assumptions.md` or `<folder name>-assumptions.md`, and every `phase-*.md`. A document under both names is a start-check problem, since Kiln can't tell which one is meant. Before the worktree exists Kiln reads them in the checkout the path is in; after, in the worktree only (AC-RUN-01).

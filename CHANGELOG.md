@@ -119,6 +119,11 @@ section to the new version.
 
 ### Fixed
 
+- A phase document with a `**Cancelled:**` line before its first section is out of the plan.
+  Kiln never starts it, leaves it out of a run's phase count and of added work after delivery,
+  and Home counts it apart: a plan whose other phases are built reads as built, and its Finished
+  line says, for example, "11 phases built, 1 cancelled", or "0 phases built, 2 cancelled" when
+  every phase was cancelled.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.

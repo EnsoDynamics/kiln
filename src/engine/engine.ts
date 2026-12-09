@@ -125,7 +125,7 @@ import { readAccount, type AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import type { ModelEntry } from "../account/model-list.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
-import { leavesOf, namedRepositories, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
+import { leavesOf, namedRepositories, structureOf, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { endProcessTree } from "../platform/helper-process.js";
 import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
@@ -3925,6 +3925,14 @@ export class Engine {
         else this.requestedResume = { phaseKey: key, cause: "person_resume", ...(note ? { note } : {}) };
         queued = true;
         return { ok: true, outcome: "resume_requested", target: target! };
+      }
+      // A phase cancelled since it stopped resumes nothing: its stop clears and the run moves to the next eligible leaf (Kiln Home Next Step AC-READ-01).
+      if (activityKeyKind(key) === "phase" && this.cancelledInPlan(key)) {
+        if (this.record.liveControl) { this.resolveMessageHold(); delete this.record.liveControl; }
+        if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
+        this.clearStop(key);
+        this.kick();
+        return { ok: true, outcome: "advanced", target: target! };
       }
       const evaluatedMaterial = this.record.liveControl ? await this.takeoverMaterial(key) : undefined;
       const outcome = await this.doneCheck(key);
@@ -10278,6 +10286,11 @@ export class Engine {
     const requirementsStop = this.record.phases[phaseKey]?.stop?.kind;
     if (activityKeyKind(phaseKey) === "requirements" && !this.record.billing?.hold && (requirementsStop === "done_check" || requirementsStop === "not_resumable")) return (await this.judgeRequirements(phaseKey, true)).kind === "done" ? "done" : "still_stopped";
     if (isPreflightKey(phaseKey)) { const preflight = await this.recheckPreflight(phaseKey); if (preflight) return preflight; }
+    // A phase cancelled since it stopped is out of the plan: its stop clears, the record of its work stays, and the run moves to the next eligible leaf (Kiln Home Next Step AC-READ-01).
+    if (activityKeyKind(phaseKey) === "phase" && this.cancelledInPlan(phaseKey)) {
+      if (this.record.billing?.hold?.phaseKey === phaseKey) delete this.record.billing.hold;
+      return this.clearStop(phaseKey);
+    }
     const facts = this.record.phases[phaseKey]!;
     const hold = this.record.billing?.hold;
     if (hold?.phaseKey === phaseKey && isAfterDeliveryKey(phaseKey)) return this.recheckAfterDeliveryHold(phaseKey, hold);
@@ -10471,6 +10484,12 @@ export class Engine {
   }
 
   /** A stop whose check now passes: cleared, and a facts entry the stop itself created removed. */
+  /** Whether the plan as read now marks the phase cancelled (AC-READ-01); an unreadable plan decides nothing. */
+  private cancelledInPlan(phaseId: string): boolean {
+    const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    return read.ok && structureOf(read.plan).some(phase => phase.id === phaseId && phase.cancelled);
+  }
+
   private clearStop(phaseKey: string): "cleared" {
     const facts = this.record.phases[phaseKey]!;
     delete facts.stop;
@@ -12982,6 +13001,8 @@ export class Engine {
         if (!facts.doneAt || !facts.sessionIds.length || activityKeyKind(key) !== "phase") continue;
         const recorded = judgedPhase(this.record.plan ?? [], key);
         if (!recorded) throw new Error(`baseline_unavailable: Phase ${key} has no saved phase document. Restore its historical completion record before returning control.`);
+        // A phase cancelled since it ran keeps the record of its work and is no longer compared (AC-READ-01).
+        if (structureOf(active.plan).some(p => p.id === recorded.id && p.cancelled)) continue;
         const current = active.plan.phases.find(p => p.id === recorded.id);
         const problem = completedLeafProblem(recorded.id, recorded.file, current, this.waiverClosed(recorded.id));
         if (problem) throw new Error(`baseline_unavailable: ${problem} Restore its accepted scope and record follow-up work in an open phase. Then retry.`);

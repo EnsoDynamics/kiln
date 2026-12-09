@@ -24,6 +24,8 @@ export interface WorkSnapshot {
   id: string; executionId: string; activityId: string; createdAt: string;
   requirements: RequirementManifest; documents: FileReference[];
   plan: { id: string; file: string; closed: boolean; content: string; splitInto?: string[] }[];
+  /** Ids of the phases cancelled out of the plan when the snapshot was taken (Kiln Home Next Step AC-READ-01); absent when none. */
+  cancelled?: string[];
   repositories: { repository: string; identity: string; branch: string; head: string; files: Record<string, { blob: string; digest: string; mode: string; changedAtMs: number }> }[];
   testPaths: TestPath[]; evidencePaths: FileReference[];
   deliveryFingerprint: string; testFingerprint: string;
