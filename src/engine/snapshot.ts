@@ -39,7 +39,7 @@ import type { FallbackView, ModelView, TierView } from "./activity-models.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countAssumptions, countDesignCitations, countPrdCriteria } from "../plan/document-counts.js";
-import { leavesOf, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
+import { leavesOf, phaseDocumentCount, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullRequestSessionPrompt, resumePrompt } from "../session/prompts.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
@@ -66,7 +66,6 @@ import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
-import { isPhaseFileName } from "../plan/phase-ids.js";
 import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
 import { fallbackView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
@@ -2058,7 +2057,7 @@ function gitDocumentsFound(preview: StartPreview, engine: Engine): DocumentsFoun
   const assumptionsFile = pick("assumptions.md");
   const read = (name: string) => contents[`${directory}/${name}`] ?? "";
   const repositories = preview.repositories.filter(repository => repository.kind !== "prd").map(repository => ({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github }));
-  return documentsFound("", folder, preview.plan!, { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: names.filter(isPhaseFileName).length, ...(unfollowed.length ? { unfollowedLinks: unfollowed.map(link => ({ ...link, href: link.target })) as unknown as NonNullable<StartCheckReport["found"]["unfollowedLinks"]> } : {}), repositories }, engine.labelOf(engine.paths.repositoryName), read);
+  return documentsFound("", folder, preview.plan!, { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseDocumentCount(names, preview.plan), ...(unfollowed.length ? { unfollowedLinks: unfollowed.map(link => ({ ...link, href: link.target })) as unknown as NonNullable<StartCheckReport["found"]["unfollowedLinks"]> } : {}), repositories }, engine.labelOf(engine.paths.repositoryName), read);
 }
 
 /** A catch-up offer with each repository's label beside its name (find repositories anywhere AC-FOLDER-02). */

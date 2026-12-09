@@ -1128,6 +1128,8 @@ export class Engine {
         this.controlDispatch = receipt;
         answer = receipt.source === "automatic" ? (await this.resumeWait(this.waitingPhaseKey()!, "limit_resume") === "folder_missing" ? { ok: false, code: "folder_missing", reason: FOLDER_MISSING_REASON, status: 409 } : { ok: true }) : await this.resume({ ...(target ? { target } : {}), ...(action === "reply" ? { note: inputs.message } : {}) });
         if (answer.ok && priorKey && !priorDone && this.record.phases[priorKey]?.doneAt) { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; return { ok: true, outcome: isAfterDeliveryKey(priorKey) ? "already_done" : "advanced" }; }
+        // A wait or stop on a phase cancelled since resumes nothing: it cleared, and the run moves on (Kiln Home Next Step AC-READ-01).
+        if (answer.ok && priorKey && !priorDone && this.cancelledAndCleared(priorKey)) { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; this.record.controlApplied = { operationId: receipt.id, outcome: "advanced" }; this.save(); this.kick(); return { ok: true, outcome: "advanced" }; }
         if (answer.ok && answer.noteSkipped) { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; return { ok: true, outcome: "advanced_reply_not_sent" }; }
         if (answer.ok && answer.outcome === "advanced") { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; return { ok: true, outcome: "advanced" }; }
         if (answer.ok && answer.outcome !== "already_complete") {
@@ -1160,6 +1162,8 @@ export class Engine {
     const answer = await request();
     if (answer.ok && answer.outcome === "already_complete") { this.controlDispatch = undefined; return { ok: true, outcome: "phase_already_complete" }; }
     if (!answer.ok) { this.controlDispatch = undefined; return answer; }
+    // A phase cancelled since it stopped starts no session: its stop cleared and the run moves on (Kiln Home Next Step AC-READ-01).
+    if (answer.outcome === "advanced") { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; this.record.controlApplied = { operationId: receipt.id, outcome: "advanced" }; this.save(); return { ok: true, outcome: "advanced" }; }
     this.controlKickPending = false; this.kick();
     while (this.controlDispatch === receipt && (this.driving || this.checking)) await new Promise(resolve => setTimeout(resolve, 20));
     if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: receipt.outcome ?? "dispatch_not_started", reason: receipt.reason ?? "The existing launch checks did not start a session. Inspect status for recovery." }; }
@@ -4850,6 +4854,8 @@ export class Engine {
     if (this.commands.active?.instruction.action === "start-again" ? this.current?.processRunning || this.checking || this.driving || this.stopping : this.launchBusy()) return refuse("Kiln is checking or starting work. Try again when it has finished.");
     const blocked = this.launchRestriction() ?? this.codexSafetyProblems(key, false)[0];
     if (blocked) return refuse(blocked);
+    // A phase cancelled since it stopped starts again nothing and catches no branch up (Kiln Home Next Step AC-READ-01).
+    if (this.dropCancelled(key)) { this.kick(); return { ok: true, outcome: "advanced" }; }
     this.checking = true;
     this.changed();
     // The preflight changes nothing in the repositories, so its Start again catches no branch up.
@@ -7073,7 +7079,7 @@ export class Engine {
 
     let doneFirst: DoneFirst | undefined;
     const waiting = this.waitingPhaseKey();
-    if (waiting !== undefined) {
+    if (waiting !== undefined && !this.dropCancelled(waiting)) {
       // A wait reconciles like a stop: its check, then the wait again (AC-AUTO-03).
       const verdict = await this.recheckWait(waiting, "restart");
       if (verdict === "complete") return { kind: "complete" };
@@ -7095,7 +7101,7 @@ export class Engine {
       if (verdict === "still_stopped") return kind === "plan" ? { kind: "plan_stop", phaseKey: stopped } : { kind: "needs_you", phaseKey: stopped, again: true };
       if (verdict === "complete") return { kind: "complete" };
       if (verdict === "done") doneFirst = { phaseId: this.judgedId(stopped), byPerson: true };
-    } else if (latest && !this.isPhaseDone(latest.phaseKey)) {
+    } else if (latest && !this.isPhaseDone(latest.phaseKey) && !await this.dropCancelledSession(latest.phaseKey, latest.session)) {
       const run = latest.session.runs.at(-1);
       // A session with no run never started; the loop launches it as planned, with the same session ID.
       if (run !== undefined) {
@@ -7205,6 +7211,7 @@ export class Engine {
         if (!await this.folderGuard({ mayLeave: false })) return;
         const request = this.requestedResume;
         this.requestedResume = undefined;
+        if (this.dropCancelled(request.phaseKey)) { this.checking = false; this.changed(); continue; }
         const runCount = this.phaseRunCount(request.phaseKey);
         await this.resumeSession(request.phaseKey, request);
         if (this.phaseRunCount(request.phaseKey) === runCount) { this.current = undefined; return; }
@@ -7215,6 +7222,7 @@ export class Engine {
         const request = this.requestedLaunch;
         this.requestedLaunch = undefined;
         if (!await this.folderGuard({ mayLeave: false })) { this.checking = false; this.changed(); return; }
+        if (this.dropCancelled(request.phaseKey)) { this.checking = false; this.changed(); continue; }
         const runCount = this.phaseRunCount(request.phaseKey);
         // Start again, a carry-on and Check Preflight again on an activity that hasn't started run the
         // launch checks a new session's launch runs, so a choice that can't be used stops it on the
@@ -7260,6 +7268,7 @@ export class Engine {
       if (this.pendingResume !== undefined) {
         const key = this.pendingResume;
         this.pendingResume = undefined;
+        if (this.dropCancelled(key)) continue;
         await this.resumeSession(key);
         if ((await this.settleSession(key)).kind !== "done") return;
         continue;
@@ -7268,7 +7277,7 @@ export class Engine {
 
       if (this.requirementsOpen) { if (await this.driveRequirements()) continue; return; }
       const preparation = record.preparation;
-      if (preparation && !record.phases[preparation.phaseId]?.doneAt && this.latestSession(preparation.phaseId)?.runs.length && (preparation.stage !== "implementation" || !this.latestSession(preparation.phaseId)?.runs[preparation.implementationRun!])) {
+      if (preparation && !record.phases[preparation.phaseId]?.doneAt && this.latestSession(preparation.phaseId)?.runs.length && (preparation.stage !== "implementation" || !this.latestSession(preparation.phaseId)?.runs[preparation.implementationRun!]) && !this.dropCancelled(preparation.phaseId)) {
         const verdict = await this.advancePreparation();
         if (verdict.kind !== "done") return;
         continue;
@@ -8394,6 +8403,8 @@ export class Engine {
     if (!before || !this.record.phases[preflightKeyOf(preflight)]?.doneAt || this.pendingResume !== undefined || this.requestedResume !== undefined || this.isPhaseDone(before) || this.record.phases[before]?.stop || this.record.phases[before]?.wait) return "none";
     const run = this.latestSession(before)?.runs.at(-1);
     if (!run || run.endedAt !== undefined && run.interruptedBy === undefined) return "none";
+    // Nothing of a cancelled phase resumes; the loop goes on to the next eligible leaf, which this never names.
+    if (this.dropCancelled(before)) return "none";
     const verdict = await this.checkInterrupted(before);
     if (verdict.kind === "resume") { this.pendingResume = before; return "resume"; }
     return verdict.kind === "done" ? "done" : "stopped";
@@ -9089,6 +9100,7 @@ export class Engine {
 
   private async advancePreparation(): Promise<Verdict> {
     const state = this.record.preparation!; const key = state.phaseId; const session = this.latestSession(key)!;
+    if (this.dropCancelled(key)) { this.current = undefined; this.changed(); return { kind: "done", judgedId: key }; }
     this.checking = true; this.changed();
     try {
       const run = session.runs.at(-1)!;
@@ -10055,6 +10067,7 @@ export class Engine {
       if (this.record.billing?.hold?.phaseKey === phaseKey) return { kind: "stopped" };
       const run = this.latestSession(phaseKey)?.runs.at(-1);
       if (run?.interruptedBy !== "sleep") return this.judgeEndedSession(phaseKey, false);
+      if (this.dropCancelled(phaseKey)) { this.current = undefined; this.changed(); return { kind: "done", judgedId: phaseKey }; }
       this.emitSessionEvent(phaseKey, "interrupted");
       this.interruptedKey = phaseKey;
       const verdict = await this.checkInterrupted(phaseKey);
@@ -10488,6 +10501,37 @@ export class Engine {
   private cancelledInPlan(phaseId: string): boolean {
     const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
     return read.ok && structureOf(read.plan).some(phase => phase.id === phaseId && phase.cancelled);
+  }
+
+  /** dropCancelled for a session found at restart, stopping first any process a killed Kiln left running for it: never two processes in one worktree. */
+  private async dropCancelledSession(key: string, session: SessionRecord): Promise<boolean> {
+    if (activityKeyKind(key) !== "phase" || key === PR_PHASE_KEY || !this.cancelledInPlan(key)) return false;
+    const run = session.runs.at(-1);
+    if (run && (run.endedAt === undefined || run.interruptedBy !== undefined)) await this.stopLiveProcess(session);
+    return this.dropCancelled(key);
+  }
+
+  /** Whether a phase is cancelled in the plan and holds no stop or wait any more: a command's dropped target (AC-READ-01). */
+  private cancelledAndCleared(key: string): boolean {
+    const facts = this.record.phases[key];
+    return activityKeyKind(key) === "phase" && key !== PR_PHASE_KEY && !facts?.stop && !facts?.wait && this.cancelledInPlan(key);
+  }
+
+  /**
+   * A phase cancelled in the plan since its session, stop or wait was recorded is never started,
+   * resumed or prepared again: its stop, wait and billing hold clear, the record of work that ran
+   * stays, and the run goes on to the next eligible leaf (Kiln Home Next Step AC-READ-01). Every
+   * relaunch path asks this before it dispatches; false for anything else.
+   */
+  private dropCancelled(key: string): boolean {
+    if (activityKeyKind(key) !== "phase" || key === PR_PHASE_KEY || !this.cancelledInPlan(key)) return false;
+    const facts = this.record.phases[key];
+    if (facts?.wait) { delete facts.wait; this.unwatchWait(); }
+    if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
+    if (this.interruptedKey === key) this.interruptedKey = undefined;
+    if (facts) this.clearStop(key); else this.save();
+    this.updateKeepAwake();
+    return true;
   }
 
   private clearStop(phaseKey: string): "cleared" {
@@ -11297,6 +11341,7 @@ export class Engine {
       if (result.unreadable || folder) { this.waitToStop(phaseKey, folder ? [...result.checks, folder] : result.checks); return "stopped"; }
       checks = result.checks;
     } else {
+      if (this.dropCancelled(phaseKey)) return "done";
       const outcome = await this.doneCheck(phaseKey);
       if (outcome === "stopping" || this.stopping) return "stopping";
       if (outcome.passed) {

@@ -145,6 +145,18 @@ export function cancelledLeavesOf(plan: PhasePlan): PlannedPhase[] {
   return structureOf(plan).filter((phase) => phase.cancelled && phase.splitInto === undefined);
 }
 
+/**
+ * The phase documents still in the plan: every phase file named, less the ones the plan read as
+ * cancelled, which a count of the plan's documents leaves out (AC-READ-01).
+ *
+ *   phaseDocumentCount(["phase-1-a.md", "phase-2-b.md"], plan)  // 1 when phase 2 is cancelled
+ */
+export function phaseDocumentCount(fileNames: string[], plan: PhasePlan | undefined): number {
+  const phaseFiles = fileNames.filter(isPhaseFileName);
+  const cancelled = plan ? new Set(structureOf(plan).filter((phase) => phase.cancelled).map((phase) => phase.fileName)) : new Set<string>();
+  return phaseFiles.filter((fileName) => !cancelled.has(fileName)).length;
+}
+
 function toPlannedPhase(document: PhaseDocument): PlannedPhase {
   return {
     id: document.idText,

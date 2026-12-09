@@ -539,6 +539,11 @@ it("tests which branches hold a PRD directory: unmerged, not squash-merged, neve
   git(sandbox, repo, "fetch", "-q", "origin");
   expect(await read()).toEqual(["prd/returns"]);
   expect(documentsStand(["returns-prd.md", "technical-design.md"], "returns")).toBe("Technical design written, no phase plan");
+  // A cancelled phase document is left out of the plan's size and counted apart (Kiln Home Next Step AC-READ-01).
+  const planned = ["returns-prd.md", "technical-design.md", "phase-1-a.md", "phase-2-b.md"];
+  expect(documentsStand(planned, "returns")).toBe("Phase plan of 2 written");
+  expect(documentsStand(planned, "returns", ["phase-2-b.md"])).toBe("Phase plan of 1 written, 1 cancelled");
+  expect(documentsStand(planned, "returns", ["phase-1-a.md", "phase-2-b.md"])).toBe("Phase plan of 0 written, 2 cancelled");
 });
 
 it("names a design refinement or feedback round part-way through only while its file is untracked or modified, in any worktree (AC-BEGIN-04)", async () => {

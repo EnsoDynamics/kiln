@@ -135,7 +135,10 @@ section to the new version.
   Kiln never starts it, leaves it out of a run's phase count and of added work after delivery,
   and Home counts it apart: a plan whose other phases are built reads as built, and its Finished
   line says, for example, "11 phases built, 1 cancelled", or "0 phases built, 2 cancelled" when
-  every phase was cancelled.
+  every phase was cancelled. A phase cancelled after it stopped, waited for usage or was
+  interrupted is never started again, resumed or prepared: Start again, Resume and Resume now
+  move the run on to the next phase, and Documents found's count of phase docs leaves cancelled
+  ones out.
 - A Finished line on Home now says where its build reached the shared branch and when, and
   links the pull request that brought it there. Work merged on the machine shows the merge, and
   work committed straight to the shared branch shows its commit with "No pull request recorded".

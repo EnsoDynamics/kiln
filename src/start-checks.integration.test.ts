@@ -42,6 +42,15 @@ describe("runStartChecks", () => {
     expect(report.plan?.phases.map((phase) => phase.id)).toEqual(["1", "2", "2a", "2b", "3"]);
   });
 
+  it("leaves a cancelled phase document out of the count of phase docs (Kiln Home Next Step AC-READ-01)", async () => {
+    const files = prdDirectoryFiles();
+    commitFiles(sandbox, repository, prdDirectory, { "phase-2b-store-credit.md": files["phase-2b-store-credit.md"]!.replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01\n") });
+    const report = await check();
+    expect(report.problems).toEqual([]);
+    expect(report.found.phaseDocCount).toBe(4);
+    expect(report.plan?.phases.map(phase => phase.id)).toEqual(["1", "2", "2a", "3"]);
+  });
+
   it("lists links it won't follow without failing, and passes them to Documents found (Kiln Linked Documents AC-LINK-04)", async () => {
     const files = prdDirectoryFiles(); files["technical-design.md"] += "\n[Event history](../../../billing-service/docs/event-history.md)\n[Retention](../../../billing-service/docs/event-history.md#retention)\n";
     commitFiles(sandbox, repository, prdDirectory, files);

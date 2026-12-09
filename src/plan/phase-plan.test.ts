@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PHASES } from "../test-support/fixture-documents.js";
-import { cancelledLeavesOf, dependencyIds, leavesOf, namedRepositories, planStartProblems, readPhasePlan, structureOf, type PhaseFile } from "./phase-plan.js";
+import { cancelledLeavesOf, dependencyIds, leavesOf, namedRepositories, phaseDocumentCount, planStartProblems, readPhasePlan, structureOf, type PhaseFile } from "./phase-plan.js";
 import { nextLeaf } from "../engine/plan-reading.js";
 
 const files = (texts: Record<string, string>): PhaseFile[] => Object.entries(texts).map(([fileName, markdown]) => ({ fileName, markdown }));
@@ -279,5 +279,17 @@ describe("cancelled phases (Kiln Home Next Step AC-READ-01)", () => {
       "phase-3-c.md": leaf("3", "AC-X-01", "7 (missing)"),
     }));
     expect(planStartProblems(plan, "docs/prds/x")).toEqual(["phase-3-c.md depends on phase 7, which has no phase document."]);
+  });
+
+  it("leaves cancelled documents, a cancelled split's children included, out of the count of the plan's phase documents", () => {
+    const names = ["x-prd.md", "phase-1-x.md", "phase-2-x.md", "phase-2a-x.md", "phase-2b-x.md", "phase-3-x.md"];
+    const plan = readPhasePlan(files({
+      "phase-1-x.md": leaf("1"),
+      "phase-2-x.md": split("2", ["2a", "2b"]).replace("# Phase 2: Split\n", "# Phase 2: Split\n**Cancelled:** 2026-12-01\n"),
+      "phase-2a-x.md": leaf("2a"), "phase-2b-x.md": leaf("2b"), "phase-3-x.md": cancelledLeaf("3"),
+    }));
+    expect(phaseDocumentCount(names, plan)).toBe(1);
+    expect(phaseDocumentCount(names, undefined)).toBe(5);
+    expect(phaseDocumentCount(["phase-1-a.md", "phase-2-b.md"], readPhasePlan(files({ "phase-1-a.md": cancelledLeaf("1"), "phase-2-b.md": cancelledLeaf("2") })))).toBe(0);
   });
 });

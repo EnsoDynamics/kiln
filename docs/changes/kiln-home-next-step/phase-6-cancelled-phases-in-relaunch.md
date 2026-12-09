@@ -1,5 +1,7 @@
 # Phase 6: Keep cancelled phases out of every relaunch and count
 
+**Closed:** 2026-12-09
+
 **Added by delivery audit:** 2026-12-09, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Phase membership and audit decisions](kiln-home-next-step-technical-design.md#phase-membership-and-audit-decisions)

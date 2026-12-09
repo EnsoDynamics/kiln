@@ -10,7 +10,7 @@ import { basename, join, posix, resolve } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
-import { readPhasePlan, leavesOf, cancelledLeavesOf, type PlannedPhase } from "../plan/phase-plan.js";
+import { readPhasePlan, leavesOf, cancelledLeavesOf, structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
 import { recordedName } from "../engine/plan-repositories.js";
 import { parseGithubOrigin } from "../github-origin.js";
@@ -617,12 +617,15 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     let leaves: PlannedPhase[] = [];
     // Cancelled leaves: neither built nor left to build, counted apart (AC-READ-01).
     let cancelled = 0;
+    // The cancelled phase documents, which a count of the plan's documents leaves out (AC-READ-01).
+    let cancelledNames: string[] = [];
     let planReads = false;
     let repositories: string[] = [];
     if (phaseNames.length && (fromWorktree || commit)) {
       const plan = readPhasePlan(await Promise.all(phaseNames.map(async fileName => ({ fileName, markdown: await read(fileName) }))));
       leaves = leavesOf(plan);
       cancelled = cancelledLeavesOf(plan).length;
+      cancelledNames = structureOf(plan).filter(phase => phase.cancelled).map(phase => phase.fileName);
       planReads = plan.problems.length === 0;
       // Every phase document's **Repositories:** line, split records included (AC-HOME-10).
       repositories = plan.phases.flatMap(phase => phase.repositories);
@@ -689,10 +692,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const stand = (() => {
       if (building) return builtCount;
       // Where Kiln can't tell the stage reached, the documents that exist (AC-TRACK-03).
-      if (begun?.requirements && begun.requirements.phase !== "closed") return lastStageTitle(begun) ?? begun.requirements.standsAt ?? documentsStand(names, folder);
+      if (begun?.requirements && begun.requirements.phase !== "closed") return lastStageTitle(begun) ?? begun.requirements.standsAt ?? documentsStand(names, folder, cancelledNames);
       // With no record: the documents that exist, naming the round whose work isn't committed when one holds the start back.
       // A plan's size counts its leaves, as the Build bar does, not split parents.
-      const documents = leaves.length ? `Phase plan of ${leaves.length} written` : documentsStand(names, folder);
+      const documents = leaves.length ? `Phase plan of ${leaves.length} written` : documentsStand(names, folder, cancelledNames);
       return standsWithRound(documents, heldRound.size ? file => heldRound.has(file) : present, folder);
     })();
     // What a Needs you line needs, set aside or not (AC-GROUP-02, AC-NEXT-05).
@@ -751,7 +754,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const where: TrackAt | undefined = first ? { phase: first.id } : audit ? (audit === DELIVERY_AUDIT ? "delivery_audit" : "test_audit") : begun && !begun.completedAt || base ? "merge" : undefined;
       if (where) at = { at: where, status: "next" };
     } else {
-      const answer = await requirementsNext({ record: begun, directory, folder, names, tip: fromWorktree ? refOf(begun!.settings.featureBranch)?.tip : commit, held: runRef || fromWorktree ? undefined : held, dirty: fromWorktree && await worktreeChanged(worktree!, directory) });
+      const answer = await requirementsNext({ record: begun, directory, folder, names, cancelled: cancelledNames, tip: fromWorktree ? refOf(begun!.settings.featureBranch)?.tip : commit, held: runRef || fromWorktree ? undefined : held, dirty: fromWorktree && await worktreeChanged(worktree!, directory) });
       nextStep = answer.next;
       evidenceBranch = answer.branch;
       requirementsDone = answer.done;
@@ -853,13 +856,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    * bindings, what the repository shows, whichever is further on; with neither reliable, unknown with the last fact established.
    * The history read is cached by the commit it reads: a deferred scan leaves the line Checking and queues the read (AC-NEXT-08).
    */
-  async function requirementsNext(input: { record: PrdRecord | undefined; directory: string | undefined; folder: string; names: string[]; tip: string | undefined; held: HoldingBranch[] | undefined; dirty: boolean }): Promise<{ next: NextStep; branch?: { name: string; remote: boolean }; at?: TrackAt; done?: number }> {
+  async function requirementsNext(input: { record: PrdRecord | undefined; directory: string | undefined; folder: string; names: string[]; cancelled?: string[]; tip: string | undefined; held: HoldingBranch[] | undefined; dirty: boolean }): Promise<{ next: NextStep; branch?: { name: string; remote: boolean }; at?: TrackAt; done?: number }> {
     const { record, folder, names } = input;
     const plan = method.plan;
     // How many of the plan's stages the run's record shows done, for the track (AC-PATH-03).
     const recorded = record ? recordedDone(record) : undefined;
     const counted = recorded !== undefined ? { done: recorded } : {};
-    const fallbackFact = record ? lastStageTitle(record) ?? documentsStand(names, folder) : documentsStand(names, folder);
+    const fallbackFact = record ? lastStageTitle(record) ?? documentsStand(names, folder, input.cancelled) : documentsStand(names, folder, input.cancelled);
     const fromRecord = recordedStep(record, plan, input.tip, input.dirty);
     if (method.status === "reading" && !plan) return { next: checking(fallbackFact), ...counted };
     // The repository's evidence, where the plan says what it shows.

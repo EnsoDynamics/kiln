@@ -144,3 +144,64 @@ it("moves past a phase stopped at Needs you and cancelled since, keeping the rec
   expect(harness.engine.record.phases["1"]?.stop).toBeUndefined();
   expect(harness.claudeCalls()).toHaveLength(4);
 });
+
+/** Cancels a phase on the run's branch, committing only its document, as the person running the PRD would. */
+function cancelOnBranch(harness: Harness, fileName: string): void {
+  const worktree = harness.engine.worktreePath;
+  const path = `docs/prds/customer-returns/${fileName}`;
+  writeFileSync(join(worktree, path), cancelled(readFileSync(join(worktree, path), "utf8")));
+  git(harness.sandbox, worktree, "commit", "-qm", `docs(customer-returns): cancel ${fileName}`, "--", path);
+  git(harness.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+}
+
+it("starts no new session for a phase cancelled since it stopped when the person chooses Start again", async () => {
+  // Phase 1's session ends before its conversation begins, so its stop offers Start again.
+  h = await createHarness({ sessions: [{ noInit: true, actions: [] }, landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218)] });
+  const harness = h;
+  expect(await harness.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await harness.engine.settled();
+  expect(harness.engine.record.phases["1"]?.stop).toBeDefined();
+  expect(harness.engine.startAgainControl().offered).toBe(true);
+
+  cancelOnBranch(harness, "phase-1-return-intake.md");
+  // Through the command, as the page and `kiln start-again` send it: it reports the run moved on, not a session started.
+  const submitted = harness.engine.commands.submit({ command_id: "start-again-cancelled", execution_id: harness.engine.record.executionId, status_token: harness.engine.controlView().token, action: "start-again", inputs: {} });
+  expect(submitted.ok, JSON.stringify(submitted)).toBe(true);
+  await harness.engine.commands.settled();
+  expect(harness.engine.record.controlApplied).toMatchObject({ outcome: "advanced" });
+  await harness.engine.settled();
+
+  expect(phaseEvents(harness).filter(event => event.startsWith("1 "))).toEqual(["1 started", "1 stopped"]);
+  expect(phaseEvents(harness).slice(-6)).toEqual(["2b started", "2b done", "3 started", "3 done", "PR started", "PR opened"]);
+  expect(harness.engine.record.phases["1"]?.stop).toBeUndefined();
+  expect(harness.claudeCalls()).toHaveLength(4);
+});
+
+it("resumes no interrupted session of a phase cancelled before Kiln restarted, and starts the next eligible leaf", async () => {
+  const working = (harness: Harness) => join(harness.sandbox.root, "working");
+  h = await createHarness({ sessions: [] });
+  const harness = h;
+  writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [
+    { actions: [{ skill: "enso-method:implement-from-requirements" }, { write: { path: "src/partial.txt", content: "half done\n" } }, { touch: working(harness) }, { work: "npm test" }] },
+    landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218),
+  ] }));
+  expect(await harness.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => existsSync(working(harness)));
+  await harness.engine.stop("sighup");
+  const sessionIds = harness.engine.record.phases["1"]!.sessionIds;
+
+  cancelOnBranch(harness, "phase-1-return-intake.md");
+  const engine = harness.reopenFromDisk();
+  await engine.prepare();
+  // No resume, and phase 1 is not reported done: it is out of the plan.
+  expect(await engine.decide()).toEqual({ kind: "start_phase", phaseId: "2b" });
+  await engine.continue();
+  await engine.settled();
+
+  const calls = harness.claudeCalls();
+  expect(calls).toHaveLength(4);
+  expect(calls.slice(1).some(call => call.args.includes("--resume"))).toBe(false);
+  expect(engine.record.phases["1"]).toMatchObject({ sessionIds });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(engine.record.completedAt).toBeDefined();
+});
