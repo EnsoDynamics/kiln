@@ -225,3 +225,10 @@ export function thresholdLine(entry: Pick<AccountEntry, "usage" | "plan" | "head
     : "usage unknown";
   return [entry?.plan, reading].filter(part => part !== undefined && part !== "").join(" · ");
 }
+
+/** The always-approve tag's explanation on Cursor CLI's account entry (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08). */
+export const ALWAYS_APPROVE = {
+  heading: "Cursor sessions approve their own actions",
+  body: "Cursor CLI's auto-review stops for a person on some ordinary commands, such as a commit written with `$(…)`, so an unattended phase would wait at Needs you. Kiln starts Cursor in always-approve mode instead: no Cursor safety review, though Kiln's own checks still apply.",
+  source: "A later Kiln release goes back to auto-review once Cursor CLI can approve these commands.",
+} as const;

@@ -48,8 +48,12 @@ describe("a Cursor reason about the model", () => {
 describe("Cursor CLI versions", () => {
   const older = { KILN_CURSOR_FIXTURE_VERSION: "2026.11.22-e9042b2" };
 
-  it("launches on Cursor CLI 2.x, the version the driver was qualified on", async () => {
-    expect((await inspect({ KILN_CURSOR_FIXTURE_VERSION: "2.0.13" })).readinessError).toBeUndefined();
+  it("launches on Cursor CLI 2.x, the versions the driver was qualified on", async () => {
+    for (const version of ["2.0.13", "2.0.15"]) expect((await inspect({ KILN_CURSOR_FIXTURE_VERSION: version })).readinessError).toBeUndefined();
+  });
+
+  it("refuses a launch on a later major version the driver was not qualified on", async () => {
+    expect((await inspect({ KILN_CURSOR_FIXTURE_VERSION: "3.0.0" })).readinessError).toBe(CURSOR_SESSIONS_UNSUPPORTED);
   });
 
   it("resumes a conversation on Cursor CLI 2.x", async () => {

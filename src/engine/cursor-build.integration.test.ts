@@ -187,7 +187,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 
 // What `agent usage --json` reports to the passive usage read: the monthly limit at 10%, with this pay-as-you-go mode.
 const usagePanel = (root: string, mode: string) => writeFileSync(join(root, "cursor-usage.json"), JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 10, resetsAt: "2026-12-24T16:44:36Z", payAsYouGo: { mode }, partialFailure: null }));
-const cursorTurns = (root: string) => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { chat: string; resume?: boolean; model: string; addDirs?: string[]; sandbox?: string; alwaysApprove?: boolean }) : [];
+const cursorTurns = (root: string) => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { chat: string; resume?: boolean; model: string; addDirs?: string[]; sandbox?: string; alwaysApprove?: boolean; hooksEnabled?: (string | null)[] }) : [];
 
 // AC-SPEND-01 and AC-RUN-07: a controlled paid transition. The account crosses into payable
 // on-demand charges between the reviewed reading and the launch; Kiln asks for nothing more.
@@ -306,6 +306,22 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(session.runs[0], JSON.stringify(session.runs[0]?.cursor?.failure)).toMatchObject({ exitCode: 0, result: { isError: false, text: "Implemented the phase; every test passes." } });
 });
 
+// AC-RUN-02: an interrupted turn, or a step Cursor's own permission settings refuse, stops the phase with the reason and never marks it complete.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
+  ["an interrupted turn", { status: "cancelled" }, "Cursor ended the turn: the turn was cancelled"],
+  ["a refused permission", { status: "success", permissionDenied: true }, "Cursor's permission settings refused"],
+] as const)("stops at Needs you on %s, never marking the phase complete", async (_case, scenario, message) => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify(scenario));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  const run = engine.latestSession("1")!.runs.at(-1)!;
+  expect(run, JSON.stringify(run.cursor?.failure)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(engine.record.phases["1"]?.stop).toBeDefined();
+});
+
 // AC-RUN-02: a blocking question stops the phase with the question, never marks it complete, and sends nothing more.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops at Needs you with Cursor's question when it asks one, sending no further turn", async () => {
   h = await createHarness({ sessions: [] });
@@ -370,6 +386,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // Both run with the CLI's sandbox off, which on macOS keeps git from the keychain's credentials.
   expect([fresh!.sandbox, again!.sandbox]).toEqual(["disabled", "disabled"]);
   expect([fresh!.alwaysApprove, again!.alwaysApprove]).toEqual([true, true]);
+  // The person's Claude Code and Cursor hook files are not loaded, on a launch or a resume.
+  expect([fresh!.hooksEnabled, again!.hooksEnabled]).toEqual([["false", "false"], ["false", "false"]]);
   const identity = sessionIdentity(resumed);
   expect(identity.requested).toEqual({ model: saved });
   expect(identity).not.toHaveProperty("effective");
@@ -402,30 +420,36 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const engine = await configureCursorOnly(h);
   const release = await takeCursorCliLock(h.env);
   const started = engine.start({ refinementConfirmed: true });
-  await new Promise(resolve => setTimeout(resolve, 4000));
-  expect(cursorTurns(root)).toHaveLength(0);
-  release();
+  try {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    expect(engine.latestSession("1")?.runs ?? []).toHaveLength(0);
+    expect(cursorTurns(root)).toHaveLength(0);
+  } finally { release(); }
   expect(await started).toMatchObject({ ok: true });
   await engine.settled();
   expect(engine.latestSession("1")!.runs.at(-1)!.cursor).toMatchObject({ settled: true, terminal: true });
   expect(cursorTurns(root)).toHaveLength(1);
 });
 
-// AC-MODEL-02: a substitution Cursor's session store reports stops the work before the prompt and names it, keeping the conversation.
-it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops a launch whose session reports a substituted setting, before its prompt", async () => {
+// AC-MODEL-02: a substitution Cursor's session store reports, or no record of the model at all, stops the work before the prompt and names it, keeping the conversation.
+// The missing record waits out the 10 s Kiln gives the CLI to write it.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
+  ["reports a substituted setting", { askedModel: "composer-2.5[fast=true]" }, "Cursor started composer-2.5 with fast=true in place of the saved fast=false."],
+  ["records no model", { noAskedModel: true }, "Cursor did not confirm the saved model before its prompt."],
+] as const)("stops a launch whose session %s, before its prompt", async (_case, scenario, message) => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
-  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", askedModel: "composer-2.5[fast=true]" }));
+  writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", ...scenario }));
   const engine = await configureCursorOnly(h);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const session = engine.latestSession("1")!;
-  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor started composer-2.5 with fast=true in place of the saved fast=false.") } });
+  expect(session.runs.at(-1)).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining(message) } });
   const chat = session.cursor!.chatId;
   expect(chat).toBeTruthy();
   expect(cursorTurns(root)).toHaveLength(0);
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
-  expect(buildSnapshot(engine).phases.find(phase => phase.id === "1")?.details).toMatchObject({ agentId: "cursor", providerSessionId: chat, requested: { model: "composer-2.5[fast=false]" }, failure: expect.stringContaining("Cursor started composer-2.5 with fast=true in place of the saved fast=false.") });
+  expect(buildSnapshot(engine).phases.find(phase => phase.id === "1")?.details).toMatchObject({ agentId: "cursor", providerSessionId: chat, requested: { model: "composer-2.5[fast=false]" }, failure: expect.stringContaining(message) });
 });
 
 // AC-RUN-01: Cursor alone builds a phase, the ordinary workspace, Git and delivery checks close it, and the next phase starts on Cursor.

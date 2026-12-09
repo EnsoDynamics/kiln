@@ -124,9 +124,11 @@ section to the new version.
   marks each worktree it runs in as trusted. Cursor sessions run with Cursor CLI's sandbox off,
   as Claude Code sessions do, so they can use your GitHub credentials to push. They also run
   in Cursor's always-approve mode, because Cursor's auto-review stops for a person on ordinary
-  commands such as a commit written with `$(…)`; Kiln's own checks still apply to each action. Your Claude Code and Cursor hook files are not
-  loaded in Kiln's Cursor sessions. Kiln finds Enso Method skills in the folders Cursor CLI 2.x
-  reads, including `~/.grok/skills`, and no longer counts `~/.codex/skills` for Cursor.
+  commands such as a commit written with `$(…)`; Kiln's own checks still apply to each action.
+  An Always-approve tag beside Cursor CLI in the Accounts card and Model defaults explains this.
+  Your Claude Code and Cursor hook files are not loaded in Kiln's Cursor sessions. Kiln finds
+  Enso Method skills in the folders Cursor CLI 2.x reads, including `~/.grok/skills`, and no
+  longer counts `~/.codex/skills` for Cursor.
 
 ### Fixed
 

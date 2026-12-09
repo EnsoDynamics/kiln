@@ -33,7 +33,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "composer-2.5[fast=false]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; briefPrompt?: number; runFor?: number; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -606,6 +606,24 @@ it.skipIf(!supported)("carries on past a permission prompt Cursor answers itself
   await engine.settled();
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["approved", "ran"], ["after", "ran"]]);
   expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+});
+
+// The approved command can then run for minutes with no event: Cursor's report of the prompt it
+// answered is no reason to stop. 7 s: the command must outlast the 5 s a prompt may stay drawn.
+it.skipIf(!supported)("carries on while a command Cursor approved itself runs past 5 seconds", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "long", briefPrompt: 500, runFor: 7000 }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["long", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+});
+
+it.skipIf(!supported)("stops for a person when a permission prompt stays on the screen", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "held", briefPrompt: 60_000 }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(tools().some(tool => tool.command === "held")).toBe(false);
 });
 
 it.skipIf(!supported)("never answers a delete menu naming a different file from the admitted call", async () => {

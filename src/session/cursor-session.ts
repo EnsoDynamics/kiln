@@ -111,9 +111,9 @@ async function submitPaste(terminal: (args: string[]) => Promise<{ exitCode: num
  */
 const CONFIRMATION = /›\s+Allow [^\n]*\?\s*$/m;
 /**
- * How long a permission prompt may stay on the screen, or a reported one go with no tool moving on,
- * before the attempt stops for a person. In always-approve mode Cursor can draw a prompt, or report
- * one, and answer it itself a moment later.
+ * How long a permission prompt may stay on the screen before the attempt stops for a person. In
+ * always-approve mode Cursor can draw a prompt, and report it, then answer it itself a moment later;
+ * the command it approved can run for minutes with no event, so a report alone never stops it.
  */
 const PERMISSION_SHOW_MS = 5000;
 
@@ -396,8 +396,6 @@ export async function runCursorSession(o: Options): Promise<void> {
   let started: () => void = () => {};
   /** Whether Cursor reported opening any conversation; with none, nothing was submitted to a model. */
   let opened = false;
-  /** When Cursor last reported a permission prompt that Kiln has not yet seen and answered on screen. */
-  let permissionAt: number | undefined;
   /** When the screen began showing a permission prompt, while it still shows one. */
   let promptShownAt: number | undefined;
   /** Whether the session store has confirmed the saved configuration; a fresh launch needs it before its prompt. */
@@ -472,7 +470,6 @@ export async function runCursorSession(o: Options): Promise<void> {
     if (!ready) throw new Error("Cursor event arrived before its conversation opened.");
     if (name === "Notification") {
       // The screen shows the prompt; the terminal loop answers a deletion it may answer, or stops for a person.
-      if ((event.notification_type ?? (event as { notificationType?: string }).notificationType) === "permission_prompt" && ![...deletions.keys()].some(id => answered.has(id))) permissionAt ??= Date.now();
       return {};
     }
     if (name === "PermissionDenied") throw new Error("Cursor's permission settings refused " + clean(event.tool_name ?? "an operation") + ". Inspect and resume the saved conversation.");
@@ -573,14 +570,11 @@ export async function runCursorSession(o: Options): Promise<void> {
       return {};
     }
     if (name === "PostToolUse" || name === "PostToolUseFailure") {
-      // A tool that finishes after a reported prompt shows that Cursor answered it itself.
-      if (!deletions.size) permissionAt = undefined;
       if (event.tool_use_id && refused.has(event.tool_use_id)) return {};
       if (!event.tool_use_id || facts.outstanding[event.tool_use_id] !== event.tool_name) throw new Error("Cursor returned an unaccounted tool result.");
       const id = event.tool_use_id;
       delete facts.outstanding[id];
-      // The prompt Kiln answered for this deletion is over.
-      if (deletions.delete(id) && answered.has(id)) permissionAt = undefined;
+      deletions.delete(id);
       if (run.live) await withGate(run.live.gateDirectory, state => {
         state.observedAt = now();
         const operation = state.operations[id];
@@ -869,9 +863,9 @@ export async function runCursorSession(o: Options): Promise<void> {
         throw new Error(await startupError() || "Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
       const shown = stripVTControlCharacters(screen);
-      if (sent && /›\s+Allow Delete /.test(shown) && await confirmDelete(shown)) { permissionAt = undefined; await delay(180); continue; }
+      if (sent && /›\s+Allow Delete /.test(shown) && await confirmDelete(shown)) { await delay(180); continue; }
       promptShownAt = sent && CONFIRMATION.test(shown) ? promptShownAt ?? Date.now() : undefined;
-      if ([promptShownAt, permissionAt].some(at => at !== undefined && Date.now() - at >= PERMISSION_SHOW_MS)) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
+      if (promptShownAt !== undefined && Date.now() - promptShownAt >= PERMISSION_SHOW_MS) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
       await delay(180);
     }
     if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= now(); }

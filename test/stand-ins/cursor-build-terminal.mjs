@@ -146,9 +146,11 @@ const publish = async prompt => {
     hook("PreToolUse", event);
     hook("PostToolUse", { ...event, tool_response: shell("git status") });
   }
+  // `permissionDenied`: Cursor's own permission settings refuse a step, as its PermissionDenied hook reports.
+  if (scenario.permissionDenied) hook("PermissionDenied", { tool_name: "run_terminal_command", tool_use_id: randomUUID(), tool_input: { command: "git push" } });
   // `shell`: a command the turn runs with sh in its folder, such as a merge, before it ends.
   if (scenario.shell) execFileSync("/bin/sh", ["-c", scenario.shell], { cwd: process.cwd(), stdio: "pipe" });
-  appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, ...(effort ? { effort } : {}), prompt, cwd: process.cwd(), resume, addDirs, sandbox: arg("--sandbox"), alwaysApprove }) + "\n");
+  appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, ...(effort ? { effort } : {}), prompt, cwd: process.cwd(), resume, addDirs, sandbox: arg("--sandbox"), alwaysApprove, hooksEnabled: [process.env.GROK_CLAUDE_HOOKS_ENABLED, process.env.GROK_CURSOR_HOOKS_ENABLED] }) + "\n");
   // `toolUse` names a tool the turn shows before its text. `askQuestion` ends the turn on Cursor's
   // question tool, which waits for a person: its hook is refused and the turn never ends.
   const tool = name => ({ role: "assistant", message: { content: [{ type: "tool_use", name, input: name === "AskQuestion" ? { question: scenario.askQuestion } : { command: "git status" } }] } });
@@ -191,7 +193,7 @@ const box = (text, queued) => (queued ? "  ▾ Queued 1\n    #1 " + queued.split
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor?, repeatPre? } | { confirm: true | file, menuFile?, confirmDelay? } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor?, repeatPre?, briefPrompt?, runFor? } | { confirm: true | file, menuFile?, confirmDelay? } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 async function live(prompt, first) {
   const record = row => appendFileSync(join(root, "cursor-tools.jsonl"), JSON.stringify({ chat, ...row }) + "\n");
   const rows = existsSync(transcript) ? readFileSync(transcript, "utf8").trim().split("\n").map(JSON.parse) : [];
@@ -272,12 +274,14 @@ async function live(prompt, first) {
       }
       if (tool.waitFor) while (!existsSync(tool.waitFor)) await new Promise(resolve => setTimeout(resolve, 40));
       // In always-approve mode the native CLI can draw and report a permission prompt, then answer
-      // it itself: `briefPrompt` keeps it drawn that many milliseconds.
+      // it itself: `briefPrompt` keeps it drawn that many milliseconds, and `runFor` is how long the
+      // approved command then runs before it finishes.
       if (tool.briefPrompt) {
         menu = "  ┃  ›  Allow Shell " + tool.command + "?\n  ┃\n  ┃  1 (●) Yes\n  ┃  2 (○) No, reject (type to add feedback)\n"; draw();
         hook("Notification", { notification_type: "permission_prompt", message: "Tool permission requested" });
         await new Promise(resolve => setTimeout(resolve, tool.briefPrompt));
         menu = ""; draw();
+        if (tool.runFor) await new Promise(resolve => setTimeout(resolve, tool.runFor));
       }
       // The native CLI can ask again for the same call after reviewing it (`repeatPre`).
       if (tool.repeatPre) {

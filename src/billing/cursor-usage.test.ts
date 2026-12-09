@@ -1,11 +1,12 @@
 // Cursor CLI's usage read whole from `agent usage --json` (Kiln Accounts and Usage AC-READ-01,
 // "Account Readings"): the plan's monthly allowance for Cursor's own models with its percent and reset time, and the on-demand
 // setting from the pay-as-you-go mode. A report that isn't whole gives no percent, never a guess.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { takeCursorCliLock } from "./cursor-cli-lock.js";
 import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_UNREADABLE, onDemandSpending, parseCursorUsage, readCursorUsage } from "./cursor-usage.js";
 
 const at = "2026-12-07T18:00:00.000Z";
@@ -58,7 +59,8 @@ describe("the read through the CLI", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
   const setup = () => {
     dir = mkdtempSync(join(tmpdir(), "kiln-cursor-usage-"));
-    return { executable: installCursorPicker(dir), env: { ...process.env, KILN_CURSOR_FIXTURE: "personal" } };
+    // A Cursor home of the test's own, so its reads take only its own Cursor CLI lock.
+    return { executable: installCursorPicker(dir), env: { ...process.env, GROK_HOME: join(dir, ".grok"), KILN_CURSOR_FIXTURE: "personal" } };
   };
   const signal = new AbortController().signal;
 
@@ -76,6 +78,21 @@ describe("the read through the CLI", () => {
     expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_FAILS: "1" }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
     writeFileSync(join(dir, "report.json"), "Usage: agent usage [--json]");
     expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json") }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
+  });
+
+  it("waits for the Cursor CLI lock before it runs the command, since a terminal starting meanwhile opens no conversation", async () => {
+    const { executable, env } = setup();
+    writeFileSync(join(dir, "report.json"), report());
+    const count = join(dir, "usage-reads.txt");
+    const release = await takeCursorCliLock(env);
+    try {
+      const read = readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json"), KILN_CURSOR_USAGE_COUNT: count }, signal, async () => true);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect(existsSync(count)).toBe(false);
+      release();
+      expect(await read).toHaveProperty("usage");
+      expect(readFileSync(count, "utf8")).toBe("read\n");
+    } finally { release(); }
   });
 
   it("gives no usage when the signed-in account changed during the read", async () => {
