@@ -9,7 +9,8 @@
 //   auditsSettled({ delivery: { status: "done" }, test: { status: "to_come" } })                      // false
 
 import { runGit, type GitContext } from "../engine/git-reads.js";
-import { auditKey, latestTestContinues } from "../audit/workflow.js";
+import { auditKey, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
+import type { AuditActivity } from "../audit/contracts.js";
 import { kindClosed, limitOf, limitsInForce, type LoopKind } from "../state/audit-loops.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { PrdRecord } from "../state/records.js";
@@ -34,41 +35,65 @@ export function wholeBuildAudits(): AuditSteps {
   return { delivery: { status: "skipped", reason: METHOD_SKIPS }, test: { status: "skipped", reason: METHOD_SKIPS } };
 }
 
+/** Whether an audit's checked work still covers the work, as `auditCurrentness` answers for the run (`auditNext`). */
+export type AuditCurrentness = (activity: AuditActivity) => Promise<{ deliveryCurrent: boolean; testsCurrent: boolean }>;
+/** Whether nothing changed between each audit's acceptance and the next one's start, as `untouchedBetweenAudits` answers for the run. */
+export type AuditsUntouched = (chain: AuditActivity[]) => boolean;
+
 /**
- * A started run's audits, as its record says (AC-PATH-09, first row of the table). An audit whose
- * loop limit in force is 0 is turned off. Once the run delivered, both stay done, a fix pushed after
- * delivery included (READ-002), until an eligible phase the run never planned or built appears. While
- * the run is under way, an audit is done when the run settled one after every phase it built and will
- * not allocate another, or when its loops ran out (AC-LAST-03); a test audit whose saved test work is
- * still to be worked through is not done.
+ * A started run's audits, as its record says (AC-PATH-09, first row of the table), routed as the
+ * run's own `auditNext` routes them. An audit whose loop limit in force is 0 is turned off. Once the
+ * run delivered, both stay done, a fix pushed after delivery included (READ-002), until an eligible
+ * phase the run never planned or built appears. While the run is under way, an audit is done when the
+ * run will not run it again: it settled after every phase the run built with a result that sends the
+ * run on, and still covers the work, or its loops ran out with the last one settled (AC-LAST-03). A
+ * loop still under way is not done, a test audit that changed the implementation sends the run back
+ * to the delivery audit, and a test audit whose saved test work is still to be worked through is not
+ * done. `current` answers whether a settled audit's checked work still covers the work; an audit
+ * settled before Kiln kept results has none to check, and is read from its record alone.
  */
-export function runAudits(record: PrdRecord, stateDirectory: string, leaves: readonly PlannedPhase[]): AuditSteps {
+export async function runAudits(record: PrdRecord, stateDirectory: string, leaves: readonly PlannedPhase[], current?: AuditCurrentness, untouched?: AuditsUntouched): Promise<AuditSteps> {
   const limits = limitsInForce(record);
   const off = (kind: LoopKind) => limitOf(limits, kind) === 0;
   const planned = new Set((record.plan ?? []).map(phase => phase.id));
   // A phase that isn't built, or one the run neither planned nor built, reopens the audits (a phase added after delivery).
   // A record that saved no plan can't tell an added phase apart.
   const reopened = leaves.some(leaf => !leaf.closed || planned.size > 0 && !planned.has(leaf.id) && !record.phases[leaf.id]?.doneAt);
-  const settledAt = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).filter(one => one.kind === kind).map(one => record.phases[auditKey(one)]?.doneAt).filter((at): at is string => !!at).sort().at(-1);
+  const skipped = (kind: LoopKind, step: AuditStep): AuditStep => off(kind) ? { status: "skipped", reason: TURNED_OFF } : step;
+  const answer = (delivery: AuditStep, test: AuditStep): AuditSteps => ({ delivery: skipped("delivery", delivery), test: skipped("test", test) });
+  if (record.completedAt && !reopened) return answer(done, done);
+  if (reopened) return answer(toCome, toCome);
+
+  const activities = record.completionAudits?.activities ?? [];
+  const settled = (activity: AuditActivity | undefined): activity is AuditActivity => !!activity && !!record.phases[auditKey(activity)]?.doneAt;
+  // A kind is closed for good once its loops ran out and the last one settled: a loop still under way may yet send the run on (AC-LAST-03).
+  const closed = (kind: LoopKind) => kindClosed(record, kind) && (off(kind) || settled(activities.findLast(one => one.kind === `${kind}_audit`)));
   // A phase finished after an audit settled is work that audit didn't cover, such as a completion phase it added.
-  const builtSince = (at: string) => leaves.some(leaf => { const doneAt = record.phases[leaf.id]?.doneAt; return !!doneAt && doneAt > at; });
+  const builtSince = (activity: AuditActivity) => { const at = record.phases[auditKey(activity)]!.doneAt!; return leaves.some(leaf => { const doneAt = record.phases[leaf.id]?.doneAt; return !!doneAt && doneAt > at; }); };
+  const result = (activity: AuditActivity) => { try { return effectiveAudit(stateDirectory, activity); } catch { return undefined; } };
 
-  const delivered = !!record.completedAt && !reopened;
-  const deliveryAt = settledAt("delivery_audit");
-  const deliveryDone = delivered || !reopened && (kindClosed(record, "delivery") || !!deliveryAt && !builtSince(deliveryAt));
-  const delivery: AuditStep = off("delivery") ? { status: "skipped", reason: TURNED_OFF } : deliveryDone ? done : toCome;
-
-  let test: AuditStep;
-  if (off("test")) test = { status: "skipped", reason: TURNED_OFF };
-  else if (delivered) test = done;
-  else {
-    const testAt = settledAt("test_audit");
-    // A test audit counts only after the delivery audit it follows, unless that one is turned off.
-    const follows = !!testAt && (delivery.status === "skipped" || !deliveryAt || testAt > deliveryAt);
-    const settled = delivery.status !== "to_come" && !reopened && (kindClosed(record, "test") || follows && !builtSince(testAt!));
-    test = settled && !continues(record, stateDirectory) ? done : toCome;
+  const delivery = activities.findLast(one => one.kind === "delivery_audit");
+  const deliveryResult = settled(delivery) ? result(delivery) : undefined;
+  const deliverySettled = settled(delivery) && !builtSince(delivery) && (!hasEffectiveResult(delivery) || deliveryResult?.outcome === "passed");
+  const tests = activities.findLast(one => one.kind === "test_audit" && one.sequence > (delivery?.sequence ?? 0));
+  const testResult = settled(tests) ? result(tests) : undefined;
+  // A test audit that changed the implementation sends the run back to the delivery audit (AC-NEUTRAL-06).
+  if (!closed("delivery") && testResult?.changedImplementation) return answer(toCome, toCome);
+  if (!closed("delivery") && !deliverySettled) return answer(toCome, toCome);
+  const check = (activity: AuditActivity) => current && hasEffectiveResult(activity) ? current(activity).catch(() => ({ deliveryCurrent: false, testsCurrent: false })) : Promise.resolve({ deliveryCurrent: true, testsCurrent: true });
+  // The delivery audit's own work, unless a test audit after it vouches for it: one that says what it changed, with nothing changed between them.
+  if (!closed("delivery") && settled(delivery)) {
+    const vouched = settled(tests) && testResult?.changedImplementation !== undefined && !!untouched?.([delivery, ...activities.filter(one => one.kind === "test_audit" && one.sequence > delivery.sequence && hasEffectiveResult(one))]);
+    if (!vouched && !(await check(delivery)).deliveryCurrent) return answer(toCome, toCome);
   }
-  return { delivery, test };
+  // The run checks the latest settled audit's work against the work now: changed since, the audit no longer covers it.
+  const checked = settled(tests) && !builtSince(tests) ? tests : !closed("delivery") ? delivery : undefined;
+  const coverage = checked ? await check(checked) : { deliveryCurrent: true, testsCurrent: true };
+  if (!closed("delivery") && !coverage.deliveryCurrent) return answer(toCome, toCome);
+
+  const testDone = closed("test") ? !continues(record, stateDirectory)
+    : settled(tests) && !builtSince(tests) && coverage.testsCurrent && (!hasEffectiveResult(tests) || testResult?.outcome === "passed") && !continues(record, stateDirectory);
+  return answer(done, testDone ? done : toCome);
 }
 
 /** Whether the latest settled test audit's test work is still to be worked through; a result Kiln can't read leaves it outstanding. */

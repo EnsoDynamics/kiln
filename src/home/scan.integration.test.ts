@@ -682,3 +682,25 @@ it("counts a round part-way through in another worktree only when its file there
   const after = await scanned();
   expect(after("Done").group).not.toBe("finished");
 });
+
+// Catches a source line with no Last changed under More, or one naming a file where its folder belongs (Kiln Home Next Step AC-LINE-02).
+it("gives each source-material line its folder and when it last changed (Kiln Home Next Step AC-LINE-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-01T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/boxes", { "boxes-brief.md": "# Brief: Boxes\n" });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-05T12:00:00Z";
+  commitFiles(sandbox, repo, "docs/initiatives/rewards", { "rewards-initiative-prds.md": "# Rewards Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Tiers](c.md#tiers) | None | planned |\n", "c.md": "## Tiers\n\n**PRD directory, when written:** `docs/prds/tiers`\n" });
+  delete sandbox.env.GIT_COMMITTER_DATE;
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  // A brief written and not yet committed: one step from ready, dated by its file.
+  mkdirSync(join(repo, "source-material", "crates"), { recursive: true });
+  writeFileSync(join(repo, "source-material", "crates", "crates-brief.md"), "# Brief: Crates\n");
+
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
+  const line = (path: string) => { const found = scan.items.find(item => item.path === path); expect(found, path).toBeDefined(); return found!; };
+  expect(line("source-material/boxes")).toMatchObject({ group: "ready", where: "source-material/boxes/", lastChanged: "2026-10-01T12:00:00.000Z" });
+  expect(line("docs/initiatives/rewards/tiers")).toMatchObject({ group: "ready", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00.000Z" });
+  expect(line("source-material/crates")).toMatchObject({ group: "notReady", where: "source-material/crates/" });
+  expect(Date.now() - Date.parse(line("source-material/crates").lastChanged!)).toBeLessThan(60_000);
+});

@@ -349,3 +349,46 @@ it("draws a PRD whose requirements finished with no phase plan as built whole, i
   expect(statuses(line)).toMatchObject({ "requirement:phase-split#1": "done", build: "next", delivery_audit: "skipped", test_audit: "skipped", merge: "to_come" });
   expect(line.track!.find(stage => stage.key === "build")!.steps[0]).toMatchObject({ title: "Build the whole PRD in one session" });
 });
+
+// Catches a phase named without its title or place, a started run built whole led by an audit, and a repeated skill named by its first occurrence (Kiln Home Next Step AC-NEXT-02).
+it("names a run's next phase with its title and place, a run with no phase plan as built whole, and the occurrence of a repeated skill that is next (AC-NEXT-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const phase = (id: string, closed: boolean) => `# Phase ${id}: Part ${id}\n\n${closed ? "**Closed:** 2026-12-01\n\n" : ""}## Acceptance criteria covered\nAC-X-0${id}\n`;
+  commit(repo, "docs/changes/paused", { "paused-prd.md": prd("paused"), "phase-1-part.md": phase("1", true), "phase-2-part.md": phase("2", false), "phase-3-part.md": phase("3", false) }, "docs(paused): phase plan");
+  drafted(repo, "whole"); drafted(repo, "repeat");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const at = "2026-12-01T00:00:00Z";
+  const started = (name: string, change: (one: ReturnType<typeof newPrdRecord>) => void = () => undefined) => record(repo, `docs/changes/${name}`, one => { one.startedAt = at; one.settings.featureBranch = "develop"; change(one); });
+  const paused = started("paused");
+  // Its requirements closed with no phase plan, and its PRD not built: the method builds it whole next.
+  const whole = started("whole", one => { one.requirements = { ...newRequirements(), phase: "closed" }; });
+  // A plan that runs the same skill twice; the run is on its second occurrence.
+  const plan = methodPlan(stages => { stages[5] = { skill: "autonomous-prd-refinement", title: "Refine the design", reaches: ["design_ready"] }; });
+  const repeat = started("repeat", one => { one.requirements = { ...newRequirements(), cursor: 5, stages: [{ activityId: "6", key: "autonomous-prd-refinement#2", task: "stage", expected: { skill: "autonomous-prd-refinement", title: "Refine the design" }, ran: [], reaches: [], startedAt: at }] }; });
+  const probe = async (work: SavedWork): Promise<RunProbe> => work === paused
+    ? { state: "working", feature: "paused", line: { working: false, held: false, paused: true, following: { title: "Phase 2", skill: "implement-from-requirements" } } }
+    : { state: "not_running" };
+  const scan = await scanOf(repo, { status: "read", plan }, { works: [paused, whole, repeat], probe });
+
+  expect(lineIn(scan.items, "paused").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Phase 2: Part 2 (2 of 3)" });
+  expect(lineIn(scan.items, "whole").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Build the whole PRD" });
+  expect(statuses(lineIn(scan.items, "whole"))).toMatchObject({ build: "next", delivery_audit: "skipped", test_audit: "skipped" });
+  expect(lineIn(scan.items, "repeat").nextStep).toMatchObject({ state: "known", skill: "autonomous-prd-refinement", title: "Refine the design" });
+  expect(statuses(lineIn(scan.items, "repeat"))["requirement:autonomous-prd-refinement#2"]).toBe("next");
+});
+
+// Catches the Merge mark saying Next while the line says Kiln is merging (Kiln Home Next Step AC-PATH-08).
+it("gives the Merge mark the line's lead while Kiln does its own merge after delivery (AC-PATH-08)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  git(sandbox, repo, "switch", "-q", "-c", "feature/merging");
+  commit(repo, "docs/changes/merging", { "merging-prd.md": prd("merging"), "phase-1-part.md": "# Phase 1: Part 1\n\n**Closed:** 2026-12-01\n\n## Acceptance criteria covered\nAC-X-01\n" }, "docs(merging): phase 1 built");
+  git(sandbox, repo, "switch", "-q", "develop");
+  const merging = record(repo, "docs/changes/merging", one => { one.startedAt = "2026-12-01T00:00:00Z"; one.completedAt = "2026-12-02T00:00:00Z"; one.settings.featureBranch = "feature/merging"; });
+  const probe = async (): Promise<RunProbe> => ({ state: "working", feature: "complete", line: { working: true, held: false, paused: false, doing: { text: "Merging", since: "2026-12-09T08:00:00Z" }, current: { title: "Merging" } } });
+  const line = lineIn((await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [merging], probe })).items, "merging");
+  expect(line.nextStep).toMatchObject({ state: "known", lead: "Running now", title: "Merging" });
+  expect(statuses(line).merge).toBe("running_now");
+});

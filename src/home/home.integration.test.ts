@@ -219,7 +219,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect(list.scope).toMatchObject({ kind: "repository", name: "acme-shop", sharedBranch: "develop" });
     const titles = (items: HomeList["ready"]) => items.map(item => item.title);
     expect(titles(list.ready).sort()).toEqual(["Gift card balance lookup", "Loyalty program: Points earning", "Loyalty program: Redemption", "Wholesale price lists"]);
-    expect(list.ready.find(item => item.title === "Gift card balance lookup")).toMatchObject({ kind: "brief", path: "source-material/gift-card-balance", where: "source-material/gift-card-balance/gift-card-balance-brief.md" });
+    expect(list.ready.find(item => item.title === "Gift card balance lookup")).toMatchObject({ kind: "brief", path: "source-material/gift-card-balance", where: "source-material/gift-card-balance/" });
     expect(list.ready.find(item => item.title === "Loyalty program: Redemption")).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/loyalty-program/redemption", buildWaitsFor: ["Points earning"], nextStep: { title: "Source material ready" } });
     expect(list.notReady.map(item => [item.title, item.nextStep?.title])).toEqual(expect.arrayContaining([
       ["Email digest", "A brief not yet committed on develop. Commit it there and it moves up."],
@@ -387,7 +387,7 @@ it("opens an intake record from its source heading, file and kind on Home (AC-HO
   commitFiles(sandbox, repo, folder, { [file]: "# Requirements intake: Dealer pricing" });
   await home(repo, async page => {
     const [intake] = (await page.list()).ready;
-    expect(intake).toMatchObject({ title: "Dealer pricing", kind: "intake", where: folder + "/" + file });
+    expect(intake).toMatchObject({ title: "Dealer pricing", kind: "intake", where: folder + "/" });
     const opened = await openFromHome(page.address, intake!.id, "Review and start", { details: ["Dealer pricing", "Intake record"] });
     const snapshot = await (await openedRun(opened)).snapshot();
     expect(snapshot.feature.state).toBe("not_started");
@@ -417,7 +417,7 @@ it("starts a planned PRD and its first build phase while its built dependency is
     expect(independent).toMatchObject({ title: "Shifts: Rotas", nextStep: { title: "Source material ready" } });
     expect(independent).not.toHaveProperty("buildWaitsFor");
     const planned = ready.find(item => item.path === initiative + "/box-count")!;
-    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, buildWaitsFor: ["Scanner"] });
+    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/", buildWaitsFor: ["Scanner"] });
     const address = await openFromHome(page.address, planned.id, "Review and start", { details: ["Shifts: Warehouse counts", "Planned PRD", "Its build waits for Scanner."] });
     expect(new URL(address).pathname).toBe("/box-count");
     const run = await openedRun(address);

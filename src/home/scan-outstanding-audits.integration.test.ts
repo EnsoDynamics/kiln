@@ -13,6 +13,8 @@ import { newPrdRecord } from "../state/new-record.js";
 import type { PrdRecord } from "../state/records.js";
 import { commitFiles, commitWholePrdAudits, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { METHOD_SKIPS, TURNED_OFF } from "./audits.js";
+import { AuditStore } from "../audit/storage.js";
+import { statuses } from "../test-support/home-track.js";
 import { scanRepository, type HomeItem } from "./scan.js";
 
 let sandbox: Sandbox | undefined;
@@ -184,4 +186,52 @@ it("reads a started run's audits from its record: settled in order, turned off i
   expect(line("testoff")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge" }, audits: { delivery: done, test: { status: "skipped", reason: TURNED_OFF } } });
   expect(line("grown")).toMatchObject({ audits: { delivery: toCome, test: toCome } });
   expect(line("grown").state?.kind).not.toBe("ready_to_merge");
+});
+
+// Catches an audit shown done while its last allowed loop is still under way, or after a test audit that changed the
+// implementation sent the run back to the delivery audit, and a source-material run whose turned-off audit is drawn to come (AC-PATH-09, AC-PATH-05).
+it("shows a run's audit done only once the run will not run it again, and an audit turned off as Skipped on a run from source material (AC-PATH-09)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  for (const folder of ["lastloop", "changed"]) { planned(repo, folder, ["1"]); buildPhase(repo, folder, "1"); }
+  git(sandbox, repo, "switch", "-q", "develop");
+  const audit = (id: string, kind: "delivery_audit" | "test_audit", sequence: number, acceptedResult?: string) => ({ activityId: id, sequence, kind, round: 1, continuationIndex: 1, createdAt: "2026-11-02T00:00:00Z", sessionIds: [], reportPath: "", snapshots: [], attempts: [], ...(acceptedResult ? { acceptedResult } : {}) });
+  const base = (folder: string) => (one: PrdRecord) => {
+    one.startedAt = "2026-11-01T00:00:00Z"; one.settings.featureBranch = `feature/${folder}`;
+    one.plan = [{ id: "1", title: "Part 1", file: "phase-1-part.md", closed: true, repositories: [] }] as unknown as NonNullable<PrdRecord["plan"]>;
+    one.phases = { "1": { sessionIds: [], doneAt: "2026-11-01T01:00:00Z" } } as unknown as PrdRecord["phases"];
+  };
+  // Its one allowed delivery loop is allocated and still under way: the loop may yet send the run on.
+  const lastLoop = record(repo, "docs/changes/lastloop", one => {
+    base("lastloop")(one);
+    one.settings.auditLoops = { deliveryLimit: 1, testLimit: 4 };
+    one.auditLoops = { epochs: [], loops: [{ kind: "delivery", number: 1, startedAt: "2026-11-02T00:00:00Z", activityKey: "audit-d1" }] };
+    one.completionAudits = { revision: 1, policy: "required", activities: [audit("d1", "delivery_audit", 1)], evidence: [] } as unknown as NonNullable<PrdRecord["completionAudits"]>;
+  });
+  // The delivery audit settled, then a test audit settled whose accepted report says it changed the implementation.
+  const changed = record(repo, "docs/changes/changed", one => base("changed")(one));
+  const report = { schemaVersion: 2, executionId: "e", activityId: "t1", kind: "test_audit", outcome: "passed", summary: "", completionPhases: [], needsYou: [], changedImplementation: true };
+  const accepted = new AuditStore(changed.directory).put({ id: "r", activityId: "t1", reportDigest: "", reportBytes: JSON.stringify(report), at: "2026-11-02T03:00:00Z", revision: 1, disposition: "recorded", checks: [], nextAction: "delivery_audit" });
+  changed.record.completionAudits = { revision: 1, policy: "required", activities: [audit("d1", "delivery_audit", 1), audit("t1", "test_audit", 2, accepted)], evidence: [] } as unknown as NonNullable<PrdRecord["completionAudits"]>;
+  Object.assign(changed.record.phases, { "audit-d1": { sessionIds: [], doneAt: "2026-11-02T01:00:00Z" }, "audit-t1": { sessionIds: [], doneAt: "2026-11-02T03:00:00Z" } });
+  // A run started from source material, its PRD not written yet, with its test audit turned off.
+  commitFiles(sandbox, repo, "source-material/fresh", { "fresh-brief.md": "# Brief: Fresh\n" });
+  const fresh = record(repo, "docs/changes/fresh", one => {
+    one.startedAt = "2026-11-01T00:00:00Z"; one.settings.featureBranch = "feature/fresh"; one.settings.auditLoops = { deliveryLimit: 4, testLimit: 0 };
+    delete (one as { prdDirectory?: string }).prdDirectory;
+    one.origin = { kind: "brief", path: "source-material/fresh", title: "Fresh", files: ["fresh-brief.md"], commit: "", committedAt: "2026-11-01T00:00:00Z" };
+  });
+
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [lastLoop, changed, fresh], probe: async () => ({ state: "not_running" }) });
+  const line = (title: string) => scan.items.find(item => item.where === `docs/changes/${title}/`)!;
+  expect(line("lastloop")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
+  // Settled, the last loop is the delivery audit the run won't run again.
+  lastLoop.record.phases["audit-d1"] = { sessionIds: [], doneAt: "2026-11-02T01:00:00Z" } as unknown as PrdRecord["phases"][string];
+  expect(line("changed")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
+  const settled = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [lastLoop], probe: async () => ({ state: "not_running" }) });
+  expect(settled.items.find(item => item.where === "docs/changes/lastloop/")).toMatchObject({ audits: { delivery: done, test: toCome }, nextStep: { title: "Test audit" } });
+  const source = scan.items.find(item => item.where === "source-material/fresh/")!;
+  expect(statuses(source)).toMatchObject({ delivery_audit: "to_come", test_audit: "skipped" });
+  expect(source.track!.find(stage => stage.key === "audits")!.steps[1]).toMatchObject({ status: "skipped", reason: TURNED_OFF });
 });

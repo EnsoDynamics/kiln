@@ -153,15 +153,20 @@ export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?:
     return { ...(active ? { current: requirementsStep(here) } : {}), ...(stop ? { following: stop } : after && certain ? { following: requirementsStep(after) } : {}) };
   }
   const rows: PhaseView[] = snapshot.activities ?? snapshot.phases;
-  const current = snapshot.liveControl?.pauseNow?.activityKey ?? snapshot.feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;
+  const words = runWords(snapshot);
+  // Kiln's own merge after delivery is the step the run is on, in the words of its page (AC-PATH-08).
+  if (snapshot.feature.state === "complete" && words.kind === "implementing" && words.label === "Merging") return { current: { title: words.label } };
+  const pauseNow = snapshot.liveControl?.pauseNow;
+  const current = pauseNow?.activityKey ?? snapshot.feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;
   const at = current ? rows.findIndex(row => row.id === current) : -1;
   const beforeStart = snapshot.feature.state === "not_started";
-  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
   const named = (row: PhaseView): NamedStep => { const skill = activitySkill(row); return { title: capital(phaseName(row.id, snapshot)), ...(skill ? { skill } : {}) }; };
-  const words = runWords(snapshot);
-  // The page's own words for the step it is on, such as an audit's loop, where they name it.
-  const own = words.kind === "implementing" && /^(?:Running|Implementing) /.test(words.label) ? capital(words.label.replace(/^(?:Running|Implementing) /, "")) : undefined;
   const row = at >= 0 ? rows[at] : undefined;
+  // Stopped by Pause now, the run takes the interrupted step up again: that step is what follows, not the row after it.
+  if (words.kind === "paused" && pauseNow && row && row.state !== "done") return { following: named(row) };
+  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
+  // The page's own words for the step it is on: an audit's loop as its page counts it, or the activity it names.
+  const own = words.kind !== "implementing" ? undefined : snapshot.auditLoops?.position ? words.label : /^(?:Running|Implementing) /.test(words.label) ? capital(words.label.replace(/^(?:Running|Implementing) /, "")) : undefined;
   return {
     ...(row ? { current: { ...named(row), ...(own && !snapshot.waiting ? { title: own } : {}) } } : {}),
     ...(next ? { following: named(next) } : {}),

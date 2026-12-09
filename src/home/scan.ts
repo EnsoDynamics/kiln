@@ -17,7 +17,10 @@ import { parseGithubOrigin } from "../github-origin.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
-import { auditsSettled, handRunAudits, runAudits, wholeBuildAudits, type AuditSteps } from "./audits.js";
+import { auditsSettled, handRunAudits, runAudits, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
+import { auditCurrentness } from "../audit/admission.js";
+import { untouchedBetweenAudits } from "../audit/workflow.js";
+import { createHash } from "node:crypto";
 import { documentsStand, holdingByDirectory, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
 import { briefName, initiativeRows, MissingContractsFile, type InitiativeRow } from "../requirements/source.js";
 import type { Milestone } from "../requirements/stages.js";
@@ -35,7 +38,7 @@ import { readSessionRecord, type OwnStep, type PrdRecord } from "../state/record
 import { needsYouRow, placeWork, waitsForPerson, type Group, type PlaceFacts } from "./place.js";
 import { isSetAside, setAsideAt, type SetAsideFile } from "./set-aside.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, INTAKE_SKILL, TEST_AUDIT, checking, commitReader, handRunStage, known, mergeStep, phaseStep, unknown, type HandRunAnswer, type NextStep } from "./next-step.js";
-import type { RequirementsPlan } from "../requirements/plan.js";
+import { planKeys, type RequirementsPlan } from "../requirements/plan.js";
 import { buildTrack, type TrackAt, type TrackInput, type TrackStage } from "./track.js";
 
 export type HomeKind = "brief" | "intake" | "planned_prd";
@@ -287,19 +290,41 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   const starting = input.starting;
   const asideHere = (path: string) => !!asideFile && isSetAside(asideFile, cwd, path);
   // Source material nothing was written from: Ready to start or Not ready yet, unless set aside (AC-GROUP-01, AC-ASIDE-01).
-  const addSource = (where: "ready" | "notReady", draft: SourceDraft) => {
+  const addSource = async (where: "ready" | "notReady", draft: SourceDraft) => {
     const facts: PlaceFacts = { unreadable: false, everyPhaseBuilt: false, merged: false, working: false, stoppedAtNeedsYou: false, reviewReady: false, onlyMergeLeft: false, folderMissing: false, roundPartWay: false, setAside: asideHere(draft.path), source: where };
     const group = placeWork(facts);
     const marks = draft.marks ?? [];
     // The branch the material was found on: the shared branch, or, where Kiln can't tell it, the branch that holds it (AC-BRANCH-02).
     const branchName = draft.branchName ?? shared;
     const nextStep = sourceNext(where, draft.sentence);
+    const lastChanged = await sourceChanged(draft.where.replace(/\/$/, ""), branchName, draft.changedOn);
     scan.items.push({ id: draft.id, repository: name, checkout: cwd, title: draft.title, path: draft.path, where: draft.where, ...(draft.kind ? { kind: draft.kind } : {}), group,
       nextStep, track: sourceTrack(where, draft.kind, nextStep),
       ...(branchName ? { branch: { name: branchName, marks } } : {}),
       ...(group === "ready" ? { button: "review_and_start" as const } : {}),
       canSetAside: !!asideFile && (group === "ready" || group === "notReady"), canPutBack: !!asideFile && group === "setAside",
-      alsoChanges: [], ...(draft.buildWaitsFor ? { buildWaitsFor: draft.buildWaitsFor } : {}) });
+      ...(lastChanged ? { lastChanged } : {}), alsoChanges: [], ...(draft.buildWaitsFor ? { buildWaitsFor: draft.buildWaitsFor } : {}) });
+  };
+  // When a source line's folder last changed (AC-LINE-02): its newest commit on the branch the line reads or either copy of the
+  // shared branch, or, where the folder has changes not committed in the checkout or a worktree, the newest of those files.
+  const sourceChanged = async (folder: string, branchName: string | undefined, changedOn: string | undefined): Promise<string | undefined> => {
+    // Source material committed only on another branch is dated there.
+    const other = folder.startsWith("source-material/") ? elsewhere.get(folder.slice("source-material/".length)) : undefined;
+    const tips = [...new Set([changedOn, branchName ? refOf(branchName)?.tip : undefined, other ? refOf(other)?.tip : undefined, sharedLocal, sharedRemote].filter((tip): tip is string => !!tip))];
+    const times = (await Promise.all(tips.map(tip => lastChange(git, cwd, tip, folder)))).filter((at): at is string => !!at).map(at => Date.parse(at));
+    for (const worktree of listedWorktrees.ok ? listedWorktrees.worktrees.map(one => one.path) : [cwd]) {
+      if (!existsSync(join(worktree, folder))) continue;
+      const changed = (await text(git, worktree, ["--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--", folder])) ?? "";
+      // Each entry is "XY path"; a rename or copy is followed by its old path, with no status of its own.
+      const entries = changed.split("\0");
+      for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index]!;
+        if (!entry) continue;
+        if (/^[RC]/.test(entry)) index++;
+        try { times.push(statSync(join(worktree, entry.slice(3))).mtimeMs); } catch { /* a deleted file has no time of its own */ }
+      }
+    }
+    return times.length ? new Date(Math.max(...times)).toISOString() : undefined;
   };
 
   // The names written on any branch: a PRD or initiative folder of the material's name hides it (AC-HOME-13, first row).
@@ -383,7 +408,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       // Named by the branch it was found on, else the branch of the worktree holding it, where it isn't committed.
       const on = elsewhere.get(folder);
       const branchName = on ?? diskBranch.get(folder) ?? await checkoutBranch();
-      addSource("notReady", item(path, { title: words, where: `${path}/`, ...(branchName ? { branchName } : {}), marks: [...(!on || onDisk.has(folder) && elsewhereOnOrigin.has(folder) ? ["not_committed" as const] : []), ...(on && elsewhereOnOrigin.has(folder) ? ["origin_only" as const] : [])], sentence: "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed." }));
+      await addSource("notReady", item(path, { title: words, where: `${path}/`, ...(branchName ? { branchName } : {}), marks: [...(!on || onDisk.has(folder) && elsewhereOnOrigin.has(folder) ? ["not_committed" as const] : []), ...(on && elsewhereOnOrigin.has(folder) ? ["origin_only" as const] : [])], sentence: "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed." }));
       continue;
     }
     // A folder holding received/ with no intake record on the local shared branch is an intake not finished, even beside a brief: the first row that fits is Not ready yet, with the one step left (HOME-004, AC-HOME-03).
@@ -407,19 +432,19 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const notCommitted = inWorktree || !!holdingRef || changed || !onSharedCopy;
       const originOnly = found.remote.includes(intake) || !!holdingRef?.ref.startsWith("refs/remotes/") && !inWorktree
         || receivedOnOriginOnly || !onDisk.has(folder) && !onSharedCopy && elsewhereOnOrigin.has(folder);
-      addSource("notReady", item(path, { title: words, where: `${path}/`, marks: [...(notCommitted ? ["not_committed" as const] : []), ...(originOnly ? ["origin_only" as const] : [])], sentence }));
+      await addSource("notReady", item(path, { title: words, where: `${path}/`, marks: [...(notCommitted ? ["not_committed" as const] : []), ...(originOnly ? ["origin_only" as const] : [])], sentence }));
       continue;
     }
     if (local && sharedLocal) {
       const kind: HomeKind = local === brief ? "brief" : "intake";
       const step = await uncommitted(path);
-      if (step) { addSource("notReady", item(path, { title: words, where: `${path}/`, kind, marks: ["not_committed"], sentence: step })); continue; }
+      if (step) { await addSource("notReady", item(path, { title: words, where: `${path}/`, kind, marks: ["not_committed"], sentence: step })); continue; }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/${local}`, kind, sentence: "" }));
+      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sentence: "" }));
       continue;
     }
-    if (remote) addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", marks: ["origin_only"], sentence: `Committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.` }));
-    else if (checkout) addSource("notReady", item(path, { title: words, where: `${path}/`, kind: checkout === brief ? "brief" : "intake", marks: ["not_committed", ...(elsewhereOnOrigin.has(folder) && !onDisk.has(folder) ? ["origin_only" as const] : [])], sentence: `${checkout === brief ? kindWords.brief : kindWords.intake} not yet committed on ${shared}${elsewhere.has(folder) && !onDisk.has(folder) ? `, only on ${elsewhere.get(folder)}` : ""}. Commit it there and it moves up.` }));
+    if (remote) await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", marks: ["origin_only"], sentence: `Committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.` }));
+    else if (checkout) await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: checkout === brief ? "brief" : "intake", marks: ["not_committed", ...(elsewhereOnOrigin.has(folder) && !onDisk.has(folder) ? ["origin_only" as const] : [])], sentence: `${checkout === brief ? kindWords.brief : kindWords.intake} not yet committed on ${shared}${elsewhere.has(folder) && !onDisk.has(folder) ? `, only on ${elsewhere.get(folder)}` : ""}. Commit it there and it moves up.` }));
   }
 
   // ---- Planned PRDs, read from the shared branch only -----------------------------------
@@ -457,7 +482,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       if (one.problem) {
         // A list with changes not committed on the shared branch is Not committed, its rows readable or not (AC-BRANCH-02).
         const marks: BranchMark[] = local ? (await uncommitted(one.folder) ? ["not_committed"] : []) : ["origin_only"];
-        if (!listed.has(one.folder)) addSource("notReady", item(one.folder, { title: one.heading, where: one.list, marks, sentence: local ? `${one.problem} Its planned PRDs appear once it is.` : behind }));
+        if (!listed.has(one.folder)) await addSource("notReady", item(one.folder, { title: one.heading, where: `${one.folder}/`, marks, sentence: local ? `${one.problem} Its planned PRDs appear once it is.` : behind }));
         listed.add(one.folder);
         continue;
       }
@@ -468,10 +493,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         if (listed.has(path) || plannedWritten(row, one.initiative, path)) continue;
         listed.add(path);
         const title = `${one.heading}: ${row.name}`;
-        if (!local || step) { addSource("notReady", item(path, { title, where: one.list, kind: "planned_prd", marks: [step ? "not_committed" : "origin_only"], sentence: step ?? behind })); continue; }
+        if (!local || step) { await addSource("notReady", item(path, { title, where: `${one.folder}/`, kind: "planned_prd", marks: [step ? "not_committed" : "origin_only"], sentence: step ?? behind })); continue; }
         // Its build waits for each PRD it depends on that the initiative doesn't mark in production (AC-HOME-02).
         const waits = row.dependsOn.filter(dependency => !rows.find(other => other.name.toLowerCase() === dependency.toLowerCase())?.status.startsWith("in production"));
-        addSource("ready", item(path, { title, where: one.list, kind: "planned_prd", sentence: waits.length ? `Its build waits for ${waits.join(", ")}.` : "", ...(waits.length ? { buildWaitsFor: waits } : {}) }));
+        await addSource("ready", item(path, { title, where: `${one.folder}/`, kind: "planned_prd", sentence: waits.length ? `Its build waits for ${waits.join(", ")}.` : "", ...(waits.length ? { buildWaitsFor: waits } : {}) }));
       }
     }
   }
@@ -506,14 +531,14 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       try { rows = await cached(`rows\0${cwd}\0${copy.ref}\0${copy.list}\0${copy.markdown}`, () => initiativeRows(git, cwd, copy.ref, copy.folder, copy.markdown)); }
       catch {
         // Its rows can't be read until what it links is committed too: the list is one line, one step from ready.
-        if (!committed && !listed.has(copy.folder)) { listed.add(copy.folder); addSource("notReady", item(copy.folder, { title: heading, where: copy.list, marks: copyMarks, sentence: step })); }
+        if (!committed && !listed.has(copy.folder)) { listed.add(copy.folder); await addSource("notReady", item(copy.folder, { title: heading, where: `${copy.folder}/`, ...(copy.on ? { changedOn: copy.ref } : {}), marks: copyMarks, sentence: step })); }
         continue;
       }
       for (const row of rows.filter(entry => entry.status === "planned")) {
         const path = `${copy.folder}/${row.directory}`;
         if (listed.has(path) || committed?.rows?.some(other => other.directory === row.directory) || plannedWritten(row, copy.initiative, path)) continue;
         listed.add(path);
-        addSource("notReady", item(path, { title: `${heading}: ${row.name}`, where: copy.list, kind: "planned_prd", marks: copyMarks, sentence: step }));
+        await addSource("notReady", item(path, { title: `${heading}: ${row.name}`, where: `${copy.folder}/`, ...(copy.on ? { changedOn: copy.ref } : {}), kind: "planned_prd", marks: copyMarks, sentence: step }));
       }
     }
   }
@@ -659,7 +684,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // is read from the copy the line reads, once every phase is built and the build isn't merged (AC-PATH-09).
     const phased = leaves.length > 0 || cancelled > 0 && planReads;
     const audits: AuditSteps = builtWhole ? wholeBuildAudits()
-      : begun && work ? runAudits(begun, work.directory, leaves)
+      : begun && work ? await runAudits(begun, work.directory, leaves, auditCurrent(begun, work.directory), chain => { try { return untouchedBetweenAudits({ record: begun, stateDirectory: work.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
       : phased && everyPhaseBuilt && !merged && commit && !fromWorktree ? await cached(`audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`, async () => handRunAudits({ git, cwd, tip: commit, directory, shared: baseTips, leaves,
         leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" }))
       : { delivery: { status: "to_come" }, test: { status: "to_come" } };
@@ -741,9 +766,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     } else if (behindOnly) nextStep = known("Next step", `Bring your local ${shared} up to date to open it.`);
     else if (!shared && !begun) nextStep = known("Next step", "Run git remote set-head origin --auto, so Kiln can tell this repository's shared branch.");
     else if (probe?.line) {
-      nextStep = liveNext(probe.line, placed.state);
+      nextStep = liveNext(probe.line, placed.state, leaves);
       requirementsDone = begun ? recordedDone(begun) : undefined;
       at = liveAt(probe.line, nextStep, { leaves, building: buildFrom, done: requirementsDone });
+    } else if (buildFrom && !phased && !builtWhole) {
+      // The requirements finished with no phase plan and the PRD not built: the method builds it whole next, and runs no audit after (AC-NEXT-02, AC-PATH-09).
+      nextStep = known("Next session runs", "Build the whole PRD", { skill: BUILD_SKILL });
+      at = { at: "build", status: "next" };
     } else if (buildFrom) {
       const first = leaves.find(leaf => !leaf.closed);
       const audit = audits.delivery.status === "to_come" ? DELIVERY_AUDIT : audits.test.status === "to_come" ? TEST_AUDIT : undefined;
@@ -762,7 +791,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     }
     const lineBranch = evidenceBranch && !merged ? { name: evidenceBranch.name, marks: [...(base ? ["not_merged" as const] : []), ...(evidenceBranch.remote ? ["origin_only" as const] : [])] } : branch;
     // The requirements finished with no phase plan: the method builds it whole, so the track does too (AC-PATH-05).
-    const wholeNext = !buildFrom && !leaves.length && !!method.plan && requirementsDone === method.plan.stages.length;
+    const wholeNext = !buildFrom && !leaves.length && !!method.plan && requirementsDone === method.plan.stages.length || buildFrom && !phased && !builtWhole;
     const hasDesign = names.some(file => file === "technical-design.md" || file === `${folder}-technical-design.md`);
     const track = group === "finished" ? undefined : buildTrack({
       ...(method.plan ? { stages: method.plan.stages } : {}),
@@ -805,7 +834,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const at: TrackInput["next"] = waits ? (done !== undefined || !method.plan ? { at: "frontier", status: "next" } : undefined) : probe.line ? liveAt(probe.line, nextStep, { leaves: [], building: false, done })
       : answer!.at !== undefined && nextStep.state === "known" ? { at: answer!.at, status: "next" } : undefined;
     const track = buildTrack({ ...(method.plan ? { stages: method.plan.stages } : {}), source: { done: true, ...(record.origin.kind === "intake" ? { skill: INTAKE_SKILL } : {}) },
-      requirements: { finished: false, done: answer?.done ?? done ?? 0, reached: recordedMilestones(record).map(one => one.name) }, build: { kind: "placeholder" }, audits: { delivery: { status: "to_come" }, test: { status: "to_come" } },
+      requirements: { finished: false, done: answer?.done ?? done ?? 0, reached: recordedMilestones(record).map(one => one.name) }, build: { kind: "placeholder" }, audits: await runAudits(record, work.directory, []),
       merge: mergeStep(record.settings.featureBranch, shared ?? record.settings.baseBranch), ...(at ? { next: at } : {}) });
     const runRef = refOf(record.settings.featureBranch);
     // Not merged: the run's branch holds documents its base lacks, such as a PRD drafted there before Kiln recorded its directory (AC-BRANCH-02).
@@ -839,10 +868,12 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    * A live run's next step (AC-NEXT-04): working, what it is on and what follows; waiting for a usage limit, the step the wait
    * interrupted. A run that isn't working names what it runs next, by the run's own words where it gives no skill (an older Kiln).
    */
-  function liveNext(line: NonNullable<RunProbe["line"]>, state: HomeItem["state"]): NextStep {
+  function liveNext(line: NonNullable<RunProbe["line"]>, state: HomeItem["state"], leaves: readonly PlannedPhase[] = []): NextStep {
     // A run that names its steps and leaves the following one out leaves it out because it isn't certain (AC-NEXT-07); only an older Kiln's line falls back to its words.
     const namesSteps = !!line.current || !!line.following;
-    const then: { title: string; skill?: string } | undefined = line.following ? { title: line.following.title, ...(line.following.skill ? { skill: line.following.skill } : {}) } : line.next && !namesSteps ? { title: capital(line.next) } : undefined;
+    // A phase is named with its title and place in the plan, as the build's next step is (AC-NEXT-02, third row).
+    const leaf = line.following?.skill === BUILD_SKILL ? leaves.find(one => one.id === line.following!.title.match(/^Phase\s+([^\s:]+)/i)?.[1]) : undefined;
+    const then: { title: string; skill?: string } | undefined = line.following ? { title: leaf ? phaseStep(leaves, leaf) : line.following.title, ...(line.following.skill ? { skill: line.following.skill } : {}) } : line.next && !namesSteps ? { title: capital(line.next) } : undefined;
     if (line.working) {
       const lead = state?.kind === "usage_limit" || line.limit ? "Waiting for usage" as const : "Running now" as const;
       return known(lead, line.current?.title ?? line.doing?.text ?? "Working", { skill: line.current?.skill, then });
@@ -894,6 +925,18 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const status = await runGit(git, worktree, ["status", "--porcelain", "--untracked-files=all", "--", directory]);
     return status.exitCode !== 0 || status.stdout.trim() !== "";
   }
+  /**
+   * Whether a run's settled audit still covers its work, as the run's own routing checks it (`auditNext`), read again only when a
+   * worktree's commit or changes move: the check hashes every file the run's worktrees hold.
+   */
+  function auditCurrent(record: PrdRecord, stateDirectory: string): AuditCurrentness {
+    return async activity => {
+      const states = await Promise.all(record.repositories.map(async repo => [repo.worktreePath, await text(git, repo.worktreePath, ["rev-parse", "HEAD"]), await text(git, repo.worktreePath, ["status", "--porcelain", "--untracked-files=all"]), await text(git, repo.worktreePath, ["diff", "HEAD"])].join("\0")));
+      const at = createHash("sha256").update(states.join("\0\0")).digest("hex");
+      return cached(`current\0${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${at}`, () => auditCurrentness({ record, stateDirectory, git, signal: new AbortController().signal }, activity));
+    };
+  }
+
   /** The scan's `evidence` option, out of reach of the line helpers' own `input`. */
   function evidenceMode() { return scanOptions.evidence; }
 
@@ -909,7 +952,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const standing = requirements.standing && !("unknown" in requirements.standing) ? requirements.standing : undefined;
     const step = unfinished?.expected ?? (standing?.next.kind === "requirements" || standing?.next.kind === "before_prd" ? standing.next : undefined);
     if (!step) return undefined;
-    const index = plan?.stages.findIndex(one => one.skill === step.skill);
+    const index = plan ? occurrence(plan, requirements, unfinished?.expected ? unfinished.key : undefined, step.skill) : undefined;
     if (plan) return index !== undefined && index >= 0 ? { next: known("Next session runs", plan.stages[index]!.title, { skill: step.skill }), index } : { next: known("Next session runs", step.title, { skill: step.skill }) };
     const pushed = requirements.stages.filter(stage => stage.pushedSha).at(-1)?.pushedSha;
     // Placed only when every saved plan that holds the skill holds it once: a plan that repeats it can't say which occurrence ran.
@@ -917,6 +960,19 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const placedOnce = holding.length > 0 && holding.every(one => one.stages.filter(stage => stage.skill === step.skill).length === 1);
     if (pushed && tip === pushed && !dirty && placedOnce) return { next: known("Next session runs", step.title, { skill: step.skill }) };
     return { reason: !pushed || tip !== pushed || dirty ? "The work changed after the run last reported what runs next." : "Kiln can't place the stage the run reported next in a method it has read." };
+  }
+
+  /**
+   * Which entry of the plan a run's step is, by its occurrence key (`planKeys`), so a plan that repeats a skill names the occurrence
+   * that is next: the unfinished stage's own key, else the entry the run's cursor is at, else the first occurrence from the cursor.
+   */
+  function occurrence(plan: RequirementsPlan, requirements: NonNullable<PrdRecord["requirements"]>, key: string | undefined, skill: string): number {
+    const keys = planKeys(plan.stages);
+    const keyed = key ? keys.indexOf(key) : -1;
+    if (keyed >= 0 && plan.stages[keyed]!.skill === skill) return keyed;
+    const from = Math.max(0, requirements.cursor);
+    const ahead = plan.stages.findIndex((stage, at) => at >= from && stage.skill === skill);
+    return ahead >= 0 ? ahead : plan.stages.findIndex(stage => stage.skill === skill);
   }
 
   /** What the evidence answers, as a line's next step with its place in the plan. */
@@ -985,7 +1041,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     }
     if (step.skill === DELIVERY_AUDIT.skill) return "delivery_audit";
     if (step.skill === TEST_AUDIT.skill) return "test_audit";
-    if (!step.skill) return [MERGE_TITLE, PR_TITLE, DELIVERY_TITLE].some(title => step.title.startsWith(title)) ? "merge" : undefined;
+    // Kiln's own steps after the build: its pull request or delivery, and the merge it makes after delivery ("Merging").
+    if (!step.skill) return [MERGE_TITLE, PR_TITLE, DELIVERY_TITLE].some(title => step.title.startsWith(title)) || step.title === "Merging" ? "merge" : undefined;
     // A requirements stage: the first occurrence of its skill from where the record has got to.
     const stages = method.plan?.stages ?? [];
     const from = context.done ?? 0;
@@ -1165,7 +1222,7 @@ function buildReached(input: { record: PrdRecord | undefined; leaves: PlannedPha
 }
 
 /** A line found for source material, before it is placed. */
-interface SourceDraft { id: string; path: string; title: string; where: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[] }
+interface SourceDraft { id: string; path: string; title: string; where: string; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[] }
 
 const worktreePathsOf = (listed: Awaited<ReturnType<typeof listWorktrees>>, cwd: string) => listed.ok ? listed.worktrees.map(one => one.path) : [cwd];
 
