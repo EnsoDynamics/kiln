@@ -14,7 +14,7 @@ import { DESIGN, PHASES } from "../test-support/fixture-documents.js";
 import { commitFiles, commitWholePrdAudits, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { stateRoot } from "../state/state-files.js";
-import { runHome } from "./home.js";
+import { runHome, type HomeList } from "./home.js";
 import { readSetAside } from "./set-aside.js";
 
 let sandbox: Sandbox | undefined;
@@ -70,7 +70,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   expect(list.data.home).toEqual({ running: false, reason: "No home screen is running for acme-shop." });
   expect(list.data).toMatchObject({ fetch: null, exit: null, scope: { kind: "repository", name: "acme-shop" } });
   const quiet = line(list, "Saved addresses");
-  expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, steps: expect.any(Object), sentence: expect.any(String), summary: "Customers keep several addresses." });
+  expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, next_step: expect.any(Object), track: expect.any(Array), summary: "Customers keep several addresses." });
   // Its state, as the page words it (AC-CLI-02).
   expect((quiet as unknown as { state: unknown }).state).toEqual({ kind: "not_running", words: "Not running" });
   expect(quiet.controls).toEqual([
@@ -78,6 +78,18 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
     { name: "put-back", available: false, reason: "This line isn't set aside.", invocation: ["kiln", "home", "put-back", join(repo, "docs/changes/saved-addresses")] },
   ]);
   expect(line(list, "Data viewer")).toMatchObject({ group: "needs_you", branch: { name: "prd/data-viewer" } });
+  // Each line's next step as the page shows it, and its track's steps with their stage and status; a Finished line its landing (Kiln Home Next Step AC-CLI-01).
+  const viewer = line(list, "Data viewer") as unknown as { next_step: unknown; track: { key: string; name: string; steps: { key: string; title: string; skill?: string; status: string }[] }[] };
+  expect(viewer.next_step).toEqual({ state: "known", lead: "Needs you", title: "Merge prd/data-viewer into develop", detail: expect.stringMatching(/are built and both audits are done\.$/) });
+  expect(viewer.track.map(stage => stage.name)).toEqual(["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"]);
+  expect(viewer.track.at(-1)!.steps).toEqual([{ key: "merge", title: "Merge prd/data-viewer into develop", status: "needs_you" }]);
+  expect(viewer.track[5]!.steps.map(step => [step.key, step.skill, step.status])).toEqual([["delivery_audit", "delivery-audit", "done"], ["test_audit", "test-audit", "done"]]);
+  const shipped = line(list, "Shipped") as unknown as { next_step?: unknown; track?: unknown; finished: { landing: { kind: string; commit: string; url?: string } } };
+  expect(shipped).not.toHaveProperty("track");
+  expect(shipped).not.toHaveProperty("next_step");
+  expect(shipped.finished.landing).toMatchObject({ commit: expect.stringMatching(/^[0-9a-f]{40}$/), url: expect.stringMatching(/^https:\/\/github\.com\/acme\/acme-shop\/commit\/[0-9a-f]{40}$/) });
+  for (const one of lines(list)) expect(one).not.toHaveProperty("sentence");
+  for (const one of lines(list)) expect(one).not.toHaveProperty("steps");
   expect(line(list, "Data viewer").controls[0]).toMatchObject({ name: "set-aside", available: true, reason: null });
   expect(line(list, "Shipped")).toMatchObject({ group: "finished", controls: [{ name: "set-aside", available: false, reason: "A finished line can't be set aside." }, { name: "put-back", available: false }] });
   // The home's controls: Fetch works without a home; the exits and Keep Kiln open have nothing to act on.
@@ -168,6 +180,10 @@ it("asks the home screen running for the folder: its list, Set aside, Fetch, and
     expect(list.data.fetch).toMatchObject({ state: expect.stringMatching(/^(idle|fetching)$/) });
     // Nothing this home started: none is started here, nothing to stop, so only the one Exit Kiln fits.
     expect(line(list, "Saved addresses").started_here).toBe(false);
+    // The command gives what the page reads at the same tips: each line's next step and track (Kiln Home Next Step AC-CLI-01).
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await globalThis.fetch(address)).text())?.[1] ?? "";
+    const page = await (await globalThis.fetch(`${new URL(address).origin}/api/home/list`, { headers: { "X-Kiln-Token": token } })).json() as HomeList;
+    for (const one of [...page.needsYou, ...page.idle]) expect(line(list, one.title)).toMatchObject({ next_step: one.nextStep, track: one.track });
     const exit = list.data.exit as { token: string; stops: unknown[] };
     expect(exit).toMatchObject({ state: "open", token: expect.any(String), stops: [] });
     const controls = list.data.controls as { name: string; mode?: string; available: boolean; reason: string | null; invocation: string[] | null }[];

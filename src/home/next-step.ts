@@ -67,11 +67,12 @@ export function matches(pattern: string, folder: string, file: string): boolean 
 }
 
 /** What a hand-run PRD's evidence settles: a stage of the plan, a skill a route names, the build, or nothing reliable. */
-export type HandRunAnswer =
+export type HandRunAnswer = (
   | { kind: "stage"; index: number; fact?: string }
   | { kind: "route"; skill: Skill; fact?: string }
   | { kind: "requirements_finished"; fact?: string }
-  | { kind: "unknown"; fact?: string; reason: string };
+  | { kind: "unknown"; fact?: string; reason: string }
+) & { /** How many of the plan's stages, in order, the evidence shows done: the track fills that many (AC-PATH-03). */ done?: number };
 
 /** Reads one commit observation: whether such a commit is in the PRD's history, or undefined when the history can't be read. */
 export type CommitReader = (words: string, after?: string) => Promise<boolean | undefined>;
@@ -102,10 +103,11 @@ export async function handRunStage(plan: Pick<RequirementsPlan, "stages" | "bind
   for (const evidence of bindings.stages) done.push(evidence.done ? await holds(evidence.done) : undefined);
   const furthest = done.lastIndexOf(true);
   const fact = furthest >= 0 ? factOf(plan.stages, bindings, furthest) : undefined;
+  const count = { done: furthest + 1 };
   for (const route of bindings.routes) {
     if (!await holds(route.when)) continue;
     if (failed) break;
-    return "stage" in route.target ? { kind: "stage", index: route.target.stage, ...(fact ? { fact } : {}) } : { kind: "route", skill: route.target, ...(fact ? { fact } : {}) };
+    return "stage" in route.target ? { kind: "stage", index: route.target.stage, ...(fact ? { fact } : {}), ...count } : { kind: "route", skill: route.target, ...(fact ? { fact } : {}), ...count };
   }
   // A stage the repository shows under way past the furthest one done, such as a refinement whose state file is still there, is the one to resume.
   let underway = -1;
@@ -113,14 +115,14 @@ export async function handRunStage(plan: Pick<RequirementsPlan, "stages" | "bind
     const shows = bindings.stages[index]?.underway;
     if (shows?.length && await holds(shows)) underway = index;
   }
-  if (failed) return { kind: "unknown", ...(fact ? { fact } : {}), reason: "Kiln couldn't read this PRD's history." };
-  if (underway >= 0 && underway < plan.stages.length) return { kind: "stage", index: underway, ...(fact ? { fact } : {}) };
+  if (failed) return { kind: "unknown", ...(fact ? { fact } : {}), reason: "Kiln couldn't read this PRD's history.", ...count };
+  if (underway >= 0 && underway < plan.stages.length) return { kind: "stage", index: underway, ...(fact ? { fact } : {}), ...count };
   // A PRD whose history records no stage done, such as a PRD file alone, settles nothing.
   if (furthest < 0) return { kind: "unknown", reason: "Its history records no stage of the method's as done." };
   const next = furthest + 1;
-  if (next >= plan.stages.length) return { kind: "requirements_finished", ...(fact ? { fact } : {}) };
-  if (done[next] === undefined) return { kind: "unknown", ...(fact ? { fact } : {}), reason: `The method leaves no record Kiln reads of whether ${lowerFirst(plan.stages[next]!.title)} ran.` };
-  return { kind: "stage", index: next, ...(fact ? { fact } : {}) };
+  if (next >= plan.stages.length) return { kind: "requirements_finished", ...(fact ? { fact } : {}), ...count };
+  if (done[next] === undefined) return { kind: "unknown", ...(fact ? { fact } : {}), reason: `The method leaves no record Kiln reads of whether ${lowerFirst(plan.stages[next]!.title)} ran.`, ...count };
+  return { kind: "stage", index: next, ...(fact ? { fact } : {}), ...count };
 }
 
 const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);

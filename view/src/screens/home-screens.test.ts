@@ -10,13 +10,19 @@ import type { HomeList } from "../../../src/home/home.js";
 import type { HomeItem } from "../../../src/home/scan.js";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { buildTrack, type TrackInput } from "../../../src/home/track.js";
+import { METHOD_STAGES, phases } from "../../../src/test-support/home-track.js";
 import Home from "./Home.svelte";
 import Requirements from "./Requirements.svelte";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
-const quietSteps = { source: "done", prd: "done", design: "current", plan: "empty", build: "empty" } as const;
-const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", steps: quietSteps, sentence: "", canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
-const building = { source: "done", prd: "done", design: "done", plan: "done", build: "current" } as const;
+const toCome = { delivery: { status: "to_come" }, test: { status: "to_come" } } as const;
+/** A line's track as the scan builds it, from the method's plan as Kiln reads it today. */
+const track = (change: Partial<TrackInput> = {}) => buildTrack({ stages: METHOD_STAGES, source: { done: true }, requirements: { finished: false, done: 0 }, build: { kind: "placeholder" }, audits: toCome, merge: "Merge into develop", ...change });
+const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", track: track({ requirements: { finished: false, done: 2 } }), canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
+const building = (closed: number, of: number, status: "next" | "running_now" | "waiting_for_usage" = "running_now") => track({ requirements: { finished: true }, build: { kind: "phases", leaves: phases(of, closed) }, next: { at: { phase: String(closed + 1) }, status } });
+/** A line with no track, as a Finished line is given. */
+const untracked = (line: HomeItem): HomeItem => { const shown = { ...line }; delete shown.track; return shown; };
 const empty = { needsYou: [], workingNow: [], idle: [], ready: [], notReady: [], finished: [], setAside: [] };
 const list = (change: Partial<HomeList> = {}): HomeList => ({
   scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
@@ -24,63 +30,70 @@ const list = (change: Partial<HomeList> = {}): HomeList => ({
   counts: { needsYou: 1, working: 1 },
   exit: { state: "open", token: "t1", stops: [], keepsRunning: [] },
   fetch: { state: "idle", lastFetchedAt: new Date(Date.now() - 5 * 60_000).toISOString(), unreachable: [] },
-  needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, sentence: "The early stakeholder review has been ready since 12:47 PM.", nextStep: { state: "known", lead: "Needs you", title: "The early stakeholder review has been ready since 12:47 PM." }, branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
-  workingNow: [item("Customer returns", { group: "workingNow", button: "open", steps: building, built: { done: 2, of: 5 }, moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, sentence: "2 of 5 phases built. Next: phase 4.", nextStep: { state: "known", lead: "Running now", skill: "implement-from-requirements", title: "Phase 3", then: { title: "Phase 4", skill: "implement-from-requirements" } }, alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],
+  needsYou: [item("Purchase approvals", { group: "needsYou", button: "open", state: { kind: "review", words: "Waiting for your review" }, track: track({ requirements: { finished: false, done: 6 }, next: { at: "frontier", status: "needs_you" } }), nextStep: { state: "known", lead: "Needs you", title: "The early stakeholder review has been ready since 12:47 PM." }, branch: { name: "prd/purchase-approvals", marks: ["not_merged"] } })],
+  workingNow: [item("Customer returns", { group: "workingNow", button: "open", track: building(2, 5), moving: true, state: { kind: "working", words: "Implementing phase 3", since: "2026-12-03T14:00:00Z" }, nextStep: { state: "known", lead: "Running now", skill: "implement-from-requirements", title: "Phase 3", then: { title: "Phase 4", skill: "implement-from-requirements" } }, alsoChanges: ["acme-admin"], branch: { name: "feature/customer-returns", marks: ["not_merged"] } })],
   idle: [
-    item("Wholesale invoices", { button: "open", steps: building, built: { done: 2, of: 3 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4321/wholesale-invoices" }, sentence: "2 of 3 phases built. Next: phase 3.", nextStep: { state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Phase 3: Exports (3 of 3)", detail: "2 of 3 phases built" } }),
-    item("Paused importer", { button: "open", canSetAside: true, state: { kind: "paused", words: "Paused in Write the PRD" }, sentence: "No PRD written yet. Next: write the PRD.", nextStep: { state: "checking", lead: "Checking next step…", title: "No PRD written yet" }, lastChanged: "2026-12-01T12:00:00Z" }),
-    item("Return labels", { button: "open", canSetAside: true, state: { kind: "not_running", words: "Not running" }, branch: { name: "prd/return-labels", marks: ["not_merged", "origin_only"] }, startBranch: "prd/return-labels", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.", nextStep: { state: "unknown", lead: "Next step unknown", title: "PRD draft recorded", detail: "Kiln couldn't read the installed method's plan." }, lastChanged: "2026-11-18T12:00:00Z" }),
+    item("Wholesale invoices", { button: "open", track: building(2, 3, "next"), state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4321/wholesale-invoices" }, nextStep: { state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Phase 3: Exports (3 of 3)", detail: "2 of 3 phases built" } }),
+    item("Paused importer", { button: "open", canSetAside: true, state: { kind: "paused", words: "Paused in Write the PRD" }, track: track(), nextStep: { state: "checking", lead: "Checking next step…", title: "No PRD written yet" }, lastChanged: "2026-12-01T12:00:00Z" }),
+    item("Return labels", { button: "open", canSetAside: true, state: { kind: "not_running", words: "Not running" }, branch: { name: "prd/return-labels", marks: ["not_merged", "origin_only"] }, startBranch: "prd/return-labels", track: track({ requirements: { finished: false, done: 1 } }), nextStep: { state: "unknown", lead: "Next step unknown", title: "PRD draft recorded", detail: "Kiln couldn't read the installed method's plan." }, lastChanged: "2026-11-18T12:00:00Z" }),
   ],
   ready: [
-    item("Gift card balance lookup", { group: "ready", kind: "brief", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, where: "source-material/gift-card-balance/gift-card-balance-brief.md", nextStep: { state: "known", lead: "Next session runs", skill: "prd-writing-standards", title: "Write the PRD" } }),
-    item("Loyalty program: Redemption", { group: "ready", kind: "planned_prd", button: "review_and_start", canSetAside: true, steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, sentence: "Its build waits for Points earning.", buildWaitsFor: ["Points earning"] }),
+    item("Gift card balance lookup", { group: "ready", kind: "brief", button: "review_and_start", canSetAside: true, track: track({ next: { at: { requirement: 0 }, status: "next" } }), where: "source-material/gift-card-balance/gift-card-balance-brief.md", nextStep: { state: "known", lead: "Next session runs", skill: "prd-writing-standards", title: "Write the PRD" } }),
+    item("Loyalty program: Redemption", { group: "ready", kind: "planned_prd", button: "review_and_start", canSetAside: true, track: track({ next: { at: { requirement: 0 }, status: "next" } }), nextStep: { state: "known", lead: "Next session runs", skill: "prd-writing-standards", title: "Write the PRD" }, buildWaitsFor: ["Points earning"] }),
   ],
-  notReady: [item("Email digest", { group: "notReady", canSetAside: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" }, sentence: "A brief not yet committed on develop. Commit it there and it moves up.", nextStep: { state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." }, branch: { name: "develop", marks: ["not_committed"] } })],
-  finished: [item("Saved addresses", { group: "finished", steps: { source: "done", prd: "done", design: "done", plan: "done", build: "done" }, finished: { build: "phased", phases: 4, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z" } })],
-  setAside: [item("Old idea", { group: "setAside", canPutBack: true, steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } })],
+  notReady: [item("Email digest", { group: "notReady", canSetAside: true, track: track({ source: { done: false } }), nextStep: { state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." }, branch: { name: "develop", marks: ["not_committed"] } })],
+  finished: [untracked(item("Saved addresses", { group: "finished", finished: { build: "phased", phases: 4, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z" } }))],
+  setAside: [item("Old idea", { group: "setAside", canPutBack: true, track: track({ source: { done: false } }) })],
   ...change,
 });
 const markup = (shown: HomeList) => render(Home, { props: { config: { token: "t", base: "/home" }, initial: shown } }).body;
 const page = (shown: HomeList) => text(markup(shown));
 
-it("groups lines by what the person does next, each with its five steps, its next step, its state, its branch and its marks, with Finished and Set aside folded at the end (AC-TRACK-01 to 03, AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01)", () => {
+it("groups lines by what the person does next, each with its title, state, summary, next step and track, with Finished and Set aside folded at the end (Kiln Home Next Step AC-LINE-01 to 04, AC-PATH-01, AC-PATH-04, AC-PATH-06 to 08; AC-GROUP-01 to 04, AC-DONE-01, AC-ASIDE-01)", () => {
   const shown = page(list());
   expect(shown).toContain("1 needs you · 1 working");
   expect(shown).toContain("Repository acme-shop Shared branch develop Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building? Bring in something new Everything Kiln found");
   const order = ["Needs you 1", "Working now 1", "Idle 3", "Ready to start 2", "Not ready yet 1", "Finished 1", "Set aside 1"].map(heading => shown.indexOf(heading));
   expect(order.every(at => at >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
-  expect(shown).toContain("Purchase approvals docs/prds/Purchase approvals/ prd/purchase-approvals Not merged Needs you The early stakeholder review has been ready since 12:47 PM. Source PRD Design Plan Build Waiting for your review Open");
-  expect(shown).toContain("Customer returns docs/prds/Customer returns/ feature/customer-returns Not merged Running now implement-from-requirements Phase 3 then implement-from-requirements Also changes acme-admin. Source PRD Design Plan Build Implementing phase 3");
-  expect(shown).toContain("Next session runs implement-from-requirements Phase 3: Exports (3 of 3) 2 of 3 phases built Its Kiln is at http://127.0.0.1:4321/wholesale-invoices. Source PRD Design Plan Build Kiln can't read its state Open");
-  expect(shown).toContain("Checking next step… No PRD written yet Documents changed");
-  expect(shown).toContain("Paused in Write the PRD Set aside Open");
-  expect(shown).toContain("prd/return-labels Not merged On origin only Next step unknown PRD draft recorded Kiln couldn't read the installed method's plan.");
-  expect(shown).toContain("Gift card balance lookup Brief source-material/gift-card-balance/gift-card-balance-brief.md Next session runs prd-writing-standards Write the PRD Source PRD Design Plan Build Set aside Review and start");
-  expect(shown).toContain("Loyalty program: Redemption Planned PRD docs/prds/Loyalty program: Redemption/ Its build waits for Points earning.");
-  expect(shown).toContain("Email digest docs/prds/Email digest/ develop Not committed Next step A brief not yet committed on develop. Commit it there and it moves up.");
+  // Each line: its title with its state and buttons on the right, its summary (or kind) with More, its next step, then its track.
+  const stages = "Source material PRD Technical design Review & plan Build Audits Merge";
+  expect(shown).toContain(`Purchase approvals Waiting for your review Open More Needs you The early stakeholder review has been ready since 12:47 PM. ${stages}`);
+  expect(shown).toContain("Customer returns Implementing phase 3");
+  expect(shown).toContain("Open More Also changes acme-admin. Running now implement-from-requirements Phase 3 then implement-from-requirements Source material PRD Technical design Review & plan Build · 2 of 5 phases Audits Merge");
+  expect(shown).toContain("Wholesale invoices Kiln can't read its state Open More Its Kiln is at http://127.0.0.1:4321/wholesale-invoices. Next session runs implement-from-requirements Phase 3: Exports (3 of 3) 2 of 3 phases built Source material PRD Technical design Review & plan Build · 2 of 3 phases Audits Merge");
+  expect(shown).toContain(`Paused importer Paused in Write the PRD Set aside Open More Checking next step… No PRD written yet ${stages}`);
+  // Not running says nothing: the Idle heading says it (AC-LINE-04).
+  expect(shown).toContain(`Return labels Set aside Open More Next step unknown PRD draft recorded Kiln couldn't read the installed method's plan. ${stages}`);
+  expect(shown).toContain(`Gift card balance lookup Set aside Review and start Brief More Next session runs prd-writing-standards Write the PRD ${stages}`);
+  expect(shown).toContain("Loyalty program: Redemption Set aside Review and start Planned PRD More Its build waits for Points earning. Next session runs prd-writing-standards Write the PRD");
+  expect(shown).toContain("Email digest Set aside More Next step A brief not yet committed on develop. Commit it there and it moves up.");
+  // Branch, documents and last change open with More, not on the line itself (AC-LINE-02).
+  expect(shown).not.toContain("prd/return-labels");
+  expect(shown).not.toContain("docs/prds/");
+  expect(shown).not.toContain("Not running");
   // The next step replaces the sentence (Kiln Home Next Step AC-NEXT-01): a known session by its skill, Checking and Unknown with none.
   expect(shown).not.toContain("Next: phase 4.");
-  const html0 = markup(list());
-  expect(html0).toMatch(/data-next="known" data-lead="Next session runs"[^>]*>[\s\S]*?<span class="skill mono[^"]*" data-skill[^>]*>prd-writing-standards<\/span>/);
-  expect(html0).toMatch(/data-next="checking"(?:(?!<\/p>)[\s\S])*<\/p>/);
-  expect(html0.match(/data-next="checking"(?:(?!<\/p>)[\s\S])*<\/p>/)![0]).not.toContain("data-skill");
-  expect(html0.match(/data-next="unknown"(?:(?!<\/p>)[\s\S])*<\/p>/)![0]).not.toContain("data-skill");
+  const html = markup(list());
+  expect(html).toMatch(/data-next="known" data-lead="Next session runs"[^>]*>[\s\S]*?<span class="skill mono[^"]*" data-skill[^>]*>prd-writing-standards<\/span>/);
+  expect(html.match(/data-next="checking"(?:(?!<\/p>)[\s\S])*<\/p>/)![0]).not.toContain("data-skill");
+  expect(html.match(/data-next="unknown"(?:(?!<\/p>)[\s\S])*<\/p>/)![0]).not.toContain("data-skill");
+  // A Needs you line is a panel of its own (AC-LINE-03).
+  expect(html).toMatch(/<li class="item[^"]*\bneeds-panel\b[^"]*"[^>]*data-item="acme-shop:Purchase approvals"/);
+  expect(html).not.toMatch(/<li class="item[^"]*\bneeds-panel\b[^"]*"[^>]*data-item="acme-shop:Customer returns"/);
   // Folded shut: the heading and count, no lines.
   expect(shown).not.toContain("Saved addresses");
   expect(shown).not.toContain("Old idea");
-  // Each line's five steps: done, current (pulsing while working), empty; Build filled by its share of phases built (AC-TRACK-01, AC-TRACK-02).
-  const html = markup(list());
-  expect(html).toContain('aria-label="Source done, PRD done, Design done, Plan done, Build on now, 2 of 5 phases built"');
-  expect(html).toMatch(/class="track[^"]* live"[^>]*aria-label="Source done, PRD done, Design done, Plan done, Build on now, 2 of 5 phases built"/);
-  expect(html).toMatch(/data-step="build" data-state="current"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 40%;"/);
-  // A current step that isn't Build is drawn at the fixed share; an idle line's track doesn't pulse.
-  expect(html).toMatch(/data-step="design" data-state="current"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 35%;"/);
-  expect(html).not.toMatch(/class="track[^"]* live"[^>]*aria-label="Source done, PRD done, Design on now/);
-  expect(html).toContain('aria-label="Source done, PRD done, Design on now, Plan not reached, Build not reached"');
-  // Finished steps are filled, later steps empty (AC-TRACK-01).
-  expect(html).toMatch(/data-step="source" data-state="done"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 100%;"/);
-  expect(html).toMatch(/data-step="plan" data-state="empty"><span class="bar[^"]*"><span class="fill[^"]*" style="width: 0%;"/);
+  // Every piece is a button whose name says its step and status; the working line's step is green, its stage name bold (AC-PATH-07, AC-PATH-08).
+  expect(html).toContain('data-step="phase:3" data-status="running_now" aria-label="Build · 2 of 5 phases: Phase 3: P3 (3 of 5), implement-from-requirements. Running now."><span class="shape running_now svelte-');
+  expect(html).toMatch(/data-status="running_now"[^>]*><span class="shape running_now[^"]*\bgreen\b/);
+  expect(html).toMatch(/<span class="name[^"]*\bnow\b[^"]*"[^>]*>Build · 2 of 5 phases<\/span>/);
+  expect(html).toContain('data-step="phase:4" data-status="to_come" aria-label="Build · 2 of 5 phases: Phase 4: P4 (4 of 5), implement-from-requirements. To come."');
+  expect(html).toContain('data-step="merge" data-status="to_come" aria-label="Merge: Merge into develop. To come."');
+  // The idle line's next phase is highlighted red, not green.
+  expect(html).toMatch(/data-step="phase:3" data-status="next"[^>]*><span class="shape next svelte-[^"]*"><\/span>/);
+  // The stage widths are fixed, so every line's track aligns (AC-PATH-06).
+  expect([...html.matchAll(/data-stage="(\w+)" style="flex: ([\d.]+) 1 0;"/g)].slice(0, 5).map(match => [match[1], match[2]])).toEqual([["prd", "4"], ["design", "5"], ["review_plan", "2.4"], ["build", "8"], ["audits", "3"]]);
   // Bringing in something new is a button by the heading, its panel shut until pressed (AC-NAV-06).
   expect(shown).not.toContain("Not listed? Bring your source material in");
   expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Bring in something new<\/button>/);
@@ -98,7 +111,7 @@ it("across a folder of repositories, names each line's repository, filters by re
   expect(shown).toContain("Folder acme/ 4 repositories directly inside it Every branch, on this machine and on origin Origin fetched 5 min ago Fetch What are we building?");
   expect(shown).toContain("This folder is not a repository, so Kiln looked in each repository inside it.");
   expect(shown).toContain("All repositories 6 acme-admin 1 acme-shop 5 Nothing found in acme-docs or acme-infra");
-  expect(shown).toContain("Supplier contacts acme-admin · docs/prds/Supplier contacts/");
+  expect(shown).toContain("Supplier contacts acme-admin Running Write the PRD");
   // A group with no lines is not shown (AC-GROUP-01).
   expect(shown).not.toContain("Needs you");
   expect(shown).not.toContain("Idle");
@@ -160,18 +173,18 @@ it("shows no Finished or Set aside group when it holds no line", () => {
 });
 
 // Catches a working line without its time or moving mark, and a waiting line that moves (AC-GROUP-03).
-it("puts the time on this step under a working line's words, with the moving mark and a live step while a session works, and nothing moving while it waits", () => {
+it("puts the time on this step under a working line's words, with the moving mark and a green step while a session works, and nothing moving while it waits", () => {
   const since = new Date(Date.now() - 7 * 60_000).toISOString();
-  const working = item("Customer returns", { group: "workingNow", steps: building, moving: true, state: { kind: "working", words: "Implementing phase 3", since } });
-  const waiting = item("Order export", { group: "workingNow", steps: building, state: { kind: "usage_limit", words: "Waiting for the 5-hour limit", since, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() } });
+  const working = item("Customer returns", { group: "workingNow", track: building(2, 5), moving: true, state: { kind: "working", words: "Implementing phase 3", since } });
+  const waiting = item("Order export", { group: "workingNow", track: building(2, 5, "waiting_for_usage"), state: { kind: "usage_limit", words: "Waiting for the 5-hour limit", since, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() } });
   const row = (html: string, title: string) => html.slice(html.indexOf(`data-item="acme-shop:${title}"`), html.indexOf("</li>", html.indexOf(`data-item="acme-shop:${title}"`)));
   const html = markup(list({ workingNow: [working, waiting] }));
   const live = row(html, "Customer returns");
   expect(text(live)).toContain("Implementing phase 3 7 min on this step");
   expect(live).toMatch(/<span class="spin[^"]*" aria-hidden="true"><\/span>/);
-  expect(live).toMatch(/class="track[^"]*\blive\b/);
+  expect(live).toMatch(/data-status="running_now"[^>]*><span class="shape running_now[^"]*\bgreen\b/);
   const wait = row(html, "Order export");
   expect(text(wait)).toMatch(/Waiting for the 5-hour limit, resets \d{1,2}:\d{2} [AP]M 7 min on this step/);
   expect(wait).not.toContain('class="spin');
-  expect(wait).not.toMatch(/class="track[^"]*\blive\b/);
+  expect(wait).toMatch(/data-status="waiting_for_usage"[^>]*><span class="shape waiting_for_usage[^"]*\bgreen\b/);
 });

@@ -2,7 +2,7 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { atItFor, doingWords, finishedPhases, landedWords, landingReference, quietFor } from "./home.js";
+import { atItFor, doingWords, finishedPhases, landedWords, landingReference, lastChangedWords, trackStepLabel } from "./home.js";
 
 const now = new Date("2026-12-03T15:42:00Z");
 
@@ -23,11 +23,18 @@ it("gives an Idle or Needs you line no time at it", () => {
   expect(atItFor({ state: { kind: "paused", words: "Paused", since: "2026-12-03T15:00:00Z" } }, now)).toBeUndefined();
 });
 
-// Catches an Idle line that doesn't say how long ago its documents last changed, or says it wrongly (AC-GROUP-04).
-it("says how long ago an Idle line's documents last changed", () => {
-  expect(quietFor({ lastChanged: "2026-12-03T15:30:00Z" }, now)).toBe("Documents changed 12 min ago");
-  expect(quietFor({ lastChanged: "2026-12-03T13:12:00Z" }, now)).toBe("Documents changed 2h 30m ago");
-  expect(quietFor({}, now)).toBeUndefined();
+// Catches a line whose Last changed fact under More says it wrongly (Kiln Home Next Step AC-LINE-02).
+it("says how long ago a line's documents last changed", () => {
+  expect(lastChangedWords("2026-12-03T15:30:00Z", now)).toBe("12 min ago");
+  expect(lastChangedWords("2026-12-03T13:12:00Z", now)).toBe("2h 30m ago");
+});
+
+// Catches a tip and its accessible name saying different things, or a working line's step not saying the line's lead (AC-PATH-08).
+it("gives a track step's tip words as its accessible name, with its skill, status and skip reason", () => {
+  expect(trackStepLabel({ title: "Refine the PRD", skill: "autonomous-prd-refinement", status: "next" }, "PRD")).toBe("PRD: Refine the PRD, autonomous-prd-refinement. Next.");
+  expect(trackStepLabel({ title: "Test audit of the whole PRD", skill: "test-audit", status: "skipped", reason: "Turned off in this PRD's settings." }, "Audits")).toBe("Audits: Test audit of the whole PRD, test-audit. Skipped. Turned off in this PRD's settings.");
+  expect(trackStepLabel({ title: "Review the technical design", skill: "review-technical-design", status: "waiting_for_usage" }, "Technical design")).toBe("Technical design: Review the technical design, review-technical-design. Waiting for usage.");
+  expect(trackStepLabel({ title: "Merge feature/a into develop", status: "needs_you" }, "Merge")).toBe("Merge: Merge feature/a into develop. Needs you.");
 });
 
 describe("a Finished line's words (Kiln Home Next Step AC-READ-01, AC-FIN-01, AC-FIN-02)", () => {

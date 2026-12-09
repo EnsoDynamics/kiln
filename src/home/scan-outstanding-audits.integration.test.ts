@@ -117,10 +117,10 @@ it("shows the audits that still cover phased work built by hand, and offers the 
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
   const line = (title: string): HomeItem => { const found = scan.items.find(item => item.title === title); expect(found, title).toBeDefined(); return found!; };
 
-  expect(line("unaudited")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome }, sentence: "2 of 2 phases built. Next: the delivery audit." });
+  expect(line("unaudited")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit", skill: "delivery-audit" } });
   expect(line("single")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome } });
-  expect(line("delivered")).toMatchObject({ group: "idle", audits: { delivery: done, test: toCome }, sentence: "1 of 1 phase built. Next: the test audit." });
-  expect(line("audited")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge" }, audits: { delivery: done, test: done }, sentence: "All 2 phases are built and its audits are done. feature/audited isn't merged into develop yet." });
+  expect(line("delivered")).toMatchObject({ group: "idle", audits: { delivery: done, test: toCome }, nextStep: { title: "Test audit", skill: "test-audit" } });
+  expect(line("audited")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge" }, audits: { delivery: done, test: done }, nextStep: { title: "Merge feature/audited into develop", detail: "All 2 phases are built and both audits are done." } });
   expect(line("fixed")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome } });
   expect(line("synced")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge" }, audits: { delivery: done, test: done } });
   expect(line("refixed")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome } });
@@ -148,7 +148,7 @@ it("keeps a delivered run's audits done after a later fix, where the same fix to
   const line = (title: string) => scan.items.find(item => item.where === `docs/changes/${title}/`)!;
 
   expect(line("kilnrun")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge" }, audits: { delivery: done, test: done } });
-  expect(line("byhand")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome }, sentence: "1 of 1 phase built. Next: the delivery audit." });
+  expect(line("byhand")).toMatchObject({ group: "idle", audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit", skill: "delivery-audit" } });
 });
 
 it("reads a started run's audits from its record: settled in order, turned off in its settings, and reopened by a phase added after delivery (AC-PATH-09)", async () => {

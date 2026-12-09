@@ -1,5 +1,7 @@
 # Phase 5: Show the progress track and line details
 
+**Closed:** 2026-12-09
+
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [The home list contract](kiln-home-next-step-technical-design.md#the-home-list-contract) · [Verification and delivery](kiln-home-next-step-technical-design.md#verification-and-delivery)
 **Phase plan:** [Execution order](kiln-home-next-step-phase-plan.md)

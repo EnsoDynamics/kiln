@@ -4,6 +4,7 @@
 // origin, keeps the list current, opens each item in a Kiln of its own in the home's tab, and
 // across a folder of repositories shows one list.
 
+import { statuses } from "../test-support/home-track.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -138,13 +139,14 @@ function bringInPanel(scope: "repository" | "folder"): string {
 }
 const panelWords = (page: { evaluate<T>(expression: string): Promise<T> }) => page.evaluate<string>(`document.querySelector("section.panel").innerText`).then(text => text.replace(/\s+/g, " ").trim());
 
-async function openFromHome(homeAddress: string, itemId: string, action: string, options: { details?: string[] } = {}) {
+async function openFromHome(homeAddress: string, itemId: string, action: string, options: { details?: string[]; absent?: string[] } = {}) {
   chrome ??= await launchChrome();
   const page = await chrome.open(homeAddress);
   const selector = `li[data-item=${JSON.stringify(itemId)}] button[data-open]`;
   const button = `document.querySelector(${JSON.stringify(selector)})`;
   await page.waitFor(`${button}?.textContent.trim() === ${JSON.stringify(action)} && !${button}.disabled`);
   for (const detail of options.details ?? []) expect(await page.evaluate(`${button}.closest("li").innerText`)).toContain(detail);
+  for (const detail of options.absent ?? []) expect(await page.evaluate(`${button}.closest("li").innerText`)).not.toContain(detail);
   await page.click(selector);
   // The run shows in the home screen's own tab, and no other tab or window opens (AC-NAV-01).
   await page.waitFor(`location.href !== ${JSON.stringify(homeAddress)} && location.protocol === "http:"`, 30_000).catch(async error => {
@@ -218,22 +220,24 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     const titles = (items: HomeList["ready"]) => items.map(item => item.title);
     expect(titles(list.ready).sort()).toEqual(["Gift card balance lookup", "Loyalty program: Points earning", "Loyalty program: Redemption", "Wholesale price lists"]);
     expect(list.ready.find(item => item.title === "Gift card balance lookup")).toMatchObject({ kind: "brief", path: "source-material/gift-card-balance", where: "source-material/gift-card-balance/gift-card-balance-brief.md" });
-    expect(list.ready.find(item => item.title === "Loyalty program: Redemption")).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/loyalty-program/redemption", buildWaitsFor: ["Points earning"], sentence: "Its build waits for Points earning." });
-    expect(list.notReady.map(item => [item.title, item.sentence])).toEqual(expect.arrayContaining([
+    expect(list.ready.find(item => item.title === "Loyalty program: Redemption")).toMatchObject({ kind: "planned_prd", path: "docs/initiatives/loyalty-program/redemption", buildWaitsFor: ["Points earning"], nextStep: { title: "Source material ready" } });
+    expect(list.notReady.map(item => [item.title, item.nextStep?.title])).toEqual(expect.arrayContaining([
       ["Email digest", "A brief not yet committed on develop. Commit it there and it moves up."],
-      ["Store locator", "Material brought in under received/, and its intake record isn't written yet. When it is, this moves up."],
+      ["Store locator", "Write the intake record"],
     ]));
-    expect(list.notReady.find(item => item.title === "Promo codes")?.sentence).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
+    expect(list.notReady.find(item => item.title === "Promo codes")?.nextStep?.title).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
     expect(list.notReady).toHaveLength(3);
     // Every phase built on a branch not merged, with no run: only the merge is left (AC-GROUP-01, AC-GROUP-02).
-    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Data viewer", "ready_to_merge", "All 4 phases are built and its audits are done. prd/data-viewer isn't merged into develop yet."]]);
+    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.nextStep?.title])).toEqual([["Data viewer", "ready_to_merge", "Merge prd/data-viewer into develop"]]);
     expect(list.workingNow).toEqual([]);
     expect(titles(list.idle).sort()).toEqual(["Order export", "Return labels", "Saved addresses"]);
-    expect(list.idle.find(item => item.title === "Return labels")).toMatchObject({ branch: { name: "prd/return-labels", marks: ["not_merged"] }, startBranch: "prd/return-labels", state: { kind: "not_running" }, button: "open", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined." });
-    // A leaf closed puts it in the build: phases built out of how many, then the first leaf not closed (AC-TRACK-02, AC-TRACK-03).
-    expect(list.idle.find(item => item.title === "Order export")).toMatchObject({ sentence: "1 of 4 phases built. Next: phase 1.", built: { done: 1, of: 4 }, steps: { plan: "done", build: "current" } });
+    expect(list.idle.find(item => item.title === "Return labels")).toMatchObject({ branch: { name: "prd/return-labels", marks: ["not_merged"] }, startBranch: "prd/return-labels", state: { kind: "not_running" }, button: "open", nextStep: { title: "PRD written, no technical design yet" } });
+    // A leaf closed puts it in the build: the first leaf not closed is next, with phases built out of how many (Kiln Home Next Step AC-NEXT-02, AC-PATH-03).
+    const orderExport = list.idle.find(item => item.title === "Order export")!;
+    expect(orderExport.nextStep).toMatchObject({ detail: "1 of 4 phases built" });
+    expect(Object.values(statuses(orderExport)).filter(status => status === "next")).toHaveLength(1);
     // Every leaf closed on develop: Finished, folded at the end with its phases and where it merged (AC-DONE-01, AC-DONE-02).
-    expect(list.finished.map(item => [item.title, item.finished?.phases, item.finished?.sharedBranch, item.steps.build])).toEqual([["Customer returns", 4, "develop", "done"]]);
+    expect(list.finished.map(item => [item.title, item.finished?.phases, item.finished?.sharedBranch, item.track])).toEqual([["Customer returns", 4, "develop", undefined]]);
     expect(list.counts).toEqual({ needsYou: 1, working: 0 });
 
     // Source material committed while the page is open appears under Ready to start, pushed to the open page (AC-HOME-07).
@@ -367,7 +371,7 @@ it("opens a quiet PRD from Idle in its own Kiln (AC-GROUP-01, AC-GROUP-04)", asy
   await home(repo, async page => {
     const [saved] = (await page.list()).idle;
     expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: "2026-11-18T12:00:00Z" });
-    const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet", "Documents changed", "Not running"] });
+    const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet"], absent: ["Not running"] });
     expect(new URL(address).pathname).toBe("/saved-addresses");
     expect((await (await openedRun(address)).snapshot()).feature.state).toBe("not_started");
     // The run showed in the home's tab, and its Kiln opened no tab or window of its own.
@@ -384,7 +388,7 @@ it("opens an intake record from its source heading, file and kind on Home (AC-HO
   await home(repo, async page => {
     const [intake] = (await page.list()).ready;
     expect(intake).toMatchObject({ title: "Dealer pricing", kind: "intake", where: folder + "/" + file });
-    const opened = await openFromHome(page.address, intake!.id, "Review and start", { details: ["Dealer pricing", "Intake record", folder + "/" + file] });
+    const opened = await openFromHome(page.address, intake!.id, "Review and start", { details: ["Dealer pricing", "Intake record"] });
     const snapshot = await (await openedRun(opened)).snapshot();
     expect(snapshot.feature.state).toBe("not_started");
     expect(snapshot.requirements?.origin).toMatchObject({ kind: "intake", path: folder });
@@ -410,11 +414,11 @@ it("starts a planned PRD and its first build phase while its built dependency is
     const dir = "docs/prds/box-count";
     const { ready } = await page.list();
     const independent = ready.find(item => item.path === initiative + "/rotas");
-    expect(independent).toMatchObject({ title: "Shifts: Rotas", sentence: "" });
+    expect(independent).toMatchObject({ title: "Shifts: Rotas", nextStep: { title: "Source material ready" } });
     expect(independent).not.toHaveProperty("buildWaitsFor");
     const planned = ready.find(item => item.path === initiative + "/box-count")!;
-    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, sentence: "Its build waits for Scanner." });
-    const address = await openFromHome(page.address, planned.id, "Review and start", { details: ["Shifts: Warehouse counts", "Planned PRD", initiative + "/" + listFile, "Its build waits for Scanner."] });
+    expect(planned).toMatchObject({ title: "Shifts: Warehouse counts", kind: "planned_prd", where: initiative + "/" + listFile, buildWaitsFor: ["Scanner"] });
+    const address = await openFromHome(page.address, planned.id, "Review and start", { details: ["Shifts: Warehouse counts", "Planned PRD", "Its build waits for Scanner."] });
     expect(new URL(address).pathname).toBe("/box-count");
     const run = await openedRun(address);
     const snapshot = await run.snapshot();
@@ -498,7 +502,7 @@ it("covers each repository directly inside a folder in one list, naming its repo
     expect([...list.needsYou, ...list.workingNow, ...list.idle].map(item => [item.repository, item.group, item.title, item.alsoChanges])).toEqual([["acme-shop", "needsYou", "Customer returns", ["acme-admin"]], ["acme-ops", "idle", "Restock", []]]);
     chrome = await launchChrome();
     const browser = await chrome.open(page.address);
-    const titles = "Array.from(document.querySelectorAll('li[data-item] strong'), el => el.textContent).sort()";
+    const titles = "Array.from(document.querySelectorAll('li[data-item] [data-title]'), el => el.textContent).sort()";
     await browser.waitFor("document.querySelectorAll('li[data-item]').length === 4");
     expect(await browser.evaluate(titles)).toEqual(["Customer returns", "Gift card balance lookup", "Restock", "Stock counts"]);
     const filter = "nav.filters button";
@@ -566,7 +570,7 @@ it("counts a line that needs the person and a run that works, across a folder, w
       const docsIndex = await browser.evaluate<number>(`Array.from(document.querySelectorAll("nav.filters button")).findIndex(el => el.textContent.includes("acme-docs"))`);
       expect(docsIndex).toBeGreaterThan(0);
       await browser.click(`nav.filters button:nth-child(${docsIndex + 1})`);
-      await browser.waitFor(`Array.from(document.querySelectorAll("li[data-item] strong"), el => el.textContent).join() === "Style guide"`, 10_000);
+      await browser.waitFor(`Array.from(document.querySelectorAll("li[data-item] [data-title]"), el => el.textContent).join() === "Style guide"`, 10_000);
       expect(await browser.evaluate<string>(`${counts}.textContent`)).toBe("1 needs you · 1 working");
       // Pressing it shows the home screen.
       await browser.click('[data-testid="counts"]');
@@ -593,7 +597,7 @@ it("copies the intake prompt and shows a newly committed brief on the open Home 
     await page.click("section.panel button");
     expect(await page.evaluate("window.copiedPrompt")).toBe("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on.");
     commitFiles(sandbox!, repo, "source-material/parcel", { "parcel-brief.md": "# Brief: Track a parcel" });
-    const readyTitle = `document.querySelector('section[aria-label="Ready to start"] li strong')?.textContent`;
+    const readyTitle = `document.querySelector('section[aria-label="Ready to start"] li [data-title]')?.textContent`;
     await page.waitFor(readyTitle, 20_000);
     expect(await page.evaluate(readyTitle)).toBe("Track a parcel");
     // Once something is listed, the panel opens from Bring in something new, and says what it said beside the list (AC-NAV-06).
@@ -663,7 +667,7 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     // A line that needs the person can be set aside, stays set aside while it still waits, and is put back to Needs you (AC-ASIDE-01, AC-ASIDE-04).
     expect(await page.post("set-aside", viewer.id)).toEqual({ status: 200, body: { ok: true } });
     const viewerAside = await page.list();
-    expect(viewerAside.setAside.map(item => [item.title, item.sentence])).toEqual([["Data viewer", viewer.sentence]]);
+    expect(viewerAside.setAside.map(item => [item.title, item.nextStep?.title])).toEqual([["Data viewer", viewer.nextStep?.title]]);
     expect(viewerAside.needsYou.map(item => item.title)).not.toContain("Data viewer");
     expect(viewerAside.counts.needsYou).toBe(viewerAside.needsYou.length);
     const kept = readSetAside(root);
@@ -685,19 +689,19 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect(saved.ok && Object.keys(saved.file.repositories[repo] ?? {})).toEqual(["source-material/gift-card-balance"]);
     // Nothing is written into the repository for it (AC-ASIDE-03).
     expect(git(sandbox!, repo, "status", "--porcelain")).toBe("");
-    // A folded line shows the same five steps, in order, once its group is opened (AC-TRACK-01).
-    const stepsIn = (group: string) => browser.evaluate<string[][]>(`Array.from(document.querySelectorAll('section[data-group="${group}"] li'), li => Array.from(li.querySelectorAll("[data-step]"), step => step.dataset.step + ":" + step.dataset.state))`);
+    // A folded line shows the same track, in order, once its group is opened (Kiln Home Next Step AC-PATH-01).
+    const stepsIn = (group: string) => browser.evaluate<string[][]>(`Array.from(document.querySelectorAll('section[data-group="${group}"] li'), li => Array.from(li.querySelectorAll("[data-track] [data-step]"), step => step.dataset.step + ":" + step.dataset.status))`);
     await browser.click('section[data-group="setAside"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="setAside"] li').length === 1`);
-    expect(await stepsIn("setAside")).toEqual([["source:done", "prd:current", "design:empty", "plan:empty", "build:empty"]]);
+    expect(await stepsIn("setAside")).toEqual([["source:done", "requirement:prd:to_come", "requirement:design:to_come", "requirement:review_plan:to_come", "build:to_come", "delivery_audit:to_come", "test_audit:to_come", "merge:to_come"]]);
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     // Later, in the opened Set aside group, the line's only control is Put back, which returns it to its group (AC-ASIDE-02).
     await browser.waitFor(`${button("Set aside")} && !${button("Set aside")}.disabled`);
     await browser.evaluate(`${button("Set aside")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="setAside"] ${row}')`);
-    expect(await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="setAside"] ${row} button'), el => el.textContent.trim())`)).toEqual(["Put back"]);
-    await browser.evaluate(`document.querySelector('section[data-group="setAside"] ${row} button').click()`);
+    expect(await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="setAside"] ${row} .actions button'), el => el.textContent.trim())`)).toEqual(["Put back"]);
+    await browser.evaluate(`document.querySelector('section[data-group="setAside"] ${row} .actions button').click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     expect((await page.list()).setAside).toEqual([]);
     // Finished folds shut; opened, each line says its phases, where its build reached develop and when, and links the commit
@@ -791,11 +795,11 @@ it("fetches origin when the home is shown and when the person comes back, says s
     expect(await browser.evaluate<string>(`document.querySelector("[data-top-line] button.link").textContent`)).toBe("Fetch");
     pushBranch("prd/price-rules", "price-rules", "Price rules");
     await browser.click("[data-top-line] button.link");
-    await browser.waitFor(`[...document.querySelectorAll("li[data-item] strong")].some(el => el.textContent === "Price rules")`, 30_000);
+    await browser.waitFor(`[...document.querySelectorAll("li[data-item] [data-title]")].some(el => el.textContent === "Price rules")`, 30_000);
     // Coming back to the page fetches too (AC-FETCH-01).
     pushBranch("prd/gift-wrap", "gift-wrap", "Gift wrap");
     await browser.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-    await browser.waitFor(`[...document.querySelectorAll("li[data-item] strong")].some(el => el.textContent === "Gift wrap")`, 30_000);
+    await browser.waitFor(`[...document.querySelectorAll("li[data-item] [data-title]")].some(el => el.textContent === "Gift wrap")`, 30_000);
     // Bringing source material in is behind a button beside the heading, and closes again (AC-NAV-06).
     const panel = `!!document.querySelector("section.panel")`;
     expect(await browser.evaluate(panel)).toBe(false);
@@ -838,7 +842,7 @@ it("lists what this machine has at once while origin is still being fetched, say
     const browser = await chrome.open(page.address);
     const fetchLine = `(document.querySelector("[data-top-line] [data-fetch]")?.innerText ?? "")`;
     await browser.waitFor(`${fetchLine} === "Fetching origin"`, 20_000);
-    expect(await browser.evaluate<string>(`document.querySelector('section[aria-label="Ready to start"] li strong')?.textContent`)).toBe("Gift card balance lookup");
+    expect(await browser.evaluate<string>(`document.querySelector('section[aria-label="Ready to start"] li [data-title]')?.textContent`)).toBe("Gift card balance lookup");
     writeFileSync(gate, "");
     await browser.waitFor(`/^Origin fetched/.test(${fetchLine})`, 30_000);
     await waitFor(async () => (await page.list()).fetch.state === "idle", 10_000);
@@ -850,7 +854,7 @@ it("lists what this machine has at once while origin is still being fetched, say
     git(sandbox!, teammate, "push", "-q", "origin", "prd/price-rules");
     expect(allLines(await page.list()).some(item => item.title === "Price rules")).toBe(false);
     const reloaded = await chrome.open(page.address);
-    await reloaded.waitFor(`[...document.querySelectorAll("li[data-item] strong")].some(el => el.textContent === "Price rules")`, 30_000);
+    await reloaded.waitFor(`[...document.querySelectorAll("li[data-item] [data-title]")].some(el => el.textContent === "Price rules")`, 30_000);
     await reloaded.close();
   });
 });

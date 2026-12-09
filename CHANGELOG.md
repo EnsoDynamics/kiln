@@ -12,11 +12,15 @@ section to the new version.
 
 ### Added
 
-- Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
-  Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
-  documents are on. A line with a PRD opens with its Summary cut to two lines, with More to
-  read the rest. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
-  start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
+- Home shows where every piece of work stands. Each unfinished line leads with its next step,
+  and under it a track runs from Source material to Merge, with PRD, Technical design, Review &
+  plan, Build and Audits between, each cut into its steps. A done step is filled and the next
+  one outlined, in green while Kiln works on it. Point at any piece, or move to it with the
+  keyboard, to see its step, the skill it runs and whether it is done, next, to come or skipped.
+  While a phase is next, Build says how many are built, as in "Build · 4 of 7 phases". Under
+  each line's title its Summary is cut to one line, with More to read the rest and see the
+  line's branch, documents folder and last change. Lines are grouped by who acts next: Needs
+  you, drawn as panels that stand out, Working now, Idle, Ready to start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
   without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
   you can be set aside too; set aside is remembered on this
   machine and can be put back.
@@ -52,8 +56,7 @@ section to the new version.
   plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
   `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
   or later in each agent.
-- Every unfinished line on Home now leads with its next step in place of its sentence: the skill
-  the next session would run and, beside it, the step in plain words, such as
+- Every unfinished line on Home leads with its next step: the skill the next session would run and, beside it, the step in plain words, such as
   `autonomous-prd-refinement` "Refine the PRD". For work done by hand, Kiln reads the step from the
   files and commits the installed method says each stage leaves. A build names its next phase and
   its place in the plan, or the audit left; a line waiting for you says what to do, such as the

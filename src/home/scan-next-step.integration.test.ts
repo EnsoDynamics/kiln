@@ -5,6 +5,7 @@
 // Unknown, with the last fact Kiln established, where the evidence doesn't settle it. Real
 // repositories, a plan as the plan read saves it, read by the real scan.
 
+import { stageNames, statuses } from "../test-support/home-track.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -104,6 +105,15 @@ it("names the next session of work done by hand from the files and scoped commit
   expect(next("packaged")).toEqual({ state: "unknown", lead: "Next step unknown", title: "Design refinement recorded", detail: "The method leaves no record Kiln reads of whether make the stakeholder review ran." });
   expect(next("bare")).toMatchObject({ state: "unknown", lead: "Next step unknown", title: "PRD written, no technical design yet" });
   expect(next("bare")).not.toHaveProperty("skill");
+  // The track fills the same stages and highlights the step named, by its skill's piece (Kiln Home Next Step AC-PATH-02, AC-PATH-03).
+  const track = (name: string) => statuses(lineIn(scan.items, name));
+  const highlighted = (name: string) => Object.entries(track(name)).filter(([, status]) => !["done", "to_come", "skipped"].includes(status));
+  expect(track("drafted")).toMatchObject({ source: "done", "requirement:prd-writing-standards#1": "done", "requirement:autonomous-prd-refinement#1": "next", "requirement:technical-design-writing-standards#1": "to_come", build: "to_come", merge: "to_come" });
+  expect(track("designed")).toMatchObject({ "requirement:technical-design-writing-standards#1": "done", "requirement:review-technical-design#1": "next" });
+  expect(highlighted("feedback")).toEqual([]);
+  expect(track("packaged")).toMatchObject({ "requirement:autonomous-design-refinement#1": "done", "requirement:stakeholder-review-package#1": "to_come" });
+  expect(highlighted("packaged")).toEqual([]);
+  expect(highlighted("bare")).toEqual([]);
 });
 
 // Catches Kiln naming stages from a list of its own rather than the installed method's plan.
@@ -160,6 +170,9 @@ it("says Checking while the plan or history is read and settles it after, and Un
   const unread = await scanOf(repo, { status: "unavailable" });
   expect(lineIn(unread.items, "drafted").nextStep).toEqual({ state: "unknown", lead: "Next step unknown", title: "PRD written, no technical design yet", detail: "Kiln couldn't read the installed method's plan." });
   expect(lineIn(unread.items, "source-material/labels").nextStep).toMatchObject({ state: "unknown", title: "Source material ready" });
+  // Checking and Unknown highlight no step on the track (Kiln Home Next Step AC-PATH-03).
+  const quiet = (one: HomeItem) => Object.values(statuses(one)).every(status => ["done", "to_come", "skipped"].includes(status));
+  for (const scan of [reading, unread]) for (const name of ["drafted", "source-material/labels"]) expect(quiet(lineIn(scan.items, name)), name).toBe(true);
 
   // A deferred scan shows every line, the history read queued; the scan after it settles that line in place.
   const plan = methodPlan(stages => { stages[1] = { ...stages[1]!, title: "Refine the PRD (deferred)" }; });
@@ -206,6 +219,13 @@ it("names the next phase with its place, the audit left, and the merge a person 
   expect(lineIn(scan.items, "audited")).toMatchObject({ group: "needsYou", nextStep: { state: "known", lead: "Needs you", title: "Merge feature/audited into develop", detail: "All 2 phases are built and both audits are done." } });
   expect(next("audited")).not.toHaveProperty("skill");
   expect(next("whole")).toEqual({ state: "known", lead: "Needs you", title: "Merge feature/whole into develop", detail: "It is built whole, not split into phases." });
+  // The track: one piece per phase with the next highlighted and Build's count, the audit next, the merge waiting for the person,
+  // and a PRD built whole with its skipped design and audits (Kiln Home Next Step AC-PATH-03, AC-PATH-05, AC-PATH-07).
+  expect(statuses(lineIn(scan.items, "three"))).toMatchObject({ "phase:1": "done", "phase:2": "next", "phase:3": "to_come", delivery_audit: "to_come" });
+  expect(stageNames(lineIn(scan.items, "three"))).toContain("Build · 1 of 3 phases");
+  expect(statuses(lineIn(scan.items, "unaudited"))).toMatchObject({ "phase:2": "done", delivery_audit: "next", test_audit: "to_come", merge: "to_come" });
+  expect(statuses(lineIn(scan.items, "audited"))).toMatchObject({ delivery_audit: "done", test_audit: "done", merge: "needs_you" });
+  expect(statuses(lineIn(scan.items, "whole"))).toMatchObject({ "requirement:design": "skipped", build: "done", delivery_audit: "skipped", test_audit: "skipped", merge: "needs_you" });
 });
 
 // Catches source material one step from ready named as a session the person should start, and the intake session left unnamed.
@@ -220,6 +240,10 @@ it("names the step left on source material, the intake session or the person's o
   const scan = await scanOf(repo, { status: "read", plan: methodPlan() });
   expect(lineIn(scan.items, "source-material/raw").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "requirements-intake", title: "Write the intake record" });
   expect(lineIn(scan.items, "source-material/draft").nextStep).toEqual({ state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." });
+  // Source material not ready: its mark not done but next, the intake session's or the person's step (Kiln Home Next Step AC-PATH-03).
+  expect(statuses(lineIn(scan.items, "source-material/raw"))).toMatchObject({ source: "next", "requirement:prd-writing-standards#1": "to_come" });
+  expect(lineIn(scan.items, "source-material/raw").track![0]!.steps[0]).toMatchObject({ skill: "requirements-intake" });
+  expect(statuses(lineIn(scan.items, "source-material/draft"))).toMatchObject({ source: "next", "requirement:prd-writing-standards#1": "to_come" });
 });
 
 function record(repo: string, path: string, change: (one: ReturnType<typeof newPrdRecord>) => void): SavedWork {
@@ -251,6 +275,8 @@ it("says what a working run is on and what follows, and the step a usage wait in
   // The limit and its reset stay beside the buttons, in the line's state.
   expect(lineIn(scan.items, "limited")).toMatchObject({ group: "workingNow", state: { kind: "usage_limit", resetsAt: "2026-12-09T12:00:00Z" },
     nextStep: { state: "known", lead: "Waiting for usage", skill: "implement-from-requirements", title: "Phase 3", then: { skill: "implement-from-requirements" } } });
+  // The step a working run is on is the one its track highlights, its status the line's lead (Kiln Home Next Step AC-PATH-08).
+  expect(statuses(lineIn(scan.items, "refining"))).toMatchObject({ "requirement:autonomous-prd-refinement#1": "to_come", "requirement:autonomous-design-refinement#1": "running_now", "requirement:phase-split#1": "to_come" });
 });
 
 // Catches a stopped run's last recommendation shown after the work moved on, or for a skill no method Kiln read can place.
@@ -275,4 +301,51 @@ it("names a run's reported next skill while the plan is unavailable only when th
   expect(lineIn((await scanOf(repo, unavailable, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "unknown", detail: "The work changed after the run last reported what runs next." });
   // With the plan read, the repository's evidence carries the line past the report.
   expect(lineIn((await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "known", skill: "technical-design-writing-standards" });
+});
+
+// Catches a Needs you line whose record names no next step drawn as not started, with the plan's first stage outlined as next.
+it("fills a stopped run's track from the milestones its record accepted, and highlights nothing it can't settle (Kiln Home Next Step AC-PATH-03)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  for (const name of ["reviewing", "unsure"]) commit(repo, `docs/changes/${name}`, { [`${name}-prd.md`]: prd(name), [`${name}-technical-design.md`]: "# Design\n" }, `docs(${name}): technical design`);
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const tip = git(sandbox, repo, "rev-parse", "HEAD").trim();
+  const at = "2026-12-01T00:00:00Z";
+  const accepted = (milestones: string[]) => ({ activityId: "1", key: "phase-split#1", task: "stage" as const, ran: [{ skill: "phase-split", title: "Plan the phases" }], reaches: [], startedAt: at, pushedSha: tip,
+    report: { milestones: milestones.map(name => ({ name, by: "this_session" })) } });
+  // The final stakeholder review is due: the requirements are finished, and the person reviews before the build.
+  const reviewing = record(repo, "docs/changes/reviewing", one => { one.startedAt = at; one.settings.featureBranch = "develop";
+    one.requirements = { ...newRequirements(), phase: "final_review", earlyReviewHeld: true, stages: [accepted(["prd_refined", "design_ready", "requirements_finished"])],
+      standing: { milestones: [{ name: "requirements_finished", by: "this_session" }], next: { skill: "implement-from-requirements", title: "Build", kind: "build", reaches: [] }, at } } as unknown as NonNullable<typeof one.requirements>; });
+  // Waiting for its early review with its standing unknown and no milestone accepted.
+  const unsure = record(repo, "docs/changes/unsure", one => { one.startedAt = at; one.settings.featureBranch = "develop";
+    one.requirements = { ...newRequirements(), phase: "early_review", standing: { unknown: true, at }, stages: [{ activityId: "2", key: "kiln:next", task: "stage", ran: [], reaches: [], startedAt: at, pushedSha: tip }] } as unknown as NonNullable<typeof one.requirements>; });
+  const scan = await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [reviewing, unsure] });
+  const line = (name: string) => lineIn(scan.items, name);
+  expect(line("reviewing").group).toBe("needsYou");
+  const requirementSteps = (name: string) => Object.entries(statuses(line(name))).filter(([key]) => key.startsWith("requirement:")).map(([, status]) => status);
+  expect(requirementSteps("reviewing").every(status => status === "done")).toBe(true);
+  expect(statuses(line("reviewing"))["requirement:prd-writing-standards#1"]).toBe("done");
+  // Nothing settles how far "unsure" got, so no step is outlined as next.
+  expect(line("unsure").group).toBe("needsYou");
+  expect(Object.values(statuses(line("unsure"))).filter(status => !["done", "to_come", "skipped"].includes(status))).toEqual([]);
+});
+
+// Catches a PRD the method will build whole drawn with its audits to come and a Build piece for phases.
+it("draws a PRD whose requirements finished with no phase plan as built whole, its audits skipped (Kiln Home Next Step AC-PATH-05)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  drafted(repo, "small"); empty(repo, "docs(small): PRD refinement complete");
+  commit(repo, "docs/changes/small", { "small-technical-design.md": "# Design\n" }, "docs(small): write the technical design");
+  empty(repo, "docs(small): review technical design");
+  commit(repo, "docs/changes/small", { "small-technical-design-overview.html": "<p>Overview</p>" }, "docs(small): design overview");
+  empty(repo, "docs(small): design refinement complete");
+  empty(repo, "docs(small): no split needed");
+  // The method's plan stage records "no split needed" when it decides to build the PRD whole.
+  const plan = methodPlan((stages, evidence) => { evidence[6] = { done: [{ commit: "design refinement complete" }] }; evidence[7] = { done: [{ commit: "no split needed" }] }; });
+  const line = lineIn((await scanOf(repo, { status: "read", plan })).items, "small");
+  expect(line.nextStep).toMatchObject({ state: "known", skill: "implement-from-requirements", title: "Build the whole PRD" });
+  expect(statuses(line)).toMatchObject({ "requirement:phase-split#1": "done", build: "next", delivery_audit: "skipped", test_audit: "skipped", merge: "to_come" });
+  expect(line.track!.find(stage => stage.key === "build")!.steps[0]).toMatchObject({ title: "Build the whole PRD in one session" });
 });

@@ -6,11 +6,13 @@
   import type { NextStep } from "../../../src/home/next-step.js";
   let { step }: { step: NextStep } = $props();
   const needs = $derived(step.state === "known" && step.lead === "Needs you");
+  // A line Kiln is working leads in green, as its track's step is outlined in green (AC-PATH-04).
+  const working = $derived(step.lead === "Running now" || step.lead === "Waiting for usage");
   const skill = $derived(step.state === "known" ? step.skill : undefined);
 </script>
 
 <p class="next" data-next={step.state} data-lead={step.lead} aria-live="polite">
-  <span class="lead" class:needs>{step.lead}</span>
+  <span class="lead" class:needs class:working>{step.lead}</span>
   {#if skill}<span class="skill mono" data-skill>{skill}</span>{/if}
   {#if step.title}<span class="words" class:plain={!skill} class:needs>{step.title}</span>{/if}
   {#if step.state === "known" && step.detail}<span class="why">{step.detail}</span>{/if}
@@ -21,6 +23,7 @@
 <style>
   .next { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
   .lead { font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--red); border-radius: 6px; }
+  .lead.working { color: var(--green); }
   .lead.needs { font-size: 12.5px; padding: 5px 10px; background: var(--red); color: var(--bg); }
   .skill { font-size: 14.5px; font-weight: 500; padding: 4px 11px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-strong); overflow-wrap: anywhere; }
   .words { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }

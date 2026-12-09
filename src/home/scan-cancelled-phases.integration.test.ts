@@ -2,6 +2,7 @@
 // build, counted apart on a Finished line, never named next, and a plan whose every phase was
 // cancelled is finished once merged. Real repositories, read by the real scan.
 
+import { stageNames, statuses } from "../test-support/home-track.js";
 import { afterEach, expect, it } from "vitest";
 import { commitFiles, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { allBuiltWords, scanRepository } from "./scan.js";
@@ -39,8 +40,10 @@ it("counts cancelled phases apart, never names one next, and lists a plan cancel
   expect(line("Unread").group).not.toBe("finished");
   expect(line("Unread").group).not.toBe("needsYou");
   expect(line("Returns").group).not.toBe("finished");
-  expect(line("Returns").built).toEqual({ done: 1, of: 2 });
-  expect(line("Returns").sentence).toBe("1 of 2 phases built, 1 cancelled. Next: phase 3.");
+  // The cancelled phase has no piece on the track and Build counts only eligible phases (AC-READ-01, AC-PATH-07).
+  expect(stageNames(line("Returns"))).toContain("Build · 1 of 2 phases");
+  expect(Object.keys(statuses(line("Returns"))).filter(key => key.startsWith("phase:"))).toEqual(["phase:1", "phase:3"]);
+  expect(line("Returns").nextStep).toMatchObject({ title: expect.stringMatching(/^Phase 3: .*\(2 of 2\)$/), detail: "1 of 2 phases built, 1 cancelled" });
 });
 
 it("says how many phases are built on a Ready to merge line, cancelled ones apart", () => {

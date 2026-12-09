@@ -1,11 +1,12 @@
 // The home screen's words that depend on the list (Kiln Home Status and Navigation AC-TRACK-01,
 // AC-GROUP-01 to 04, AC-DONE-01, AC-BRANCH-02; Kiln Requirements Stages AC-HOME-06, AC-HOME-09):
-// the groups' headings, each line's five steps, its state and how long it has been at it or quiet,
+// the groups' headings, each line's track (Kiln Home Next Step AC-PATH-06, AC-PATH-08), its state and how long it has been at it or quiet,
 // its branch marks, the prompt to paste into the person's own session, and the repository filters.
 
 import type { HomeList } from "../../../src/home/home.js";
 import type { BranchMark, HomeItem } from "../../../src/home/scan.js";
-import { allLines, STEP_NAMES, type Group, type StepName } from "../../../src/home/place.js";
+import { allLines, type Group } from "../../../src/home/place.js";
+import type { StageKey, TrackStatus, TrackStep } from "../../../src/home/track.js";
 import { ago, clockTime, elapsed } from "./time.js";
 
 /** The prompt the panel offers (AC-HOME-06), with the shared branch's name when the scope has one. */
@@ -18,30 +19,24 @@ export function bringInPrompt(list: Pick<HomeList, "scope">): string {
 export const OPEN_GROUPS = ["needsYou", "workingNow", "idle", "ready", "notReady"] as const satisfies readonly Group[];
 export const GROUP_HEADINGS: Record<Group, string> = { needsYou: "Needs you", workingNow: "Working now", idle: "Idle", ready: "Ready to start", notReady: "Not ready yet", finished: "Finished", setAside: "Set aside" };
 
-export const STEP_LABELS: Record<StepName, string> = { source: "Source", prd: "PRD", design: "Design", plan: "Plan", build: "Build" };
 export const MARK_WORDS: Record<BranchMark, string> = { not_merged: "Not merged", origin_only: "On origin only", not_committed: "Not committed" };
 export const KIND_WORDS = { brief: "Brief", intake: "Intake record", planned_prd: "Planned PRD" } as const;
 
-/** How far a current step is drawn: one fixed share, since nothing Kiln reads says how far the work is inside a step (technical design, "Steps"). */
-export const CURRENT_SHARE = 0.35;
+/** Each bar's share of the track's width, by how long its stage usually takes; Build's holds however many phases it has (AC-PATH-06). */
+export const STAGE_WIDTHS: Record<StageKey, number> = { source: 0, prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3, merge: 0 };
 
-/**
- * Each step's look and fill, in order: done steps full, the current one part-filled, later ones
- * empty; Build while current is filled by its share of phases built, never less than the fixed share.
- *
- *   trackOf(building)[4]  // { name: "build", label: "Build", state: "current", fill: 0.66 }
- */
-export function trackOf(item: Pick<HomeItem, "steps" | "built">): { name: StepName; label: string; state: "done" | "current" | "empty"; fill: number }[] {
-  return STEP_NAMES.map(name => {
-    const state = item.steps[name];
-    const share = name === "build" && item.built?.of ? Math.max(CURRENT_SHARE, item.built.done / item.built.of) : CURRENT_SHARE;
-    return { name, label: STEP_LABELS[name], state, fill: state === "done" ? 1 : state === "current" ? share : 0 };
-  });
+/** A track step's status in its tip (AC-PATH-08): the step a working line is on says the line's lead. */
+export function trackStatusWords(status: TrackStatus, lead?: string): string {
+  return { done: "Done", next: "Next", to_come: "To come", skipped: "Skipped", running_now: lead ?? "Running now", waiting_for_usage: "Waiting for usage", needs_you: "Needs you" }[status];
 }
 
-/** The track's spoken form: "Source done, PRD done, Design on now, Plan not reached, Build not reached". */
-export function trackLabel(item: Pick<HomeItem, "steps" | "built">): string {
-  return trackOf(item).map(step => `${step.label} ${step.state === "done" ? "done" : step.state === "current" ? step.name === "build" && item.built ? `on now, ${item.built.done} of ${item.built.of} phases built` : "on now" : "not reached"}`).join(", ");
+/**
+ * A track step's accessible name, the same words as its tip (AC-PATH-08).
+ *
+ *   trackStepLabel({ title: "Refine the PRD", skill: "autonomous-prd-refinement", status: "next" }, "PRD")  // "PRD: Refine the PRD, autonomous-prd-refinement. Next."
+ */
+export function trackStepLabel(step: Pick<TrackStep, "title" | "skill" | "status" | "reason">, stage: string, lead?: string): string {
+  return `${stage}: ${step.title}${step.skill ? `, ${step.skill}` : ""}. ${trackStatusWords(step.status, lead)}.${step.reason ? ` ${step.reason}` : ""}`;
 }
 
 /**
@@ -62,9 +57,9 @@ export function atItFor(item: Pick<HomeItem, "state">, now: Date): string | unde
   return `${elapsed(now.getTime() - Date.parse(state.since))} on this step`;
 }
 
-/** An Idle line's quiet: how long ago its documents last changed (AC-GROUP-04). */
-export function quietFor(item: Pick<HomeItem, "lastChanged">, now: Date): string | undefined {
-  return item.lastChanged ? `Documents changed ${ago(item.lastChanged, now)}` : undefined;
+/** When a line's documents last changed, under More (AC-LINE-02): "12 min ago", "2h 30m ago". */
+export function lastChangedWords(iso: string, now: Date): string {
+  return ago(iso, now);
 }
 
 type Finished = NonNullable<HomeItem["finished"]>;
