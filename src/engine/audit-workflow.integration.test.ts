@@ -92,7 +92,9 @@ describe("automatic completion activities", () => {
     const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live }));
     scenario({ tools: [{ command: "first", waitFor: held }, { command: "second" }] });
     expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
-    await waitFor(() => current.engine.liveView()?.input?.available === true);
+    // The audit is running its first command: Cursor's prompt hook opens input before any tool starts.
+    const live = () => current.engine.latestSession(auditKey(current.engine.record.completionAudits!.activities[0]!))?.runs.at(-1)?.live;
+    await waitFor(() => current.engine.liveView()?.input?.available === true && !!live() && Object.keys(readGate(live()!.gateDirectory).operations).length === 1);
     const engine = current.engine; const target = engine.liveTarget()!;
     const audit = () => engine.record.completionAudits!.activities[0]!;
     const chat = engine.latestSession(auditKey(audit()))!.cursor!.chatId;

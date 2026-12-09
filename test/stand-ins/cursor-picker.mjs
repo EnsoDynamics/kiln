@@ -1,5 +1,5 @@
 // Cursor CLI fixture: the account commands, `usage --json`, ACP's read-only model list, and the build terminal.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -30,12 +30,21 @@ const userFile = process.env.KILN_CURSOR_FIXTURE_USER_FILE;
 const user = userFile && existsSync(userFile) ? readFileSync(userFile, "utf8").trim() : process.env.KILN_CURSOR_FIXTURE_USER;
 // KILN_CURSOR_FIXTURE_ACCOUNT_FAILS makes every optional account read exit 1, as when the native account commands are unavailable.
 if (process.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS && ["status", "about", "team"].includes(process.argv[2])) process.exit(1);
+// `--trust --cwd <folder> status`: Cursor CLI 2.x records the folder as trusted, then answers the read.
+if (process.argv[2] === "--trust" && process.argv[3] === "--cwd" && process.argv[5] === "status") {
+  const home = process.env.GROK_HOME || join(process.env.HOME, ".grok");
+  mkdirSync(home, { recursive: true });
+  // A scenario's `trustNothing` leaves the folder untrusted, as when the person's settings keep it so.
+  const scenario = process.env.KILN_CURSOR_TEST_ROOT && existsSync(join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-scenario.json")) ? JSON.parse(readFileSync(join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-scenario.json"), "utf8")) : {};
+  if (!scenario.trustNothing) appendFileSync(join(home, "trusted_folders.toml"), `[folders.${JSON.stringify(realpathSync(process.argv[4]))}]\ntrusted = true\n`);
+  process.argv.splice(2, 3);
+}
 switch (process.argv[2]) {
   // KILN_CURSOR_FIXTURE_USER signs a different person in, as after `agent login` on another account.
   case "status": result({ isAuthenticated: signedIn, userInfo: { userId: user ?? "fixture-user" } }); break;
   // KILN_CURSOR_FIXTURE_TIER, KILN_CURSOR_FIXTURE_HOST and KILN_CURSOR_FIXTURE_NO_VERSION change the plan, set an agent host and drop the CLI version;
-  // KILN_CURSOR_FIXTURE_VERSION reports another version, such as Cursor CLI 2.x's "2.0.13". The default has the form Kiln's session driver was qualified on.
-  case "about": result({ ...(process.env.KILN_CURSOR_FIXTURE_NO_VERSION ? {} : { cliVersion: process.env.KILN_CURSOR_FIXTURE_VERSION ?? "2026.11.22-fixture" }), ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: process.env.KILN_CURSOR_FIXTURE_TIER ?? "Pro", agentHost: process.env.KILN_CURSOR_FIXTURE_HOST ?? null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
+  // KILN_CURSOR_FIXTURE_VERSION reports another version, such as the older "2026.11.22-e9042b2". The default is the 2.x form Kiln's session driver was qualified on.
+  case "about": result({ ...(process.env.KILN_CURSOR_FIXTURE_NO_VERSION ? {} : { cliVersion: process.env.KILN_CURSOR_FIXTURE_VERSION ?? "2.0.13" }), ...(process.env.KILN_CURSOR_FIXTURE ? { subscriptionTier: process.env.KILN_CURSOR_FIXTURE_TIER ?? "Pro", agentHost: process.env.KILN_CURSOR_FIXTURE_HOST ?? null, userEmail: (user ?? "cursor") + "@example.test" } : {}) }); break;
   // KILN_CURSOR_FIXTURE_TEAM_FAILS names a file holding how many team reads exit 1 first, as the native CLI now and then does.
   case "team": {
     const fails = process.env.KILN_CURSOR_FIXTURE_TEAM_FAILS;

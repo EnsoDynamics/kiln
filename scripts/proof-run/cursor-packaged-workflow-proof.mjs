@@ -12,7 +12,7 @@
 // and pushes only the seed to `main`. Run it only under the operator's authorization for that
 // repository.
 // `run` starts the installed `kiln` with real Git, real `gh` and the real Cursor CLI on the
-// signed-in account, wrapped so the CLI cannot read the person's own hooks file. The Standard
+// signed-in account, told not to load the person's Cursor or Claude Code hook files. The Standard
 // row is Claude Code, then Codex, then Cursor under "for everything": Fallback 1 is a Codex
 // stand-in that refuses the requested model before any turn (the controlled refusal), so the
 // phase launches on Fallback 2, Cursor (the real launch). Every other row is Cursor alone.
@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -33,9 +33,8 @@ const { fetch, AbortSignal } = globalThis;
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const folder = 'docs/prds/word-count';
 const purpose = 'installed Kiln multi-phase Cursor proof through both audits and a GitHub pull request';
-// The named Cursor preset every Cursor row runs on. KILN_PROOF_CURSOR_PRESET names another, such as
-// composer-2.5[fast=false] when the account's allowance for the default has run out.
-const SPEC = process.env.KILN_PROOF_CURSOR_PRESET ?? 'claude-opus-4-8[thinking=true,context=300k,effort=high]';
+// The named Cursor preset every Cursor row runs on: on Cursor CLI 2.x, Composer 2.5 at standard speed is the qualified parent.
+const SPEC = process.env.KILN_PROOF_CURSOR_PRESET ?? 'composer-2.5[fast=false]';
 const [mode, argument] = process.argv.slice(2);
 const command = (program, args, cwd, env = process.env) => execFileSync(program, args, { cwd, env, encoding: 'utf8', timeout: 240_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
@@ -68,10 +67,11 @@ if (mode === 'seed') {
   const installed = join(prefix, 'lib/node_modules/@ensodynamics/kiln');
   const kiln = join(prefix, 'bin/kiln');
   assert.match(command(kiln, ['--help'], root), /Start: +kiln run <PRD-path>/);
-  // The Cursor executable Kiln finds on the PATH: the real CLI, denied only the person's hooks file (CONTROL-001).
+  // The Cursor executable Kiln finds on the PATH: the real CLI, told through its own per-process switches not to load the
+  // person's Cursor or Claude Code hook files (CONTROL-001). A nested sandbox-exec stops Cursor CLI 2.x's own sandbox from starting.
   const bin = join(root, 'bin'); mkdirSync(bin);
   const agent = command('/usr/bin/which', ['agent'], root);
-  writeFileSync(join(bin, 'agent'), `#!/bin/sh\nexec /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-read* (literal "${join(homedir(), '.cursor/hooks.json')}"))' '${agent}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'agent'), `#!/bin/sh\nGROK_CURSOR_HOOKS_ENABLED=false GROK_CLAUDE_HOOKS_ENABLED=false exec '${agent}' "$@"\n`, { mode: 0o755 });
   // The controlled Fallback 1: the Codex work stand-in, answering the launch check with a different model.
   const standIn = join(source, 'test/stand-ins/codex-work-stand-in.mjs');
   writeFileSync(join(bin, 'codex'), `#!/bin/sh\nexec '${process.execPath}' '${standIn}' "$@"\n`, { mode: 0o755 });
@@ -112,7 +112,7 @@ if (mode === 'seed') {
 
   // Model defaults through the installed command, as a person sets them (AC-CHOICE-02, AC-ROUTE-01).
   const kilnCli = (...args) => JSON.parse(command(manifest.kiln, [...args, '--json'], root, env));
-  for (const row of ['demanding', 'mechanical', 'audits', 'preflight-pr']) {
+  for (const row of ['demanding', 'mechanical', 'audits', 'preflight', 'pull-request']) {
     kilnCli('model-defaults', 'set', '--row', row, '--first-agent', 'cursor', '--first-model', SPEC, '--remove-fallback', 'all');
   }
   kilnCli('model-defaults', 'set', '--row', 'standard', '--first-agent', 'claude_code', '--first-model', 'opus', '--first-effort', 'high', '--fallback-agent', 'codex', '--fallback-model', 'sol', '--fallback-effort', 'high', '--fallback-2-agent', 'cursor', '--fallback-2-model', SPEC);

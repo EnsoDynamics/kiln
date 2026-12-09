@@ -5,7 +5,7 @@
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Cursor CLI 2.x (Grok Build), measured 2026-12-07", "Cursor execution and controls", "Delivering a literal instruction", "Phase 5 control qualification", "Phase 6 packaged qualification"
 **Model tier:** demanding — AC-RUN-02 and AC-RUN-06 require interrupted and delegated work to be accounted for before another writer enters the worktree (concurrent work; lost records)
 
-**Cursor CLI account:** Use the PRD's [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance. The 2026-12-07 probes ran three short Composer 2.5 turns on included allowance with pay-as-you-go off.
+**Cursor CLI account:** Use the PRD's [Cursor CLI authorization](kiln-cursor-cli-and-ordered-fallbacks-prd.md#cursor-cli-authorization) and its remaining balance. The 2026-12-07 probes ran three short Composer 2.5 turns on included allowance with pay-as-you-go off. The build's probes and packaged runs through 2026-12-09 ran on Composer 2.5 within the same included allowance, with pay-as-you-go still off; the account read 8.6% of the monthly included usage used afterwards, resetting 2026-12-24. Nothing was charged.
 
 ## Summary
 Kiln launches, steers, pauses, hands back and resumes a Cursor session on Cursor CLI 2.x as it did on `2026.11.22`, and lifts the billing check's hold on Grok Build launches once the packaged run passes.

@@ -44,6 +44,6 @@ describe("the catalog on Cursor CLI 2.x", () => {
     let scope = "";
     await read({ publish: entries => published.push(entries.map(entry => entry.value)), scope: id => { scope = id; } });
     expect(published).toEqual([["composer-2.5[fast=false]", "claude-opus-4-8[reasoning_effort=high]"]]);
-    expect(JSON.parse(scope)).toMatchObject({ user: "fixture-user", version: "2026.11.22-fixture" });
+    expect(JSON.parse(scope)).toMatchObject({ user: "fixture-user", version: "2.0.13" });
   });
 });

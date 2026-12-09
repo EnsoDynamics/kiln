@@ -21,7 +21,7 @@ import { messageReceiptLabel } from "../live/target.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { sessionFiles } from "../session/claude-session.js";
+import { cursorModelArguments } from "../session/cursor-admission.js";
 import { dirname, join } from "node:path";
 import { recentSavedOutput } from "./logs.js";
 import { readWork, retainedAliases } from "./private-state.js";
@@ -633,13 +633,13 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     available = false;
     reason = "Open Kiln and check the billing card of this conversation's account before resuming in a terminal.";
   }
-  const argv = session.cursor ? ["agent", "--model", session.cursor.launchSpec, "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
+  const argv = session.cursor ? ["agent", ...cursorModelArguments(session.cursor.launchSpec), "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
     provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session, work.directory) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
-    resume_argv: available ? argv : null, environment: session.cursor ? { CURSOR_CONFIG_DIR: join(sessionFiles(work.directory, session).directory, "cursor-profile") } : session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
+    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }
 /**

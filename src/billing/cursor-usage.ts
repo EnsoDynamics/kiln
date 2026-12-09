@@ -1,5 +1,6 @@
 // Read the plan's usage limit with the CLI's own `agent usage --json`. It sends no model request
 // and changes no setting, so it runs in the person's own profile.
+import { takeCursorCliLock } from "./cursor-cli-lock.js";
 import { runHelper } from "../platform/helper-process.js";
 
 /**
@@ -68,7 +69,9 @@ export function onDemandSpending(onDemand: CursorUsage["onDemand"]): { status: "
 export async function readCursorUsage(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, sameAccount: () => Promise<boolean>): Promise<CursorUsageRead> {
   if (!await sameAccount()) return { problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true };
   // The CLI asks its background service, which may need to start first.
-  const result = await runHelper(executable, ["usage", "--json"], { cwd, env, signal, timeoutMs: 20_000 });
+  // A terminal that starts while this read runs opens no conversation.
+  const release = await takeCursorCliLock(env, () => !!signal?.aborted);
+  const result = await runHelper(executable, ["usage", "--json"], { cwd, env, signal, timeoutMs: 20_000 }).finally(release);
   const usage = result.exitCode === 0 ? parseCursorUsage(result.stdout, new Date().toISOString()) : undefined;
   if (!usage) return { problem: CURSOR_USAGE_UNREADABLE, failed: true };
   if (!await sameAccount()) return { problem: CURSOR_USAGE_ACCOUNT_CHANGED, failed: true };

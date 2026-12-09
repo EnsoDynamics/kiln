@@ -1,6 +1,6 @@
 import { cursorSkills } from "../agents/cursor-skills.js";
-import { cursorParent } from "../session/cursor-admission.js";
-import { closeCursorGate, cursorInputEvidence, cursorSettlement, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
+import { cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
+import { closeCursorGate, cursorInputEvidence, cursorSettlement, disarmCursorPlugin, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
 import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt, requirementsPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
@@ -1211,7 +1211,7 @@ export class Engine {
       const index = session?.runs.findIndex((run, i) => (run.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
       if (!session || index === undefined || index < 0) continue;
       // A Cursor attempt's receipts are reconciled from its saved conversation, never resent.
-      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
+      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!, cursorHome(this.environment)).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
       for (const saved of evidence) this.observeLiveMessage(target, saved.event, saved.at, consumed);
     }
     for (const r of messages) {
@@ -2576,7 +2576,7 @@ export class Engine {
     if (fallback.problem) return fallback.problem;
     const listError = this.readers[fallback.agentId].state.modelListError;
     if (listError) return listError;
-    if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
+    if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
     const spending = billing ? this.billing?.routeView(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
     if (billing && !spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
@@ -3339,7 +3339,7 @@ export class Engine {
     if (decided?.launch.fallback?.used) return decided.problem;
     const choice = this.notStartedChoice(target);
     if (choice.problem) return choiceStopFact(choice, target, this.titleOf(target));
-    if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
+    if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     return undefined;
   }
   private modelsChanged(): void {
@@ -5367,8 +5367,9 @@ export class Engine {
       if (run.cursor.settled) return;
       try {
         await stopCodexOwnedProcesses(run);
+        disarmCursorPlugin(this.stateDirectory, session);
         // Its controller died with the attempt, so an unfinished delegate was cut off with it.
-        const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, this.environment.HOME, true);
+        const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, cursorHome(this.environment), true);
         if (unresolved) throw new Error(unresolved);
         run.cursor.settled = true;
         run.endedAt ??= this.now().toISOString();
@@ -9754,7 +9755,7 @@ export class Engine {
           liveTarget = { executionId: this.record.executionId!, activityId: liveActivity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: chatId, attemptId };
           const directory = gateDirectory(this.stateDirectory, attemptId);
           createGate(directory, liveTarget);
-          return { attemptId, agentId: "cursor" as const, gateDirectory: directory, configRoot: join(files.directory, "cursor-profile"), profile: "cursor/darwin", literalInput: true };
+          return { attemptId, agentId: "cursor" as const, gateDirectory: directory, configRoot: cursorHome(launchEnv), profile: "cursor/darwin", literalInput: true };
         },
         onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) this.observeLiveMessage(liveTarget, event, at); },
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },

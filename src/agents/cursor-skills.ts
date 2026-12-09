@@ -1,8 +1,9 @@
-// Cursor loads local skills from its native roots and the Claude, Codex and agents
-// compatibility roots. Links to the same installation identify one source.
+// Cursor CLI 2.x loads local skills from its own root (`.grok`, and `$GROK_HOME` for the person's) and the agents, Claude
+// and Cursor compatibility roots, never Codex's. Links to the same installation identify one source.
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { cursorHome } from "../session/cursor-admission.js";
 
 export function cursorSkills(workspaces: readonly string[], env: NodeJS.ProcessEnv): Map<string, Set<string>> {
   const skills = new Map<string, Set<string>>();
@@ -24,9 +25,10 @@ export function cursorSkills(workspaces: readonly string[], env: NodeJS.ProcessE
       if (child.isDirectory() || (child.isSymbolicLink() && existsSync(next) && statSync(next).isDirectory())) scan(next);
     }
   }
-  for (const root of [...workspaces, env.HOME ?? homedir()]) {
-    for (const provider of [".agents", ".cursor", ".claude", ".codex"]) {
-      const directory = join(root, provider, "skills");
+  const home = env.HOME ?? homedir();
+  for (const root of [...workspaces, home]) {
+    for (const provider of [".grok", ".agents", ".claude", ".cursor"]) {
+      const directory = join(root === home && provider === ".grok" ? cursorHome(env) : join(root, provider), "skills");
       if (existsSync(directory)) scan(directory);
     }
   }

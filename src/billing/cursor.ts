@@ -1,9 +1,9 @@
 // Passive CLI observations. A model catalog entry never establishes a payer.
 import { resolve } from "node:path";
-import { homedir } from "node:os";
 import { namedCursorModel, parseCursorSpec } from "../models/cursor-choice.js";
 import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_NOT_REPORTED, onDemandSpending, readCursorUsage, type CursorUsage } from "./cursor-usage.js";
 import { runHelper } from "../platform/helper-process.js";
+import { cursorHome } from "../session/cursor-admission.js";
 import type { Inspection, BillingSummary } from "./inspection.js";
 
 /** Native resume uses the saved conversation and its current CLI credentials. An
@@ -37,18 +37,18 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
   }] } };
 }
 
-/** Why a Cursor session can't launch or resume on Cursor CLI 2.x until Kiln's driver is rebuilt for it (technical design, "Cursor CLI 2.x (Grok Build)"). */
-export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln can't run Cursor sessions on Cursor CLI 2.x (Grok Build) yet. Its usage and models still show; choose another agent to run this work.";
+/** Why a Cursor session can't launch or resume on a Cursor CLI older than 2.x: Kiln's session driver is proven only on 2.x (technical design, "Phase 10 session driver on Cursor CLI 2.x"). */
+export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln runs Cursor sessions only on Cursor CLI 2.x. Install a 2.x release (agent update brings an older CLI up to date), then press Refresh in the Accounts card.";
 
 /**
- * Whether Kiln's session driver has been qualified on this CLI version: the `2026.11.22` form
- * (a year, month and day, then an optional build suffix). Cursor CLI 2.x reports `2.0.13`.
+ * Whether Kiln's session driver has been qualified on this CLI version: major version 2, which
+ * Cursor CLI (Grok Build) reports as `2.0.13`. The older `2026.11.22` form is not.
  *
- *   cursorSessionsSupported("2026.11.22-e9042b2")  // true
- *   cursorSessionsSupported("2.0.13")              // false
+ *   cursorSessionsSupported("2.0.13")              // true
+ *   cursorSessionsSupported("2026.11.22-e9042b2")  // false
  */
 export function cursorSessionsSupported(version: unknown): boolean {
-  return typeof version === "string" && /^\d{4}\.\d{1,2}\.\d{1,2}(?:-|$)/.test(version);
+  return typeof version === "string" && /^2\.\d+\.\d+(?:[-+]|$)/.test(version);
 }
 
 /** The signed-in Cursor user as the native account commands report it. */
@@ -201,7 +201,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
       const payer = final.email ?? final.id ?? "Signed-in Cursor subscription";
       summary.route = "subscription";
       const spending = sameUser && usage ? onDemandSpending(usage.onDemand) : undefined;
-      const identity = { user: final.id, team: first.team, profile: resolve(env.CURSOR_CONFIG_DIR ?? resolve(env.HOME ?? homedir(), ".cursor")), host: first.host };
+      const identity = { user: final.id, team: first.team, profile: resolve(cursorHome(env)), host: first.host };
       return { summary, identity, launchEnv: env, ...(own && sameUser ? { cursorUsage: { ...own, at: new Date().toISOString() } } : {}), evidence: { agentId: "cursor", credential: identity, subscription: true, charges: [{
         payer, plan: first.plan, route: "Cursor personal included pools", trigger: "On-demand charges after the included allowance, including native delegate requests",
         exposure: spending?.exposure ?? "Spending limit unreadable, potentially uncapped", status: spending?.status ?? "overflow-unknown",

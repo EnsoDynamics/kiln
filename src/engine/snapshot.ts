@@ -1,4 +1,5 @@
 import { editorKey } from "../models/cursor-choice.js";
+import { cursorModelArguments } from "../session/cursor-admission.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
 import { plannedRows as planRows } from "../requirements/rows.js";
 import { planKeys } from "../requirements/plan.js";
@@ -6,7 +7,7 @@ import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
 import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
-import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
+import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
 import type { BillingCard } from "../billing/cards.js";
@@ -1446,7 +1447,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
     ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!, engine.stateDirectory) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(),
         agentId: session.agentId ?? "claude_code",
@@ -1657,11 +1658,11 @@ function shellArgument(value: string, platform: NodeJS.Platform): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function cursorCommand(folder: string, model: string, session?: SessionRecord, stateDirectory?: string): string {
+/** `cd <worktree>` then the Cursor CLI on the session's saved model, resuming its conversation when it has one. */
+export function cursorCommand(folder: string, model: string, session?: SessionRecord): string {
   const prefix = claudeCommand(folder, undefined, "darwin").replace(/claude$/, "");
-  const profile = session && stateDirectory ? join(sessionFiles(stateDirectory, session).directory, "cursor-profile") : undefined;
-  const args = ["agent", "--model", model, ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
-  return prefix + (profile ? "CURSOR_CONFIG_DIR=" + shellArgument(profile, "darwin") + " " : "") + args.map(arg => shellArgument(arg, "darwin")).join(" ");
+  const args = ["agent", ...cursorModelArguments(model), ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
+  return prefix + args.map(arg => shellArgument(arg, "darwin")).join(" ");
 }
 
 export function codexCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform, codexHome?: string): string {

@@ -43,35 +43,40 @@ describe("a Cursor reason about the model", () => {
   });
 });
 
-// Technical design, "Cursor CLI 2.x (Grok Build), measured 2026-12-07": until phase 10 rebuilds the session driver, a
-// launch or resume on Cursor CLI 2.x is refused with a reason about the account, while its account and usage still read.
-describe("Cursor CLI 2.x (Grok Build)", () => {
-  const grok = { KILN_CURSOR_FIXTURE_VERSION: "2.0.13" };
+// Technical design, "Phase 10 session driver on Cursor CLI 2.x": Kiln's session driver is proven on Cursor CLI 2.x, so a launch
+// or resume there is checked like any other, and an older CLI is refused with a reason about the account.
+describe("Cursor CLI versions", () => {
+  const older = { KILN_CURSOR_FIXTURE_VERSION: "2026.11.22-e9042b2" };
 
-  it("refuses a launch of a qualified model, about the account, and reads no usage for it", async () => {
-    const count = `${sandbox.root}/grok-usage-reads.txt`;
-    const read = await inspect({ ...grok, KILN_CURSOR_USAGE_COUNT: count });
+  it("launches on Cursor CLI 2.x, the version the driver was qualified on", async () => {
+    expect((await inspect({ KILN_CURSOR_FIXTURE_VERSION: "2.0.13" })).readinessError).toBeUndefined();
+  });
+
+  it("resumes a conversation on Cursor CLI 2.x", async () => {
+    const read = await inspectCursorContinuation(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_VERSION: "2.0.13" }, AbortSignal.timeout(20000));
+    expect(read.readinessError).toBeUndefined();
+  });
+
+  it("refuses a launch of a qualified model on an older CLI, about the account, and reads no usage for it", async () => {
+    const count = `${sandbox.root}/older-usage-reads.txt`;
+    const read = await inspect({ ...older, KILN_CURSOR_USAGE_COUNT: count });
     expect(read.readinessError).toBe(CURSOR_SESSIONS_UNSUPPORTED);
     expect(read).not.toHaveProperty("reasonAbout");
     expect(existsSync(count)).toBe(false);
   });
 
-  it("still refuses an unqualified model for the model, not the CLI", async () => {
-    expect(await inspect(grok, "gpt-5.5")).toMatchObject({ reasonAbout: "model", readinessError: expect.stringMatching(/^Cursor has not established every payer for gpt-5\.5 /) });
+  it("still refuses an unqualified model on an older CLI for the model, not the CLI", async () => {
+    expect(await inspect(older, "gpt-5.5")).toMatchObject({ reasonAbout: "model", readinessError: expect.stringMatching(/^Cursor has not established every payer for gpt-5\.5 /) });
   });
 
-  it("refuses to resume a conversation", async () => {
-    const read = await inspectCursorContinuation(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...grok }, AbortSignal.timeout(20000));
+  it("refuses to resume a conversation on an older CLI", async () => {
+    const read = await inspectCursorContinuation(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...older }, AbortSignal.timeout(20000));
     expect(read.readinessError).toBe(CURSOR_SESSIONS_UNSUPPORTED);
   });
 
-  it("still reads the account and its Cursor models pool", async () => {
-    const reading = await readCursorAccount(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...grok }, AbortSignal.timeout(20000));
+  it("still reads the account and its Cursor models pool on an older CLI", async () => {
+    const reading = await readCursorAccount(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...older }, AbortSignal.timeout(20000));
     expect(reading).toMatchObject({ account: { plan: "Pro" }, usage: { limit: { percent: 97 }, onDemand: { state: "off" } } });
     expect(reading).not.toHaveProperty("problem");
-  });
-
-  it("launches on the CLI version the driver was qualified on", async () => {
-    expect((await inspect({ KILN_CURSOR_FIXTURE_VERSION: "2026.11.22-e9042b2" })).readinessError).toBeUndefined();
   });
 });

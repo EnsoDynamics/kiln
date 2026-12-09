@@ -117,6 +117,17 @@ section to the new version.
   saying it is skipped. Restart any Kiln still running an earlier version: it refuses a run this
   version has opened.
 
+- Cursor sessions need Cursor CLI 2.x: on an earlier CLI, Kiln asks you to install a 2.x
+  release before it starts or resumes one. Composer 2.5 at standard speed is the Cursor model
+  Kiln runs, now that the Opus 4.8 Thinking presets are gone from Cursor's catalog. Kiln no
+  longer keeps a private Cursor profile: it uses your Cursor CLI settings as they are and
+  marks each worktree it runs in as trusted. Cursor sessions run with Cursor CLI's sandbox off,
+  as Claude Code sessions do, so they can use your GitHub credentials to push. They also run
+  in Cursor's always-approve mode, because Cursor's auto-review stops for a person on ordinary
+  commands such as a commit written with `$(…)`; Kiln's own checks still apply to each action. Your Claude Code and Cursor hook files are not
+  loaded in Kiln's Cursor sessions. Kiln finds Enso Method skills in the folders Cursor CLI 2.x
+  reads, including `~/.grok/skills`, and no longer counts `~/.codex/skills` for Cursor.
+
 ### Fixed
 
 - Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
@@ -130,9 +141,9 @@ section to the new version.
 - Cursor CLI's usage and models show again on Cursor CLI 2.x (Grok Build). The Cursor models
   pool is read with its reset time from `agent usage --json`, and Kiln no longer needs `tmux`
   to read it. Cursor CLI 2.x gives no figure for Other models, which shows as Not reported, so
-  a model from another provider run through Cursor has unknown usage. Kiln can't run
-  Cursor sessions on Cursor CLI 2.x yet: a phase that would start or resume on Cursor says so,
-  so choose another agent for that work until it can.
+  a model from another provider run through Cursor has unknown usage.
+- Kiln runs Cursor sessions on Cursor CLI 2.x (Grok Build): launch, messages, Pause now,
+  takeover in a terminal, hand-back and Resume all work as before.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.

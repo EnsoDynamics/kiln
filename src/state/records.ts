@@ -523,8 +523,10 @@ export interface CursorRunFacts {
   promptUnsentAt?: string;
   /** Delegate transcripts with no end row when this attempt's processes were stopped: cut off, not running. */
   interruptedDelegates?: string[];
-  /** Delegate conversations whose tools this attempt admitted; each must be saved under the chat's subagents/ by settlement. */
+  /** Delegate conversations this attempt saw start or whose tools it admitted; each must be saved under the chat's subagents/ by settlement. */
   delegateChats?: string[];
+  /** Delegates whose end the CLI reported to this attempt (Cursor CLI 2.x `SubagentStop`, `StopFailure` or `StopCancelled`). */
+  delegateEnds?: string[];
   confirmedModel?: string;
   terminal?: boolean;
   settled?: boolean;

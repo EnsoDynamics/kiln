@@ -1,6 +1,7 @@
-// Fresh sessions confirm the parent preset before input. A continuation uses the
-// saved chat and requested preset. Its native transcript identifies the outcome.
-import { homedir } from "node:os";
+// Cursor CLI 2.x (Grok Build) in a Kiln-owned terminal (technical design, "Phase 10 session
+// driver on Cursor CLI 2.x"). Kiln names the conversation, a fresh session confirms the parent
+// configuration from the session store before its prompt, and the attempt plugin's hooks admit
+// each prompt and tool. A turn's end is its Stop hook; the saved conversation confirms each input.
 import { cursorHistory, cursorHistoryDigest, cursorInstruction, recordedCursorTurn, cursorQuotaRefusal, cursorTranscriptPath, cursorTurn } from "./cursor-transcript.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -11,74 +12,120 @@ import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { findExecutable, runHelper } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
-import { readJson, writeJsonAtomically } from "../state/state-files.js";
+import { readJson } from "../state/state-files.js";
 import { writeSessionRecord, type CursorRunFacts, type LiveRunFacts, type SessionRecord, type SessionRun } from "../state/records.js";
 import { observeGate, readGate, recordStop, unsettled, withGate } from "../live/gate.js";
 import { operationLabel } from "../live/operation-label.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
-import { checkCursorParent, checkReportedCursorModel, cursorParent, type CursorHook } from "./cursor-admission.js";
+import { askedCursorModel, checkAskedCursorModel, cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED, type CursorHook } from "./cursor-admission.js";
 import type { BillingSummary } from "../billing/inspection.js";
+import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const hooks = ["sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "postToolUseFailure", "afterAgentResponse", "stop"];
+/** The events the attempt plugin subscribes to, as matcher groups. Only the first two can stop what they guard. */
+const hooks = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Notification", "SubagentStart", "SubagentStop", "Stop", "StopFailure", "StopCancelled"];
 const quote = (word: string) => "'" + word.replaceAll("'", "'\\''") + "'";
 const clean = (s: string) => stripVTControlCharacters(s).replace(/\p{Cc}/gu, c => c === "\n" || c === "\t" ? c : "").trim();
 /** What a refused tool tells the model. Neither carries any instruction text. */
 const notice = (name: string) => readFileSync(new URL("../../prompts/" + name, import.meta.url), "utf8").trim();
 const HELD_NOTICE = notice("takeover-checkpoint.txt");
 const STEER_NOTICE = notice("cursor-newer-instruction.txt");
-/** A queued instruction is submitted by Cursor shortly after the turn before it ends. */
+/** A queued instruction is submitted by Cursor once the turn before it ends; this long it may trail the end. */
 const QUEUED_INPUT_GRACE_MS = 20_000;
+/** How long Kiln waits for Cursor CLI to open the conversation. A cold start can load the person's MCP servers first. */
+const SESSION_OPEN_MS = 90_000;
+/** How long a screen still showing the requested model string, which the CLI could not resolve, is given to open the conversation. */
+const UNRESOLVED_MODEL_MS = 30_000;
+/** How long after its editor shows a fresh launch waits for the CLI to record the model it started. */
+const MODEL_RECORD_MS = 10_000;
 /** After a Pause now refusal, how long the model has to end its turn before the terminal is closed. */
 const HELD_TURN_GRACE_MS = 45_000;
+/** Cursor's shell tool, its delegate tool and its question tools, as the hooks name them. */
+const SHELL = new Set(["run_terminal_command", "Shell"]);
+const DELEGATE = new Set(["spawn_subagent", "Task"]);
+const QUESTION = /^(?:ask_user_question|AskQuestion|AskUserQuestion)$/;
 
-/** What the prompt editor holds: the rows between its two rules, the last such pair on the screen. */
-export function cursorEditorText(screen: string): string {
-  const lines = stripVTControlCharacters(screen).split("\n");
-  const top = lines.findLastIndex(line => /^\s*▄{20,}\s*$/u.test(line));
-  const bottom = lines.findIndex((line, index) => index > top && /^\s*▀{20,}\s*$/u.test(line));
-  return top < 0 || bottom < 0 ? "" : lines.slice(top + 1, bottom).join("\n");
-}
+/** A tool as the person reads it: Cursor's shell and delegate tools by the names Kiln shows for every agent. */
+const shown = (tool: string) => SHELL.has(tool) ? "Shell" : DELEGATE.has(tool) ? "Task" : tool;
+const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 
 /**
- * Pastes the loaded buffer into Cursor's editor and submits it. Cursor can take an Enter that
- * arrives with the paste as part of it, and shows a long paste as one collapsed entry, so the key
- * waits for the paste and is pressed once more only while the editor still holds the text: the
- * text exists once and nothing has been submitted. The empty editor shows its placeholder again,
- * however long the text was. `submitted` once that placeholder shows; `unpasted` when nothing reached the editor.
+ * What the prompt editor holds: the rows inside its box, the last one on the screen, without the
+ * box's sides and the `❯` prompt. An empty editor, or none, reads as "".
+ *
+ *   cursorEditorText("  ╭────╮\n  │ ❯ hello │\n  ╰─ Composer 2.5 · auto-review ─╯")  // "hello"
+ */
+export function cursorEditorText(screen: string): string {
+  const lines = stripVTControlCharacters(screen).split("\n");
+  // The rows between the box's edges. A long text can push its top edge off the screen, and then
+  // every row above the bottom edge is the editor's.
+  const bottom = lines.findLastIndex(line => /^\s*╰─.*╯\s*$/u.test(line));
+  if (bottom < 0) return "";
+  const top = lines.findLastIndex((line, index) => index < bottom && /^\s*╭─{10,}╮\s*$/u.test(line));
+  return lines.slice(top + 1, bottom).map(line => line.replace(/^\s*│\s?/u, "").replace(/\s*│\s*$/u, "").replace(/^❯\s?/u, "").trimEnd()).join("\n").trim();
+}
+
+/** Whether the screen shows Cursor's prompt editor at all. */
+const editorShown = (screen: string) => /^\s*╰─.*╯\s*$/mu.test(stripVTControlCharacters(screen)) && /^\s*│ ❯/mu.test(stripVTControlCharacters(screen));
+
+/**
+ * Pastes the loaded buffer into Cursor's editor and submits it. The key waits until the paste
+ * shows in the editor, and is pressed once more only while the editor still holds text: the text
+ * exists once and nothing has been submitted. `submitted` once the editor is empty again after
+ * holding the text; `unpasted` when nothing reached the editor.
  */
 async function submitPaste(terminal: (args: string[]) => Promise<{ exitCode: number | null; stdout: string }>, expired: () => boolean): Promise<"submitted" | "unsubmitted" | "unpasted"> {
   if ((await terminal(["paste-buffer", "-d", "-p"])).exitCode !== 0) return "unpasted";
+  // The editor's text; undefined while no editor's bottom edge shows, as on a screen still being drawn; null when the terminal can't be read.
+  const editor = async () => {
+    const shown = await terminal(["capture-pane", "-p", "-J"]);
+    if (shown.exitCode !== 0) return null;
+    return /^\s*╰─.*╯\s*$/mu.test(stripVTControlCharacters(shown.stdout)) ? cursorEditorText(shown.stdout) : undefined;
+  };
+  let held = false;
+  for (const end = Date.now() + 1500; !held && Date.now() < end && !expired();) {
+    await delay(100);
+    const text = await editor();
+    if (text === null) return "unsubmitted";
+    held = !!text;
+  }
+  if (!held) return expired() ? "unsubmitted" : "unpasted";
   for (let press = 0; press < 2 && !expired(); press++) {
     await delay(200);
     if (expired() || (await terminal(["send-keys", "Enter"])).exitCode !== 0) return "unsubmitted";
     for (const end = Date.now() + 1500; Date.now() < end && !expired();) {
       await delay(150);
-      const after = await terminal(["capture-pane", "-p", "-J"]);
-      if (after.exitCode !== 0) return "unsubmitted";
-      if (/→ Add a follow-up/u.test(cursorEditorText(after.stdout))) return "submitted";
+      const text = await editor();
+      if (text === null) return "unsubmitted";
+      if (text === "") return "submitted";
     }
   }
   return "unsubmitted";
 }
 
 /**
- * Cursor asking a person to approve an operation: its tool permission prompt, or a yes/no menu
- * such as "Delete this file? → Delete (y) / Keep (n)" for its file delete tool.
+ * Cursor asking a person to approve an operation: its permission prompt, such as
+ * "›  Allow Delete /repo/scratch.txt?" over "(●) Yes" and "(○) No, reject".
  */
-const CONFIRMATION = /(?:Allow once|Run once)[^\n]*(?:Always allow|Reject|Deny)|→ [^\n]*\(y\)\s*\n\s*[^\n]*\(n\)/i;
+const CONFIRMATION = /›\s+Allow [^\n]*\?\s*$/m;
+/**
+ * How long a permission prompt may stay on the screen, or a reported one go with no tool moving on,
+ * before the attempt stops for a person. In always-approve mode Cursor can draw a prompt, or report
+ * one, and answer it itself a moment later.
+ */
+const PERMISSION_SHOW_MS = 5000;
 
 /** The normal prompt editor with nothing typed, queued or asked: the only focus Kiln writes an instruction into. */
 export function cursorEditorReady(screen: string): boolean {
   const text = stripVTControlCharacters(screen);
-  return /→ Add a follow-up/u.test(cursorEditorText(screen)) && !/─ follow-ups ─/u.test(text) && !CONFIRMATION.test(text);
+  return editorShown(screen) && cursorEditorText(screen) === "" && !/^\s*▾ Queued \d+/mu.test(text) && !CONFIRMATION.test(text);
 }
 
 /**
  * Hand-back's terminal check (CONTROL-002): a process of this user that has this conversation
- * open with `--resume`. A terminal opened another way can escape it.
+ * open. A terminal opened another way can escape it.
  */
 export async function requireNoCursorTerminal(chatId: string, cwd: string): Promise<void> {
   // The full command line: macOS shortens `comm` to sixteen characters of the executable's path.
@@ -91,26 +138,66 @@ export async function requireNoCursorTerminal(chatId: string, cwd: string): Prom
 }
 
 /**
- * Whether a command line is the Cursor CLI with this conversation open. A terminal multiplexer
- * that started it carries the same words and is not the CLI.
+ * Whether a command line is the Cursor CLI with this conversation open: resumed with `--resume`,
+ * or started on it with `-s`. A terminal multiplexer that started it carries the same words and is
+ * not the CLI, and the CLI's agent-host services name no conversation.
  *
- *   cursorOwns("/home/person/.local/bin/agent --use-system-ca /…/index.js --resume 3f8a…", "3f8a…")  // true
- *   cursorOwns("tmux new-session agent --resume 3f8a…", "3f8a…")                                   // false
+ *   cursorOwns("/home/person/.local/bin/agent --resume 3f8a…", "3f8a…")   // true
+ *   cursorOwns("agent --trust -s 3f8a… --model composer-2.5", "3f8a…")   // true
+ *   cursorOwns("tmux new-session agent --resume 3f8a…", "3f8a…")          // false
+ *   cursorOwns("/home/person/.local/bin/agent host-server", "3f8a…")      // false
  */
 export function cursorOwns(command: string, chatId: string): boolean {
-  const cli = /^(?:\S*\/)?(?:agent|cursor-agent)(?:\s|$)/.test(command) || /^(?:\S*\/)?node\s.*(?:^|[\s/])(?:cursor-agent|agent)(?:[\s/]|$)/.test(command);
-  return cli && new RegExp("(?:^|\\s)--resume(?:=|\\s+)" + chatId + "(?:\\s|$)").test(command);
+  const cli = /^(?:\S*\/)?(?:agent|cursor-agent|grok)(?:\s|$)/.test(command) || /^(?:\S*\/)?node\s.*(?:^|[\s/])(?:cursor-agent|agent|grok)(?:[\s/]|$)/.test(command);
+  return cli && new RegExp("(?:^|\\s)(?:--resume|-r|-s|--session-id)(?:=|\\s+)" + chatId + "(?:\\s|$)").test(command);
 }
 
+/**
+ * What Cursor's question tool asked, for the person. 2.x sends a list of questions.
+ *
+ *   question({ questions: [{ question: "Which database?" }] })
+ *   // "Cursor needs an answer. Which database? Resume the saved conversation with your answer."
+ */
 function question(input?: Record<string, unknown>): string {
   const content = input?.questions ?? input?.question ?? input?.prompt;
-  const detail = typeof content === "string" ? content : content ? JSON.stringify(content) : "";
+  const text = (item: unknown): string => typeof item === "string" ? item : item && typeof item === "object" && typeof (item as { question?: unknown }).question === "string" ? (item as { question: string }).question : JSON.stringify(item);
+  const detail = Array.isArray(content) ? content.map(text).join(" ") : content ? text(content) : "";
   return "Cursor needs an answer. " + (detail ? clean(detail).slice(0, 8000) + " " : "") + "Resume the saved conversation with your answer.";
 }
 
-function nativeTranscript(path: string) {
+/** The last row of a saved delegate conversation, which ends with `turn_ended` once the delegate's turn is over. */
+function lastRow(path: string) {
   const last = readFileSync(path, "utf8").trimEnd().split("\n").at(-1);
   return last ? JSON.parse(last) : undefined;
+}
+
+/**
+ * The folders a fresh Cursor CLI 2.x launch may add beside its working directory. The CLI refuses a
+ * folder that contains, or sits inside, the working directory or another of the session's folders
+ * (2.0.13, measured 2026-12-08), so each such folder is left out: the session still reads it, as it
+ * reads any file, and writes only where its working directory and the folders kept allow.
+ *
+ *   cursorAddedFolders("/w/.worktrees/p/app", ["/w/.worktrees/p", "/elsewhere/lib"]) // ["/elsewhere/lib"]
+ */
+export function cursorAddedFolders(cwd: string, roots: string[]): string[] {
+  const real = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
+  const overlaps = (a: string, b: string) => a === b || a.startsWith(b + sep) || b.startsWith(a + sep);
+  const kept: { path: string; real: string }[] = [];
+  for (const path of roots) {
+    const r = real(path);
+    if (!overlaps(r, real(cwd)) && !kept.some(k => overlaps(r, k.real))) kept.push({ path, real: r });
+  }
+  return kept.map(k => k.path);
+}
+
+/**
+ * Empties the hooks of a conversation's attempt plugin, which Cursor CLI 2.x keeps bound to the
+ * conversation: a person who resumes it in their own terminal then runs no guard of Kiln's. The
+ * adapter does this as an attempt ends; a later Kiln does it for an attempt whose controller died.
+ */
+export function disarmCursorPlugin(stateDirectory: string, record: SessionRecord): void {
+  const hooks = join(sessionFiles(stateDirectory, record).directory, "cursor-plugin/hooks/hooks.json");
+  if (existsSync(hooks)) writeFileSync(hooks, JSON.stringify({ hooks: {} }));
 }
 
 /** Delegates an earlier attempt of this session recorded as cut off when its processes were stopped. */
@@ -118,45 +205,41 @@ function interruptedDelegates(record: SessionRecord): Set<string> {
   return new Set(record.runs.flatMap(run => run.cursor?.interruptedDelegates ?? []));
 }
 
-export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, stateDirectory: string, home = homedir(), cutOff = false): string | undefined {
+/**
+ * Whether every operation and delegate this attempt started is accounted for. Callers settle only
+ * after stopping every process the attempt owns, so a delegate whose saved conversation has no end
+ * row, when the attempt was cut short, was cut off rather than left running, and is recorded.
+ */
+export function cursorSettlement(record: SessionRecord, facts: CursorRunFacts, stateDirectory: string, home = cursorHome(process.env), cutOff = false): string | undefined {
   const directory = sessionFiles(stateDirectory, record).directory;
+  const chats = new Set([record.cursor?.chatId, ...(facts.delegateChats ?? [])]);
   for (const [id, tool] of Object.entries(facts.outstanding)) {
     const name = createHash("sha256").update(id).digest("hex");
-    const receipt = readJson<{ chat: string; generation: string; id: string; tool: string }>(join(directory, facts.attemptId, "completed-tools", name + ".json"));
-    if (receipt && (facts.generations ?? [facts.generation]).includes(receipt.generation) && receipt.chat === record.cursor?.chatId && receipt.id === id && receipt.tool === tool) delete facts.outstanding[id];
+    const receipt = readJson<{ chat: string; id: string; tool: string }>(join(directory, facts.attemptId, "completed-tools", name + ".json"));
+    if (receipt && chats.has(receipt.chat) && receipt.id === id && receipt.tool === tool) delete facts.outstanding[id];
   }
   if (Object.keys(facts.outstanding).length) return "Cursor still has unaccounted tool or delegate operations. Inspect the retained conversation.";
-  if (facts.delegateChats?.length) {
-    const cursor = record.cursor;
-    let transcript: string | undefined;
-    try { transcript = cursor?.transcript ?? (cursor?.chatId ? cursorTranscriptPath(home, cursor.chatId) : undefined); } catch { /* Reported below. */ }
-    if (!transcript || facts.delegateChats.some(chat => !existsSync(join(dirname(transcript), "subagents", chat + ".jsonl")))) return "A Cursor delegate's conversation was not saved with this chat. Inspect the retained conversation.";
-  }
+  const cursor = record.cursor;
+  let path: string | undefined;
+  try { path = cursor?.transcript ?? (cursor?.chatId ? cursorTranscriptPath(home, cursor.chatId) : undefined); } catch { return "Cursor's saved conversation cannot be found. Inspect the retained conversation."; }
+  if (facts.delegateChats?.length && !path) return "Cursor's delegated work has no transcript.";
   try {
-    const cursor = record.cursor;
-    const path = cursor?.transcript ?? (cursor?.chatId && cursorTranscriptPath(home, cursor.chatId));
     if (facts.inputAttemptedAt) {
       const control = record.runs.find(run => run.cursor?.attemptId === facts.attemptId)?.control;
       const turn = path && recordedCursorTurn(path, facts, control);
       if (!turn || turn.subsequentTurn) return "Cannot account for the last input in the saved Cursor conversation. Inspect its transcript before continuing.";
       cursor!.transcript = path!;
-      facts.delegates = Math.max(facts.delegates, turn.blocks.filter(b => b.type === "tool_use" && b.name === "Task").length);
     }
-    if (!path) return facts.delegates ? "Cursor's delegated work has no transcript." : undefined;
-    const directory = join(dirname(path), "subagents");
-    const children = existsSync(directory) ? readdirSync(directory).filter(f => f.endsWith(".jsonl")) : [];
-    const added = children.filter(f => !facts.previousDelegates?.includes(f));
-    if (added.length < facts.delegates) return "Cursor's delegate transcripts have not all reached a terminal state.";
-    // Callers settle only after stopping every process the attempt owns. Cursor runs its delegates
-    // in that process tree, so when the attempt was cut short (Pause now closed the turn, it was
-    // interrupted or it failed), a delegate whose transcript has no end row was cut off, not left
-    // running. It is recorded. A turn that ended normally with an unfinished delegate still fails.
+    if (!path) return;
+    const children = join(dirname(path), "subagents");
+    const saved = existsSync(children) ? readdirSync(children).filter(f => f.endsWith(".jsonl")) : [];
+    if (facts.delegateChats?.some(chat => !saved.includes(chat + ".jsonl"))) return "A Cursor delegate's conversation was not saved with this chat. Inspect the retained conversation.";
     const earlier = interruptedDelegates(record);
-    const unended = children.filter(f => !earlier.has(f) && nativeTranscript(join(directory, f))?.type !== "turn_ended");
+    // A delegate is finished by its saved end row or by the end Cursor reported for it.
+    const unended = saved.filter(f => !facts.previousDelegates?.includes(f) && !earlier.has(f) && !facts.delegateEnds?.includes(f.slice(0, -".jsonl".length)) && lastRow(join(children, f))?.type !== "turn_ended");
     if (unended.length && !cutOff) return "Cursor's delegate transcripts have not all reached a terminal state.";
     if (unended.length) facts.interruptedDelegates = unended;
   } catch { return "Cursor's delegate transcripts cannot be read. Inspect the retained conversation."; }
-
 }
 
 /**
@@ -179,7 +262,7 @@ export async function closeCursorGate(run: SessionRun): Promise<void> {
  * events the engine reads. A restart reconciles receipts from this and never resends: an
  * instruction counts only with its own intact row and an answer after it.
  */
-export function cursorInputEvidence(session: SessionRecord, run: SessionRun, home = homedir()): { event: Record<string, unknown>; at: string }[] {
+export function cursorInputEvidence(session: SessionRecord, run: SessionRun, home = cursorHome(process.env)): { event: Record<string, unknown>; at: string }[] {
   const facts = run.cursor; const chat = session.cursor?.chatId;
   const inputs = (facts?.inputs ?? []).filter(input => input.outcome !== "not_sent");
   if (!facts || !chat || !inputs.length) return [];
@@ -204,7 +287,7 @@ interface Options {
   billing: BillingSummary;
   /**
    * Live control for a phase or audit attempt. `create` makes the attempt's gate once the
-   * provider conversation is known; `onEvent` receives each instruction's receipt evidence in the
+   * provider conversation is open; `onEvent` receives each instruction's receipt evidence in the
    * form the engine reads for Claude Code (`user_message_uuid` on `assistant`, `user_message_uuids`
    * on `result`).
    */
@@ -228,26 +311,32 @@ async function hookBody(request: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as CursorHook;
 }
 
+/** How a turn ended, from its Stop hook: `Stop` is a completion, `StopFailure` an API error, `StopCancelled` an interrupt. */
+interface TurnEnd { status: "success" | "error" | "cancelled"; detail?: string; message?: string }
+
 export async function runCursorSession(o: Options): Promise<void> {
   const { session } = o;
   const cursor = session.cursor;
   const parent = cursorParent(cursor?.launchSpec);
   const tmux = findExecutable("tmux", o.env);
-  if (!parent || !cursor || !tmux) throw new Error("Select a qualified Cursor preset and install tmux.");
+  if (!parent || !cursor || !tmux) throw new Error(parent ? "Install tmux to run Cursor sessions." : CURSOR_PARENT_UNQUALIFIED);
   const resume = o.cause !== "launch";
   if (resume && (!cursor.chatId || !uuid.test(cursor.chatId))) throw new Error("The saved Cursor chat ID is unavailable.");
   if (resume && session.runs.at(-1)?.cursor?.settled !== true) throw new Error("The previous Cursor attempt has not settled.");
+  const home = cursorHome(o.env);
   const dir = sessionFiles(o.stateDirectory, session).directory;
-  const profile = join(dir, "cursor-profile");
-  mkdirSync(profile, { recursive: true, mode: 0o700 });
   const facts: CursorRunFacts = { attemptId: o.control.attemptId, processOwner: randomUUID(), priorMessages: 0, priorDigest: cursorHistoryDigest([]), outstanding: {}, delegates: 0 };
   const run: SessionRun = { cause: o.cause, startedAt: new Date().toISOString(), cursor: facts, control: o.control, ...(o.note ? { note: o.note } : {}) };
   const save = () => { writeSessionRecord(o.stateDirectory, session); o.changed(); };
   const now = () => new Date().toISOString();
+  // Kiln names a fresh conversation, so its ID is saved before any process can open it.
+  if (!resume) cursor.chatId = randomUUID();
+  const chat = cursor.chatId!;
   session.runs.push(run);
   save();
   const name = "kiln-cursor-" + facts.attemptId;
-  const environment = { ...o.env, CURSOR_CONFIG_DIR: profile, KILN_CODEX_PROCESS_OWNER: facts.processOwner };
+  // The person's Claude Code and Cursor hook files are not loaded: a blocking Stop gate of theirs would end Kiln's turn at its first fire.
+  const environment = { ...o.env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CURSOR_HOOKS_ENABLED: "false" };
   let prior: string[] = [];
   const submitted = () => {
     if (run.control!.submitted) return;
@@ -269,19 +358,20 @@ export async function runCursorSession(o: Options): Promise<void> {
   // Short, private directory for the Unix socket (macOS has a 104-byte limit).
   const sock = join(temporary, "hook.sock");
   const roots = [o.cwd, ...o.additionalRoots];
+  const added = cursorAddedFolders(o.cwd, o.additionalRoots);
   /** Admitted file deletions, by call, with the file each names. */
   const deletions = new Map<string, string>();
   const answered = new Set<string>();
   const answeredAt = new Map<string, number>();
   /**
-   * Cursor asks a person before its delete tool removes a file. Claude Code and Codex delete
-   * inside their workspace without asking, so Kiln answers yes when every admitted deletion
-   * waiting names a file inside an assigned worktree. Any other deletion is left for a person.
+   * Cursor asks a person before its file delete tool removes a file. Claude Code and Codex delete
+   * inside their workspace without asking, so Kiln answers yes when the prompt names an admitted
+   * deletion of a file inside an assigned worktree, with Yes selected. Any other prompt is left for a person.
    */
   const confirmDelete = async (screen: string): Promise<boolean> => {
-    // The menu's own block names the file; any other confirmation on screen leaves it to a person.
-    const blocks = [...screen.matchAll(/Delete file: ([^\n]+)\n\s*Delete this file\?\s*\n\s*→?[^\n]*\(y\)\s*\n\s*[^\n]*\(n\)/g)];
-    if (blocks.length !== 1 || (screen.match(/\(y\)\s*\n\s*[^\n]*\(n\)|Allow once|Run once/g) ?? []).length !== 1) return false;
+    // The prompt names the file; a second prompt on screen, or a name cut short, leaves it to a person.
+    const blocks = [...screen.matchAll(/›\s+Allow Delete (\S[^\n]*?)\?\s*$/gm)];
+    if (blocks.length !== 1 || (screen.match(/›\s+Allow /g) ?? []).length !== 1 || !/\(●\) Yes\s*$/m.test(screen)) return false;
     const named = blocks[0]![1]!.trim();
     // A menu still drawn just after Kiln answered it is the answered one, until Cursor reports the result.
     const pending = [...deletions].find(([id, file]) => answered.has(id) && resolve(o.cwd, named) === file);
@@ -291,25 +381,39 @@ export async function runCursorSession(o: Options): Promise<void> {
       // The deleted file's folder, resolved through links from its nearest existing ancestor.
       let folder = dirname(file); const rest: string[] = [];
       while (!existsSync(folder) && dirname(folder) !== folder) { rest.unshift(basename(folder)); folder = dirname(folder); }
-      const parent = join(realpathSync(folder), ...rest);
-      return roots.some(root => { const base = realpathSync(root); return parent === base || parent.startsWith(base + sep); });
+      const parentFolder = join(realpathSync(folder), ...rest);
+      return roots.some(root => { const base = realpathSync(root); return parentFolder === base || parentFolder.startsWith(base + sep); });
     };
-    const match = waiting.find(([, file]) => !named.includes("...") && resolve(o.cwd, named) === file);
+    const match = waiting.find(([, file]) => !/\.\.\.|…/.test(named) && resolve(o.cwd, named) === file);
     if (!match || !isAbsolute(match[1]) || !inside(match[1])) return false;
     answered.add(match[0]); answeredAt.set(match[0], Date.now());
-    await terminal(["send-keys", "y"]);
+    await terminal(["send-keys", "Enter"]);
     o.output("tool", "Delete confirmed inside the assigned worktree");
     return true;
   };
-  let ready = resume, armed = false, interrupted = false, ending = false, sent = resume;
+  let ready = false, armed = false, interrupted = false, ending = false, sent = resume;
+  /** Lets usage reads go on once the terminal has opened its conversation, or failed to. */
+  let started: () => void = () => {};
+  /** Whether Cursor reported opening any conversation; with none, nothing was submitted to a model. */
+  let opened = false;
+  /** When Cursor last reported a permission prompt that Kiln has not yet seen and answered on screen. */
+  let permissionAt: number | undefined;
+  /** When the screen began showing a permission prompt, while it still shows one. */
+  let promptShownAt: number | undefined;
+  /** Whether the session store has confirmed the saved configuration; a fresh launch needs it before its prompt. */
+  let modelConfirmed = false;
+  let confirmBy: number | undefined;
   // Live instructions (technical design, "Delivering a literal instruction"). One is in the
   // provider at a time: the next is accepted once the last shows as received.
   let writing = false, inputClosed = false;
   const wires = new Map<string, string>();
   const refused = new Set<string>();
+  /** How each generation's turn ended, from its Stop hook. */
+  const ends = new Map<string, TurnEnd>();
   /** Every instruction that may have reached the terminal, in the order Kiln accepted them. */
   const attempted = () => (facts.inputs ?? []).filter(input => input.outcome !== "not_sent");
-  const unconsumed = () => attempted().filter(input => !input.seenAt);
+  /** Written instructions Cursor has not yet submitted: each is waiting in its follow-up queue. */
+  const unsubmitted = () => attempted().filter(input => !input.generation);
   /**
    * A generation is superseded once an instruction after its own has been accepted: its later
    * tools are refused, and the one it runs finishes. The launch prompt's generation answers no
@@ -318,85 +422,111 @@ export async function runCursorSession(o: Options): Promise<void> {
   const superseded = (generation: string) => attempted().length > attempted().findIndex(input => input.generation === generation) + 1;
   /** Cursor is still taking in an instruction until its receipt reads received: its row is saved and its generation has answered or ended. */
   const taking = () => attempted().some(input => !input.answeredAt);
-  const openGate = (chat: string) => { if (o.live && !run.live) run.live = o.live.create(chat); };
+  const openGate = () => { if (o.live && !run.live) run.live = o.live.create(chat); };
   const fail = (message: string) => { facts.failure ??= message; save(); };
-  const admit = (event: CursorHook) => {
-    checkReportedCursorModel(parent, event);
-    facts.generation = event.generation_id;
-    (facts.generations ??= []).push(event.generation_id);
-  };
   /**
-   * A tool event from a delegate this chat started. Only processes launched with this attempt's
-   * plugin reach its socket, so another conversation's tool event while a Task of the parent is open
-   * is that Task's child. Its saved file can trail its first tool by several seconds, longer than a
-   * hook may wait, so the file under subagents/ is confirmed when the attempt settles.
+   * Confirms the parent configuration from the session store, returning whether it is confirmed. A fresh launch requires
+   * it before its prompt, and the CLI can record it a moment after its editor shows; a resume confirms none, since the CLI records none.
    */
-  const delegateOfThisChat = (event: CursorHook): boolean =>
-    uuid.test(event.conversation_id) && event.generation_id === event.conversation_id && openTasks.size > 0;
-  /** The parent generation a delegate answers to: that of its open Task, or a superseded one when open Tasks differ. */
-  const delegateGeneration = (): string => {
-    const generations = [...new Set(openTasks.values())];
-    return generations.find(superseded) ?? generations[0]!;
+  const confirmModel = (required: boolean): boolean => {
+    const asked = askedCursorModel(home, chat);
+    if (!asked) { if (required) throw new Error("Cursor did not confirm the saved model before its prompt. Press Refresh in the Accounts card and review the selection."); return false; }
+    checkAskedCursorModel(parent.selected, asked);
+    modelConfirmed = true; facts.confirmedModel = asked.text;
+    return true;
   };
-  /** The parent's open Tasks, each with the generation that started it. */
-  const openTasks = new Map<string, string>();
+  const admit = (generation: string) => {
+    facts.generation = generation;
+    (facts.generations ??= []).push(generation);
+  };
+  /** Delegates this chat started, each with the parent generation that started it. */
+  const delegates = new Map<string, string>();
+  /**
+   * The generation whose turn ended with background work still running. Cursor wakes the
+   * conversation for a turn of its own when that work finishes, which submits no prompt; the
+   * generation's turn ends with it.
+   */
+  let awaiting: string | undefined;
   const processEvent = async (event: CursorHook): Promise<Record<string, unknown>> => {
-    if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
-    // A delegate's own tools arrive under its own conversation, whose ID is also its generation's.
-    // Cursor saves it beside the parent's as subagents/<ID>.jsonl, which ties it to this chat.
-    const delegate = ready && event.conversation_id !== cursor.chatId && /^(?:preToolUse|postToolUse|postToolUseFailure)$/.test(event.hook_event_name) && delegateOfThisChat(event);
-    if (resume && !delegate && checkReportedCursorModel(parent, event)) facts.confirmedModel = parent.spec;
-    if (event.hook_event_name === "sessionStart") {
-      if (!uuid.test(event.conversation_id) || cursor.chatId && cursor.chatId !== event.conversation_id || ready && !resume) throw new Error("Cursor opened a different or duplicate conversation.");
-      if (!resume) {
-        checkCursorParent(profile, cursor.launchSpec, event, roots);
-        facts.confirmedModel = parent.spec;
-      }
-      cursor.chatId = event.conversation_id; ready = true; openGate(cursor.chatId); save(); return {};
+    const name = event.hook_event_name;
+    // A delegate's events arrive under its own session, which SubagentStart named.
+    const delegate = event.session_id !== chat && delegates.has(event.session_id);
+    const known = event.session_id === chat || delegate;
+    // A stop the session reports as it closes, and a delegate's end, need no open admission.
+    if (name === "Stop" && event.reason !== "end_turn") return {};
+    if (delegate && /^(?:SubagentStop|StopFailure|StopCancelled)$/.test(name)) {
+      if (!(facts.delegateEnds ??= []).includes(event.session_id)) { facts.delegateEnds.push(event.session_id); save(); }
+      return {};
     }
-    if (!ready || event.conversation_id !== cursor.chatId && !delegate) throw new Error("Cursor event did not match its saved conversation.");
-    // A delegate's tools belong to the parent generation that started it: they are admitted, held and refused with it.
-    const generation = delegate ? delegateGeneration() : event.generation_id;
-    const known = delegate || !!facts.generations?.includes(event.generation_id);
-    if (event.hook_event_name === "beforeSubmitPrompt") {
-      // A pre-submit hook carries the whole object, which names its own instruction.
+    if (ending || interrupted || o.stopping()) throw new Error("Cursor admission closed.");
+    if (!known) throw new Error("Cursor event did not match its saved conversation.");
+    if (name === "SessionStart") {
+      opened = true; started();
+      if (delegate || ready || event.source !== (resume ? "load" : "new")) throw new Error("Cursor opened a different or duplicate conversation.");
+      // The CLI reports the folder it works in; every other assigned root is given in its arguments.
+      if (event.workspaceRoot && realpathSync(event.workspaceRoot) !== realpathSync(o.cwd)) throw new Error("Cursor reported a different workspace. Inspect the assigned worktrees.");
+      // The CLI records the model only when it starts a conversation: a resume finds the first launch's record.
+      if (!resume) confirmModel(false);
+      ready = true; openGate(); save(); return {};
+    }
+    if (!ready) throw new Error("Cursor event arrived before its conversation opened.");
+    if (name === "Notification") {
+      // The screen shows the prompt; the terminal loop answers a deletion it may answer, or stops for a person.
+      if ((event.notification_type ?? (event as { notificationType?: string }).notificationType) === "permission_prompt" && ![...deletions.keys()].some(id => answered.has(id))) permissionAt ??= Date.now();
+      return {};
+    }
+    if (name === "PermissionDenied") throw new Error("Cursor's permission settings refused " + clean(event.tool_name ?? "an operation") + ". Inspect and resume the saved conversation.");
+    if (name === "UserPromptSubmit") {
+      // A delegate's own prompt is Cursor's, sent by the parent's delegate tool.
+      if (delegate) return {};
+      // The launch prompt first; after it, each submission must be a written instruction, whole.
       const instruction = facts.generation ? attempted().find(input => !input.generation && wires.get(input.id) === event.prompt) : undefined;
-      if (known || (facts.generation ? !instruction : !armed || event.prompt !== o.prompt) || event.attachments?.length || !uuid.test(event.generation_id)) throw new Error("Cursor changed the submitted prompt or attempted a second submission.");
-      if (!resume && !facts.generation) checkCursorParent(profile, cursor.launchSpec, event, roots);
-      o.checkSpending();
-      admit(event);
-      if (instruction) instruction.generation = event.generation_id; else submitted();
+      if (!event.promptId || facts.generations?.includes(event.promptId) || (facts.generation ? !instruction : !armed || event.prompt !== o.prompt)) {
+        throw new Error("Cursor changed the submitted prompt or attempted a second submission.");
+      }
+      // The launch prompt's billing is checked here; Kiln checks it before writing each instruction.
+      if (!instruction) o.checkSpending();
+      admit(event.promptId);
+      if (instruction) instruction.generation = event.promptId; else submitted();
       save(); return {};
     }
-    if (!known) {
-      if (!uuid.test(event.generation_id) || !facts.generation && !armed) throw new Error("Cursor event did not match the admitted generation.");
-      if (facts.generation) {
-        // Without a user or project hook file Cursor runs no pre-submit hook, so a generation's
-        // first other event identifies it. Cursor submits instructions in the order written and
-        // one generation at a time, so it answers the oldest written instruction whose own
-        // generation is still unknown and whose turn the saved conversation does not show ended.
-        await refresh();
-        const instruction = attempted().find(input => !input.generation && !input.endedAt && (input.writtenAt || input.outcome === "uncertain"));
-        if (!instruction) throw new Error("Cursor event did not match the admitted generation.");
-        admit(event); instruction.generation = event.generation_id;
-      } else { admit(event); submitted(); }
+    if (name === "SubagentStart") {
+      if (delegate || !event.subagentId || !facts.generation || ends.has(facts.generation)) throw new Error("Cursor started a delegate outside the admitted generation.");
+      delegates.set(event.subagentId, event.promptId ?? facts.generation);
+      if (!(facts.delegateChats ??= []).includes(event.subagentId)) facts.delegateChats.push(event.subagentId);
+      save(); return {};
     }
-    if (!delegate && event.transcript_path && basename(event.transcript_path) === cursor.chatId + ".jsonl" && basename(dirname(event.transcript_path)) === cursor.chatId) cursor.transcript = event.transcript_path;
-    // Cursor saves a step's row only when the step completes. A tool or reply from the instruction's
-    // own generation shows it at work sooner, which with its saved row confirms the delivery.
-    const answering = attempted().find(input => input.generation === event.generation_id);
+    if (name === "Stop" || name === "StopFailure" || name === "StopCancelled") {
+      let generation = event.promptId ?? facts.generation;
+      // A turn Cursor woke for finished background work carries a prompt ID of its own.
+      if (generation && !facts.generations?.includes(generation) && awaiting) generation = awaiting;
+      if (!generation || !facts.generations?.includes(generation)) throw new Error("Cursor ended a turn Kiln did not admit.");
+      if (name === "Stop" && event.backgroundTasks?.length) { awaiting = generation; return {}; }
+      if (awaiting === generation) awaiting = undefined;
+      // A refusal's explanation rides only on the last assistant message.
+      const detail = clean(event.error_details ?? event.last_assistant_message ?? event.error ?? event.reason ?? "");
+      ends.set(generation, name === "Stop" ? { status: "success", ...(event.last_assistant_message ? { message: event.last_assistant_message } : {}) } : { status: name === "StopFailure" ? "error" : "cancelled", ...(detail ? { detail } : {}) });
+      const answering = attempted().find(input => input.generation === generation);
+      if (answering) answering.workedAt ??= now();
+      return {};
+    }
+    // A delegate's tools belong to the parent generation that started it: they are admitted, held and refused with it.
+    const generation = delegate ? delegates.get(event.session_id)! : facts.generation;
+    if (!generation || !delegate && ends.has(generation)) throw new Error("Cursor event did not match the admitted generation.");
+    if (!delegate && event.transcript_path && basename(event.transcript_path) === chat + ".jsonl" && basename(dirname(event.transcript_path)) === chat) cursor.transcript = event.transcript_path;
+    // Cursor saves a step's row only when the step completes. A tool from the instruction's own
+    // generation shows it at work sooner, which with its saved row confirms the delivery.
+    const answering = attempted().find(input => input.generation === generation);
     if (answering) answering.workedAt ??= now();
-    if (event.hook_event_name === "preToolUse" || event.hook_event_name === "afterAgentResponse") {
-      session.firstResponseAt ??= new Date().toISOString();
+    if (name === "PreToolUse") {
+      session.firstResponseAt ??= now();
       run.control!.delivered = true;
-    }
-    if (event.hook_event_name === "preToolUse") {
       const id = event.tool_use_id, tool = event.tool_name;
       if (!id || !tool || Object.hasOwn(facts.outstanding, id) && facts.outstanding[id] !== tool) throw new Error("Unidentified Cursor tool operation.");
       if (Object.hasOwn(facts.outstanding, id)) {
-        // Cursor can ask again for the same call after its own review of it (a Composer Delete
-        // was asked twice, four minutes apart). It is the admitted operation, not a new one:
-        // allowed while admission holds, refused, and accounted for as never run, once it doesn't.
+        // Cursor can ask again for the same call after its own review of it. It is the admitted
+        // operation, not a new one: allowed while admission holds, refused, and accounted for as
+        // never run, once it doesn't.
         const refusal = run.live
           ? await withGate(run.live.gateDirectory, state => {
               const at = now(); state.observedAt = at;
@@ -409,9 +539,9 @@ export async function runCursorSession(o: Options): Promise<void> {
         if (!refusal) return {};
         delete facts.outstanding[id]; refused.add(id); deletions.delete(id); answered.add(id); save();
         o.output("tool", tool + " held");
-        return { permission: "deny", user_message: refusal, agent_message: refusal };
+        return deny(refusal);
       }
-      if (/^(AskQuestion|AskUserQuestion)$/i.test(tool)) throw new Error(question(event.tool_input));
+      if (QUESTION.test(tool)) throw new Error(question(event.tool_input));
       // Admission shares the gate's lock with Pause now and with an instruction's intent, so a
       // tool is either admitted before them and finishes, or refused.
       const refusal = run.live
@@ -419,36 +549,38 @@ export async function runCursorSession(o: Options): Promise<void> {
             const at = now(); state.observedAt = at;
             if (state.held) { recordStop(state, "deny", at); return HELD_NOTICE; }
             if (superseded(generation)) return STEER_NOTICE;
-            state.operations[id] = { name: tool, admittedAt: at, label: operationLabel(tool, event.tool_input) };
+            state.operations[id] = { name: shown(tool), admittedAt: at, label: operationLabel(shown(tool), event.tool_input) };
             return undefined;
           })
         : superseded(generation) ? STEER_NOTICE : undefined;
       if (refusal) {
         refused.add(id);
         o.output("tool", tool + " held");
-        // Cursor shows the model a refused tool's user_message ("Rejected: …") and drops
-        // agent_message, so the notice that tells it to end its turn goes in user_message.
-        return { permission: "deny", user_message: refusal, agent_message: refusal };
+        return deny(refusal);
       }
       facts.outstanding[id] = tool;
-      if (tool === "Shell" && typeof event.tool_input?.command === "string") {
-        const cwd = event.tool_input.working_directory ?? event.cwd;
+      if (SHELL.has(tool) && typeof event.tool_input?.command === "string") {
+        const cwd = event.tool_input.cwd ?? event.tool_input.working_directory ?? event.cwd;
         if (typeof cwd === "string" && isAbsolute(cwd)) {
-          (facts.commands ??= []).push({ source: facts.attemptId, callId: id, cwd, calledAt: new Date().toISOString(), command: event.tool_input.command });
+          (facts.commands ??= []).push({ source: facts.attemptId, callId: id, cwd, calledAt: now(), command: event.tool_input.command });
         }
       }
-      if (tool === "Task" && !delegate) { facts.delegates++; openTasks.set(id, event.generation_id); }
-      if (tool === "Delete" && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
-      // Each delegate that ran a tool must be saved with this chat by settlement.
-      if (delegate && !(facts.delegateChats ??= []).includes(event.conversation_id)) facts.delegateChats.push(event.conversation_id);
-      o.output("tool", tool);
-    } else if (event.hook_event_name.startsWith("postToolUse")) {
-      // Cursor reports the tool Kiln refused as a failure. It never ran.
+      if (DELEGATE.has(tool) && !delegate) facts.delegates++;
+      if (/^(?:Delete|delete_file)$/.test(tool) && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
+      if (delegate && !(facts.delegateChats ??= []).includes(event.session_id)) facts.delegateChats.push(event.session_id);
+      save();
+      o.output("tool", shown(tool));
+      return {};
+    }
+    if (name === "PostToolUse" || name === "PostToolUseFailure") {
+      // A tool that finishes after a reported prompt shows that Cursor answered it itself.
+      if (!deletions.size) permissionAt = undefined;
       if (event.tool_use_id && refused.has(event.tool_use_id)) return {};
       if (!event.tool_use_id || facts.outstanding[event.tool_use_id] !== event.tool_name) throw new Error("Cursor returned an unaccounted tool result.");
       const id = event.tool_use_id;
       delete facts.outstanding[id];
-      openTasks.delete(id); deletions.delete(id);
+      // The prompt Kiln answered for this deletion is over.
+      if (deletions.delete(id) && answered.has(id)) permissionAt = undefined;
       if (run.live) await withGate(run.live.gateDirectory, state => {
         state.observedAt = now();
         const operation = state.operations[id];
@@ -456,30 +588,20 @@ export async function runCursorSession(o: Options): Promise<void> {
       });
       const command = facts.commands?.find(call => call.callId === id);
       if (command) {
-        let result;
-        try { result = JSON.parse(event.tool_output ?? "null"); } catch { /* No structured native exit evidence. */ }
-        command.resultAt = new Date().toISOString();
-        if (Number.isSafeInteger(result?.exitCode)) command.exitCode = result.exitCode;
-        if (event.hook_event_name === "postToolUseFailure") command.outcome = "error";
+        const result = event.tool_response;
+        command.resultAt = now();
+        if (Number.isSafeInteger(result?.exit_code)) command.exitCode = result!.exit_code as number;
+        if (name === "PostToolUseFailure") command.outcome = "error";
         else if (command.exitCode !== undefined) command.outcome = command.exitCode === 0 ? "success" : "error";
-        const output = [result?.stdout ?? result?.output, result?.stderr].filter(value => typeof value === "string").join("\n");
-        if (output) command.output = clean(output).slice(0, 65536);
+        let output: unknown;
+        try { output = typeof result?.output_for_prompt === "string" ? JSON.parse(result.output_for_prompt).output : undefined; } catch { output = result?.output_for_prompt; }
+        if (typeof output === "string" && output) command.output = clean(output).slice(0, 65536);
       }
-      if (event.hook_event_name === "postToolUseFailure") {
-        const reason = clean(event.error_message ?? "Cursor reported a failed " + event.tool_name + " operation.");
-        o.output("stderr", reason);
-        if (event.failure_type === "permission_denied") throw new Error(reason);
-      }
+      if (name === "PostToolUseFailure") o.output("stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000));
       save();
       // The notice names no instruction: its text reaches the model once, as the person's message.
-      return superseded(generation) ? { additional_context: STEER_NOTICE } : {};
-    } else if (event.hook_event_name === "afterAgentResponse" && typeof event.text === "string") {
-      run.control!.delivered = true;
-    } else if (event.hook_event_name === "stop") {
-      // The native end row supplies the outcome and any refusal belonging to this turn.
-      if (event.status && event.status !== "completed") o.output("stderr", "Cursor stopped with status " + clean(event.status));
+      return superseded(generation) ? { hookSpecificOutput: { hookEventName: name, additionalContext: STEER_NOTICE } } : {};
     }
-    save();
     return {};
   };
   // One event at a time: admission awaits the gate, and parallel tools report concurrently.
@@ -522,15 +644,11 @@ export async function runCursorSession(o: Options): Promise<void> {
       writeFileSync(file, wire, { mode: 0o600 });
       if ((await terminal(["load-buffer", file])).exitCode !== 0 || ending) return settle("not_sent");
       // The existing five-second deadline covers the write alone. A slow or failed write may still have reached Cursor.
-      // Enter submits what the editor holds. Cursor can take an Enter that arrives with the paste
-      // as part of it, so the key waits for the paste and is pressed once more only while the
-      // editor still holds text, where the object exists once and nothing has been submitted.
-      // The empty editor shows its placeholder again, however long the object was.
-      const write = submitPaste(terminal, () => expired).then(outcome => outcome === "submitted");
-      const done = await Promise.race([write.catch(() => false), delay(5000).then(() => false)]);
+      const write = submitPaste(terminal, () => expired);
+      const done = await Promise.race([write.catch(() => "unsubmitted" as const), delay(5000).then(() => "unsubmitted" as const)]);
       // A write past its deadline presses no further key.
       expired = true;
-      return settle(done ? "written" : "uncertain");
+      return settle(done === "submitted" ? "written" : done === "unpasted" ? "not_sent" : "uncertain");
     } catch { return settle(input.writtenAt ? "written" : "uncertain"); }
     finally { writing = false; }
   };
@@ -546,16 +664,16 @@ export async function runCursorSession(o: Options): Promise<void> {
       const found = turn.inputs[index];
       if (!found?.seen) continue;
       const at = now();
-      const over = turn.inputs.slice(index + 1).some(later => later.seen) || turn.status !== undefined;
+      const over = turn.inputs.slice(index + 1).some(later => later.seen) || !!input.generation && ends.has(input.generation);
       const before = JSON.stringify(input);
       input.seenAt ??= at;
       if ((found.answered || over || input.workedAt) && !input.answeredAt) {
         input.answeredAt = at;
-        await evidence({ type: "assistant", session_id: cursor.chatId, user_message_uuid: input.id, ...(input.generation ? { uuid: input.generation } : {}) }, at);
+        await evidence({ type: "assistant", session_id: chat, user_message_uuid: input.id, ...(input.generation ? { uuid: input.generation } : {}) }, at);
       }
       if (over && !input.endedAt) {
         input.endedAt = at;
-        await evidence({ type: "result", session_id: cursor.chatId, user_message_uuids: [input.id] }, at);
+        await evidence({ type: "result", session_id: chat, user_message_uuids: [input.id] }, at);
       }
       if (JSON.stringify(input) !== before) save();
     }
@@ -575,30 +693,29 @@ export async function runCursorSession(o: Options): Promise<void> {
       return true;
     });
   };
-  /** Reads the saved conversation now, so a decision on a hook event never trails the poll. */
-  async function refresh(): Promise<void> {
-    try {
-      const read = cursor!.transcript && existsSync(cursor!.transcript) ? cursorTurn(cursor!.transcript, prior, o.prompt, attempted().map(input => input.digest)) : undefined;
-      if (read) await observeInputs(read);
-    } catch { /* The poll reports a conversation it cannot read. */ }
-  }
+  const readTurn = () => cursor!.transcript && existsSync(cursor!.transcript) ? cursorTurn(cursor!.transcript, prior, o.prompt, attempted().map(input => input.digest)) : undefined;
   const tracker = new CodexOwnedProcesses(run, save, error => fail(error.message));
+  const plugin = join(dir, "cursor-plugin"); const pluginHooks = join(plugin, "hooks/hooks.json");
   let finish!: () => void;
   const closed = new Promise<void>(resolve => { finish = resolve; });
   let turn: Turn | undefined;
   try {
-    if (resume) await requireNoCursorTerminal(cursor.chatId!, o.cwd);
+    if (resume) await requireNoCursorTerminal(chat, o.cwd);
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(sock, resolve); });
-    const plugin = join(temporary, "plugin");
+    // Cursor CLI 2.x binds a conversation to the plugin folder it was created with and ignores the one a resume names,
+    // so each conversation keeps one folder and every attempt rewrites its hooks.
     mkdirSync(join(plugin, ".cursor-plugin"), { recursive: true });
-    mkdirSync(join(plugin, "hooks"));
+    mkdirSync(join(plugin, "hooks"), { recursive: true });
     writeFileSync(join(plugin, ".cursor-plugin/plugin.json"), JSON.stringify({ name: "kiln-admission", description: "Kiln native session checks", version: [1, 0, 0].join(".") }));
     const helper = fileURLToPath(new URL("../../dist/session/cursor-hook.js", import.meta.url));
     const completedTools = join(dir, facts.attemptId, "completed-tools");
     mkdirSync(completedTools, { recursive: true, mode: 0o700 });
-    writeFileSync(join(plugin, "hooks/hooks.json"), JSON.stringify({ version: 1, hooks: Object.fromEntries(hooks.map(h => [h, [{ command: [process.execPath, helper, sock, h, completedTools].map(quote).join(" "), timeout: 5, failClosed: true }]])) }));
+    // Matcher groups: Cursor CLI 2.x runs no plugin hook written in Cursor's own entry form.
+    // Admission fails closed: a tool or prompt Kiln could not account for does not proceed.
+    const group = (event: string) => [{ hooks: [{ type: "command", command: [process.execPath, helper, sock, event, completedTools].map(quote).join(" "), timeout: 5, ...(event === "PreToolUse" || event === "UserPromptSubmit" ? { failClosed: true } : {}) }] }];
+    writeFileSync(pluginHooks, JSON.stringify({ hooks: Object.fromEntries(hooks.map(event => [event, group(event)])) }));
     if (resume) {
-      if (!cursor.transcript || basename(cursor.transcript) !== cursor.chatId + ".jsonl") throw new Error("Cannot find the saved Cursor transcript for this conversation.");
+      if (!cursor.transcript || basename(cursor.transcript) !== chat + ".jsonl") throw new Error("Cannot find the saved Cursor transcript for this conversation.");
       prior = cursorHistory(cursor.transcript);
       facts.priorMessages = prior.length;
       facts.priorDigest = cursorHistoryDigest(prior);
@@ -606,26 +723,35 @@ export async function runCursorSession(o: Options): Promise<void> {
       const children = join(dirname(cursor.transcript), "subagents");
       facts.previousDelegates = existsSync(children) ? readdirSync(children).filter(f => f.endsWith(".jsonl")) : [];
       const cutOff = interruptedDelegates(session);
-      if (facts.previousDelegates.some(file => !cutOff.has(file) && nativeTranscript(join(children, file))?.type !== "turn_ended")) throw new Error("A previous Cursor delegate has not settled.");
+      if (facts.previousDelegates.some(file => !cutOff.has(file) && lastRow(join(children, file))?.type !== "turn_ended")) throw new Error("A previous Cursor delegate has not settled.");
       o.checkSpending();
-      openGate(cursor.chatId!);
       armed = true;
-      facts.inputAttemptedAt = new Date().toISOString();
+      facts.inputAttemptedAt = now();
       save();
     }
-    const source = join(o.env.CURSOR_CONFIG_DIR ?? join(o.env.HOME ?? homedir(), ".cursor"), "cli-config.json");
-    const sourceSettings = readJson<Record<string, unknown>>(source) ?? {};
-    const settingsPath = join(profile, "cli-config.json");
-    const settings = readJson<Record<string, unknown>>(settingsPath) ?? { version: 1, editor: { vimMode: false } };
-    for (const key of ["permissions", "sandbox", "approvalMode"]) {
-      if (Object.hasOwn(sourceSettings, key)) settings[key] = sourceSettings[key];
-      else delete settings[key];
+    // Cursor CLI 2.x opens a conversation with an added folder only once that folder is trusted,
+    // and a resumed conversation keeps the folders it was created with.
+    if (!resume) for (const root of added) {
+      const trusted = await runHelper(o.executable, ["--trust", "--cwd", root, "status", "--format", "json"], { cwd: root, env: environment, timeoutMs: 20_000 });
+      if (trusted.exitCode !== 0) throw new Error("Cursor CLI could not trust " + root + ", a folder this session works in. Open Cursor CLI there once with agent --trust, then press Resume.");
     }
-    writeJsonAtomically(settingsPath, settings);
-    // Preserve the configured approval mode. An unconfigured profile uses native auto-review.
-    const approval = sourceSettings.approvalMode === undefined ? ["--auto-review"] : [];
-    // Start the socket and persist intent before a native process can receive input.
-    await cmd(["new-session", "-d", "-s", "build", "-x", "140", "-y", "45", o.executable, "--trust", "--sandbox", "enabled", ...approval, "--plugin-dir", plugin, "--model", parent.spec, ...o.additionalRoots.flatMap(r => ["--add-dir", r]), ...(resume ? ["--resume", cursor.chatId!, "--", o.prompt] : [])]);
+    // No usage read may run while the terminal starts, here or in another Kiln.
+    started = await takeCursorCliLock(environment, o.stopping);
+    // Start the socket and persist intent before a native process can receive input. The model is
+    // given on every launch; the CLI keeps the person's own preference as it was. The sandbox is
+    // off, as Claude Code runs under Kiln: on macOS it keeps git from the keychain's credentials.
+    //
+    // --always-approve: Cursor CLI 2.0.13's auto-review never approves a shell command that mixes a
+    // command substitution with a write (`HEAD=$(git rev-parse HEAD) && git commit ...`); it stops with
+    // "Auto-review can't approve this action on its own" and waits for a person, whatever the
+    // conversation authorized. Agents write such commands in nearly every phase, so an unattended
+    // session stalled at each one (three packaged runs on 2026-12-08). Rejecting the prompt cancels
+    // the turn, allow rules make the same commands prompt as one unit, and no hook can answer a
+    // prompt, so the CLI's own guidance for automation applies: always-approve. Kiln's hooks still
+    // gate every tool call and prompt. Revisit when a Cursor CLI release lets auto-review approve
+    // these commands: launch without the flag, run `HEAD=$(git rev-parse HEAD) && git commit
+    // --allow-empty -m probe` in a session, and see whether it runs without a prompt.
+    await cmd(["new-session", "-d", "-s", "build", "-x", "140", "-y", "45", o.executable, "--trust", "--sandbox", "disabled", "--always-approve", "--plugin-dir", plugin, ...parent.args, ...(resume ? [] : added.flatMap(r => ["--add-dir", r])), ...(resume ? ["--resume", chat, "--", o.prompt] : ["-s", chat])]);
     run.pid = Number(await cmd(["display-message", "-p", "#{pane_pid}"]));
     run.processStartTime = await processStartTime(run.pid) ?? "";
     const startupError = async () => {
@@ -642,34 +768,55 @@ export async function runCursorSession(o: Options): Promise<void> {
     await tracker.start();
     // Cursor shows its editor within seconds; a start that stalls longer has sent nothing.
     const until = Date.now() + 60_000;
+    const openBy = Date.now() + SESSION_OPEN_MS; const unresolvedBy = Date.now() + UNRESOLVED_MODEL_MS;
     let submittedBy = resume ? until : 0;
     let stamp: string | undefined;
     let expected = "";
     let shownBlocks = 0;
     let quietSince: number | undefined;
-    const waiting = () => unconsumed().length > 0 && (quietSince === undefined || Date.now() - quietSince < QUEUED_INPUT_GRACE_MS);
-    const finishTurn = (ended: Turn) => {
+    const waiting = () => unsubmitted().length > 0 && (quietSince === undefined || Date.now() - quietSince < QUEUED_INPUT_GRACE_MS);
+    const finishTurn = (end: TurnEnd) => {
       facts.terminal = true;
-      if (ended.status !== "success") {
-        const reason = clean(ended.error ?? ended.status!);
-        const refusal = ended.status === "error" && cursorQuotaRefusal(reason, new Date());
+      if (end.status !== "success") {
+        const reason = end.detail ?? (end.status === "cancelled" ? "the turn was cancelled" : "an error");
+        const refusal = end.status === "error" && cursorQuotaRefusal(reason, new Date());
         if (refusal) run.limitRefusal = refusal;
         throw new Error("Cursor ended the turn: " + reason);
       }
-      if (ended.finalText) run.result = { subtype: "response", isError: false, text: clean(ended.finalText) };
+      // The saved conversation can trail the Stop hook: the hook's copy of the final message stands in when the saved one isn't it.
+      turn = readTurn() ?? turn;
+      const saved = turn?.finalText ? clean(turn.finalText) : undefined;
+      const reported = end.message ? clean(end.message) : undefined;
+      const text = reported && (!saved || !saved.includes(reported.slice(0, 200))) ? reported : saved;
+      if (text) run.result = { subtype: "response", isError: false, text };
       save();
     };
     while (!interrupted && !o.stopping() && !facts.failure && !facts.terminal) {
       const screen = await cmd(["capture-pane", "-p", "-J"]);
-      if (!sent && ready && /→ (?:Plan, search, build anything|Add a follow-up)/u.test(screen)) {
+      // A model the CLI can't resolve opens no session, and its footer shows the requested string in place of the model's name.
+      const footer = opened ? undefined : stripVTControlCharacters(screen).split("\n").findLast(line => /^\s*╰─.*╯\s*$/u.test(line))?.replace(/[╰─╯]/gu, "").trim();
+      // The CLI says why it could not create the conversation above its editor, wrapped over lines of its own.
+      const lines = opened ? [] : clean(screen).split("\n");
+      const refused = lines.findIndex(line => line.includes("Session creation failed:"));
+      if (refused >= 0) {
+        const said = [lines[refused]!, ...lines.slice(refused + 1).filter((line, i, rest) => rest.slice(0, i + 1).every(l => /^\s+[^\s╭│╰]/u.test(l)))].map(line => line.trim()).join(" ");
+        throw new Error("Cursor CLI could not open the conversation: " + said.slice(said.indexOf("Session creation failed:") + "Session creation failed:".length).trim().slice(0, 600));
+      }
+      if (!opened && (Date.now() >= openBy || (Date.now() >= unresolvedBy && (footer === parent.args[1] || !!footer?.startsWith(parent.args[1]! + " "))))) {
+        // The session's output keeps what the screen showed instead of an open conversation.
+        o.output("stderr", "Cursor CLI's screen: " + clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-8).join(" | ").slice(0, 1500));
+        throw new Error(await startupError() || "Cursor CLI did not open the conversation" + (footer ? ", and shows the model as " + footer.slice(0, 200) : "") + ". The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.");
+      }
+      if (!sent && ready && cursorEditorReady(screen)) {
+        confirmBy ??= Date.now() + MODEL_RECORD_MS;
+        if (!modelConfirmed && !confirmModel(Date.now() >= confirmBy)) { await delay(180); continue; }
         o.checkSpending();
         const input = join(temporary, "prompt");
         writeFileSync(input, o.prompt, { mode: 0o600 });
         await cmd(["load-buffer", input]);
         armed = true;
-        facts.inputAttemptedAt = new Date().toISOString(); save();
-        // The same submission as an instruction's: a long prompt shows as one collapsed paste, whose Enter can be lost with it.
-        // A paste the terminal refused wrote nothing, so the attempt has not started.
+        facts.inputAttemptedAt = now(); save();
+        // The same submission as an instruction's. A paste the terminal refused wrote nothing, so the attempt has not started.
         if (await submitPaste(terminal, () => false) === "unpasted") { delete facts.inputAttemptedAt; armed = false; save(); throw new Error("Cursor's terminal did not take the prompt, so nothing was sent. Start the session again."); }
         sent = true; submittedBy = Date.now() + 15_000;
       } else if (!sent && Date.now() >= until) {
@@ -677,68 +824,70 @@ export async function runCursorSession(o: Options): Promise<void> {
         const shown = clean(screen).split("\n").map(line => line.trim()).filter(Boolean).slice(-3).join(" · ").slice(0, 300);
         throw new Error(await startupError() || "Cursor did not open the expected conversation, model and prompt editor." + (shown ? " Its screen showed: " + shown : ""));
       }
-      let ended = false;
-      if (sent && cursor.chatId) {
+      if (sent) {
         if (!cursor.transcript) {
-          const path = cursorTranscriptPath(o.env.HOME ?? homedir(), cursor.chatId);
+          const path = cursorTranscriptPath(home, chat);
           if (path) { cursor.transcript = path; save(); }
         }
-        const stat = cursor.transcript && statSync(cursor.transcript);
-        const nextStamp = stat ? stat.mtimeMs + ":" + stat.size : undefined;
+        const stat = cursor.transcript && existsSync(cursor.transcript) ? statSync(cursor.transcript) : undefined;
+        const nextStamp = stat ? stat.mtimeMs + ":" + stat.size + ":" + ends.size : undefined;
         const digests = attempted().map(input => input.digest);
-        if (cursor.transcript && (nextStamp !== stamp || digests.join() !== expected)) turn = cursorTurn(cursor.transcript, prior, o.prompt, digests) ?? turn;
+        if (cursor.transcript && nextStamp && (nextStamp !== stamp || digests.join() !== expected)) turn = readTurn() ?? turn;
         stamp = nextStamp; expected = digests.join();
         if (turn) {
-          submitted();
           for (const block of turn.blocks.slice(shownBlocks)) {
             if (block.type === "text" && block.text) o.output("out", clean(block.text));
-            if (block.type === "tool_use" && block.name && !facts.generation) o.output("tool", clean(block.name));
-            if (block.type === "tool_use" && /^(AskQuestion|AskUserQuestion)$/i.test(block.name ?? "")) throw new Error(question(block.input));
+            // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
+            const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
+            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));
           }
           shownBlocks = turn.blocks.length;
-          if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= new Date().toISOString(); run.control!.delivered = true; save(); }
-          facts.delegates = Math.max(facts.delegates, turn.blocks.filter(block => block.type === "tool_use" && block.name === "Task").length);
+          if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= now(); run.control!.delivered = true; save(); }
           await observeInputs(turn);
-          // Cursor removes the end row as it appends an instruction's row, so an end row is always the newest turn's.
-          ended = turn.status !== undefined;
-          quietSince = ended ? quietSince ?? Date.now() : undefined;
         }
         if (!run.control!.submitted && Date.now() >= submittedBy) throw new Error(await startupError() || "Cursor did not confirm receipt of the prompt. Inspect the saved conversation before retrying.");
       }
+      // The newest generation's Stop hook ends the turn; a written instruction still queued starts the next.
+      const current = facts.generation;
+      const end = current ? ends.get(current) : undefined;
+      const ended = !!end && !!turn;
+      quietSince = ended ? quietSince ?? Date.now() : undefined;
+      // Checked again under the gate's lock: an instruction Cursor submits meanwhile starts a newer generation.
+      const settledOn = () => waiting() || facts.generation !== current;
       const gate = run.live ? readGate(run.live.gateDirectory) : undefined;
       if (gate?.held) {
         // Pause now: admitted operations finish and the model ends its turn. One that keeps
         // going after a refusal is closed once nothing it started is still running.
         const overdue = !!gate.stop && Date.now() - Date.parse(gate.stop.at) >= HELD_TURN_GRACE_MS;
-        if ((ended || overdue) && await seal(true, overdue ? () => false : waiting)) {
-          if (ended && turn) finishTurn(turn);
+        if ((ended || overdue) && await seal(true, overdue ? () => false : settledOn)) {
+          if (ended) finishTurn(end);
           break;
         }
-      } else if (ended && await seal(false, waiting)) finishTurn(turn!);
+      } else if (ended && await seal(false, settledOn)) finishTurn(end);
       if (facts.terminal) break;
-      if (!facts.terminal && await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
+      if (await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
         throw new Error(await startupError() || "Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
       const shown = stripVTControlCharacters(screen);
-      if (sent && /Delete this file\?/.test(shown) && await confirmDelete(shown)) { await delay(180); continue; }
-      if (sent && CONFIRMATION.test(shown)) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
+      if (sent && /›\s+Allow Delete /.test(shown) && await confirmDelete(shown)) { permissionAt = undefined; await delay(180); continue; }
+      promptShownAt = sent && CONFIRMATION.test(shown) ? promptShownAt ?? Date.now() : undefined;
+      if ([promptShownAt, permissionAt].some(at => at !== undefined && Date.now() - at >= PERMISSION_SHOW_MS)) throw new Error("Cursor is waiting for tool permission. Inspect and resume the saved conversation.");
       await delay(180);
     }
-    if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= new Date().toISOString(); }
+    if (interrupted || o.stopping()) { run.interruptedBy ??= "sigint"; run.interruptedAt ??= now(); }
   } catch (error) { fail((error as Error).message); }
   finally {
-    ending = true; inputClosed = true;
+    ending = true; inputClosed = true; started();
     await events;
     await tracker.close();
-    // A fresh launch Cursor never took: the prompt still in its editor and no saved conversation.
-    // Positive evidence that nothing reached the model, so the attempt settles as not started.
-    if (!resume && sent && !run.control!.submitted && facts.inputAttemptedAt) {
+    // A fresh launch Cursor never took: no prompt was submitted, the text is still in its editor
+    // and no conversation was saved. Positive evidence that nothing reached the model.
+    if (!resume && sent && !run.control!.submitted && !facts.generation && facts.inputAttemptedAt) {
       const screen = await terminal(["capture-pane", "-p", "-J"]);
-      const editor = screen.exitCode === 0 ? cursorEditorText(screen.stdout).trim() : "";
+      const editor = screen.exitCode === 0 ? cursorEditorText(screen.stdout) : "";
       let saved = true;
-      try { saved = !!cursor.chatId && !!cursorTranscriptPath(o.env.HOME ?? homedir(), cursor.chatId); } catch { /* Ambiguous history stays unaccounted. */ }
-      const firstLine = o.prompt.split("\n")[0]!.slice(0, 40);
-      if ((/^→ \[Pasted text #\d+/u.test(editor) || editor.startsWith("→ " + firstLine)) && !saved) {
+      try { saved = !!cursorTranscriptPath(home, chat); } catch { /* Ambiguous history stays unaccounted. */ }
+      if (editor && !saved) {
         facts.promptUnsentAt = now(); delete facts.inputAttemptedAt; armed = false;
         // This explains the missing receipt; any other earlier failure is kept after it.
         const earlier = facts.failure?.startsWith("Cursor did not confirm receipt") ? undefined : facts.failure;
@@ -747,27 +896,28 @@ export async function runCursorSession(o: Options): Promise<void> {
       }
     }
     await terminal(["kill-server"]);
+    // No conversation opened, so the prompt reached no model: there is no input to account for.
+    if (!opened && !facts.generation && facts.inputAttemptedAt) { delete facts.inputAttemptedAt; armed = false; save(); }
     // The saved conversation is read once more, so an instruction answered as the attempt ended keeps its receipt.
     try {
-      const last = cursor.transcript && existsSync(cursor.transcript) ? cursorTurn(cursor.transcript, prior, o.prompt, attempted().map(input => input.digest)) : undefined;
+      if (!cursor.transcript) { const path = cursorTranscriptPath(home, chat); if (path) cursor.transcript = path; }
+      const last = readTurn();
       if (last) await observeInputs(last);
     } catch { /* The attempt's own failure, or settlement below, reports an unreadable conversation. */ }
     try {
       await stopCodexOwnedProcesses(run);
+      // A person who resumes this conversation in their own terminal runs no hook of Kiln's, whose guards would refuse them.
+      disarmCursorPlugin(o.stateDirectory, session);
       const held = run.live ? (() => { try { return !!readGate(run.live!.gateDirectory).held; } catch { return false; } })() : false;
-      const unsettledWork = cursorSettlement(session, facts, o.stateDirectory, o.env.HOME, held || interrupted || o.stopping() || !!facts.failure);
+      const unsettledWork = cursorSettlement(session, facts, o.stateDirectory, home, held || interrupted || o.stopping() || !!facts.failure);
       if (unsettledWork) facts.failure = facts.failure ? facts.failure + " " + unsettledWork : unsettledWork;
       else facts.settled = true;
     } catch (error) { facts.failure = (error as Error).message; }
     try { await closeCursorGate(run); }
     catch (error) { facts.failure ??= (error as Error).message; }
-    if (facts.terminal && !facts.failure) {
-      try {
-        if (!cursor.transcript || !existsSync(cursor.transcript) || nativeTranscript(cursor.transcript)?.status !== "success") facts.failure = "Cursor's terminal transcript is incomplete.";
-      } catch { facts.failure = "Cursor's terminal transcript could not be read."; }
-    }
+    if (facts.terminal && !facts.failure && (!cursor.transcript || !existsSync(cursor.transcript))) facts.failure = "Cursor's saved conversation is missing.";
     if (facts.failure) { run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; o.output("stderr", facts.failure); }
-    run.endedAt = new Date().toISOString(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
+    run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
     save();
     o.live?.onExit();
     server.closeAllConnections(); server.close(); rmSync(temporary, { recursive: true, force: true }); finish();

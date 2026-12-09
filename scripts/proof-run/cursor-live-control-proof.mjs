@@ -1,8 +1,8 @@
 // Release proof helper, not part of the main program. Drives the built Cursor terminal adapter
 // against the installed native CLI on the signed-in account: a fresh chat, then on that same
 // resumed chat a literal instruction during a command, Pause now with its cancellation, Pause now
-// to release, a visible competing terminal, and hand-back on the saved model. The CLI is denied
-// the user hooks file, so only Kiln's attempt plugin can run a hook (CONTROL-001).
+// to release, a visible competing terminal, and hand-back on the saved model, with no Cursor or
+// Claude Code hook file of the person's loaded (CONTROL-001).
 //
 //   npm run build && node scripts/proof-run/cursor-live-control-proof.mjs [model spec]
 //
@@ -12,25 +12,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGate, gateDirectory, readGate, withGate } from '../../dist/live/gate.js';
 import { cursorInputEvidence, requireNoCursorTerminal, runCursorSession } from '../../dist/session/cursor-session.js';
+import { cursorModelArguments } from '../../dist/session/cursor-admission.js';
 import { cursorInstruction } from '../../dist/session/cursor-transcript.js';
 import { cursorLivePrompt } from '../../dist/session/prompts.js';
 import { SCHEMA_VERSION } from '../../dist/state/records.js';
 
-const spec = process.argv[2] ?? 'claude-opus-4-8[thinking=true,context=300k,effort=high]';
+const spec = process.argv[2] ?? 'composer-2.5[fast=false]';
 const root = mkdtempSync('/tmp/kiln-cursor-live-');
 const workspace = join(root, 'workspace'); const state = join(root, 'state');
 mkdirSync(workspace); mkdirSync(state);
 writeFileSync(join(workspace, 'sample.txt'), 'one\ntwo\n');
 const agent = execFileSync('/usr/bin/which', ['agent'], { encoding: 'utf8' }).trim();
-// The only change to the person's setup: this one process tree cannot read the user hooks file.
+// Nothing in the person's setup changes. This one process tree is told not to load Cursor's or Claude Code's hook files,
+// which Cursor CLI 2.x otherwise runs, through the CLI's own per-process switches. (A nested sandbox-exec stops 2.x's own
+// sandbox from starting.) Hook files under ~/.grok/hooks stay loaded and are listed in the summary.
 const wrapper = join(root, 'agent');
-writeFileSync(wrapper, `#!/bin/sh\nexec /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-read* (literal "${join(homedir(), '.cursor/hooks.json')}"))' '${agent}' "$@"\n`);
+writeFileSync(wrapper, `#!/bin/sh\nGROK_CURSOR_HOOKS_ENABLED=false GROK_CLAUDE_HOOKS_ENABLED=false exec '${agent}' "$@"\n`);
 chmodSync(wrapper, 0o755);
 
 const session = { schemaVersion: SCHEMA_VERSION, sessionId: randomUUID(), phaseId: '1', kind: 'phase', agentId: 'cursor', model: spec, modelDisplayName: spec, createdAt: new Date().toISOString(), runs: [], sleeps: [], steps: [], cursor: { launchSpec: spec } };
@@ -70,8 +73,9 @@ async function attempt(cause, prompt, during) {
 const commands = result => Object.values(result.gate().operations).map(o => `${o.label?.input ?? o.name} => ${o.settled ? 'settled' : 'open'}`);
 const userRows = () => readFileSync(session.cursor.transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(row => row.role === 'user').map(row => row.message.content[0].text);
 const two = 'Run `sleep 15` as its own shell command, by itself. Only after it finishes, run `echo SECOND-RAN` as a separate second shell command. Never combine them. Then reply with the single word FINISHED.';
-const summary = { cli: execFileSync(agent, ['--version'], { encoding: 'utf8' }).trim(), platform: process.platform, model: spec, userHooksFile: 'denied to the CLI' };
+const summary = { cli: execFileSync(agent, ['--version'], { encoding: 'utf8' }).trim(), platform: process.platform, model: spec, vendorHookFiles: 'not loaded', ownGrokHookFiles: (() => { try { return readdirSync(join(homedir(), '.grok/hooks')); } catch { return []; } })() };
 
+const configBefore = readFileSync(join(homedir(), '.grok/config.toml'), 'utf8');
 try {
   log('1. fresh chat');
   const first = await attempt('launch', 'Remember the word JUNIPER. Reply with only the word READY.');
@@ -108,9 +112,10 @@ try {
   assert.equal(steer.run().exitCode, 0); assert.equal(steer.run().cursor.settled, true);
   assert.ok(!commands(steer).some(c => c.startsWith('echo SECOND-RAN')), 'the older generation ran nothing after the instruction');
   assert.ok(commands(steer).includes('sleep 10 => settled'), "the first instruction's generation finished its own command");
-  // A generation that calls no tool runs no hook here, so the second instruction's is known only from its saved row.
-  assert.equal(steer.run().cursor.generations.length, 2);
+  // Cursor's prompt hook names each instruction's generation as it is submitted, including one that calls no tool.
+  assert.equal(steer.run().cursor.generations.length, 3);
   assert.equal(steer.run().cursor.inputs[0].generation, steer.run().cursor.generations[1], 'the generation that ran the command is the first instruction\'s');
+  assert.equal(steer.run().cursor.inputs[1].generation, steer.run().cursor.generations[2]);
   assert.deepEqual(cursorInputEvidence(session, steer.run()).map(e => e.event.type), ['assistant', 'result', 'assistant', 'result'], 'a reconnect reads the same receipts from history');
   summary.steer = { commands: commands(steer), generations: steer.run().cursor.generations.length, inputs: steer.run().cursor.inputs.map(input => ({ ...input, id: '<receipt>', digest: '<digest>', generation: input.generation ? '<generation>' : undefined })), reply: steer.run().result?.text };
   log('   commands', summary.steer.commands, 'reply', summary.steer.reply);
@@ -140,9 +145,11 @@ try {
 
   log('5. hand-back: a visible terminal on this conversation holds Resume');
   const other = 'kiln-proof-' + randomUUID().slice(0, 8);
-  spawnSync('tmux', ['-L', other, 'new-session', '-d', '-x', '120', '-y', '40', wrapper, '--model', spec, '--resume', session.cursor.chatId], { cwd: workspace, env: { ...process.env, CURSOR_CONFIG_DIR: join(root, 'other-profile') } });
+  spawnSync('tmux', ['-L', other, 'new-session', '-d', '-x', '120', '-y', '40', wrapper, ...cursorModelArguments(spec), '--resume', session.cursor.chatId], { cwd: workspace, env: process.env });
   try {
     await until('the competing terminal', async () => { try { await requireNoCursorTerminal(session.cursor.chatId, workspace); return false; } catch (error) { summary.terminalInUse = error.message; return true; } }, 30_000);
+    // What the process list shows for that terminal: the CLI with the conversation, and its helpers.
+    summary.processLines = execFileSync('/bin/ps', ['-ww', '-axo', 'command='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(session.cursor.chatId) || /agent host-server|\.grok\/runtime/.test(line)).map(line => line.replaceAll(homedir(), '~').slice(0, 200));
   } finally { spawnSync('tmux', ['-L', other, 'kill-server']); }
   assert.match(summary.terminalInUse, /^Exit Cursor, then press Resume\./);
   await until('the competing terminal to exit', async () => { try { await requireNoCursorTerminal(session.cursor.chatId, workspace); return true; } catch { return false; } }, 30_000);
@@ -151,6 +158,9 @@ try {
   const back = await attempt('person_resume', 'The person paused you and has handed the conversation back. Do not run anything. Reply with only the word I asked you to remember in my first message.');
   assert.equal(back.run().exitCode, 0); assert.match(back.run().result.text, /JUNIPER/);
   summary.handBack = { reply: back.run().result.text, confirmedModel: back.run().cursor.confirmedModel ?? 'not reported by the CLI on resume', requested: spec, sameChat: true };
+  // The person's own model preference is left as it was: Kiln gives the model on each launch only.
+  summary.configUnchanged = readFileSync(join(homedir(), '.grok/config.toml'), 'utf8') === configBefore;
+  assert.equal(summary.configUnchanged, true);
   summary.attempts = session.runs.length;
   console.log('\n' + JSON.stringify(summary, null, 2));
 } finally {
