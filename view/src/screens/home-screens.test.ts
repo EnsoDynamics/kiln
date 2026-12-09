@@ -19,7 +19,7 @@ const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id:
 const building = { source: "done", prd: "done", design: "done", plan: "done", build: "current" } as const;
 const empty = { needsYou: [], workingNow: [], idle: [], ready: [], notReady: [], finished: [], setAside: [] };
 const list = (change: Partial<HomeList> = {}): HomeList => ({
-  scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] },
+  scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", sessionCommand: "cd /work/acme-shop && claude", repositories: ["acme-shop"], nothingFound: [] },
   plan: { status: "read" },
   counts: { needsYou: 1, working: 1 },
   exit: { state: "open", token: "t1", stops: [], keepsRunning: [] },
@@ -104,9 +104,16 @@ it("with nothing found, leads with bringing source material in and what each kin
   expect(shown).toContain("A brief What you want and why, in your own words, with mockups or a prototype for anything that has a screen.");
   expect(shown).toContain("Raw material Meeting transcripts, long threads, a folder of documents. The session sorts out what was decided and records it.");
   expect(shown).toContain("Something bigger More than one PRD's worth. Cutting it into an initiative stays in your own session, and each planned PRD then appears here in its place.");
-  expect(shown).toContain("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on. Copy prompt");
+  expect(shown).toContain("Open Claude Code or Codex in this repository. From a terminal, this does it. cd /work/acme-shop && claude Copy command For Codex, type codex in place of claude.");
+  expect(shown).toContain("Paste this, and finish its last line with what you have and where it is. Use the Enso Method's requirements-intake skill. I have something new to build in this repository. Help me bring what I have into source-material/, commit it on develop, and stop there. Kiln will take it from the PRD on. What I have and where it is: Copy prompt");
   expect(shown).toContain("Already have a PRD somewhere else? kiln run <PRD folder> opens it at the stage it reached.");
   expect(shown).not.toContain("Needs you");
+});
+
+it("without a command to offer, step one only says where to open the session (AC-HOME-06)", () => {
+  const shown = page(list({ scope: { kind: "repository", name: "acme-shop", sharedBranch: "develop", repositories: ["acme-shop"], nothingFound: [] }, ...empty }));
+  expect(shown).toContain("Open Claude Code or Codex in this repository. Paste this, and finish its last line with what you have and where it is.");
+  expect(shown).not.toContain("Copy command");
 });
 
 it("in a folder where every repository is empty, names each of them (AC-HOME-09)", () => {
@@ -114,6 +121,7 @@ it("in a folder where every repository is empty, names each of them (AC-HOME-09)
   expect(shown).toContain("Nothing found in acme-docs or acme-infra Start here Bring your source material in");
   expect(shown).toContain("commit it on the shared branch, and stop there.");
   expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
+  expect(shown).not.toContain("Copy command");
 });
 
 it("before Start, a PRD started by hand shows where it stands, the branch holding it selected under Start from, and the Next stage first (AC-BEGIN-04, AC-BEGIN-08)", () => {

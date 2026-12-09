@@ -340,7 +340,7 @@ Items are placed by AC-HOME-13's table, first row that fits. The rules the table
 
 The page holds one event stream to the home server. The server sends the list on connect and after every scan the fingerprint triggers (§Design Decisions). The plan read the home screen may start (§Reading it) is the only session it ever launches.
 
-The panel's prompt and its copy (AC-HOME-06, AC-HOME-11) are view text, with the shared branch's name filled in.
+The panel's prompt and its copy (AC-HOME-06, AC-HOME-11) are view text, with the shared branch's name filled in. The command in the panel's first step is not: the home process builds it and sends it in the list's scope as `sessionCommand`, because it knows the repository's path and the page may be open on another machine. It is `cd`, the path quoted for the shell of the machine Kiln runs on, and `claude`: one line joined by `&&` elsewhere, two lines on Windows, where PowerShell, the command prompt and Git Bash share no joining operator. The scope carries no command for a folder of repositories, or for a path that can't be quoted for every one of those shells (a control character anywhere; on Windows a `"`, `$`, backtick, `%` or `!`, or a path ending in a backslash), and the step then reads as it did. In the Windows command prompt `cd` does not change drive, so there the command works only from the repository's own drive.
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Fetching Origin (the home also fetches each repository's origin when the page is shown, and rebuilds the list when the fetch brings something new).
 

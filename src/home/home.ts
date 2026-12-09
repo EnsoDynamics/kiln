@@ -20,6 +20,7 @@ import { probeRun, tellRun, type RunProbe } from "../control/client.js";
 import { runGit } from "../engine/git-reads.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { openBrowser, type BrowserOpening } from "../platform/open-browser.js";
+import { sessionCommand } from "./session-command.js";
 import { updatePlanFile } from "../requirements/plan.js";
 import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
@@ -36,7 +37,8 @@ import type { CommandContext } from "../kiln-command.js";
 
 /** The home list the page shows (Kiln Home Status and Navigation, technical design "The home list"): every line in one group, in the groups' order. */
 export interface HomeList extends Record<Group, HomeItem[]> {
-  scope: { kind: "repository" | "folder"; name: string; sharedBranch?: string; repositories: string[]; nothingFound: string[] };
+  /** `sessionCommand` is the command that starts the person's agent in the repository, for one repository on a path that can be quoted (AC-HOME-06). */
+  scope: { kind: "repository" | "folder"; name: string; sharedBranch?: string; sessionCommand?: string; repositories: string[]; nothingFound: string[] };
   plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true };
   /** How many lines are under Needs you and under Working now, whatever repository filter is chosen. */
   counts: { needsYou: number; working: number };
@@ -132,8 +134,9 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
   if (exitState === "waiting") for (const line of lines) if (line.startedHere && exit.stops.some(one => one.id === line.id)) line.waitedFor = true;
   const groups = Object.fromEntries(GROUPS.map(group => [group, lines.filter(line => line.group === group).sort(group === "finished" ? newestMerge : newestFirst)])) as Record<Group, HomeItem[]>;
   const only = [...shared][0];
+  const command = sessionCommand(scope.path);
   return {
-    scope: { kind: scope.kind, name: scope.name, ...(shared.size === 1 && only ? { sharedBranch: only } : {}), repositories: scope.repositories.map(one => one.name), nothingFound: scans.filter(scan => !scan.items.length).map(scan => scan.name) },
+    scope: { kind: scope.kind, name: scope.name, ...(shared.size === 1 && only ? { sharedBranch: only } : {}), ...(scope.kind === "repository" && command ? { sessionCommand: command } : {}), repositories: scope.repositories.map(one => one.name), nothingFound: scans.filter(scan => !scan.items.length).map(scan => scan.name) },
     plan, ...groups, counts: { needsYou: groups.needsYou.length, working: groups.workingNow.length }, fetch: extra.fetch ?? { state: "idle", unreachable: [] },
     ...(aside.ok ? {} : { setAsideProblem: aside.problem }), exit,
   };

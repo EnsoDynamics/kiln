@@ -8,10 +8,10 @@ import type { BranchMark, HomeItem } from "../../../src/home/scan.js";
 import { allLines, STEP_NAMES, type Group, type StepName } from "../../../src/home/place.js";
 import { ago, clockTime, elapsed } from "./time.js";
 
-/** The prompt the panel offers (AC-HOME-06), with the shared branch's name when the scope has one. */
+/** The prompt the panel offers (AC-HOME-06), with the shared branch's name when the scope has one; its last line is the person's to finish. */
 export function bringInPrompt(list: Pick<HomeList, "scope">): string {
   const branch = list.scope.sharedBranch ?? "the shared branch";
-  return `Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on ${branch}, and stop there. Kiln will take it from the PRD on.`;
+  return `Use the Enso Method's requirements-intake skill. I have something new to build in this repository. Help me bring what I have into source-material/, commit it on ${branch}, and stop there. Kiln will take it from the PRD on.\n\nWhat I have and where it is:`;
 }
 
 /** The groups the page shows open, in order; Finished and Set aside fold shut at the end (AC-GROUP-01). */

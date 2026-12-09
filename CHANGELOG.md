@@ -56,6 +56,11 @@ section to the new version.
 
 ### Changed
 
+- Bringing source material in takes less typing. On Home, the panel's first step now gives a
+  command to copy that changes to the repository and starts Claude Code there, when Kiln was run
+  in one repository. The prompt in its second step names the Enso Method's `requirements-intake`
+  skill and ends with a line for you to finish, saying what you have and where it is.
+
 - One **Accounts** card on a run's pages replaces the separate account and billing cards. It
   lists every signed-in Claude Code, Codex and Cursor CLI account, tagged with its place in the
   run (In use now, First choice, Fallback, Used later or Not used by this run), with its plan,

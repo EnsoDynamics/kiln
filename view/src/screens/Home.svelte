@@ -90,6 +90,8 @@
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
   const empty = $derived(!!list && !allLines(list).length);
   const prompt = $derived(list ? bringInPrompt(list) : "");
+  // The command that starts the person's agent in the repository, when the home process could build one (AC-HOME-06).
+  const command = $derived(list?.scope.sessionCommand);
   // A line waiting for the person takes the accent; one working is outlined; one quiet is dashed.
   const STATE_TONES: Record<NonNullable<HomeItem["state"]>["kind"], PillTone> = { folder_missing: "red", review: "red", needs_you: "red", ready_to_merge: "red", working: "strong-outline", usage_limit: "outline", paused: "outline", not_started: "dashed", held: "outline", not_running: "dashed", unreadable: "dashed" };
   const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -219,8 +221,14 @@
       </ul>
     {/if}
     <ol class="steps">
-      <li>Open Claude Code or Codex in {folder ? "the repository this work belongs to" : "this repository"}.</li>
-      <li><span>Paste this, and say what you have and where it is.</span>
+      {#if command}
+        <li><span>Open Claude Code or Codex in this repository. From a terminal, this does it.</span>
+          <div class="paste command"><pre class="prompt">{command}</pre>
+            <CopyButton text={command} label="Copy command" /></div>
+          <span class="aside">For Codex, type <code>codex</code> in place of <code>claude</code>.</span>
+        </li>
+      {:else}<li>Open Claude Code or Codex in {folder ? "the repository this work belongs to" : "this repository"}.</li>{/if}
+      <li><span>Paste this, and finish its last line with what you have and where it is.</span>
         <div class="paste"><pre class="prompt">{prompt}</pre>
           <CopyButton text={prompt} label="Copy prompt" /></div>
       </li>
@@ -371,6 +379,7 @@
   .steps > li { position: relative; padding-left: 40px; min-height: 26px; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; color: var(--text); counter-increment: step; }
   .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 999px; border: 1px solid rgba(237, 232, 221, 0.4); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; box-sizing: border-box; }
   .paste { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong); }
+  .paste.command { align-items: center; }
   .prompt { flex: 1 1 260px; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--text); }
   .enough { display: flex; flex-direction: column; gap: 6px; padding-top: 20px; border-top: 1px solid var(--line); }
   .aside { margin: 6px 0 0; font-size: 12.5px; color: var(--dim); }
