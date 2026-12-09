@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
-import { commitFiles, createBareOrigin, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, type HomeList } from "./home.js";
 import { countsText } from "../../view/src/lib/home.js";
@@ -196,6 +196,8 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   // Under way too: a PRD with every phase built, still on its unmerged branch; Under way's row comes before Not listed.
   git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer", "develop");
   commitFiles(sandbox, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "technical-design.md": DESIGN, ...Object.fromEntries(Object.entries(PHASES).map(([file, text]) => [file, closed(text)])) });
+  // Both whole-PRD audits done by hand: only the merge is left (AC-READ-02).
+  commitWholePrdAudits(sandbox, repo, "docs/prds/data-viewer");
   // Not ready yet: a brief committed only on a branch of its own, not on the shared branch.
   git(sandbox, repo, "switch", "-q", "-c", "feature/promo-codes", "develop");
   commitFiles(sandbox, repo, "source-material/promo-codes", { "promo-codes-brief.md": "# Brief: Promo codes\n" });
@@ -224,7 +226,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect(list.notReady.find(item => item.title === "Promo codes")?.sentence).toBe("A brief not yet committed on develop, only on feature/promo-codes. Commit it there and it moves up.");
     expect(list.notReady).toHaveLength(3);
     // Every phase built on a branch not merged, with no run: only the merge is left (AC-GROUP-01, AC-GROUP-02).
-    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Data viewer", "ready_to_merge", "All 4 phases are built. prd/data-viewer isn't merged into develop yet."]]);
+    expect(list.needsYou.map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Data viewer", "ready_to_merge", "All 4 phases are built and its audits are done. prd/data-viewer isn't merged into develop yet."]]);
     expect(list.workingNow).toEqual([]);
     expect(titles(list.idle).sort()).toEqual(["Order export", "Return labels", "Saved addresses"]);
     expect(list.idle.find(item => item.title === "Return labels")).toMatchObject({ branch: { name: "prd/return-labels", marks: ["not_merged"] }, startBranch: "prd/return-labels", state: { kind: "not_running" }, button: "open", sentence: "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined." });
@@ -636,6 +638,7 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   // Every phase built on a branch not merged: Needs you, which can be set aside.
   git(sandbox, repo, "switch", "-q", "-c", "prd/data-viewer");
   commitFiles(sandbox, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "phase-1-one.md": closed("# Phase 1: One\n") });
+  commitWholePrdAudits(sandbox, repo, "docs/prds/data-viewer");
   git(sandbox, repo, "switch", "-q", "develop");
   const root = stateRoot(sandbox.env);
   mkdirSync(root, { recursive: true });

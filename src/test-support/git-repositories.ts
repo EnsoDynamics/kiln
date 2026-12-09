@@ -131,6 +131,19 @@ export function commitFiles(sandbox: Sandbox, repository: string, directory: str
 }
 
 /**
+ * Records both whole-PRD audits on the current branch as the Enso Method commits them by hand: an
+ * empty clean delivery audit commit, then `test-audit.md` with a Status line that reads Done, both
+ * under the PRD folder's name as their scope (Kiln Home Next Step AC-PATH-09).
+ */
+export function commitWholePrdAudits(sandbox: Sandbox, repository: string, directory: string): void {
+  const scope = directory.split("/").at(-1)!;
+  git(sandbox, repository, "commit", "-q", "--allow-empty", "-m", `docs(${scope}): delivery audit complete (whole PRD), every criterion implemented`);
+  writeFileSync(join(repository, directory, "test-audit.md"), "# Test audit\n\n**Status:** Done 2026-11-03\n");
+  git(sandbox, repository, "add", "-A");
+  git(sandbox, repository, "commit", "-q", "-m", `docs(${scope}): test audit complete, every criterion Adequate or better`);
+}
+
+/**
  * Writes a stand-in executable that prints `stderr` and exits with `exitCode`: a shell script
  * on macOS and Linux, a .cmd file on Windows. Given `expectedArgs`, it exits 2 for any other
  * arguments, so a test also proves how Kiln called it. Returns its path.

@@ -17,6 +17,7 @@ import { parseGithubOrigin } from "../github-origin.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
+import { auditsSettled, handRunAudits, runAudits, wholeBuildAudits, type AuditSteps } from "./audits.js";
 import { documentsStand, holdingByDirectory, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
 import { briefName, initiativeRows, MissingContractsFile, type InitiativeRow } from "../requirements/source.js";
 import { reviewDue, type Milestone } from "../requirements/stages.js";
@@ -84,6 +85,8 @@ export interface HomeItem {
    * or the final cancellation, to `sharedBranch`, and `landedAt` its date, when Kiln can find it.
    */
   finished?: { build: "whole" | "phased"; phases: number; cancelled?: number; sharedBranch: string; landedAt?: string; landing?: Landing };
+  /** Which whole-PRD audits still cover the work, on an unfinished line with a PRD (AC-PATH-09). */
+  audits?: AuditSteps;
   alsoChanges: string[];
   buildWaitsFor?: string[];
 }
@@ -625,9 +628,19 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // The round part-way through whose work isn't committed: `kiln run` refuses the start until it finishes or stops (AC-BEGIN-04).
     const heldRound = begun ? new Set<string>() : notCommitted;
 
+    // Which audits still cover the work: a PRD built whole schedules neither; a started run's record decides for it; work built by hand
+    // is read from the copy the line reads, once every phase is built and the build isn't merged (AC-PATH-09).
+    const phased = leaves.length > 0 || cancelled > 0 && planReads;
+    const audits: AuditSteps = builtWhole ? wholeBuildAudits()
+      : begun && work ? runAudits(begun, work.directory, leaves)
+      : phased && everyPhaseBuilt && !merged && commit && !fromWorktree ? await cached(`audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`, async () => handRunAudits({ git, cwd, tip: commit, directory, shared: baseTips, leaves,
+        leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" }))
+      : { delivery: { status: "to_come" }, test: { status: "to_come" } };
+    const noAuditLeft = auditsSettled(audits);
+
     // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
     const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
-    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !base, mergedFromRunBranch });
+    const placed = facts({ work, record: begun, running, probe, everyPhaseBuilt, merged: merged, roundPartWay: inProgress, path, noShared: !base, mergedFromRunBranch, noAuditLeft });
     const group = placeWork(placed.place);
     const steps = stepsOf(stepFacts({ record: begun, names, folder, leaves, builtWhole, finished: group === "finished" }));
     const building = steps.build === "current";
@@ -678,14 +691,20 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         sentence = `${where}${stopWords(stop)}`;
       } else {
         state = { kind: row, words: "Ready to merge" };
-        sentence = `${builtWhole ? "It is built whole, not split into phases" : allBuiltWords(leaves.length, cancelled)}${begun?.completedAt ? " and its audits are done" : ""}. ${readName && readName !== base ? `${readName} isn't` : "Its branch isn't"} merged into ${base} yet.`;
+        sentence = `${builtWhole ? "It is built whole, not split into phases" : allBuiltWords(leaves.length, cancelled)}${audits.delivery.status === "done" || audits.test.status === "done" ? " and its audits are done" : ""}. ${readName && readName !== base ? `${readName} isn't` : "Its branch isn't"} merged into ${base} yet.`;
       }
     } else if (group !== "finished") {
       const next = (() => {
         if (behindOnly) return `Bring your local ${shared} up to date to open it.`;
         if (!shared && !begun) return "Kiln can't tell this repository's shared branch. Run git remote set-head origin --auto.";
         if (probe?.line) return probe.line.next ? `Next: ${probe.line.next}.` : "Kiln continues from there.";
-        if (building) { const first = leaves.find(leaf => !leaf.closed); return first ? `Next: phase ${first.id}.` : leaves.length ? "Every phase is built. Kiln continues from there." : "Kiln continues from there."; }
+        if (building) {
+          const first = leaves.find(leaf => !leaf.closed);
+          if (first) return `Next: phase ${first.id}.`;
+          // Work built by hand with an audit left to run: that audit is next, not the merge (AC-READ-02).
+          if (!begun && phased && !noAuditLeft) return `Next: the ${audits.delivery.status === "to_come" ? "delivery" : "test"} audit.`;
+          return leaves.length ? "Every phase is built. Kiln continues from there." : "Kiln continues from there.";
+        }
         const fromRecord = begun ? recordNext(begun) : undefined;
         if (fromRecord) return `Next: ${fromRecord}.`;
         if (heldRound.size && !begun) return "Its work isn't committed: finish that round or stop it, and Kiln continues from there.";
@@ -702,7 +721,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
       canSetAside: !!asideFile && (group === "needsYou" || group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside",
-      ...(finished ? { finished } : {}), alsoChanges };
+      ...(finished ? { finished } : { audits }), alsoChanges };
     scan.items.push(item);
   }
 
@@ -750,7 +769,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
 
   /** The facts that place a line with a record or a live run, and the state an Idle or Working now line carries (technical design, "Placing"; AC-GROUP-03, AC-GROUP-04). */
-  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean; mergedFromRunBranch?: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
+  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean; mergedFromRunBranch?: boolean; noAuditLeft?: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
     const { record, running } = input;
     // Opening a line moves nothing: while the run this home is starting can't answer yet, the line keeps the placing its record and files give (AC-GROUP-05).
     const startingHere = input.probe?.state === "unreadable" && !!input.work && !!starting?.(input.work);
@@ -771,7 +790,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (!live && !unreadable && running?.setupCompletedAt !== undefined) {
       try { folderMissing = !checkFoldersSync(git.git, git.env, running).passed; } catch { folderMissing = false; }
     }
-    const onlyMergeLeft = !input.noShared && input.everyPhaseBuilt && !input.merged && (!record || !!record.completedAt);
+    // Only the merge is left: every phase built, not merged, no audit left to run, and no started run or a completed one (AC-READ-02).
+    const onlyMergeLeft = !input.noShared && input.everyPhaseBuilt && !input.merged && !!input.noAuditLeft && (!record || !!record.completedAt);
     // A line whose run worked since it was set aside, such as a `kiln run` run while no home screen was open, is no longer set aside (AC-ASIDE-04).
     const asideAt = asideFile ? setAsideAt(asideFile, cwd, input.path) : undefined;
     const workedSince = !!asideAt && !!input.work && latestActivity(input.work) > asideAt;

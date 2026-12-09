@@ -1,5 +1,7 @@
 # Phase 3: Show which audits remain
 
+**Closed:** 2026-12-09
+
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Phase membership and audit decisions](kiln-home-next-step-technical-design.md#phase-membership-and-audit-decisions) · [Reading the method and the repository](kiln-home-next-step-technical-design.md#reading-the-method-and-the-repository) · [The home list contract](kiln-home-next-step-technical-design.md#the-home-list-contract)
 **Phase plan:** [Execution order](kiln-home-next-step-phase-plan.md)

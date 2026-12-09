@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { DESIGN, PHASES } from "../test-support/fixture-documents.js";
-import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, commitWholePrdAudits, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { stateRoot } from "../state/state-files.js";
 import { runHome } from "./home.js";
@@ -42,6 +42,7 @@ function shop() {
   git(sandbox!, repo, "push", "-qu", "origin", "develop");
   git(sandbox!, repo, "switch", "-q", "-c", "prd/data-viewer");
   commitFiles(sandbox!, repo, "docs/prds/data-viewer", { "data-viewer-prd.md": "# PRD: Data viewer\n", "technical-design.md": DESIGN, ...Object.fromEntries(Object.entries(PHASES).map(([file, text]) => [file, closed(text)])) });
+  commitWholePrdAudits(sandbox!, repo, "docs/prds/data-viewer");
   git(sandbox!, repo, "switch", "-q", "develop");
   return { repo, bare: origin.bare };
 }

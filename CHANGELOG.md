@@ -130,6 +130,11 @@ section to the new version.
   The date is the build's own, not that of a later merge carrying it forward or of a later edit.
   A plan cancelled in full shows where its cancellation landed. A Finished line has no track and
   names its repository only on a Home over a folder of repositories.
+- Home no longer offers the merge for phased work built by hand before its audits have run. Such
+  a line says the delivery audit or the test audit is next, and moves to Ready to merge once a
+  clean delivery audit and a finished test audit cover the work as it stands. A PRD built whole in
+  one session skips both audits and goes straight to Ready to merge, and a run Kiln delivered
+  keeps its audits done after a later fix to its branch.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.

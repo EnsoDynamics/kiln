@@ -96,6 +96,8 @@ The folder check covers only a run that has started, finished setting up and not
 
 The list is `needsYou`, `workingNow`, `idle`, `ready`, `notReady`, `finished`, `setAside`, in that order. Within a group, lines are ordered by when their documents last changed, latest first (§What a line says), except Finished (AC-DONE-01). The folded group of PRDs with nothing showing live work goes (AC-GROUP-01).
 
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Phase membership and audit decisions (only the merge is left once no whole-PRD audit is left to run either; for work built by hand that is read from the repository).
+
 ### Steps (AC-TRACK-01, AC-TRACK-02, TRACK-001)
 
 Every line carries the five steps, each `done`, `current` or `empty`. A step is done when its own row holds or any later step is done, so the track never runs backwards.

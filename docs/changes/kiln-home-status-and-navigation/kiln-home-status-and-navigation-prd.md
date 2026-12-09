@@ -81,6 +81,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
 
   - Replaces in part: AC-HOME-04 and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Under way becomes Needs you, Working now and Idle; a PRD with every phase built is listed, under Finished once merged).
   - Replaces: AC-HOME-12 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the folded group of PRDs with nothing showing live work goes; those PRDs are under Idle).
+  - Superseded in part by: AC-READ-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (for work Kiln holds no run of, "only the merge is left" also needs no audit left to run; the rest remains).
 - [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it carries the state of the first row that fits, and its sentence says what that row says.
 
   | It waits for | State | Its sentence says |
@@ -93,6 +94,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   The run's own page keeps its header for the merge, **PR ready for review**, as AC-WAIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` has it (LIST-002).
 
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the state a Needs you line carries in place of "waiting for the person").
+  - Superseded in part by: AC-READ-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (for work Kiln holds no run of, "only the merge is left" also needs no audit left to run; the rest remains).
 - [ ] **AC-GROUP-03 — A working line shows what its run is doing, where the eye lands.** In the place where other lines carry a state, a working line says what its run is doing: the phase or stage its session is on, such as "Implementing phase 3", or the usage limit it waits for and when that resets, as the run's own page says. Under it is how long the run has been at it. While a session works, the moving mark Kiln's run pages show on a phase being implemented sits beside the words, and the step the work is on moves too. Nothing moves while the run waits, or for a person who has asked for reduced motion.
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a working line names what it is doing in place of the state "working").
 - [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused, open with Start not yet pressed, held until the home screen exits (AC-EXIT-04), or not running, and how long ago its documents last changed. A line whose run's state can't be read says so and gives the address.

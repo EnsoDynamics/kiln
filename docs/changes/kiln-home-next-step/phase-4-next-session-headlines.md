@@ -25,3 +25,5 @@ The full track, summary and detail layout, and matching terminal output come in 
 ## Phase-specific notes
 
 Publish usable lines before slow evidence reads finish. Exercise a delayed check resolving to a known skill and one resolving to Unknown, an unplaceable or stale report, and conflicting or partial history. Check the confirmed Waiting for usage line, interrupted tip and reset details. Include the requirements tips that associate a reported next skill with a known stage. Exercise an empty review commit on an otherwise identical branch, a changed method and an older cache entry through the home list.
+
+From phase 3: `src/home/audits.ts` decides each whole-PRD audit as `done`, `to_come` or `skipped` with its tip reason, and the scan exposes it as `audits` on every unfinished line with a PRD. Ready to merge already waits on it. Until this phase replaces the sentence, a line built by hand with an audit left says "Next: the delivery audit." or "Next: the test audit."; the headline names that audit's skill and name (AC-NEXT-02's fourth row) from the same `audits` value.
