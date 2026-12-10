@@ -6,12 +6,14 @@ import { runHelper } from "../platform/helper-process.js";
 import { cursorHome } from "../session/cursor-admission.js";
 import type { Inspection, BillingSummary } from "./inspection.js";
 
+/** CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection billed apart from the subscription. */
+export const cursorApiConnection = (env: NodeJS.ProcessEnv): boolean => !!(env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT);
 /** Native resume uses the saved conversation and its current CLI credentials. An
  * unavailable account detail is optional. Positive evidence of a different route is not. */
 export async function inspectCursorContinuation(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Inspection> {
   const summary: BillingSummary = { agentId: "cursor", route: "subscription", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
   const refuse = (readinessError: string): Inspection => ({ summary: { ...summary, route: "settings" }, launchEnv: env, identity: null, readinessError });
-  if (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT) return refuse("The current Cursor API connection has separate, unqualified billing. Restore the native subscription or choose a qualified route.");
+  if (cursorApiConnection(env)) return refuse("The current Cursor API connection has separate, unqualified billing. Restore the native subscription or choose a qualified route.");
   const options = { cwd, env, signal, timeoutMs: 5000 };
   const [auth, about, membership, bedrock] = await Promise.all([
     ["status", "--format", "json"], ["about", "--format", "json"], ["team", "list", "--format", "json"], ["bedrock", "status"],
@@ -101,7 +103,7 @@ async function cursorAccountProblem(first: CursorLogin, executable: string, cwd:
   const bedrock = await runHelper(executable, ["bedrock", "status"], { cwd, env, signal, timeoutMs: 5_000 });
   if (bedrock.exitCode !== 0 || !/^Enabled: no\s*$/m.test(bedrock.stdout)) return "Verify the AWS inference payer and any separate Cursor fee, or disable Bedrock and refresh.";
   if (first.team !== null) return "Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Cursor route has not been qualified.";
-  if (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
+  if (cursorApiConnection(env)) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
   if (first.host !== null) return "The current Cursor connection uses an agent host, an unqualified external billing route. Use the signed-in subscription without an agent host.";
   if (first.plan !== "Pro") return `Kiln has qualified Cursor's Pro plan only; this account's ${first.plan} plan has not been qualified.`;
   if (typeof first.version !== "string" || !first.version.length) return "Cursor CLI didn't report its version, so Kiln can't confirm its billing. Update Cursor CLI and recheck.";

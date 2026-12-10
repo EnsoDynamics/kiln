@@ -9,6 +9,7 @@ import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
+import { cursorApiConnection } from "../billing/cursor.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { notStartedChoice } from "../engine/activity-models.js";
 import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
@@ -552,7 +553,7 @@ function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, mod
 }
 /** A separately billed credential in the terminal's environment that would take the subscription's place. */
 function overridden(agent: AgentId, env: NodeJS.ProcessEnv): boolean {
-  if (agent === "cursor") return !!(env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT);
+  if (agent === "cursor") return cursorApiConnection(env);
   if (agent === "claude_code") return environmentRoutesClaudeElsewhere(env);
   return false;
 }
