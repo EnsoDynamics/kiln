@@ -8,6 +8,7 @@ import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } fr
 import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
+import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { notStartedChoice } from "../engine/activity-models.js";
 import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
@@ -552,7 +553,7 @@ function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, mod
 /** A separately billed credential in the terminal's environment that would take the subscription's place. */
 function overridden(agent: AgentId, env: NodeJS.ProcessEnv): boolean {
   if (agent === "cursor") return !!(env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT);
-  if (agent === "claude_code") return !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL || ["BEDROCK", "VERTEX", "FOUNDRY"].some(provider => env["CLAUDE_CODE_USE_" + provider] === "1"));
+  if (agent === "claude_code") return environmentRoutesClaudeElsewhere(env);
   return false;
 }
 export async function handoffProjection(work: SavedWork, selector: string | undefined, env: NodeJS.ProcessEnv, engine?: Engine): Promise<Result> {

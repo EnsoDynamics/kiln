@@ -104,6 +104,14 @@ const contextProviders: Record<string, string[]> = {
   ANTHROPIC_GOOGLE_CLOUD_LOCATION: ["anthropic_google_cloud"],
   ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID: ["anthropic_google_cloud"],
 };
+/** Whether a process environment alone would route Claude Code away from the signed-in subscription, by the same
+ * evidence classify() counts: an API credential or profile, a federation pair, a provider selector or a changed endpoint. */
+export function environmentRoutesClaudeElsewhere(env: NodeJS.ProcessEnv): boolean {
+  return ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"].some(key => !!env[key])
+    || (!!env.ANTHROPIC_FEDERATION_RULE_ID && !!env.ANTHROPIC_ORGANIZATION_ID)
+    || BILLING_KEYS.some(key => key.startsWith("CLAUDE_CODE_USE_") && active(env[key]))
+    || (!!env.ANTHROPIC_BASE_URL && endpointOverride(env.ANTHROPIC_BASE_URL));
+}
 const helperProviders: Record<string, string[]> = { awsCredentialExport: awsProviders, awsAuthRefresh: awsProviders, gcpAuthRefresh: googleProviders };
 /** Deterministic classification, paired with real resolver and auth-status boundary tests. */
 export function classify(options: { cwd: string; env: NodeJS.ProcessEnv; read: InventoryRead; auth: AccountStatus; at: string }): Inspection {

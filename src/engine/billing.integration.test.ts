@@ -180,6 +180,11 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(offline.data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${original.sessionId}`) });
     const keyed = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, { ...h.env, ANTHROPIC_API_KEY: "terminal-canary" });
     expect(keyed.data).toMatchObject({ resumable: false, resume_command: null });
+    // Every provider selection Kiln's live check counts refuses it too, whatever truthy spelling it takes.
+    for (const extra of [{ CLAUDE_CODE_USE_MANTLE: "true" }, { CLAUDE_CODE_USE_BEDROCK: "yes" }, { ANTHROPIC_PROFILE: "work" }]) {
+      const routed = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, { ...h.env, ...extra });
+      expect(routed.data, JSON.stringify(extra)).toMatchObject({ resumable: false, resume_command: null });
+    }
 
     writeFileSync(authFile, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "switched@example.test" }));
     await h.engine.resume(recoveryRequest(h.engine));
