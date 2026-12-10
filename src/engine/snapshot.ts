@@ -400,6 +400,8 @@ export interface MergeView {
 export interface RequirementsRow {
   key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
   startedAt?: string; pushedSha?: string; model?: ModelView;
+  /** Checks a stage marked complete met only through its waiver (Kiln Requirements Stages AC-STAGE-04, waivers AC-WAIVE-10). */
+  waivedChecks?: number;
   /** When a done row's activity finished, for how long it took (AC-STAGE-03). */
   finishedAt?: string;
   addedByKiln?: "early" | "final"; noSession?: true; reaches?: string[];
@@ -789,6 +791,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
+      ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
       ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model };
   });
   for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));

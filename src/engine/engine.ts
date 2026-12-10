@@ -184,7 +184,7 @@ import {
   type StopKind,
   type StopLimit,
 } from "../state/records.js";
-import { applyWaivers, changedItems, checkCounts, closedWaiver, completeLabel, effectivePlan, fillAgainst, itemize, knownProblemWaiver, KNOWN_PROBLEM_CHECKS, previewSentence, unmetItems, READINESS_CHECK, HOLD_CHECK, DESCRIPTION_CHECK, type ItemChange, type MarkCompleteOffer, type MarkCompleteOutcome, type Waiver, type WaiverRef, type WaiverSource } from "./waivers.js";
+import { applyWaivers, changedItems, checkCounts, checksWord, closedWaiver, completeLabel, effectivePlan, fillAgainst, itemize, knownProblemWaiver, KNOWN_PROBLEM_CHECKS, previewSentence, unmetItems, READINESS_CHECK, HOLD_CHECK, DESCRIPTION_CHECK, type ItemChange, type MarkCompleteOffer, type MarkCompleteOutcome, type Waiver, type WaiverRef, type WaiverSource } from "./waivers.js";
 import { userInfo } from "node:os";
 import { readRepositoryFingerprints } from "./waiver-fingerprints.js";
 import { readPhasePlan } from "../plan/phase-plan.js";
@@ -3911,6 +3911,8 @@ export class Engine {
         // terminal moves on, and a reply becomes feedback; with work left, the session resumes or a fresh one carries on (AC-STAGE-04).
         if (action === "verify" || await this.requirementsMovesOn(key)) {
           const verdict = await this.judgeRequirements(key, true);
+          // Mark complete's act runs on this rerun, as a phase's does below (waivers "Mark Complete").
+          if (verdict.kind !== "done" && waive) return await this.waiveStopped(key, waive);
           if (verdict.kind !== "done") return { ok: true, outcome: "still_stopped", target: target! };
           this.resolveMessageHold();
           delete this.record.liveControl;
@@ -4182,15 +4184,20 @@ export class Engine {
     const complete = this.alreadyComplete(key);
     const audit = this.auditActivity(key);
     const preview = audit && !complete ? this.auditWaiverPreview(audit) : undefined;
-    const nextActivity = continueInOrder || complete ? null : this.forecastNext(key, preview?.countedOutcome);
+    // The driver chooses a requirements run's next stage, so none is forecast.
+    const nextActivity = continueInOrder || complete || activityKeyKind(key) === "requirements" ? null : this.forecastNext(key, preview?.countedOutcome);
     const counted = preview ? `counts the audit as ${preview.report === "none" ? "passed" : "its report says"} and ` : "";
     const next = key === PR_PHASE_KEY ? "moves to Complete"
       : preview && !this.record.auditLoops ? `${counted}moves to the next step`
       : preview ? `${counted}${nextActivity?.kind === "audit" ? `moves on to the ${nextActivity.title.toLowerCase()}` : nextActivity?.kind === "final_delivery" ? "moves on to final delivery" : nextActivity?.kind === "phase" ? "runs the completion phases it added first" : "moves to the next step"}`
       : "moves to the next step";
-    const resultingLabel = completeLabel(failing.length + checkCounts(checks).waived + (complete ? this.waivedCount(key) : 0));
+    const waivedTotal = failing.length + checkCounts(checks).waived + (complete ? this.waivedCount(key) : 0);
+    // A requirements stage's row reads Done, with the waived count after what it pushed.
+    const resultingLabel = activityKeyKind(key) === "requirements" ? `Done · ${checksWord(waivedTotal)} waived` : completeLabel(waivedTotal);
     // Each repository by its label (find repositories anywhere AC-FOLDER-02); an item's subject is Kiln's name.
-    const repositoryWork = [...new Set(items.filter(item => item.kind === "repository_work").map(item => this.labelOf(item.subject)))];
+    // A requirements stage's Everything committed lines each start with the repository's name.
+    const stageWork = activityKeyKind(key) === "requirements" ? this.setUpRepositories.filter(entry => items.some(item => item.check === CHECK_NAMES.committed && item.subject.startsWith(`${entry.name}: `))).map(entry => entry.name) : [];
+    const repositoryWork = [...new Set([...items.filter(item => item.kind === "repository_work").map(item => item.subject), ...stageWork].map(name => this.labelOf(name)))];
     const work = this.stoppedPhase() === key ? this.workOf(key) : undefined;
     const builtNothing = !!work && !("unknown" in work) && work.builtNothing;
     return {
@@ -4312,13 +4319,15 @@ export class Engine {
     if (rerun.run && !rerun.run.finished) return { ok: false, code: "check_unavailable", reason: "The completion check could not read its evidence. Nothing was marked complete; check again when it can be read.", status: 503 };
     const changes = changedItems(request.offered, rerun.checks);
     if (changes.length) return { ok: true, outcome: "check_results_changed", changes };
+    // A requirements stage's rows are itemized when it stops; its waiver records what each item was checked against too (AC-WAIVE-08).
+    if (activityKeyKind(key) === "requirements") await this.fillCheckedAgainst(rerun.checks);
     const items = unmetItems(rerun.checks);
     const audit = this.auditActivity(key);
     const complete = this.alreadyComplete(key);
     const effect: Waiver["effect"] = request.continueInOrder || complete ? "continued" : "completed";
     const waiver: Waiver = {
       waiverId: randomUUID(), at: this.now().toISOString(), activityKey: key,
-      activityKind: key === PR_PHASE_KEY ? "final_delivery" : audit ? audit.kind : "implementation",
+      activityKind: key === PR_PHASE_KEY ? "final_delivery" : audit ? audit.kind : activityKeyKind(key) === "requirements" ? "requirements" : "implementation",
       effect, source: request.source, operationId: request.operationId, checkRun: request.offeredRun, items, checks: [],
     };
     // The rerun's rows, marked with the waiver they now rest on.
@@ -4347,6 +4356,16 @@ export class Engine {
         this.complete(final?.pullRequests ?? [], true, final?.mergedBranches ?? [], checks, waiver, heads);
       } else if (audit) {
         await this.completeWaivedAudit(audit, waiver, checks, takeoverMaterial);
+      } else if (activityKeyKind(key) === "requirements") {
+        // A requirements stage moves on through its own judgement, as when Check again passes (Kiln Requirements Stages AC-STAGE-04).
+        // The waiver, the completion and the outcome land in the judgement's one record write, as a phase's do.
+        (this.record.waivers ??= []).push(waiver);
+        const facts = this.phaseFacts(key);
+        facts.waiverId = waiver.waiverId;
+        if (this.commands?.active) facts.completedByOperation = this.commands.active.id;
+        this.record.controlApplied = { operationId: request.operationId, outcome: "marked_complete" };
+        const verdict = await this.judgeRequirements(key, true, false, { pushWaived: items.some(item => item.check === CHECK_NAMES.pushed) });
+        if (verdict.kind !== "done") throw new Error("The stage did not move on.");
       } else {
         const done = outcome ?? (this.lastDoneCheck?.key === key ? this.lastDoneCheck.outcome : undefined);
         if (!done) throw new CompletionCheckUnavailable("The completion check's result is no longer available. Check again, then mark complete.");
@@ -8224,7 +8243,13 @@ export class Engine {
     return pushed ? refuse(`Kiln couldn't push the feature branch: ${pushed}`) : undefined;
   }
 
-  private async judgeRequirements(key: string, byHand = false, notResumable = false): Promise<Verdict> {
+  /**
+   * Judges a requirements session (AC-STAGE-02). `byHand`: a judgement the person asked for, which
+   * keeps a stop still failing and gives it a new recheck run (AC-STAGE-04). `waived`: Mark complete's
+   * act, after its rerun matched the offered run, so every failing row gives way and the stage moves on
+   * as when Check again passes; Kiln still pushes unless the push itself was waived.
+   */
+  private async judgeRequirements(key: string, byHand = false, notResumable = false, waived?: { pushWaived: boolean }): Promise<Verdict> {
     const state = this.record.requirements!;
     const stage = state.stages.find(one => `req-${one.activityId}` === key)!;
     const run = this.latestSession(key)?.runs.at(-1);
@@ -8233,31 +8258,49 @@ export class Engine {
     // Check again at a stop whose conversation can't be reopened keeps that stop, so carry-on stays its way on (AC-STAGE-04).
     // A resume that never began a conversation stops as one that can't be reopened, as a phase's does.
     const kind = notResumable || this.record.phases[key]?.stop?.kind === "not_resumable" ? "not_resumable" : "done_check";
+    // A recheck keeps the stop and its time, so Mark complete is offered on it (AC-STAGE-04); a billing hold's recheck puts the rows on the hold.
+    const recheck = byHand && !!this.record.phases[key]?.stop && this.record.billing?.hold?.phaseKey !== key;
     // Kiln's own step is named only when the session reported its work finished, everything is committed and Kiln's push alone failed (AC-WHY-01).
-    const stop = (checks: CheckResult[], ownStep?: OwnStep): Verdict => { this.settleFeedback(key, stage, report, false); this.current = undefined; this.recordStop(key, kind, checks, undefined, undefined, undefined, undefined, ownStep); return { kind: "stopped" }; };
-    if (safety) return stop([safety]);
+    const stop = (checks: CheckResult[], ownStep?: OwnStep): Verdict | undefined => {
+      if (waived) return undefined;
+      this.settleFeedback(key, stage, report, false);
+      this.current = undefined;
+      if (recheck) {
+        this.updateStop(key, checks, true);
+        const kept = this.record.phases[key]!.stop!;
+        if (ownStep) kept.ownStep = ownStep; else delete kept.ownStep;
+        this.save();
+      } else this.recordStop(key, kind, checks, undefined, undefined, undefined, undefined, ownStep);
+      return { kind: "stopped" };
+    };
+    if (safety) { const stopped = stop([safety]); if (stopped) return stopped; }
     const committed = await this.requirementsCommitted();
     if (report) stage.report = report;
-    if (report?.next?.kind === "before_prd") return stop([{ name: report.next.title, passed: false, facts: [`Run ${report.next.skill} in your own session, then reset Kiln for this PRD.`] }]);
+    if (report?.next?.kind === "before_prd") { const stopped = stop([{ name: report.next.title, passed: false, facts: [`Run ${report.next.skill} in your own session, then reset Kiln for this PRD.`] }]); if (stopped) return stopped; }
     // A feedback session gives every message it was given or read an outcome; one left out stops it, so no message goes to a second feedback session.
     const left = !byHand && report?.next ? this.feedbackNotWorkedIn(key, stage, report) : [];
-    if (left.length) return stop([committed, { name: "Feedback worked in", passed: false, facts: left.map(message => `${message.id} was not worked in: ${message.text.length > 120 ? `${message.text.slice(0, 117)}...` : message.text}`) }]);
+    if (left.length) return stop([committed, { name: "Feedback worked in", passed: false, facts: left.map(message => `${message.id} was not worked in: ${message.text.length > 120 ? `${message.text.slice(0, 117)}...` : message.text}`) }])!;
     const prior = this.record.prdDirectory;
     const found = await locateWrittenPrd(this.git, this.worktreePath, this.record.repositories[0]!.baseCommit!, prior, report?.prdDirectory);
     const stopAt = reviewDue(report?.milestones ?? [], state, this.hasRequirementsDesign());
     const acceptable = !!report?.finished && (stage.task !== "stage" || report.ran.length > 0 || !!stopAt);
     if (stage.task === "review") {
       const stale = prior ? (await reviewPagesState(this.git, this.worktreePath, prior)).stale : undefined;
-      if (!prior || stale) return stop([committed, { name: "Review current", passed: false, facts: [stale ? `${stale.file} needs refreshing${stale.changed ? ` after ${stale.changed}` : ""}.` : "A committed stakeholder review is missing."] }]);
+      if (!prior || stale) { const stopped = stop([committed, { name: "Review current", passed: false, facts: [stale ? `${stale.file} needs refreshing${stale.changed ? ` after ${stale.changed}` : ""}.` : "A committed stakeholder review is missing."] }]); if (stopped) return stopped; }
     }
     if (!committed.passed || !byHand && (!!found.missing || !acceptable)) {
       if (found.missing) committed.facts.push(found.missing);
       else if (report?.finished && !report.ran.length && !stopAt) committed.facts.push("The session ran no stage, and the work stands at no stop Kiln makes.");
       else if (!acceptable && !committed.facts.length) committed.facts.push("The session did not report a finished stage.");
-      return stop([{ ...committed, passed: false }]);
+      const stopped = stop([{ ...committed, passed: false }]);
+      if (stopped) return stopped;
     }
-    const pushed = await this.pushRequirementsBranch();
-    if (pushed) return stop([committed, { name: CHECK_NAMES.pushed, passed: false, facts: [pushed] }], report?.finished ? { step: "push", detail: pushed } : undefined);
+    if (!waived?.pushWaived) {
+      const pushed = await this.pushRequirementsBranch();
+      // A waived stage moves on only with its work on the feature branch, unless the push was the item waived.
+      if (pushed && waived) throw new Error(`Kiln couldn't push the feature branch: ${pushed}`);
+      if (pushed) return stop([committed, { name: CHECK_NAMES.pushed, passed: false, facts: [pushed] }], report?.finished ? { step: "push", detail: pushed } : undefined)!;
+    }
     const at = this.now().toISOString();
     if (found.directory) this.record.prdDirectory = found.directory;
     const plan = this.requirementsPlan;
@@ -11007,12 +11050,16 @@ export class Engine {
    */
   private async markChecks(activityKey: string, checks: CheckResult[]): Promise<boolean> {
     itemize(checks, activityKey);
-    if (checks.some(check => check.items?.some(item => !item.against))) {
-      const fingerprints = await readRepositoryFingerprints(this.git, this.setUpRepositories.map(entry => ({ name: entry.name, mainCheckoutPath: entry.mainCheckoutPath, worktreePath: expandHome(entry.worktreePath) })), this.record.settings.featureBranch);
-      fillAgainst(checks, fingerprints);
-    }
+    await this.fillCheckedAgainst(checks);
     applyWaivers(this.record.waivers ?? [], checks, { isLeaf: id => this.isLeaf(id) });
     return checks.every(check => check.passed);
+  }
+
+  /** Fills what each itemized row was checked against: the repositories' feature heads and changes. */
+  private async fillCheckedAgainst(checks: CheckResult[]): Promise<void> {
+    if (!checks.some(check => check.items?.some(item => !item.against))) return;
+    const fingerprints = await readRepositoryFingerprints(this.git, this.setUpRepositories.map(entry => ({ name: entry.name, mainCheckoutPath: entry.mainCheckoutPath, worktreePath: expandHome(entry.worktreePath) })), this.record.settings.featureBranch);
+    fillAgainst(checks, fingerprints);
   }
 
   private readStoppedCommits(phaseKey: string): void {

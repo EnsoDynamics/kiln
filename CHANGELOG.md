@@ -129,6 +129,10 @@ section to the new version.
 
 ### Fixed
 
+- At a requirements stage's Needs you, **Mark complete** now becomes available once Check
+  again still finds a failing check, as it does for a phase. Marking it records the failing
+  checks as waived, pushes the feature branch and moves on to the next stage. Check again also
+  keeps the time Kiln stopped rather than replacing it with the time of the check.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.
