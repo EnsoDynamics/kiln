@@ -20,7 +20,7 @@ import { probeRun, tellRun, type RunProbe } from "../control/client.js";
 import { runGit } from "../engine/git-reads.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { openBrowser, type BrowserOpening } from "../platform/open-browser.js";
-import { readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { bindingsSettled, readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
@@ -111,6 +111,8 @@ export interface HomeScanOptions {
   methods?: Map<string, MethodForHome>;
   /** `defer` leaves lines needing a slow history read Checking and returns each read in the scan's `checks` (AC-NEXT-08). */
   evidence?: "wait" | "defer";
+  /** How each run is probed: the home shares one probe of each run between a rescan's scans and its fingerprint. */
+  probe?: (work: SavedWork) => Promise<RunProbe>;
 }
 
 /**
@@ -121,14 +123,13 @@ export interface HomeScanOptions {
 export async function scanForHome(repository: { name: string; path: string }, env: NodeJS.ProcessEnv, git: string, extra: HomeScanOptions = {}): Promise<RepositoryScan> {
   const works = enumerateWork(env).work;
   const aside = readSetAside(stateRoot(env));
-  const probed = new Set<SavedWork>();
   const own = works.filter(work => resolve(work.record.repository.mainCheckoutPath) === repository.path);
   const method = extra.methods?.get(repository.path);
-  const scanned = await scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await probeRun(work); probed.add(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(extra.starting ? { starting: extra.starting } : {}),
+  // The scan asks every run at once as it begins; each answer reaches `onProbe` as it lands, even one the scan didn't wait for,
+  // such as a run opened from source material and not yet started, so the scan never waits on a probe to tell a run about the home.
+  const ask = extra.probe ?? probeRun;
+  return scanRepository({ git: { git, env }, repository, works: own, allWorks: works, probe: async work => { const probe = await ask(work); extra.onProbe?.(work, probe); return probe; }, ...(aside.ok ? { setAside: aside.file } : {}), ...(extra.starting ? { starting: extra.starting } : {}),
     ...(method ? { method } : {}), ...(extra.evidence ? { evidence: extra.evidence } : {}) });
-  // A live run the scan placed without asking it, such as one opened from source material and not yet started, is told about the home too.
-  if (extra.onProbe) for (const work of own) if (!probed.has(work) && existsSync(join(work.directory, "instance.lock"))) extra.onProbe(work, await probeRun(work));
-  return scanned;
 }
 
 /**
@@ -214,32 +215,51 @@ export function retainedPlans(env: NodeJS.ProcessEnv): RequirementsPlan[] {
 /** Finished lines, the newest merge first (AC-DONE-01). */
 const newestMerge = (a: HomeItem, b: HomeItem) => (b.finished?.landedAt ? Date.parse(b.finished.landedAt) : 0) - (a.finished?.landedAt ? Date.parse(a.finished.landedAt) : 0);
 
-/** A cheap read that changes whenever the list could: each repository's refs and the status of the folders it lists, Kiln's records, each running Kiln's state. */
-async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string): Promise<string> {
-  const hash = createHash("sha256");
-  for (const repository of scope.repositories) {
-    const refs = await runGit({ git, env }, repository.path, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/remotes/origin/"]);
-    const status = await runGit({ git, env }, repository.path, ["status", "--porcelain", "--untracked-files=all", "--", "source-material", "docs/prds", "docs/changes", "docs/initiatives"]);
-    const worktrees = await runGit({ git, env }, repository.path, ["worktree", "list", "--porcelain"]);
-    hash.update(refs.stdout).update(status.stdout).update(worktrees.stdout);
-  }
+/** One repository's part of the fingerprint: its refs, the status of the folders it lists and its worktrees, read at once. */
+async function repositoryPrint(repository: { path: string }, env: NodeJS.ProcessEnv, git: string): Promise<string> {
+  const reads = await Promise.all([
+    ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/remotes/origin/"],
+    ["status", "--porcelain", "--untracked-files=all", "--", "source-material", "docs/prds", "docs/changes", "docs/initiatives"],
+    ["worktree", "list", "--porcelain"],
+  ].map(args => runGit({ git, env }, repository.path, args)));
+  return reads.map(read => read.stdout).join("");
+}
+
+/**
+ * A cheap read that changes whenever the list could: each repository's refs and the status of the folders it lists, Kiln's records,
+ * each running Kiln's state. Every repository is read at once. `parts` are each repository's part already taken, as a rescan takes
+ * each one just before that repository's scan; `probe` is how each live run is asked, shared with the scans it fingerprints.
+ */
+async function fingerprint(scope: HomeScope, env: NodeJS.ProcessEnv, git: string, given: { parts?: Promise<string>[]; probe?: (work: SavedWork) => Promise<RunProbe> } = {}): Promise<string> {
   const root = stateRoot(env);
   const works = enumerateWork(env).work;
+  // The files are read before anything is awaited, so they are never newer than the scans this fingerprint is taken for.
+  const stamps = works.map(work => ["prd.json", "instance.lock"].map(file => { try { return `${work.directory}/${file}:${statSync(join(work.directory, file)).mtimeMs}`; } catch { return `${work.directory}/${file}:-`; } }).join(""));
+  let plan = "";
+  try { plan = String(statSync(join(root, "requirements-plan.json")).mtimeMs); } catch { /* No plan file yet. */ }
+  // A change made by another home screen or by a command shows (Set Aside).
+  const aside = setAsideStamp(root);
+  const live = works.map(work => existsSync(join(work.directory, "instance.lock")));
+  const ask = given.probe ?? probeRun;
   // Every live run is asked at once, up to two seconds each, and hashed in order.
-  const probes = await Promise.all(works.map(work => existsSync(join(work.directory, "instance.lock")) ? probeRun(work) : undefined));
-  works.forEach((work, index) => {
-    for (const file of ["prd.json", "instance.lock"]) {
-      try { hash.update(`${work.directory}/${file}:${statSync(join(work.directory, file)).mtimeMs}`); } catch { hash.update(`${work.directory}/${file}:-`); }
-    }
+  const [parts, probes] = await Promise.all([Promise.all(given.parts ?? scope.repositories.map(one => repositoryPrint(one, env, git))), Promise.all(works.map((work, index) => live[index] ? ask(work) : undefined))]);
+  const hash = createHash("sha256");
+  for (const part of parts) hash.update(part);
+  works.forEach((_, index) => {
+    hash.update(stamps[index]!);
     // A live run's state and its `line`: new words rebuild the list even when the state hasn't changed, and the clock alone never does.
     // Whether it follows a live home too: when the home a run followed is gone, this home rebuilds and tells the run about itself (One Tab).
     const probe = probes[index];
     if (probe) hash.update(`${probe.state}\0${JSON.stringify(probe.line ?? null)}\0${probe.followsHome ?? "-"}`);
   });
-  try { hash.update(String(statSync(join(root, "requirements-plan.json")).mtimeMs)); } catch { /* No plan file yet. */ }
-  // A change made by another home screen or by a command shows (Set Aside).
-  hash.update(setAsideStamp(root));
+  hash.update(plan).update(aside);
   return hash.digest("hex");
+}
+
+/** Asks each run once however many times it is asked: one rescan's scans and its fingerprint then read the same answer. */
+function probeOnce(): (work: SavedWork) => Promise<RunProbe> {
+  const asked = new Map<string, Promise<RunProbe>>();
+  return work => { let probe = asked.get(work.directory); if (!probe) asked.set(work.directory, probe = probeRun(work)); return probe; };
 }
 
 /**
@@ -332,7 +352,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const methods = new Map<string, MethodForHome>(scope.repositories.map(one => [one.path, { status: "reading" }]));
   // The slow history reads lines wait on, by repository: run a few at a time after the lines are shown, each settling its line on
   // the next scan (AC-NEXT-08). A repository's newer scan replaces its older one's: a read already run for the same commit is a cache hit.
-  const pendingChecks = new Map<string, (() => Promise<void>)[]>();
+  const pendingChecks = new Map<string, (() => Promise<void | false>)[]>();
   let checking = 0;
   let checksSettled: ReturnType<typeof setTimeout> | undefined;
   // Until the home has its rescan, a read that lands only marks that one is owed.
@@ -342,11 +362,13 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const runChecks = () => {
     for (let check = checking < CHECKS_AT_ONCE ? nextCheck() : undefined; check; check = checking < CHECKS_AT_ONCE ? nextCheck() : undefined) {
       checking++;
-      void check().catch(() => undefined).finally(() => {
+      void check().catch(() => undefined).then(changed => {
         checking--;
-        // One scan once a batch of reads lands, not one per read.
-        clearTimeout(checksSettled);
-        checksSettled = setTimeout(() => { if (afterChecks.scan) afterChecks.scan(); else owedScan = true; }, 50);
+        // One scan once a batch of reads lands, not one per read; a read that found nothing changed needs none.
+        if (changed !== false) {
+          clearTimeout(checksSettled);
+          checksSettled = setTimeout(() => { if (afterChecks.scan) afterChecks.scan(); else owedScan = true; }, 50);
+        }
         runChecks();
       });
     }
@@ -363,11 +385,19 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   let list: HomeList = await compose();
   // The fingerprint the list was last scanned from: until the first rescan takes it, the timer has nothing to compare.
   let print: string | undefined;
-  /** One scan of a repository; its lines are published as soon as it lands, never waiting for another repository (AC-NEXT-08). */
-  const scanOne = async (index: number) => {
+  /**
+   * One scan of a repository; its lines are published as soon as it lands, never waiting for another repository (AC-NEXT-08).
+   * `given`: the repository's fingerprint part, taken before the scan reads anything, and the rescan's one probe of each run.
+   */
+  type Given = { part?: Promise<string>; probe?: (work: SavedWork) => Promise<RunProbe>; starting?: (work: SavedWork) => boolean };
+  const scanOne = async (index: number, given: Given = {}) => {
     const repository = scope.repositories[index]!;
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
-    const scanned = await scanForHome(repository, context.env, git, { onProbe: (work, probe) => seen.set(work.directory, { work, probe }), starting: starting(), methods, evidence: "defer" });
+    let landed = false;
+    await given.part?.catch(() => undefined);
+    // A probe that lands after the scan, from a run the scan placed without waiting for it, still tells that run about the home.
+    const scanned = await scanForHome(repository, context.env, git, { onProbe: (work, probe) => { seen.set(work.directory, { work, probe }); if (landed) tellRunsSoon(); }, starting: given.starting ?? starting(), methods, evidence: "defer", ...(given.probe ? { probe: given.probe } : {}) });
+    landed = true;
     scans[index] = scanned;
     probedBy[index] = seen;
     pendingChecks.set(repository.path, [...scanned.checks]);
@@ -379,13 +409,17 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // after them all: a burst of rescans costs each repository two scans, not one each.
   const running: (Promise<void> | undefined)[] = scope.repositories.map(() => undefined);
   const again: (Promise<void> | undefined)[] = scope.repositories.map(() => undefined);
-  const rescanOne = (index: number): Promise<void> => {
-    if (!running[index]) return (running[index] = scanOne(index).finally(() => { running[index] = undefined; }));
-    return (again[index] ??= running[index]!.catch(() => undefined).then(() => { again[index] = undefined; return rescanOne(index); }));
+  // The scan that follows the one running takes what the latest request gave it; a request that gave nothing keeps an earlier one's
+  // fingerprint part, so the rescan that took it never stores a fingerprint newer than the scan it waited for.
+  const againGiven: Given[] = scope.repositories.map(() => ({}));
+  const rescanOne = (index: number, given: Given = {}): Promise<void> => {
+    if (!running[index]) return (running[index] = scanOne(index, given).finally(() => { running[index] = undefined; }));
+    if (given.part || given.probe || !again[index]) againGiven[index] = given;
+    return (again[index] ??= running[index]!.catch(() => undefined).then(() => { again[index] = undefined; return rescanOne(index, againGiven[index]); }));
   };
   /** Scans every repository side by side; resolves once each has a scan begun after this call has landed (AC-HOME-09, AC-NEXT-08). */
-  const rebuild = async () => {
-    await Promise.all(scope.repositories.map((_, index) => rescanOne(index)));
+  const rebuild = async (given: { parts?: Promise<string>[]; probe?: Given["probe"]; starting?: Given["starting"] } = {}) => {
+    await Promise.all(scope.repositories.map((_, index) => rescanOne(index, { ...(given.parts ? { part: given.parts[index]! } : {}), ...(given.probe ? { probe: given.probe, starting: given.starting ?? starting() } : {}) })));
     // Exit state or a run started here may have changed while the scans ran.
     list = await compose();
   };
@@ -401,12 +435,24 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     // Each answer is waited for up to five seconds, so a change of exit state reaches every run before the list is read again.
     await Promise.all([...probed().values()].filter(({ probe }) => probe.takesHome && probe.controller && probe.state !== "not_running" && probe.state !== "unreadable").map(({ work, probe }) => tellRun(work, probe.controller!, message)));
   };
-  // Each rescan first takes the fingerprint it scans from, so a change it saw and that is undone before the next fingerprint
-  // read still differs from it, and the list is read again.
+  // Late probes landing together send the runs one message, not one each.
+  let tellQueued = false;
+  const tellRunsSoon = () => { if (tellQueued) return; tellQueued = true; setTimeout(() => { tellQueued = false; void tellRuns(); }, 50); };
+  // Each rescan takes the fingerprint it scans from, so a change it saw and that is undone before the next fingerprint read still
+  // differs from it, and the list is read again. No scan waits for the whole fingerprint (AC-NEXT-08): each repository's scan waits
+  // only for its own part, read just before it, and the scans and the fingerprint read each run's state from the same probe.
   const rescan = async (taken?: string) => {
     if (exitNotice) return;
-    print = taken ?? await fingerprint(scope, context.env, git).catch(() => print);
-    await rebuild(); publish(); void tellRuns();
+    if (taken !== undefined) { print = taken; await rebuild(); }
+    else {
+      // Which runs are still starting is read before they are asked, so a run that answers unreadable while it starts is never
+      // taken for one that can't be read (AC-GROUP-05).
+      const startingNow = starting();
+      const probe = probeOnce();
+      const parts = scope.repositories.map(one => repositoryPrint(one, context.env, git));
+      await Promise.all([rebuild({ parts, probe, starting: startingNow }), fingerprint(scope, context.env, git, { parts, probe }).then(next => { print = next; }, () => undefined)]);
+    }
+    publish(); void tellRuns();
     // Waiting to exit: once no run this home started is working, the home exits (AC-EXIT-04).
     if (exitState === "waiting" && !list.exit.stops.length) void exitHome(exitVia, false);
   };
@@ -423,20 +469,34 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     const tools = { claude: findExecutable("claude", context.env) ?? "claude", ...(findExecutable("codex", context.env) ? { codex: findExecutable("codex", context.env)! } : {}) };
     // Read again asks for a fresh read: the failures saved for it no longer hold it back.
     if (force) updatePlanFile(root, file => { for (const agent of Object.keys(file.failures)) file.failures[agent] = {}; });
-    const results: Awaited<ReturnType<typeof readPlanForHome>>[] = [];
     plan = { status: "reading" };
     void rescan().catch(() => undefined);
-    for (const repository of scope.repositories) {
+    const read = (repository: { path: string }, knownOnly: boolean) => readPlanForHome({ repository: repository.path, tools, env: context.env, homeState: directory, signal: abort.signal, ...(knownOnly ? { knownOnly } : {}) }).catch(() => ({ outcome: "unavailable" as const } as Awaited<ReturnType<typeof readPlanForHome>>));
+    // Each repository's lines settle as its own plan arrives, not after every other repository's read (AC-NEXT-08).
+    const settle = (index: number, result: Awaited<ReturnType<typeof readPlanForHome>>) => {
+      methods.set(scope.repositories[index]!.path, result.plan ? { status: "read", plan: result.plan, retained: retainedPlans(context.env) } : { status: "unavailable", retained: retainedPlans(context.env) });
+      void rescanOne(index).then(async () => { list = await compose(); if (!exitNotice) publish(); }).catch(() => undefined);
+    };
+    // A plan already saved for a repository's method is found for every repository at once, so none waits on another's read.
+    const saved = await Promise.all(scope.repositories.map(async (repository, index) => {
+      const known = await read(repository, true);
+      if (known?.plan && bindingsSettled(known.plan)) { settle(index, known); return known; }
+      return undefined;
+    }));
+    // The reads that can start an agent session go one at a time: repositories on the same method then share one paid read.
+    const results = [...saved];
+    for (const [index, repository] of scope.repositories.entries()) {
       if (abort.signal.aborted) return;
-      const result: Awaited<ReturnType<typeof readPlanForHome>> = await readPlanForHome({ repository: repository.path, tools, env: context.env, homeState: directory, signal: abort.signal }).catch(() => ({ outcome: "unavailable" as const }));
-      results.push(result);
-      methods.set(repository.path, result.plan ? { status: "read", plan: result.plan, retained: retainedPlans(context.env) } : { status: "unavailable", retained: retainedPlans(context.env) });
-      // Each repository's lines settle as its own plan arrives, not after every other repository's read (AC-NEXT-08).
-      if (repository !== scope.repositories.at(-1)) void rescan().catch(() => undefined);
+      if (results[index]) continue;
+      const result = await read(repository, false);
+      results[index] = result;
+      if (index < scope.repositories.length - 1) settle(index, result);
+      else methods.set(repository.path, result.plan ? { status: "read", plan: result.plan, retained: retainedPlans(context.env) } : { status: "unavailable", retained: retainedPlans(context.env) });
     }
-    const outcomes = results.map(one => one.outcome);
+    if (abort.signal.aborted) return;
+    const outcomes = results.map(one => one!.outcome);
     // The reason of the read that failed, never an older failure saved for another method (AC-PLAN-05).
-    const failure = results.find(one => one.outcome === "failed")?.failure;
+    const failure = results.find(one => one!.outcome === "failed")?.failure;
     // One line for the scope: a failed read is shown first, then a wait for billing, then read.
     plan = outcomes.includes("failed") ? { status: "failed", ...(failure ? { failure } : {}) } : outcomes.includes("metered") ? { status: "none", waitsForBilling: true } : outcomes.some(one => one === "read" || one === "known") ? { status: "read" } : { status: "none" };
     await rescan();

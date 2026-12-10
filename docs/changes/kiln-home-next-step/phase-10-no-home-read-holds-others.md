@@ -1,5 +1,7 @@
 # Phase 10: Let no slow read hold up another line
 
+**Closed:** 2026-12-09
+
 **Added by delivery audit:** 2026-12-09, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Reading the method and the repository](kiln-home-next-step-technical-design.md#reading-the-method-and-the-repository) (Progressive display)

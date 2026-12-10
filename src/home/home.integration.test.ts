@@ -994,7 +994,8 @@ it("settles a line's next step in place once its history is read, the other line
 });
 
 // Catches a home that serves nothing until its slowest repository is scanned, a folder whose ready repository waits for another's scan
-// on the first visit or on a rescan, and a slow history read that holds up lines beside it (Kiln Home Next Step AC-NEXT-08;
+// on the first visit or on a rescan, a first visit that waits for every repository's fingerprint read before scanning any, and a
+// slow history read that holds up lines beside it (Kiln Home Next Step AC-NEXT-08;
 // technical design, "Progressive display" and "Verification and delivery"). A git stand-in holds one repository's scan and another's
 // history read until the test lets them go.
 it.skipIf(process.platform === "win32")("shows each repository's lines as soon as its own scan lands, on the first visit and on a rescan, with a slow history read leaving only its line Checking (AC-NEXT-08)", async () => {
@@ -1019,17 +1020,21 @@ it.skipIf(process.platform === "win32")("shows each repository's lines as soon a
   knownTwoStageMethod();
 
   // The git the home runs: the real one, except that while a hold file exists it holds the slow repository's last-change read (part
-  // of its scan) and the fast repository's PRD history read (the deferred evidence read).
+  // of its scan), its refs read (part of its scan and of the home's fingerprint) on the first visit, and the fast repository's PRD
+  // history read (the deferred evidence read).
   const holdScan = join(sandbox.root, "hold-scan");
+  const holdRefs = join(sandbox.root, "hold-refs");
   const holdEvidence = join(sandbox.root, "hold-evidence");
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(join(sandbox.root, "bin", "git"), `#!/bin/sh
 here=$(pwd -P)
 case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.05; done;; esac;; esac
+case "$here" in "${slow}"*) case " $* " in *" for-each-ref "*) while [ -e "${holdRefs}" ]; do sleep 0.05; done;; esac;; esac
 case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.05; done;; esac;; esac
 exec "${realGit}" "$@"
 `, { mode: 0o755 });
   writeFileSync(holdScan, "");
+  writeFileSync(holdRefs, "");
   writeFileSync(holdEvidence, "");
   const line = (list: HomeList, title: string) => allLines(list).find(one => one.title === title);
 
@@ -1055,6 +1060,7 @@ exec "${realGit}" "$@"
     expect(opened.body, JSON.stringify(opened.body)).toMatchObject({ ok: true });
 
     // Released, the slow repository's lines arrive on the stream.
+    rmSync(holdRefs);
     rmSync(holdScan);
     await waitFor(() => events().includes("\"title\":\"Invoices\""), 20_000);
     expect((await page.list()).scope.scanning).toBeUndefined();

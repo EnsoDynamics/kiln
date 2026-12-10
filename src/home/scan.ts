@@ -105,8 +105,11 @@ export interface RepositoryScan {
   items: HomeItem[];
   /** Set-aside lines whose run worked since they were set aside: no longer set aside, whose entries whoever built the list removes (AC-ASIDE-04). */
   workedSinceAside: { checkout: string; path: string }[];
-  /** The slow reads a deferred scan left a line Checking for: each, once run, lets a scan after it settle that line (AC-NEXT-08). */
-  checks: (() => Promise<void>)[];
+  /**
+   * The slow reads a deferred scan left a line Checking for: each, once run, lets a scan after it settle that line (AC-NEXT-08).
+   * One that answers `false` found nothing changed since the answer the scan already showed, so no scan needs to follow it.
+   */
+  checks: (() => Promise<void | false>)[];
 }
 
 /**
@@ -139,6 +142,11 @@ export interface ScanInput {
 export const newestFirst = (a: { lastChanged?: string }, b: { lastChanged?: string }) => (b.lastChanged ? Date.parse(b.lastChanged) : 0) - (a.lastChanged ? Date.parse(a.lastChanged) : 0);
 
 const cache = new Map<string, unknown>();
+/**
+ * The last answer read for whether a started run's settled audit still covers its work, by run, audit and the run's worktree
+ * commits: a deferred scan shows it while the run's uncommitted changes are read again behind it (AC-NEXT-08).
+ */
+const lastCurrent = new Map<string, { deliveryCurrent: boolean; testsCurrent: boolean }>();
 async function cached<T>(key: string, read: () => Promise<T>): Promise<T> {
   if (cache.has(key)) return cache.get(key) as T;
   const value = await read();
@@ -695,8 +703,11 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" });
     const auditsPending = handRun && !builtWhole && evidenceMode() === "defer" && !cache.has(auditsKey);
     if (auditsPending) scan.checks.push(async () => { await cached(auditsKey, readHandRun); });
+    // Whether a started run's settled audit still covers its work is read from its worktrees: a deferred scan leaves the line
+    // Checking until it is read, rather than holding up every line in the repository (AC-NEXT-08).
+    const runCheck = begun && work ? (evidenceMode() === "defer" ? deferredCurrent(begun, work.directory) : { current: auditCurrent(begun, work.directory), pending: () => false }) : undefined;
     const audits: AuditSteps = builtWhole ? wholeBuildAudits()
-      : begun && work ? await runAudits(begun, work.directory, leaves, auditCurrent(begun, work.directory), chain => { try { return untouchedBetweenAudits({ record: begun, stateDirectory: work.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
+      : begun && work ? await runAudits(begun, work.directory, leaves, runCheck!.current, chain => { try { return untouchedBetweenAudits({ record: begun, stateDirectory: work.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
       : handRun && !auditsPending ? await cached(auditsKey, readHandRun).then(async ({ verdict, ...found }) => {
           // A change in another repository the plan names since the verdict leaves both to come, as one in this repository does.
           if (found.delivery.status !== "done" || !verdict) return found;
@@ -715,7 +726,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // Stakeholder feedback not yet applied comes before any stage, the build's and the merge included (AC-NEXT-03).
     const outside = lineEvidence.evidence?.answer.kind === "route" ? lineEvidence.evidence.answer.skill : undefined;
     // While the evidence is still being read, a route it may hold could still stand before the merge (AC-NEXT-08).
-    const noAuditLeft = auditsSettled(audits) && !outside && !lineEvidence.pending && !auditsPending;
+    const auditsUnread = auditsPending || !builtWhole && !!runCheck?.pending();
+    const noAuditLeft = auditsSettled(audits) && !outside && !lineEvidence.pending && !auditsUnread;
 
     // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
     const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
@@ -793,13 +805,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     } else if (behindOnly) nextStep = known("Next step", `Bring your local ${shared} up to date to open it.`);
     else if (!shared && !begun) nextStep = known("Next step", "Run git remote set-head origin --auto, so Kiln can tell this repository's shared branch.");
     // A live run says what it is on; one that isn't working, before its build, is weighed against the repository's evidence like work done by hand (AC-NEXT-03).
-    else if (probe?.line && (probe.line.working || buildFrom && !outside && !lineEvidence.pending && !auditsPending)) {
+    else if (probe?.line && (probe.line.working || buildFrom && !outside && !lineEvidence.pending && !auditsUnread)) {
       nextStep = liveNext(probe.line, placed.state, leaves, stand);
       requirementsDone = begun ? recordedDone(begun) : undefined;
       at = liveAt(probe.line, nextStep, { leaves, building: buildFrom, done: requirementsDone });
     } else if (outside && buildFrom) {
       nextStep = known("Next session runs", outside.title, { skill: outside.skill, detail: builtCount });
-    } else if ((lineEvidence.pending || auditsPending) && buildFrom) {
+    } else if ((lineEvidence.pending || auditsUnread) && buildFrom) {
       nextStep = checking(builtCount);
     } else if (buildFrom && !phased && !builtWhole) {
       // The requirements finished with no phase plan and the PRD not built: the method builds it whole next, and runs no audit after (AC-NEXT-02, AC-PATH-09).
@@ -1023,6 +1035,33 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const at = createHash("sha256").update(states.join("\0\0")).digest("hex");
       return cached(`current\0${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${at}`, () => auditCurrentness({ record, stateDirectory, git, signal: new AbortController().signal }, activity));
     };
+  }
+
+  /**
+   * A deferred scan's currentness for a started run (AC-NEXT-08). An answer already read for the run's worktree commits is shown,
+   * and read again behind it, so a change on disk alone settles on the scan after; with none, the read is queued and `pending`
+   * says the line waits on it, so the audit's placeholder answer never counts it done or makes the line Ready to merge.
+   */
+  function deferredCurrent(record: PrdRecord, stateDirectory: string): { current: AuditCurrentness; pending: () => boolean } {
+    const read = auditCurrent(record, stateDirectory);
+    let pending = false;
+    // The worktrees' commits are read only once an audit's currentness is asked for.
+    let commits: Promise<(string | undefined)[]> | undefined;
+    const current: AuditCurrentness = async activity => {
+      commits ??= Promise.all(record.repositories.map(repo => text(git, repo.worktreePath, ["rev-parse", "HEAD"])));
+      const key = `${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${(await commits).join(",")}`;
+      const last = lastCurrent.get(key);
+      // A read that fails answers that the audit no longer covers the work, as the run's own check does.
+      const reread = async () => { const now = await read(activity).catch(() => ({ deliveryCurrent: false, testsCurrent: false })); if (lastCurrent.size > 1000) lastCurrent.clear(); lastCurrent.set(key, now); return now; };
+      if (last) {
+        scan.checks.push(async () => { const now = await reread(); return now.deliveryCurrent === last.deliveryCurrent && now.testsCurrent === last.testsCurrent ? false : undefined; });
+        return last;
+      }
+      pending = true;
+      scan.checks.push(async () => { await reread(); });
+      return { deliveryCurrent: false, testsCurrent: false };
+    };
+    return { current, pending: () => pending };
   }
 
   /** The scan's `evidence` option, out of reach of the line helpers' own `input`. */
