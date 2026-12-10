@@ -432,7 +432,7 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
-  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
+  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string; terminalSpendingReason?: string };
   build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
@@ -861,13 +861,21 @@ export function requirementsView(engine: Engine): RequirementsView {
   if (review && engine.reviewStop) {
     const dir = engine.record.prdDirectory!;
     const file = ["assumptions.md", `${dir.split("/").at(-1)}-assumptions.md`].map(name => join(engine.worktreePath, dir, name)).find(file => existsSync(file));
-    const latest = state.stages.map(s => `req-${s.activityId}`).findLast(k => !!engine.latestSession(k)?.runs.length);
-    const session = latest && engine.latestSession(latest);
-    const codex = !!session && session.agentId === "codex";
+    const handBack = engine.reviewHandBack();
+    const latest = handBack?.key;
+    const session = handBack?.session;
+    const agent = session?.agentId ?? "claude_code";
     const cwd = session && session.workingDirectory || engine.worktreePath;
+    const model = session?.cursor?.launchSpec ?? session?.model ?? "";
+    // A fresh session is judged as a new launch on the conversation's agent and model: when its billing can't launch, the page gives the reason, not a command that would bill a separate route (AC-SPEND-04).
+    const freshBilling = engine.billing.forTarget(engine.billingTarget(agent, model));
+    const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
+    const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
     view.review = { kind: review.kind, file: review.file, readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
-      freshSessionCommand: codex ? codexCommand(cwd) : claudeCommand(cwd),
-      ...(latest && session && engine.reopenCheck(latest).state === "available" ? { resumeCommand: codex ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId) } : {}) };
+      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : claudeCommand(cwd),
+      ...optional("terminalSpendingReason", terminalSpendingReason),
+      // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
+      ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId) } : {}) };
     if (review.kind === "final") {
       const plan = engine.requirementsBuildPlan;
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
@@ -1429,10 +1437,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
   // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
-  const resumeTarget = engine.resumeBillingTarget(recovery!);
-  const resumeBilling = engine.billing.forTarget(resumeTarget);
-  const resumeEnv = recovery!.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: recovery!.conversation.codexHome } : engine.environment;
-  const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv, resumeTarget.subscriptionContinuation));
+  const permitted = resumeBillingPermits(engine, recovery!);
   const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
@@ -1489,6 +1494,18 @@ function bookkeepingStop(record: PrdRecord, phaseId: string, checks: CheckResult
   const failing = checks.filter(check => !check.passed);
   const assessmentOnly = failing.length > 0 && failing.every(check => check.name === DELIVERY_CHECK && check.facts.length > 0 && check.facts.every(fact => fact === `Phase ${phaseId} needs a current development-delivery assessment.`));
   return assessmentOnly ? { finishedBy: finished[0] } : undefined;
+}
+
+/**
+ * Whether a saved conversation's billing lets it be resumed in a terminal, judged as Kiln's own
+ * Resume judges it: an optional account reading that failed doesn't withhold it; a sign-out or a
+ * separate API route now in effect does (AC-SPEND-04).
+ */
+function resumeBillingPermits(engine: Engine, session: SessionRecord): boolean {
+  const target = engine.resumeBillingTarget(session);
+  const billing = engine.billing.forTarget(target);
+  const env = session.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: session.conversation.codexHome } : engine.environment;
+  return billing.canLaunch && (session.agentId !== "codex" || reviewedCodexHome(engine.record.billing, billing.next, env, target.subscriptionContinuation));
 }
 
 /**
@@ -2380,10 +2397,10 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  * Will run on with the Audits choice, the pull request session's with the Pull request
  * choice (Kiln Preflight and Pull Request Models AC-SPLIT-01); it has no steps, timing or details.
  *
- * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004) the rows are the audits' alone,
- * in the same order: each carries its audit's model with the choices and their standings, and no
- * model controls, since before Start the audits' choice is changed on Model defaults. The pull
- * request row shows only in a run underway.
+ * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004; Kiln Cursor CLI and Ordered
+ * Fallbacks AC-ROUTE-05) the rows are the audits' and the pull request session's, in the same
+ * order: each carries its model with the choices and their standings, and no model controls,
+ * since before Start those choices are changed on Model defaults.
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
@@ -2403,7 +2420,10 @@ function plannedAuditRows(engine: Engine, state: FeatureState, rows: PhaseView[]
   // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
   const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });
   if (state === "not_started") {
-    return expected.map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: auditModel(kind) }));
+    const audits: PhaseView[] = expected.map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: auditModel(kind) }));
+    // The pull request session's row says where its Pull request choices stand, as each planned activity's does before Start (AC-ROUTE-05).
+    // Delivery is authorized at Start, so before it the title follows the setting Start will authorize from.
+    return [...audits, { id: "planned-pull-request", kind: "final_delivery", title: record.settings.developmentDeployments?.enabled ? "Finalize delivery" : "Pull request", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: engine.activityModel(PR_PHASE_KEY, { finished: false }) }];
   }
   const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
   const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });

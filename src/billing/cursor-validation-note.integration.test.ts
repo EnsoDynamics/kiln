@@ -80,16 +80,17 @@ describe("the Cursor release note's billing routes", () => {
   });
   // Each boundary of the PRD's test plan, with the cases it names, as the note's section that labels them.
   const testPlan: [string, string, RegExp[]][] = [
-    ["Model selection and identity", "Cursor model selection and launch coverage", [/Model selection and identity/]],
+    ["Model selection and identity", "Cursor model selection and launch coverage", [/Model selection and identity/, /\*\*Simulated\*\* for new named variants/]],
     ["Optional ordered routing", "Ordered choices", [/zero, one or two fallbacks/, /remove Fallback 1/, /old settings/, /across both scopes/, /Never, Always and Threshold/, /Unknown first-choice reading/, /every fallback skipped/, /Missing Claude under Never and Threshold/, /Refused first choice, refused fallback, ambiguous exit and started turn/, /Cursor model-pool forecast/]],
     ["Subscription use across all three agents", "Subscription continuity and refusals", [/paid transitions/, /payable on-demand charges/, /top-up/, /optional account reading failing/, /switched/, /sign-out/, /model-access refusal/, /quota refusal/]],
     ["Up-front API or cloud warning", "By provider and billing route", [/separate Cursor fee/]],
-    ["Up-front API or cloud warning", "Metered spending review", [/zero model calls/, /unreadable organization limit/, /withdrawal/, /withdrawn grant/]],
+    ["Up-front API or cloud warning", "Metered spending review", [/\*\*Simulated\*\* for newly configured metered routes/, /zero model calls/, /unreadable organization limit/, /withdrawal/, /withdrawn grant/]],
     ["Every launch surface", "Cursor model selection and launch coverage", [/Every launch surface/, /\*\*Simulated\*\* for the requirements plan reader, which reads before Start/]],
     ["Control and ownership", "Cursor model selection and launch coverage", [/Blocked commands, outstanding delegates and competing owners/]],
     ["Control and ownership", "Cursor controls on the real CLI", [/stale target/, /reconnect/, /uncertain delivery/, /Verify on a released phase/]],
     ["Full run and regression", "Cursor model selection and launch coverage", [/Blocking questions and permission prompts/, /Worktree isolation/]],
     ["Full run and regression", "Regressions", [/Claude-only, Codex-only, mixed-agent, old-settings and saved-history/]],
+    ["Full run and regression", "Packaged run", [/Tools, skills and output.*\*\*Observed live\*\* in the installed package on CLI `2\.0\.15`/]],
   ];
   it.each(testPlan)("labels the test plan's %s cases under %s", (_, heading, cases) => {
     const start = note.search(new RegExp(`\n#{2,3} ${heading}\n`));
@@ -107,7 +108,10 @@ describe("the Cursor release note's billing routes", () => {
     const start = note.indexOf("\n### Packaged run\n");
     expect(start).toBeGreaterThanOrEqual(0);
     const section = note.slice(start, note.indexOf("\n## ", start + 1));
-    expect(section.split("\n").find(line => line.startsWith("**Observed live** on ")), "observed live line").toContain(`CLI \`${testedVersion()}\``);
+    const tested = section.split("\n").find(line => line.startsWith("**Observed live** on "));
+    expect(tested, "observed live line").toContain(`CLI \`${testedVersion()}\``);
+    // The second fallback on the tested CLI, as the proof driver checked it: the stand-in got no turn, then Fallback 2 launched.
+    expect(tested).toMatch(/phase 1 launched on Fallback 2, Cursor, after the Codex stand-in's controlled refusal[^.]*before any turn; the stand-in received no `turn\/start` call, and the session recorded attempted positions 1 and 2/);
     const record: [string, RegExp][] = [
       ["second fallback", /Phase 1 launched on Fallback 2, Cursor/],
       ["both phases", /Both phases were built, closed, committed and pushed/],
@@ -153,6 +157,7 @@ describe("the Cursor release note's billing routes", () => {
     const start = note.indexOf("\n### Ordered choices\n");
     const row = note.slice(start).split("\n").find(line => line.startsWith("| Packaged second fallback |"));
     expect(row).toMatch(/\*\*Simulated\*\* Codex refusal before any turn\. \*\*Observed live\*\* for the subsequent Fallback 2 launch/);
+    expect(row).toContain(`on Cursor, CLI \`${testedVersion()}\``);
   });
   // Evidence the release does not have stays disclosed as missing until a later run supplies it: removing a Missing
   // clause has to be a deliberate change here too.
@@ -173,12 +178,15 @@ describe("the Cursor release note's billing routes", () => {
       "a Threshold launch exercising Codex in each inherited position", "a live packaged Verify-and-advance from that hold",
       "a separate installed-package run from Start to delivery on a machine with only Cursor installed",
       // Cases the release observed only on Cursor CLI 2026.11.22-e9042b2, which Kiln now refuses.
-      "delegation through Kiln on CLI 2.x", "a second-fallback launch, a test-fixing batch, a restart and a real usage limit on CLI 2.x",
+      "delegation through Kiln on CLI 2.x", "a test-fixing batch, a restart and a real usage limit on CLI 2.x",
       "a live restart on CLI 2.x", "a live quota refusal on CLI 2.x", "a rejected substitution and agent-managed delegates on CLI 2.x",
-      "second fallback and test fixing on CLI 2.x", "both on CLI 2.x",
+      "test fixing on CLI 2.x", "both on CLI 2.x",
+      "live evidence of a route configured during a run", "a live variant added after a Kiln release",
     ];
     expect(expected.filter(gap => !missing.some(clause => clause.startsWith(gap)))).toEqual([]);
-    expect(missing.filter(clause => clause.startsWith("it on CLI 2.x"))).toHaveLength(2);
+    expect(missing.filter(clause => clause.startsWith("it on CLI 2.x"))).toHaveLength(1);
+    // The second-fallback launch was observed on the tested CLI, so no clause may list it as missing again.
+    expect(missing.filter(clause => /second.fallback/i.test(clause))).toEqual([]);
   });
   it("describes the model-pool forecast by the Cursor models reading it uses", () => {
     const row = note.split("\n").find(line => line.startsWith("| Cursor model-pool forecast and dispatch |"))!;

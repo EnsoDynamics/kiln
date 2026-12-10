@@ -78,8 +78,8 @@
   // A fallback-only agent's problem is told by the warning instead.
   const readiness = $derived(agents.filter((agent) => agent.readinessErrors?.length && agent.agentId !== fallbackWarning?.agentId));
   const preflightModel = $derived(snapshot.preflight?.planned?.model);
-  // The audits' planned rows the server puts in `activities` before Start, in its order (AC-MODELS-03).
-  const auditRows = $derived((snapshot.activities ?? []).filter((row) => row.plannedActivity && (row.kind === "delivery_audit" || row.kind === "test_audit")));
+  // The audits' and the pull request session's planned rows the server puts in `activities` before Start, in its order (AC-MODELS-03; Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
+  const auditRows = $derived((snapshot.activities ?? []).filter((row) => row.plannedActivity && (row.kind === "delivery_audit" || row.kind === "test_audit" || row.kind === "final_delivery")));
   const baseChoices = $derived(settings.baseBranches && settings.baseBranches.length > 0 ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);
   const fixedLocked = $derived(!connected || documents.starting === true);
   const multi = $derived(snapshot.feature.multiRepository);
@@ -491,8 +491,8 @@
 {/snippet}
 
 {#snippet audit(row: PhaseView)}
-  <!-- Before Start an audit's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
-  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">{row.title}</span></span></span>{#if row.skippedByLimit}<span class="phase-model skipped-model">{SKIPPED_FOR_PRD}</span>{:else}{@render model(row.model, undefined, row.title)}{/if}</span></li>
+  <!-- Before Start an audit's or the pull request session's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : row.kind === "test_audit" ? "TA" : "PR"}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">{row.title}</span></span></span>{#if row.skippedByLimit}<span class="phase-model skipped-model">{SKIPPED_FOR_PRD}</span>{:else}{@render model(row.model, undefined, row.title)}{/if}</span></li>
 {/snippet}
 
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined; skips?: RowSkips | undefined })}

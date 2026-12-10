@@ -87,7 +87,9 @@
   <div class="own" data-own-session>
     <span class="own-title">{noPhasePlan ? "Write the phase plan" : "Rather talk it through?"}</span>
     <span class="what">{text}</span>
-    <div class="command"><span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact /><button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Resume</button></div>
+    <!-- With no command its billing allows, the page says why instead of offering one (AC-SPEND-04). -->
+    {#if !review!.resumeCommand && review!.terminalSpendingReason}<p class="what" data-terminal-reason>{review!.terminalSpendingReason}</p>{/if}
+    <div class="command">{#if review!.resumeCommand || review!.freshSessionCommand}<span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact />{/if}<button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Resume</button></div>
   </div>
 {/snippet}
 

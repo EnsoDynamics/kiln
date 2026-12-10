@@ -110,3 +110,18 @@ it("offers a stopped stage's Change, with its remember box, on Needs you, first 
   expect(shown).toMatch(/^Models Refine the PRD autonomous-prd-refinement Will run on Claude Code · Fable · high Change Technical design/);
   expect(shown).not.toContain("Write the PRD");
 });
+
+// Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04: when the review's conversation's billing allows no terminal command, the
+// review says why instead of offering one; with a resume command it offers that. The engine side is in run-controls.integration.test.ts.
+it("gives the billing reason in place of a terminal command at the review when its billing allows none (AC-SPEND-04)", () => {
+  const base = { kind: "early" as const, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 };
+  const shown = (review: NonNullable<RequirementsView["review"]>) => render(Requirements, { props: { snapshot: withRequirements(requirements({ review }), "early_review"), config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") } }).body;
+  const reason = "Separate API billing is in effect. Review it in the Claude Code account card before opening a terminal session.";
+  const held = shown({ ...base, freshSessionCommand: "", terminalSpendingReason: reason });
+  expect(held).toContain("data-terminal-reason");
+  expect(text(held)).toContain(reason);
+  expect(held).not.toMatch(/<span class="mono">/);
+  const resumable = shown({ ...base, freshSessionCommand: "cd /work && claude", resumeCommand: "cd /work && claude --resume s-1" });
+  expect(text(resumable)).toContain("claude --resume s-1");
+  expect(resumable).not.toContain("data-terminal-reason");
+});

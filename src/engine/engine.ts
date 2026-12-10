@@ -2032,8 +2032,21 @@ export class Engine {
       ? hold.observed : session.runs.findLast(run => run.billing)?.billing;
     return { ...target, subscriptionContinuation: cause !== "launch" && previous?.route !== "metered" };
   }
+  /**
+   * The conversation a requirements review hands back to the terminal: the latest stage session that
+   * ran, while Kiln waits at the review. Its resume command is judged by its billing (AC-SPEND-04).
+   */
+  reviewHandBack(): { key: string; session: SessionRecord } | undefined {
+    if (!this.reviewStop) return undefined;
+    const key = this.record.requirements!.stages.map(stage => `req-${stage.activityId}`).findLast(one => !!this.latestSession(one)?.runs.length);
+    const session = key && this.latestSession(key);
+    return key && session ? { key, session } : undefined;
+  }
   async refreshBilling(fresh = false): Promise<void> {
     const targets = new Map(this.spendingTargets().map(t => { const target = this.billingTarget(t.agentId, t.model); return [JSON.stringify(target), target]; }));
+    const handBack = this.reviewHandBack();
+    // Read under the conversation's own agent and model; the resume's subscription continuation is applied when the reading is judged.
+    if (handBack) { const target = this.billingTarget(handBack.session.agentId ?? "claude_code", handBack.session.cursor?.launchSpec ?? handBack.session.model); targets.set(JSON.stringify(target), target); }
     await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], fresh, target)));
   }
   private async recheckHeldSpending(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>): Promise<boolean> {

@@ -1,5 +1,7 @@
 # Phase 12: Judge the requirements review's terminal resume by billing, show the pull request's choices before Start, and label the remaining release evidence
 
+**Closed:** 2026-12-10
+
 **Added by delivery audit:** 2026-12-10, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Spending authority", "Forecast, dispatch and recovery", "Phase 10 session driver on Cursor CLI 2.x", "Delivery and evidence"

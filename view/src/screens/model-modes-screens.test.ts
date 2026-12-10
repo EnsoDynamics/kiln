@@ -137,6 +137,14 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
     expect(text(page)).not.toContain("Not a tier: they check the whole PRD.");
   });
 
+  it("shows the pull request session's planned row after the audits' before Start, with its own choice and no Change (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
+    const snapshot = withAuditRows(documentsFoundSnapshot(), { state: "will_run_on", choice: FABLE, from: "model_defaults" });
+    snapshot.activities = [...snapshot.activities!, { id: "planned-pull-request", kind: "final_delivery", title: "Pull request", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: ASTRA, from: "model_defaults" } }];
+    const page = documentsFound(snapshot);
+    expect(rowText(page, "planned-pull-request")).toBe("PR Pull request Codex · GPT Astra · high");
+    expect(page.indexOf('data-phase="planned-pull-request"')).toBeGreaterThan(page.indexOf('data-phase="planned-test-audit"'));
+  });
+
   it("say one model has no fallback, whatever the fallback setting says, and mark no limit as above a threshold", () => {
     expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
     expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();

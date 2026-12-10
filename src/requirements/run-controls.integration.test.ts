@@ -13,6 +13,7 @@ import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { git } from "../test-support/git-repositories.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { planPath, readPlanFile } from "./plan.js";
@@ -160,6 +161,91 @@ it.each(["early", "final"] as const)("clears a pending Pause after at the %s rev
     expect(h.claudeCalls()).toHaveLength(1);
   }
 });
+
+// The review's terminal hand-back is judged by billing as a stopped phase's is (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+it("withholds the review's terminal resume for a separate API route or a sign-out, never for a failed optional account reading (AC-SPEND-04)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
+    { actions: [{ write: { path: prd, content: PRD } }, { write: { path: review, content: "<h1>Stakeholder review</h1>" } }, { commit: "refinement and review" },
+      report(["refine", "stakeholder-review-package"], "design", ["prd_refined", "review_made"]), { exit: 0 }] },
+  ] }));
+  const engine = h.engine;
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(engine.reviewStop).toBe("early");
+  const { session } = engine.reviewHandBack()!;
+  // The stage's own launch left the reading the review judges by; no refresh is needed.
+  await waitFor(() => !!view().review!.resumeCommand);
+  expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
+  // An Anthropic API credential now in effect routes the conversation to separate API billing.
+  h.env.ANTHROPIC_API_KEY = "review-api-route-canary";
+  await engine.refreshBilling(true);
+  expect(view().review!.resumeCommand).toBeUndefined();
+  // Nor is a fresh session offered on it: the page gives the reason instead.
+  expect(view().review).toMatchObject({ freshSessionCommand: "", terminalSpendingReason: expect.stringMatching(/API/) });
+  delete h.env.ANTHROPIC_API_KEY;
+  // An actual sign-out withholds it.
+  const authFile = join(h.sandbox.root, "review-auth.json");
+  h.env.KILN_STANDIN_ACCOUNT = authFile;
+  writeFileSync(authFile, JSON.stringify({ loggedIn: false }));
+  await engine.refreshBilling(true);
+  expect(view().review!.resumeCommand).toBeUndefined();
+  expect(view().review).toMatchObject({ freshSessionCommand: "", terminalSpendingReason: expect.stringMatching(/sign/i) });
+  // An optional account reading that fails doesn't.
+  writeFileSync(authFile, "unreadable");
+  await engine.refreshBilling(true);
+  expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
+  // A fresh session is a new launch, which that account reading still refuses, as on a stopped phase's page.
+  expect(view().review).toMatchObject({ freshSessionCommand: "", terminalSpendingReason: expect.any(String) });
+});
+
+// The Codex variant: the review's command resumes the Codex thread in its saved home, a failed account reading keeps it, a sign-out withholds it (AC-SPEND-04).
+it("offers the review's Codex thread in a terminal on a failed account reading and withholds it on a sign-out (AC-SPEND-04)", async () => {
+  const codex = codexWorkFixture();
+  try {
+    h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
+    await waitFor(() => h.engine.planView().status === "failed");
+    Object.assign(h.tools, { codex: codex.options.executable });
+    codex.configureEnvironment(h.env);
+    const script = join(h.sandbox.root, "write-review.mjs");
+    writeFileSync(script, `
+      import { mkdirSync, writeFileSync } from "node:fs";
+      import { execFileSync } from "node:child_process";
+      mkdirSync(${JSON.stringify(dir)}, { recursive: true });
+      writeFileSync(${JSON.stringify(prd)}, ${JSON.stringify(PRD)});
+      writeFileSync(${JSON.stringify(review)}, "<h1>Stakeholder review</h1>");
+      execFileSync("git", ["add", ${JSON.stringify(dir)}]);
+      execFileSync("git", ["commit", "-qm", "refinement and review"]);
+    `);
+    const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+    const method = join(codex.home, "skills", "using-the-enso-method");
+    mkdirSync(method, { recursive: true });
+    const codexSkill = join(method, "SKILL.md");
+    writeFileSync(codexSkill, "# Codex requirements method\n");
+    codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, itemFirst: true, ordinaryUsageAllowed: true,
+      additionalSkills: ["using-the-enso-method"], skill: codexSkill, command: `${quote(process.execPath)} ${quote(script)}`,
+      finalText: report(["refine", "stakeholder-review-package"], "design", ["prd_refined", "review_made"]).result });
+    const engine = h.reopen();
+    await engine.refreshAgents();
+    expect(await engine.changeStageModel("kiln:next", { agentId: "codex", model: "gpt-6.1-sol", effort: "high" }, false)).toMatchObject({ ok: true });
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await engine.settled();
+    expect(engine.reviewStop).toBe("early");
+    const { session } = engine.reviewHandBack()!;
+    expect(session.agentId).toBe("codex");
+    await engine.refreshBilling(true);
+    expect(buildSnapshot(engine).requirements!.review!.resumeCommand).toMatch(/codex resume/);
+    codex.set({ accountReadError: true });
+    await engine.refreshBilling(true);
+    expect(buildSnapshot(engine).requirements!.review!.resumeCommand).toMatch(/codex resume/);
+    codex.set({ accountReadError: false, signedOut: true });
+    await engine.refreshBilling(true);
+    expect(buildSnapshot(engine).requirements!.review!.resumeCommand).toBeUndefined();
+  } finally {
+    await h?.engine.stop("sigint");
+    await codex.sandbox.cleanup();
+  }
+}, 40_000);
 
 it("shows a plan read that finishes during the first session at once, with every entry planned from the first (AC-PLAN-05)", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-controls-"));
