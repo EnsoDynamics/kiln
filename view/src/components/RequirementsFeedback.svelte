@@ -3,7 +3,8 @@
   // AC-FINAL-02; mockups 6, 8, 9 and 12): the draft's key statements while the refinement runs,
   // each message as waiting, sent, read or applied, and the feedback box. While Kiln works it is a
   // card of its own; at a review it is the review card's Something to change, where the early
-  // review offers Stop here again.
+  // review offers Stop here again. At a final review that links the technical design overview, the box takes
+  // feedback on either page (AC-FINAL-03).
   import type { FeedbackView, Snapshot } from "../../../src/engine/snapshot.js";
   import { sendFeedback } from "../lib/api.js";
   import { viewContext } from "../lib/view-context.js";
@@ -23,7 +24,7 @@
       : m.state === "sent" ? "Sent to the session, not yet confirmed read"
       : "Waiting: a fresh session applies it before the next stage";
   const help = $derived(review
-    ? review.kind === "early" ? "A fresh session works it into the PRD, its assumptions and its mockups, refreshes the review, and shows you what changed." : "A fresh session works it into the PRD, the design and the phase plan, refreshes the review, and brings you back here."
+    ? review.kind === "early" ? "A fresh session works it into the PRD, its assumptions and its mockups, refreshes the review, and shows you what changed." : review.overviewFile ? "A fresh session works it into the PRD, the technical design and the phase plan, refreshes both pages, and brings you back here." : "A fresh session works it into the PRD, the design and the phase plan, refreshes the review, and brings you back here."
     : requirements.feedbackTo === "running_session" ? "The session running now reads it at its next opportunity. Nothing stops while you write." : "No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.");
   async function send() {
     if (busy || !text.trim()) return;
@@ -63,7 +64,7 @@
 
 {#if review}
   <div class="choice" data-feedback>
-    <div class="lead"><h3 id="feedback-h">Something to change</h3><span class="what">Paste the reply the review gives you with <span class="strong">Copy reply to clipboard</span>, or write it in your own words.</span></div>
+    <div class="lead"><h3 id="feedback-h">Something to change</h3><span class="what">{#if review?.overviewFile}About either page. Paste the reply the stakeholder review gives you{:else}Paste the reply the review gives you{/if} with <span class="strong">Copy reply to clipboard</span>, or write it in your own words.</span></div>
     {#if review?.whatChanged}{@render changed(`What changed · as the feedback session reported it · pushed ${review.whatChanged.commit.slice(0, 7)}`, review.whatChanged.items)}{/if}
     {@render messages()}
     {@render box("Your feedback")}

@@ -95,7 +95,7 @@ A person sees every stage Kiln intends to run before pressing Start, as they see
   | The PRD is refined, and no design work has begun | The early review (AC-EARLY-01, AC-EARLY-05). When no stakeholder review has been made since the PRD was refined, Kiln first has the method make one from it |
   | The design is ready | No stop. The Refining the design row stops applying (AC-MODEL-02) |
   | A stakeholder review was made | Each stop opens the latest review |
-  | The requirements are finished: the phase plan is written, or the method puts the build next | Stops at the final review (AC-FINAL-01). When what the latest review is made from changed after it was made, Kiln first has the method refresh it |
+  | The requirements are finished: the phase plan is written, or the method puts the build next | Stops at the final review (AC-FINAL-01). When what the latest review is made from changed after it was made, or the technical design changed after its overview was made, Kiln first has the method refresh them |
 
 ### Run each stage in its own session
 
@@ -174,10 +174,10 @@ The early review comes after the PRD is refined and before any design work, when
 The final review is the last thing in the requirements and the place the build starts. One screen holds the review, the phase plan and the Start button, so there is no screen that only says continue.
 
 - [ ] **AC-FINAL-01 — Kiln always stops before the build.** When the requirements are finished (AC-PLAN-08), Kiln stops at the final review (AC-STAGE-06), and the review it shows reflects the requirements as the last stage left them.
-- [ ] **AC-FINAL-02 — The final review, the phase plan and Start are one screen.** The screen links to the refreshed review, which shows only what is still open, as the method makes it. It offers the same three ways to answer as the early review (AC-EARLY-03), and shows the phase plan with each phase's model and **Start the build**, as the screen before Start does for a build today.
+- [ ] **AC-FINAL-02 — The final review, the phase plan and Start are one screen.** The screen links to the refreshed stakeholder review, which shows only what is still open, as the method makes it, and, when the method made one, to the technical design overview beside it: the review for what is being built, the overview for how. Each opens in a new tab. It offers the same three ways to answer as the early review (AC-EARLY-03), and shows the phase plan with each phase's model and **Start the build**, as the screen before Start does for a build today.
   - Replaces in part: AC-VIEW-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Start the build joins the browser view's controls; the rest remains).
   - Superseded in part by: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the screen also shows Each implementation phase runs and the Audit loops settings beside Start the build; the rest remains)
-- [ ] **AC-FINAL-03 — Feedback here comes back to the same screen.** A fresh session works the feedback into the PRD, the design and the phase plan and refreshes the review. Kiln then shows this screen again with the phase plan as it now stands.
+- [ ] **AC-FINAL-03 — Feedback here comes back to the same screen.** Feedback on either page goes in the same box. A fresh session works it into the PRD, the design and the phase plan and refreshes the review and the technical design overview. Kiln then shows this screen again with the phase plan as it now stands.
 - [ ] **AC-FINAL-04 — Starting the build is how the person says the review is done.** **Start the build** begins the build on the same feature branch, as Start does today. The build goes ahead on any assumption still unconfirmed, and the screen says how many there are.
   - Replaces in part: AC-PREFLIGHT-01 and AC-PREFLIGHT-08 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (when Kiln runs the requirements, the preflight comes at Start the build, not at Start, and its row sits just above the build; the rest remains).
 - [ ] **AC-FINAL-05 — Kiln doesn't ask whether the PRD was refined when it ran the refinements.** Kiln asks for today's confirmation only when it didn't run every refinement the method called for on this PRD.

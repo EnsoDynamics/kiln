@@ -10,7 +10,7 @@ import { runStartChecks, startChecksPassed, type StartCheckReport } from "../sta
 import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
 import { expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
-import { gitText, locateWrittenPrd, prdFile, reviewState } from "../requirements/git.js";
+import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
 import type { ReopenCheck } from "./reopen-check.js";
@@ -7508,8 +7508,9 @@ export class Engine {
     if (this.needsRefinementConfirmation && !confirmed) return { ok: false, status: 400, reason: "Confirm the documents have been through requirements refinement first." };
     const report = await this.readFinalStartChecks();
     if (!report?.plan || !startChecksPassed(report)) { this.changed(); return refuse(this.finalStartProblems.join("\n")); }
-    const review = await reviewState(this.git, this.worktreePath, dir);
-    if (!review.current) return refuse("The stakeholder review needs refreshing. Press Resume.");
+    const pages = await reviewPagesState(this.git, this.worktreePath, dir);
+    if (!pages.review.current) return refuse("The stakeholder review needs refreshing. Press Resume.");
+    if (!pages.current) return refuse("The technical design overview needs refreshing. Press Resume.");
     const committed = await this.requirementsCommitted();
     if (!committed.passed) return refuse(committed.facts.join("\n"));
     // The person's own commits at the review go to the feature branch before the build (AC-STAGE-02).
@@ -7538,7 +7539,7 @@ export class Engine {
       // Kiln moves on with the person's own commits on the feature branch (AC-STAGE-02).
       const unpushed = await this.pushLeavingReview();
       if (unpushed) return unpushed;
-      const review = await reviewState(this.git, this.worktreePath, dir);
+      const review = await reviewPagesState(this.git, this.worktreePath, dir);
       if (kind === "final" && review.current) { await this.readFinalStartChecks(); this.changed(); return { ok: true, outcome: "advanced" }; }
       if (kind === "early" && !review.current) state.refreshAsked = true;
     } else {
@@ -7923,8 +7924,9 @@ export class Engine {
     let task: RequirementsStage["task"] = waiting.length ? "feedback" : "stage";
     if (!pending && due) {
       const dir = this.record.prdDirectory;
-      const review = dir && await reviewState(this.git, this.worktreePath, dir);
-      if (!review || !review.current) task = "review";
+      const pages = dir && await reviewPagesState(this.git, this.worktreePath, dir);
+      const review = pages && pages.current ? pages.review : undefined;
+      if (!review) task = "review";
       else {
         const at = this.now().toISOString();
         // A stop reached again after feedback keeps its one review row; the feedback session's refresh is listed on it (AC-TALK-04).
@@ -8184,7 +8186,7 @@ export class Engine {
     if (!(await this.requirementsCommitted()).passed) return false;
     if (this.requirementsStageOf(key)?.task !== "review") return true;
     const dir = this.record.prdDirectory;
-    return !!dir && (await reviewState(this.git, this.worktreePath, dir)).current;
+    return !!dir && (await reviewPagesState(this.git, this.worktreePath, dir)).current;
   }
 
   private async requirementsCommitted(): Promise<CheckResult> {
@@ -8245,8 +8247,8 @@ export class Engine {
     const stopAt = reviewDue(report?.milestones ?? [], state, this.hasRequirementsDesign());
     const acceptable = !!report?.finished && (stage.task !== "stage" || report.ran.length > 0 || !!stopAt);
     if (stage.task === "review") {
-      const review = prior && await reviewState(this.git, this.worktreePath, prior);
-      if (!review || !review.current) return stop([committed, { name: "Review current", passed: false, facts: [review ? `${review.file} needs refreshing${review.changed ? ` after ${review.changed}` : ""}.` : "A committed stakeholder review is missing."] }]);
+      const stale = prior ? (await reviewPagesState(this.git, this.worktreePath, prior)).stale : undefined;
+      if (!prior || stale) return stop([committed, { name: "Review current", passed: false, facts: [stale ? `${stale.file} needs refreshing${stale.changed ? ` after ${stale.changed}` : ""}.` : "A committed stakeholder review is missing."] }]);
     }
     if (!committed.passed || !byHand && (!!found.missing || !acceptable)) {
       if (found.missing) committed.facts.push(found.missing);

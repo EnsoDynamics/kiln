@@ -1,4 +1,4 @@
-import { reviewFile } from "../requirements/git.js";
+import { overviewFile, reviewFile } from "../requirements/git.js";
 import { THRESHOLD_AGENTS, type HeldThresholds } from "../models/thresholds.js";
 import type { AgentId } from "../state/records.js";
 import { feedbackProblem, FEEDBACK_LIMIT_BYTES } from "../requirements/stages.js";
@@ -187,7 +187,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
-    if (c.req.path === `/${folderName}/stakeholder-review`) c.res.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    if (c.req.path === `/${folderName}/stakeholder-review` || c.req.path === `/${folderName}/technical-design-overview`) c.res.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   });
 
   // While a folder is missing, only Check again and reads act (missing worktree recovery, "Interfaces").
@@ -975,11 +975,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   // name is compared as text, never read as a route pattern.
   const root = `/${folderName}`;
   app.get("*", (c) => {
-    if (c.req.path === `${root}/stakeholder-review`) {
+    // The review pages a stop links, each from the worktree: the stakeholder review, and at the final review the technical design overview (AC-FINAL-02).
+    const page = c.req.path === `${root}/stakeholder-review` ? reviewFile : c.req.path === `${root}/technical-design-overview` ? overviewFile : undefined;
+    if (page) {
       const dir = engine.record.prdDirectory;
-      if (!dir || !engine.record.requirements?.review) return c.notFound();
-      const file = join(engine.worktreePath, reviewFile(dir));
-      if (!existsSync(file) || realpathSync(file) !== join(realpathSync(engine.worktreePath), reviewFile(dir)) || !statSync(file).isFile()) return c.notFound();
+      const review = engine.record.requirements?.review;
+      if (!dir || !review || page === overviewFile && review.kind !== "final") return c.notFound();
+      const file = join(engine.worktreePath, page(dir));
+      if (!existsSync(file) || realpathSync(file) !== join(realpathSync(engine.worktreePath), page(dir)) || !statSync(file).isFile()) return c.notFound();
       return c.html(readFileSync(file, "utf8"));
     }
     if (c.req.path === `${root}/`) return c.redirect(root, 308);

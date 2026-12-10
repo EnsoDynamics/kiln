@@ -47,6 +47,7 @@
   const stages = $derived(stageRows(snapshot));
   const noPhasePlan = $derived(requirements.build?.noPhasePlan === true);
   const assumptions = $derived(review?.openAssumptions ?? 0);
+  const overview = $derived(review?.overviewFile);
   let confirmed = $state(false);
   let reason = $state("");
   // Which button the reason answers, so a refused Start the build says why beside that button.
@@ -102,21 +103,44 @@
   <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected || busy} />
 {/snippet}
 
+{#snippet opensTab()}<svg class="opens-tab" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4"></path><path d="M13 3 7 9"></path><path d="M11 9.5V13H3V5h3.5"></path></svg>{/snippet}
+
 {#snippet reviewCard()}
   <section class="review" aria-labelledby="review-h" data-review={review!.kind}>
-    <div class="review-top">
-      <div class="review-words">
-        <span class="eyebrow">{final ? noPhasePlan ? "At the end of the requirements" : "After the design and the phase plan" : "Before the technical design"} · {review!.refreshedAt ? `refreshed at ${time(review!.refreshedAt)} with your feedback` : `ready since ${time(review!.readySince)}`}</span>
-        <h2 id="review-h">{final ? "The final stakeholder review" : "The early stakeholder review"}{review!.refreshedAt ? ", with your feedback in" : " is ready"}</h2>
-        <p>{final
-          ? "The page from the early review, refreshed. It shows only what is still open, as the requirements now stand."
-          : review!.refreshedAt ? "The same page, refreshed from the PRD as your feedback left it. You get it again at the end, refreshed, as the last stop before the build."
-          : "One page in plain language, made from the refined PRD alone. No design rests on it yet, so this is the cheapest moment to change what is being built. You get it again at the end, refreshed, as the last stop before the build."}</p>
-      </div>
-      <div class="open"><a class="button solid large" href={config.base + "/stakeholder-review"} target="_blank" rel="noopener" data-open-review>Open the review</a><span class="mono file">{fileName(review!.file)}</span></div>
-    </div>
     {#if final}
-      <div class="facts"><div class="fact"><b>{assumptions}</b><span>{assumptions === 1 ? "assumption" : "assumptions"} not yet confirmed{assumptions ? ". The build can go ahead on them." : ""}</span></div></div>
+      <div class="review-words final-words">
+        <span class="eyebrow">{noPhasePlan ? "At the end of the requirements" : "After the design and the phase plan"} · {review!.refreshedAt ? `refreshed at ${time(review!.refreshedAt)} with your feedback` : `ready since ${time(review!.readySince)}`}</span>
+        <h2 id="review-h">{review!.refreshedAt ? "Your final review, with your feedback in" : "Your final review is ready"}</h2>
+        <p>{overview ? "Two pages, both made from the requirements as they now stand." : "The page from the early review, refreshed, as the requirements now stand."}</p>
+      </div>
+      <!-- The review for what is being built, the overview for how, side by side as equals (AC-FINAL-02). -->
+      <div class="pages">
+        <div class="page" data-page="review">
+          <span class="eyebrow">What will be built</span>
+          <h3>Stakeholder review</h3>
+          <span class="what">The requirements in plain language, with every assumption still open. Only what is still open since the early review.</span>
+          <div class="fact"><b>{assumptions}</b><span>{assumptions === 1 ? "assumption" : "assumptions"} not yet confirmed{assumptions ? ". The build can go ahead on them." : ""}</span></div>
+          <div class="page-open"><a class="button solid large" href={config.base + "/stakeholder-review"} target="_blank" rel="noopener" data-open-review>Open the stakeholder review{@render opensTab()}</a><span class="mono file">{fileName(review!.file)}</span></div>
+        </div>
+        {#if overview}
+          <div class="page" data-page="overview">
+            <span class="eyebrow">How it will be built</span>
+            <h3>Technical design overview</h3>
+            <span class="what">The technical design on one page: how the new work runs, where its data lives, its interfaces and the choices that are costly to change later.</span>
+            <div class="page-open"><a class="button solid large" href={config.base + "/technical-design-overview"} target="_blank" rel="noopener" data-open-overview>Open the technical design overview{@render opensTab()}</a><span class="mono file">{fileName(overview)}</span></div>
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <div class="review-top">
+        <div class="review-words">
+          <span class="eyebrow">Before the technical design · {review!.refreshedAt ? `refreshed at ${time(review!.refreshedAt)} with your feedback` : `ready since ${time(review!.readySince)}`}</span>
+          <h2 id="review-h">The early stakeholder review{review!.refreshedAt ? ", with your feedback in" : " is ready"}</h2>
+          <p>{review!.refreshedAt ? "The same page, refreshed from the PRD as your feedback left it. You get it again at the end, refreshed, as the last stop before the build."
+            : "One page in plain language, made from the refined PRD alone. No design rests on it yet, so this is the cheapest moment to change what is being built. You get it again at the end, refreshed, as the last stop before the build."}</p>
+        </div>
+        <div class="open"><a class="button solid large" href={config.base + "/stakeholder-review"} target="_blank" rel="noopener" data-open-review>Open the stakeholder review{@render opensTab()}</a><span class="mono file">{fileName(review!.file)}</span></div>
+      </div>
     {/if}
     <div class="choices">
       <RequirementsFeedback {snapshot} {connected} />
@@ -130,7 +154,7 @@
         {:else}
           <div class="lead"><h3>Nothing to change</h3><span class="what">Check the phase plan and its models below, then start the build.{assumptions ? ` It goes ahead on the ${plural(assumptions, "open assumption", "open assumptions")} unless you answer ${assumptions === 1 ? "it" : "them"}.` : ""}</span></div>
           <a class="button start-left" href="#found-h">Go to the phase plan</a>
-          {@render ownSession("Open a session of your own on these documents. When you're done, commit your changes, exit it and press Resume. If your session changed the requirements, Kiln refreshes the review, then shows this screen again.")}
+          {@render ownSession(`Open a session of your own on these documents. When you're done, commit your changes, exit it and press Resume. If your session changed the requirements, Kiln brings ${overview ? "both pages" : "the review"} up to date, then shows this screen again.`)}
         {/if}
       </div>
     </div>
@@ -154,6 +178,7 @@
           <h2 id="found-h" class="eyebrow">What Kiln will build from</h2>
           <ul class="found" data-source-files>
             <li><span class="found-name">Stakeholder review</span><span class="mono file">{fileName(review.file)}</span><span class="found-line">{plural(assumptions, "assumption", "assumptions")} not yet confirmed</span></li>
+            {#if overview}<li><span class="found-name">Technical design overview</span><span class="mono file">{fileName(overview)}</span><span class="found-line">The technical design on one page</span></li>{/if}
             <li><span class="found-name">Documents</span><span class="mono file">{snapshot.feature.prdFolder}</span><span class="found-line">The PRD, its technical design and its assumptions, as the last stage left them</span></li>
           </ul>
           <div class="plan-head"><span class="found-name">Phase plan <span class="mono file count">{noPhasePlan ? "no phase documents" : plural(phaseRows.filter(row => row.kind !== "preflight").length, "phase doc", "phase docs")}</span></span><span class="quiet">{noPhasePlan ? "Kiln builds only from phase documents" : "Each phase runs on the model shown"}</span></div>
@@ -332,8 +357,16 @@
   .review-words h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 4vw, 40px); line-height: 1.1; color: var(--text); }
   .review-words p { margin: 0; max-width: 560px; color: var(--muted); }
   .open { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px; }
+  .page { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-strong); box-sizing: border-box; }
+  .page h3 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.1; color: var(--text); }
+  .page-open { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: auto; padding-top: 6px; }
+  .page-open .file { overflow-wrap: anywhere; }
+  /* In the card's column the words take their own height, not the side-by-side basis the early review gives them. */
+  .final-words { flex: none; }
+  .page-open .button { max-width: 100%; white-space: normal; text-align: center; height: auto; padding-top: 10px; padding-bottom: 10px; }
+  .opens-tab { margin-left: 10px; flex: 0 0 auto; }
   .button.large { min-height: 52px; padding: 0 26px; font-size: 15px; }
-  .facts { display: flex; flex-wrap: wrap; gap: 16px 40px; padding-top: 24px; border-top: 1px solid var(--line); }
   .fact { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; color: var(--muted); }
   .fact b { font-family: var(--serif); font-weight: 400; font-size: 32px; line-height: 1; color: var(--text); }
   .choices { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }

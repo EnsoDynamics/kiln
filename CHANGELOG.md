@@ -12,6 +12,10 @@ section to the new version.
 
 ### Added
 
+- The final review links the technical design overview beside the stakeholder review, each
+  opening in a new tab: one page for what will be built, one for how. Feedback on either page
+  goes in the same box, and Kiln refreshes the overview as well as the review whenever the
+  technical design changes, before it shows you the final review.
 - Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
   Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
   documents are on. A line with a PRD opens with its Summary cut to two lines, with More to
