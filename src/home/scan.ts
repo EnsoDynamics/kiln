@@ -24,7 +24,7 @@ import { untouchedBetweenAudits } from "../audit/workflow.js";
 import { createHash } from "node:crypto";
 import { documentsStand, holdingByDirectory, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
 import { briefName, initiativeRows, MissingContractsFile, type InitiativeRow } from "../requirements/source.js";
-import type { Milestone } from "../requirements/stages.js";
+import type { Milestone, RequirementsOrigin } from "../requirements/stages.js";
 import type { SavedWork } from "../control/private-state.js";
 import { startedBranches } from "../engine/start-from.js";
 import type { RunProbe } from "../control/client.js";
@@ -38,7 +38,7 @@ import { limitSentence } from "../session/usage-limit.js";
 import { readSessionRecord, type OwnStep, type PrdRecord } from "../state/records.js";
 import { needsYouRow, placeWork, waitsForPerson, type Group, type PlaceFacts } from "./place.js";
 import { isSetAside, setAsideAt, type SetAsideFile } from "./set-aside.js";
-import { BUILD_SKILL, DELIVERY_AUDIT, INTAKE_SKILL, TEST_AUDIT, checking, commitReader, handRunStage, known, mergeStep, phaseStep, unknown, type HandRunAnswer, type NextStep } from "./next-step.js";
+import { BUILD_SKILL, DELIVERY_AUDIT, INTAKE_SKILL, PHASE_SPLIT_SKILL, TEST_AUDIT, checking, commitReader, handRunStage, known, mergeStep, phaseStep, unknown, type HandRunAnswer, type NextStep } from "./next-step.js";
 import { planKeys, type RequirementsPlan } from "../requirements/plan.js";
 import { barsOf, buildTrack, type RequirementStatus, type TrackAt, type TrackInput, type TrackStage } from "./track.js";
 
@@ -312,7 +312,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const nextStep = sourceNext(where, draft.sentence);
     const lastChanged = await sourceChanged(draft.where.replace(/\/$/, ""), branchName, draft.changedOn);
     scan.items.push({ id: draft.id, repository: name, checkout: cwd, title: draft.title, path: draft.path, where: draft.where, ...(draft.kind ? { kind: draft.kind } : {}), group,
-      nextStep, track: sourceTrack(where, draft.kind, nextStep),
+      nextStep, track: sourceTrack(where, !!draft.intakeRecord, nextStep),
       ...(branchName ? { branch: { name: branchName, marks } } : {}),
       ...(group === "ready" ? { button: "review_and_start" as const } : {}),
       canSetAside: !!asideFile && (group === "ready" || group === "notReady"), canPutBack: !!asideFile && group === "setAside",
@@ -453,7 +453,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const step = await uncommitted(path);
       if (step) { await addSource("notReady", item(path, { title: words, where: `${path}/`, kind, marks: ["not_committed"], sentence: step })); continue; }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sentence: "" }));
+      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, ...(found.local.includes(intake) ? { intakeRecord: true as const } : {}), sentence: "" }));
       continue;
     }
     if (remote) await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", marks: ["origin_only"], sentence: `Committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.` }));
@@ -842,7 +842,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       ...(method.plan ? { stages: method.plan.stages } : {}),
       source: { done: true, ...(await fromIntake(folder, begun) ? { skill: INTAKE_SKILL } : {}) },
       requirements: { finished: buildFrom, done: buildFrom ? method.plan?.stages.length ?? 0 : requirementsDone ?? 0, ...(buildFrom || wholeNext ? { designSkipped: !hasDesign } : { reached: reachedMilestones(begun, hasDesign, phased) }),
-        ...statusesOf(begun, lineEvidence, buildFrom ? method.plan?.stages.length ?? 0 : requirementsDone ?? 0, (buildFrom || wholeNext) && !hasDesign) },
+        ...statusesOf(begun, lineEvidence, buildFrom ? method.plan?.stages.length ?? 0 : requirementsDone ?? 0, { designAbsent: (buildFrom || wholeNext) && !hasDesign, builtWhole }) },
       build: leaves.length ? { kind: "phases", leaves } : builtWhole || wholeNext ? { kind: "whole", done: builtWhole } : { kind: "placeholder" },
       // While Kiln delivers (the pull request, or its delivery), the Merge mark names that step, as the line does (AC-PATH-08).
       audits: wholeNext ? wholeBuildAudits() : audits, merge: at?.at === "merge" && nextStep?.lead === "Next step" ? nextStep.title : base ? mergeStep(readName, base) : "Merge into the shared branch", ...(at ? { next: at } : {}) });
@@ -883,7 +883,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const nextStep = waits ? known("Needs you", needsWords) : live ? liveNext(probe.line!, state, [], lastStageTitle(record)) : answer!.next;
     const at: TrackInput["next"] = waits ? (done !== undefined || !method.plan ? { at: "frontier", status: "next" } : undefined) : live ? liveAt(probe.line!, nextStep, { leaves: [], building: false, done })
       : answer!.at !== undefined && nextStep.state === "known" ? { at: answer!.at, status: "next" } : undefined;
-    const track = buildTrack({ ...(method.plan ? { stages: method.plan.stages } : {}), source: { done: true, ...(record.origin.kind === "intake" ? { skill: INTAKE_SKILL } : {}) },
+    const track = buildTrack({ ...(method.plan ? { stages: method.plan.stages } : {}), source: { done: true, ...(hasIntakeRecord(record.origin) ? { skill: INTAKE_SKILL } : {}) },
       requirements: { finished: false, done: answer?.done ?? done ?? 0, reached: recordedMilestones(record).map(one => one.name), ...statusesOf(record, {}, answer?.done ?? done ?? 0) }, build: { kind: "placeholder" }, audits: await runAudits(record, work.directory, []),
       merge: mergeStep(record.settings.featureBranch, shared ?? record.settings.baseBranch), ...(at ? { next: at } : {}) });
     const runRef = refOf(record.settings.featureBranch);
@@ -1003,12 +1003,15 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
   /**
    * Each plan stage's status on the track, by its own record or evidence (AC-PATH-03, AC-PATH-05): done when the run's record says
-   * a session ran it, by its occurrence key, or the repository shows it done; skipped when the work went past it and the repository
-   * shows it not done; to come otherwise. A stage behind the frontier the method leaves nothing for Kiln to read of is done, the
-   * work having gone past it in the method's order, as is every stage behind it while the evidence is still being read. None
+   * a session ran it, by its occurrence key, the repository shows it done, or a milestone the run's record accepted is at or after
+   * it; the phase plan also once a PRD is built whole. Skipped when the run's record shows it passed the stage without running it
+   * (between the first stage it ran and the last it ran or accepted a milestone for, apart from a stakeholder review Kiln makes at
+   * its stop under that entry's key), or the work went past it and the repository shows it not done. While the repository's evidence
+   * is still being read, a stage nothing else settles stays to come. A stage behind
+   * the frontier the method leaves nothing for Kiln to read of is done, the work having gone past it in the method's order. None
    * without the plan.
    */
-  function statusesOf(record: PrdRecord | undefined, evidence: LineEvidence, frontier: number, designAbsent = false): { status?: RequirementStatus[] } {
+  function statusesOf(record: PrdRecord | undefined, evidence: LineEvidence, frontier: number, more: { designAbsent?: boolean; builtWhole?: boolean } = {}): { status?: RequirementStatus[] } {
     const plan = method.plan;
     if (!plan) return {};
     const ran = ranStages(record?.requirements, plan);
@@ -1016,11 +1019,30 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // The stages up to the last milestone the run's record accepted, which its record says finished.
     const reached = new Set(recordedMilestones(record).map(one => one.name));
     const covered = record?.requirements?.phase === "closed" ? plan.stages.length : plan.stages.reduce((last, stage, index) => stage.reaches.some(name => reached.has(name)) ? index + 1 : last, 0);
+    // A stakeholder review Kiln makes at its stop runs as the stop's review under the plan entry's key, not as a stage: done once pushed,
+    // never passed while it is being made.
+    const keys = planKeys(plan.stages);
+    const reviews = (record?.requirements?.stages ?? []).filter(stage => stage.task === "review");
+    const reviewMade = (index: number) => reviews.some(stage => stage.key === keys[index] && stage.pushedSha);
+    const reviewing = (index: number) => reviews.some(stage => stage.key === keys[index]);
+    const ownMilestone = (index: number) => plan.stages[index]!.reaches.some(name => reached.has(name));
+    // The run passed a stage without a session for it when it ran an earlier one and went on past it (`advanceCursor`, "Passed …").
+    const firstRan = ran.size ? Math.min(...ran) : Infinity;
+    const passedTo = Math.max(covered, ...[...ran].map(index => index + 1));
+    const passed = (index: number) => index > firstRan && index < passedTo && !ownMilestone(index) && !reviewing(index);
     // With no technical design, a design stage no session ran was gone past without running (AC-PATH-05).
     const bars = barsOf(plan.stages);
-    const bypassed = (index: number) => designAbsent && !ran.has(index) && "bar" in bars[index]! && bars[index].bar === 1;
-    return { status: plan.stages.map((_, index): RequirementStatus => bypassed(index) ? "skipped" : ran.has(index) || shows?.[index] === "done" || index < covered ? "done" : index >= frontier ? "to_come"
-      : shows?.[index] === "not_done" ? "skipped" : "done") };
+    const bypassed = (index: number) => more.designAbsent && !ran.has(index) && "bar" in bars[index]! && bars[index].bar === 1;
+    return { status: plan.stages.map((stage, index): RequirementStatus => {
+      if (bypassed(index)) return "skipped";
+      if (ran.has(index) || reviewMade(index) || shows?.[index] === "done" || more.builtWhole && stage.skill === PHASE_SPLIT_SKILL) return "done";
+      // A stage the repository may yet show done, such as one run by hand between two of the run's sessions, waits for its read.
+      if (evidence.pending) return index < covered && !passed(index) ? "done" : "to_come";
+      if (passed(index)) return "skipped";
+      if (index < covered) return "done";
+      if (index >= frontier) return "to_come";
+      return shows?.[index] === "not_done" ? "skipped" : "done";
+    }) };
   }
 
   /**
@@ -1210,17 +1232,17 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
 
   /** Source material's track (AC-PATH-03, AC-PATH-08): ready material has its source done and the plan's first stage next; material one step from ready has the source mark next. */
-  function sourceTrack(where: "ready" | "notReady", kind: HomeKind | undefined, next: NextStep): TrackStage[] {
+  function sourceTrack(where: "ready" | "notReady", intakeRecord: boolean, next: NextStep): TrackStage[] {
     const ready = where === "ready";
     const at: TrackInput["next"] = next.state !== "known" ? undefined : !ready ? { at: "source", status: "next" } : method.plan?.stages.length ? { at: { requirement: 0 }, status: "next" } : undefined;
-    const skill = ready ? (kind === "intake" ? INTAKE_SKILL : undefined) : next.state === "known" ? next.skill : undefined;
+    const skill = ready ? (intakeRecord ? INTAKE_SKILL : undefined) : next.state === "known" ? next.skill : undefined;
     return buildTrack({ ...(method.plan ? { stages: method.plan.stages } : {}), source: { done: ready, ...(skill ? { skill } : {}) }, requirements: { finished: false, done: 0 },
       build: { kind: "placeholder" }, audits: { delivery: { status: "to_come" }, test: { status: "to_come" } }, merge: mergeStep(undefined, shared ?? "the shared branch"), ...(at ? { next: at } : {}) });
   }
 
   /** Whether a PRD came from an intake record: its run's origin says so, or the shared branch holds one of its name (AC-PATH-08, the Source material mark). */
   async function fromIntake(folder: string, record: PrdRecord | undefined): Promise<boolean> {
-    if (record?.origin) return record.origin.kind === "intake";
+    if (record?.origin) return hasIntakeRecord(record.origin);
     if (!sharedRead) return false;
     return (await filesAt(git, cwd, sharedRead, `source-material/${folder}`)).includes(`source-material/${folder}/${folder}-requirements-intake.md`);
   }
@@ -1440,6 +1462,11 @@ function ranStages(requirements: PrdRecord["requirements"], plan: Pick<Requireme
   return out;
 }
 
+/** Whether the source material a run started from holds an intake record, alone or beside a brief, which Kiln reads the brief from first (AC-PATH-08). */
+function hasIntakeRecord(origin: RequirementsOrigin): boolean {
+  return origin.kind === "intake" || origin.files.includes(`${origin.path}/${basename(origin.path)}-requirements-intake.md`);
+}
+
 /** Whether the work has reached its build: its requirements closed, a phase built or begun, or the PRD built whole (AC-PATH-03). */
 function buildReached(input: { record: PrdRecord | undefined; leaves: PlannedPhase[]; builtWhole: boolean }): boolean {
   const { record, leaves, builtWhole } = input;
@@ -1448,7 +1475,7 @@ function buildReached(input: { record: PrdRecord | undefined; leaves: PlannedPha
 }
 
 /** A line found for source material, before it is placed. */
-interface SourceDraft { id: string; path: string; title: string; where: string; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[] }
+interface SourceDraft { id: string; path: string; title: string; where: string; /** The folder holds an intake record, beside a brief or alone (AC-PATH-08). */ intakeRecord?: true; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[] }
 
 const worktreePathsOf = (listed: Awaited<ReturnType<typeof listWorktrees>>, cwd: string) => listed.ok ? listed.worktrees.map(one => one.path) : [cwd];
 

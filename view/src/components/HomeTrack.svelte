@@ -5,7 +5,8 @@
   // step is filled, the highlighted one a hollow outline (red, or green on a line Kiln is working), the
   // rest faint; the stage it is in has its name in bold. Every piece is a button: hovering it or moving
   // focus to it opens its tip, and its accessible name says the same. Escape closes the tip. Which tip
-  // is open is this line's own state, kept across the list's refreshes since pieces are keyed by step.
+  // is open is this line's own state, kept across the list's refreshes since pieces are keyed by step. An end's
+  // name is as wide bold as plain, so a highlighted end mark moves no line's bars.
   import type { TrackStage, TrackStep } from "../../../src/home/track.js";
   import { STAGE_WIDTHS, trackStatusWords, trackStepLabel } from "../lib/home.js";
 
@@ -41,7 +42,7 @@
 <div class="track" data-track>
   {#if ends.source}
     <div class="end">
-      <span class="name" class:now={current(ends.source)} class:done={finished(ends.source)}>{ends.source.name}</span>
+      <span class="name" class:now={current(ends.source)} class:done={finished(ends.source)} data-name={ends.source.name}>{ends.source.name}</span>
       {#each ends.source.steps as step (step.key)}{@render piece(step, ends.source.name, true, false)}{/each}
     </div>
   {/if}
@@ -55,7 +56,7 @@
   </div>
   {#if ends.merge}
     <div class="end right">
-      <span class="name" class:now={current(ends.merge)}>{ends.merge.name}</span>
+      <span class="name" class:now={current(ends.merge)} data-name={ends.merge.name}>{ends.merge.name}</span>
       {#each ends.merge.steps as step (step.key)}{@render piece(step, ends.merge.name, true, true)}{/each}
     </div>
   {/if}
@@ -70,6 +71,9 @@
   .name { font-size: 12.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
   .name.done { color: var(--muted); }
   .name.now { font-weight: 600; color: var(--text); }
+  /* An end's name takes the width of its bold form whether or not it is bold, so a highlighted end mark leaves every line's bars where they are (AC-PATH-06). */
+  .end .name { display: inline-flex; flex-direction: column; }
+  .end .name::after { content: attr(data-name); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
   .pieces { display: flex; gap: 3px; }
   .holder { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
   .holder.mark { flex: none; }

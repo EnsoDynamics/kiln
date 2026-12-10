@@ -159,9 +159,13 @@ section to the new version.
   begun. A shallow clone, records that disagree, or a run's report older than the work now leave
   the next step unknown instead of guessing, and a PRD folder that was renamed keeps its earlier
   history. On the track, a step the work went past without running, such as a design overview
-  never made, shows as skipped rather than done. A hand-run delivery audit stops counting as
-  current after any later change to the build, including a new file or a change in another
-  repository the plan names.
+  never made or a step a Kiln run passed, shows as skipped rather than done, while the phase plan
+  of a PRD built whole shows done. A step Home is still checking stays to come until the check
+  ends, every line's track lines up even when Source material or Merge is next, and the Source
+  material tip names `requirements-intake` whenever the material has an intake record. A hand-run
+  delivery audit stops counting as current after any later change to the build, including a new
+  file, an edit to a guide or skill file the build wrote, or a change in another repository the
+  plan names.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.

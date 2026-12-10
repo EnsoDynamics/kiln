@@ -632,3 +632,64 @@ it("names only a step the records say will run (Phase 11 of Kiln Home Next Step,
   const followon = record(repo, "docs/changes/followon", one => { one.startedAt = at; one.settings.featureBranch = "feature/followon"; one.settings.worktreePath = worktree; });
   expect(lineIn((await scanOf(repo, { status: "read", plan: checkingPlan() }, { works: [followon] })).items, "followon").nextStep).toMatchObject({ state: "known", skill: "stakeholder-review-package" });
 });
+
+// Catches the phase plan of a PRD built whole drawn Skipped, steps filled while their evidence is still being read, a step a run passed
+// without a session drawn done, and the Source material tip that leaves out the intake record beside a brief (Phase 12 of Kiln Home Next Step).
+it("draws each track step by its own evidence (Phase 12 of Kiln Home Next Step, AC-PATH-03, AC-PATH-05, AC-PATH-08)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  // Built whole by hand: its phase plan stage reads phase documents, of which there are none.
+  reviewed(repo, "whole");
+  git(sandbox, repo, "switch", "-q", "-c", "feature/whole");
+  commit(repo, "docs/changes/whole", { "whole-prd.md": `# PRD: whole\n\n**Closed:** 2026-12-01\n\n## Summary\n\nwhole work.\n` }, "feat(whole): build the whole PRD");
+  git(sandbox, repo, "switch", "-q", "develop");
+  // Phased and built, its design never given an overview.
+  reviewed(repo, "nooverview");
+  empty(repo, "docs(nooverview): design refinement complete");
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  planned(repo, "nooverview", ["1"]); buildPhase(repo, "nooverview", "1");
+  git(sandbox, repo, "switch", "-q", "develop");
+  // A brief and an intake record side by side; and a run started from another such folder whose PRD isn't written yet.
+  commit(repo, "source-material/both", { "both-brief.md": "# Brief: Both\n", "both-requirements-intake.md": "# Requirements intake: Both\n" }, "docs(both): brief and intake record");
+  commit(repo, "source-material/begun", { "begun-brief.md": "# Brief: Begun\n", "begun-requirements-intake.md": "# Requirements intake: Begun\n" }, "docs(begun): brief and intake record");
+  // A run that went from the design refinement to the phase plan past the stakeholder review, which it never made.
+  commit(repo, "docs/changes/passing", { "passing-prd.md": prd("passing"), "passing-technical-design.md": "# Design\n" }, "docs(passing): technical design");
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  const tip = git(sandbox, repo, "rev-parse", "HEAD").trim();
+  const at = "2026-12-01T00:00:00Z";
+  const ranRow = (skill: string, milestones: string[] = []) => ({ activityId: skill, key: `${skill}#1`, task: "stage" as const, ran: [{ skill, title: skill }], reaches: [], startedAt: at, pushedSha: tip,
+    report: { milestones: milestones.map(name => ({ name, by: "this_session" })) } });
+  const passing = record(repo, "docs/changes/passing", one => { one.startedAt = at; one.settings.featureBranch = "develop";
+    one.requirements = { ...newRequirements(), phase: "final_review", earlyReviewHeld: true,
+      stages: [ranRow("prd-writing-standards"), ranRow("autonomous-prd-refinement", ["prd_refined"]), ranRow("technical-design-writing-standards"), ranRow("review-technical-design"), ranRow("technical-design-overview"),
+        ranRow("autonomous-design-refinement", ["design_ready"]), ranRow("phase-split", ["requirements_finished"])],
+      standing: { milestones: [{ name: "requirements_finished", by: "this_session" }], next: { skill: "implement-from-requirements", title: "Build", kind: "build", reaches: [] }, at } } as unknown as NonNullable<typeof one.requirements>; });
+  // The same run whose stakeholder review Kiln made at its stop, under the plan entry's key; and one started from a brief beside an intake record.
+  commit(repo, "docs/changes/madereview", { "madereview-prd.md": prd("madereview"), "madereview-technical-design.md": "# Design\n" }, "docs(madereview): technical design");
+  const madeReview = record(repo, "docs/changes/madereview", one => { one.startedAt = at; one.settings.featureBranch = "develop";
+    one.origin = { kind: "brief", path: "source-material/madereview", title: "Made review", files: ["source-material/madereview/madereview-brief.md", "source-material/madereview/madereview-requirements-intake.md"], commit: tip, committedAt: at };
+    one.requirements = structuredClone(passing.record.requirements!);
+    one.requirements.stages.splice(6, 0, { activityId: "review", key: "stakeholder-review-package#1", task: "review", ran: [], reaches: [], startedAt: at, pushedSha: tip });
+  });
+  const begun = record(repo, "source-material/begun", one => {
+    delete one.prdDirectory;
+    one.origin = { kind: "brief", path: "source-material/begun", title: "Begun", files: ["source-material/begun/begun-brief.md", "source-material/begun/begun-requirements-intake.md"], commit: tip, committedAt: at };
+    one.startedAt = at; one.setupCompletedAt = at; one.settings.featureBranch = "develop";
+  });
+  const plan = methodPlan();
+
+  // While the evidence is read, a step it alone could settle stays to come; once read, the overview never made is Skipped.
+  const first = await scanOf(repo, { status: "read", plan }, { works: [passing, madeReview, begun], evidence: "defer" });
+  expect(statuses(lineIn(first.items, "nooverview"))["requirement:technical-design-overview#1"]).toBe("to_come");
+  await Promise.all(first.checks.map(check => check()));
+  const scan = await scanOf(repo, { status: "read", plan }, { works: [passing, madeReview, begun], evidence: "defer" });
+  expect(statuses(lineIn(scan.items, "nooverview"))["requirement:technical-design-overview#1"]).toBe("skipped");
+
+  expect(statuses(lineIn(scan.items, "whole"))).toMatchObject({ "requirement:phase-split#1": "done", build: "done", delivery_audit: "skipped", test_audit: "skipped" });
+  const passed = statuses(lineIn(scan.items, "passing"));
+  expect(passed).toMatchObject({ "requirement:autonomous-design-refinement#1": "done", "requirement:stakeholder-review-package#1": "skipped", "requirement:phase-split#1": "done" });
+  expect(lineIn(scan.items, "passing").track!.flatMap(stage => stage.steps).find(step => step.key === "requirement:stakeholder-review-package#1")).toMatchObject({ reason: "The method doesn't run it for this PRD." });
+  expect(statuses(lineIn(scan.items, "madereview"))).toMatchObject({ "requirement:stakeholder-review-package#1": "done" });
+  for (const name of ["source-material/both", "source-material/begun", "madereview"]) expect(lineIn(scan.items, name).track![0]!.steps[0], name).toMatchObject({ status: "done", skill: "requirements-intake" });
+});

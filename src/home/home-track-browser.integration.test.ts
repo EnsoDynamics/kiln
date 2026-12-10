@@ -93,18 +93,26 @@ it("opens each piece's tip by pointer and by keyboard focus, says the step, skil
   } finally { await page.close(); }
 }, 60_000);
 
-// Catches tracks that don't line up between lines, a Build bar that grows with its phases, and a track running off a narrow window.
+// Catches tracks that don't line up between lines, a Build bar that grows with its phases, a bold end name that moves a line's bars,
+// and a track running off a narrow window.
 it("aligns every line's track and keeps the bars' proportions at a wide and a narrow window, with nothing running off the page (AC-PATH-06)", async () => {
-  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: home() });
+  const list = home();
+  // A line whose Source material mark is next, and one whose Merge mark is: each end's name is bold.
+  list.idle.push(line("Notes", { state: { kind: "not_running", words: "Not running" }, nextStep: { state: "known", lead: "Next session runs", skill: "requirements-intake", title: "Bring in the source material" },
+    track: track({ source: { done: false, skill: "requirements-intake" }, requirements: { finished: false, done: 0 }, next: { at: "source", status: "next" } }) }));
+  list.idle.push(line("Refunds", { state: { kind: "not_running", words: "Not running" }, nextStep: { state: "known", lead: "Next step", title: "Merge feature/refunds into develop" },
+    track: track({ build: { kind: "phases", leaves: phases(2, 2) }, audits: { delivery: { status: "done" }, test: { status: "done" } }, next: { at: "merge", status: "next" } }) }));
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list });
   for (const width of [1440, 720]) {
     const page = await chrome.open(`${new URL(server.address).origin}/home`, { width, height: 900 });
     try {
-      await page.waitFor(`document.querySelectorAll("[data-track]").length === 3`, 15_000);
+      await page.waitFor(`document.querySelectorAll("[data-track]").length === 5`, 15_000);
       const bars = await page.evaluate<Record<string, { left: number; width: number }>[]>(`[...document.querySelectorAll("[data-track]")].map(track => Object.fromEntries([...track.querySelectorAll("[data-stage]")].map(stage => { const box = stage.getBoundingClientRect(); return [stage.dataset.stage, { left: Math.round(box.left), width: box.width }]; })))`);
       // Build is as wide on a line of seven phases as on one still in its requirements, and every stage starts at the same place;
       // the Needs you panel, inset by its padding, keeps the same proportions.
-      const [panel, returns, invoices] = bars as [typeof bars[0], typeof bars[0], typeof bars[0]];
-      for (const [stage, box] of Object.entries(returns)) expect([box.left, Math.round(box.width)], `${width}px ${stage}`).toEqual([invoices[stage]!.left, Math.round(invoices[stage]!.width)]);
+      const [panel, returns, invoices, notes, refunds] = bars as [typeof bars[0], typeof bars[0], typeof bars[0], typeof bars[0], typeof bars[0]];
+      expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Notes"] .name.now, li[data-item="acme-shop:Refunds"] .name.now')].map(name => name.textContent.trim())`)).toEqual(["Source material", "Merge"]);
+      for (const other of [invoices, notes, refunds]) for (const [stage, box] of Object.entries(returns)) expect([box.left, Math.round(box.width)], `${width}px ${stage}`).toEqual([other[stage]!.left, Math.round(other[stage]!.width)]);
       for (const [stage, box] of Object.entries(panel)) expect(box.width / panel.prd!.width, `${width}px panel ${stage}`).toBeCloseTo(returns[stage]!.width / returns.prd!.width, 2);
       const prd = bars[0]!.prd!.width;
       const shares = { prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3 };

@@ -238,7 +238,7 @@ it("shows a run's audit done only once the run will not run it again, and an aud
 
 // Catches a hand-run delivery audit kept current after a later commit adds a file the build's own commits never touched, or after
 // a change in another repository the plan's phases name.
-it("keeps a hand-run delivery audit current only while nothing it covered changed, in any repository the plan names (Phase 8 of Kiln Home Next Step, AC-PATH-09)", async () => {
+it("keeps a hand-run delivery audit current only while nothing it covered changed, its own Markdown included, in any repository the plan names (Phases 8 and 12 of Kiln Home Next Step, AC-PATH-09)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
   const labels = createRepository(sandbox, "labels", createBareOrigin(sandbox, "labels"));
@@ -246,6 +246,8 @@ it("keeps a hand-run delivery audit current only while nothing it covered change
   git(sandbox, labels, "push", "-qu", "origin", "develop");
   const at = (when: string) => { sandbox!.env.GIT_COMMITTER_DATE = when; sandbox!.env.GIT_AUTHOR_DATE = when; };
   at("2026-11-01T10:00:00Z");
+  // The changelog a note is added to is already on the shared branch: a Markdown file new since the audit is new work.
+  commitFile(repo, "CHANGELOG.md", "# Changelog\n", "docs: start the changelog");
   // Audited, then a new source file a refactor added: the audit no longer covers the work.
   planned(repo, "added", ["1"]);
   buildPhase(repo, "added", "1");
@@ -256,6 +258,16 @@ it("keeps a hand-run delivery audit current only while nothing it covered change
   buildPhase(repo, "noted", "1");
   commitWholePrdAudits(sandbox, repo, "docs/changes/noted");
   commitFile(repo, "CHANGELOG.md", "# Changelog\n\n- Noted.\n", "docs(noted): changelog entry");
+  // Audited, then an edit to a guide its build wrote: Markdown the build changed is part of it (Phase 12 of Kiln Home Next Step).
+  planned(repo, "guided", ["1"]);
+  buildPhase(repo, "guided", "1", { "README.md": "# Shop\n\nGuided work.\n" });
+  commitWholePrdAudits(sandbox, repo, "docs/changes/guided");
+  commitFile(repo, "README.md", "# Shop\n\nGuided work, described again.\n", "docs(guided): describe the guided work");
+  // Audited, then a new skill reference in Markdown: new work the audit never saw.
+  planned(repo, "skilled", ["1"]);
+  buildPhase(repo, "skilled", "1");
+  commitWholePrdAudits(sandbox, repo, "docs/changes/skilled");
+  commitFile(repo, "skills/labels/references/printing.md", "# Printing\n", "feat(skilled): add the printing reference");
   // A plan whose phase also changes the labels repository, audited after its work there.
   git(sandbox, repo, "switch", "-q", "develop");
   commitFiles(sandbox, repo, "docs/changes/spanning", { "spanning-prd.md": prd("spanning"), "phase-1-part.md": `# Phase 1: Part 1\n\n**Repositories:** acme/labels\n\n## Acceptance criteria covered\nAC-X-01\n` });
@@ -273,6 +285,8 @@ it("keeps a hand-run delivery audit current only while nothing it covered change
 
   expect(await line("added")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
   expect(await line("noted")).toMatchObject({ group: "needsYou", audits: { delivery: done, test: done } });
+  expect(await line("guided")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
+  expect(await line("skilled")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
   expect(await line("spanning")).toMatchObject({ group: "needsYou", audits: { delivery: done, test: done } });
   // A fix in the labels repository after the audit: it no longer covers the work.
   at("2026-11-04T10:00:00Z");

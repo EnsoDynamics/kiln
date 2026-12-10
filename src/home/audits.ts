@@ -128,7 +128,9 @@ async function commitsIn(git: GitContext, cwd: string, range: string[]): Promise
  * scope this PRD's commits use, found no gap, every phase was closed at it, no phase was added since,
  * and nothing changed after it on the build's own history: its PRD folder's documents or any other
  * file, a new one included, apart from test files, audit records, another PRD's documents and
- * Markdown notes outside the PRD's folder. The test audit is done when the delivery audit is,
+ * Markdown notes outside the PRD's folder that the verdict's tree already held and the build's own commits up to the verdict never
+ * changed.
+ * The test audit is done when the delivery audit is,
  * and `test-audit.md` was last written after that verdict with a Status line that reads Done. History
  * Kiln can't read leaves both to come.
  *
@@ -168,8 +170,15 @@ export async function handRunAudits(input: { git: GitContext; cwd: string; tip: 
   if (!after) return unknown;
   // An audit's record commit may amend criteria in the PRD folder; one that also changes code is a fix like any other.
   const auditRecord = (commit: Commit) => scoped(commit) && AUDIT_RECORD.test(commit.subject) && commit.files.every(file => inFolder(file) || isTestPath(file));
-  // Work no implementation owns stays out: another PRD's documents, and notes in Markdown outside the PRD's folder, such as a changelog entry.
-  const otherWork = (file: string) => /^docs\/(?:prds|changes)\/[^/]+\//.test(file) || /\.md$/i.test(file);
+  // Markdown the build's own commits changed up to the verdict is part of the build, such as a guide it requires or a skill's SKILL.md.
+  const builtMarkdown = new Set(own.slice(own.indexOf(verdict)).flatMap(commit => commit.files.filter(file => /\.md$/i.test(file))));
+  // Work no implementation owns stays out: another PRD's documents, and notes in Markdown outside the PRD's folder that the build
+  // never changed, such as a changelog entry.
+  const otherWork = (file: string) => /^docs\/(?:prds|changes)\/[^/]+\//.test(file) || /\.md$/i.test(file) && !builtMarkdown.has(file);
+  // A Markdown file outside the folder that the verdict's tree lacks is new work since the audit, such as a skill's new reference.
+  const notes = [...new Set(after.flatMap(commit => commit.files.filter(file => !inFolder(file) && otherWork(file) && /\.md$/i.test(file))))];
+  const atVerdictTree = new Set(notes.length ? (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", "-r", "--name-only", verdict.sha, "--", ...notes])).stdout.split("\n").filter(Boolean) : []);
+  for (const file of notes) if (!atVerdictTree.has(file) && !/^docs\/(?:prds|changes)\/[^/]+\//.test(file)) builtMarkdown.add(file);
   const changesBuild = (commit: Commit) => !auditRecord(commit) && commit.files.some(file => inFolder(file) ? file !== auditFile : !isTestPath(file) && !otherWork(file));
   if (after.some(changesBuild)) return unknown;
 

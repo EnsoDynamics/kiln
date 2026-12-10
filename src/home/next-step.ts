@@ -31,6 +31,8 @@ export type NextStep =
 export const BUILD_SKILL = "implement-from-requirements";
 export const DELIVERY_AUDIT: Skill = { skill: "delivery-audit", title: "Delivery audit" };
 export const TEST_AUDIT: Skill = { skill: "test-audit", title: "Test audit" };
+/** The skill that plans a PRD's phases, the step a PRD built whole has gone past once its build is done (AC-PATH-03). */
+export const PHASE_SPLIT_SKILL = "phase-split";
 /** The skill that writes an intake record from raw material (AC-NEXT-06). */
 export const INTAKE_SKILL = "requirements-intake";
 
