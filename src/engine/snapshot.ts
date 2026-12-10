@@ -1428,9 +1428,11 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  const resumeBilling = engine.billing.forTarget(engine.billingTarget(recovery!.agentId ?? "claude_code", recovery!.cursor?.launchSpec ?? recovery!.model));
+  // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
+  const resumeTarget = engine.resumeBillingTarget(recovery!);
+  const resumeBilling = engine.billing.forTarget(resumeTarget);
   const resumeEnv = recovery!.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: recovery!.conversation.codexHome } : engine.environment;
-  const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv));
+  const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv, resumeTarget.subscriptionContinuation));
   const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);

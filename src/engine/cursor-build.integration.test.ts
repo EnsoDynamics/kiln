@@ -8,6 +8,9 @@ import { findExecutable } from "../platform/helper-process.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
 import { sessionFiles } from "../session/claude-session.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
+import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { runPrdOn, writePrdSettings } from "../test-support/model-choices.js";
 
@@ -232,6 +235,19 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.settled();
   const chat = engine.latestSession("1")!.cursor!.chatId;
   h.env.KILN_CURSOR_FIXTURE_ACCOUNT_FAILS = "1";
+  await engine.refreshBilling();
+  // A fresh launch stays refused, but the saved chat's terminal resume is still offered, on the stopped page and by kiln handoff.
+  const target = engine.billingTarget("cursor", engine.latestSession("1")!.cursor!.launchSpec);
+  expect(engine.billing.forTarget(target).next?.readinessError).toMatch(/Cannot identify the signed-in Cursor user/);
+  expect(engine.billing.forTarget(target).canLaunch).toBe(false);
+  expect(buildSnapshot(engine).needsYou?.resumeCommand).toContain(`--resume ${chat}`);
+  const handoff = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), engine.latestSession("1")!.sessionId, h.env, engine);
+  expect(handoff.data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${chat}`) });
+  // With Kiln not running too, unless the terminal carries a Cursor API key or endpoint.
+  cacheSnapshot(engine, inspectionSnapshot(engine));
+  const offline = (env: NodeJS.ProcessEnv) => handoffProjection(readWork(stateRoot(env), h!.stateDirectory), engine.latestSession("1")!.sessionId, env);
+  expect((await offline(h.env)).data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${chat}`) });
+  for (const key of ["CURSOR_API_KEY", "CURSOR_API_ENDPOINT"]) expect((await offline({ ...h.env, [key]: "terminal-canary" })).data).toMatchObject({ resumable: false, resume_command: null });
   writeFileSync(scenario, JSON.stringify({ status: "success" }));
   const response = await engine.resume(recoveryRequest(engine));
   expect(response, JSON.stringify(response)).toMatchObject({ ok: true });
@@ -255,6 +271,12 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.settled();
   const chat = engine.latestSession("1")!.cursor!.chatId;
   h.env.KILN_CURSOR_FIXTURE = "signed-out";
+  // A sign-out withholds the terminal resume as well (AC-SPEND-04).
+  expect(buildSnapshot(engine).needsYou?.resumeCommand).toContain(`--resume ${chat}`);
+  await engine.refreshBilling();
+  expect(buildSnapshot(engine).needsYou?.resumeCommand).toBeUndefined();
+  const handoff = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), engine.latestSession("1")!.sessionId, h.env, engine);
+  expect(handoff.data).toMatchObject({ resumable: false, resume_command: null });
   writeFileSync(scenario, JSON.stringify({ status: "success" }));
   await engine.resume(recoveryRequest(engine));
   await engine.settled();

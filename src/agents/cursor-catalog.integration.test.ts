@@ -2,6 +2,8 @@
 // technical design, "Choosing and saving a model" and "Cursor CLI 2.x (Grok Build)"), read from the native-CLI
 // stand-in listing the models as Cursor CLI 2.0.13 does. The stand-in fails any picker change, so every read
 // here also proves the catalog sets nothing in the person's own model preference.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readCursorCatalog } from "./cursor-catalog.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
@@ -11,8 +13,8 @@ let sandbox: ReturnType<typeof createSandbox>;
 let cursor: string;
 beforeAll(() => { sandbox = createSandbox(); cursor = installCursorPicker(sandbox.root); });
 afterAll(async () => { await sandbox.cleanup(); });
-const read = (request?: Parameters<typeof readCursorCatalog>[2]) =>
-  readCursorCatalog(cursor, { cwd: sandbox.root, env: { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_GROK: "1" }, signal: AbortSignal.timeout(20000) }, request);
+const read = (request?: Parameters<typeof readCursorCatalog>[2], env: NodeJS.ProcessEnv = {}) =>
+  readCursorCatalog(cursor, { cwd: sandbox.root, env: { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_GROK: "1", ...env }, signal: AbortSignal.timeout(20000) }, request);
 
 describe("the catalog on Cursor CLI 2.x", () => {
   it("offers each named model at its settings' current values, launched by its native spec, and leaves out Auto", async () => {
@@ -37,6 +39,40 @@ describe("the catalog on Cursor CLI 2.x", () => {
     ] })).map(entry => entry.value);
     expect(values).toContain("composer-2.5[fast=true]");
     expect(values.filter(value => value.includes("thinking"))).toEqual([]);
+  });
+
+  // AC-MODEL-01: results that share a model ID both show their context, which the CLI keeps in its model cache, in the
+  // shape Cursor CLI 2.0.15 writes it (measured 2026-12-09), and not in ACP's model list.
+  it("names each result's context window from the CLI's model cache, and none when there is no cache", async () => {
+    const home = join(sandbox.root, "grok-home-with-cache");
+    mkdirSync(join(home, "agent-host"), { recursive: true });
+    const cache = (version: string) => writeFileSync(join(home, "agent-host", "models_cache.json"), JSON.stringify({ fetched_at: "2026-12-10T02:00:38Z", grok_version: version, models: {
+      "0003": { name: "composer-2.5", serverModelName: "composer-2.5", contextTokenLimit: 200000, contextTokenLimitForMaxMode: 200000 },
+      "0006": { name: "claude-opus-4-8", serverModelName: "claude-opus-4-8", contextTokenLimit: 300000, contextTokenLimitForMaxMode: 1000000 },
+    } }));
+    // The stand-in reports CLI 2.0.13; a cache another CLI version wrote names nothing.
+    cache("2.0.15");
+    expect((await read(undefined, { GROK_HOME: home }))[0]!.displayName).toBe("Composer 2.5 · fast=false");
+    cache("2.0.13");
+    const shared = (await read({ group: "claude-opus-4-8" }, { GROK_HOME: home })).filter(entry => entry.resolvedModel === "claude-opus-4-8");
+    expect(shared.map(entry => entry.displayName)).toEqual([
+      "Claude Opus 4.8 · reasoning_effort=high · 300K context", "Claude Opus 4.8 · reasoning_effort=low · 300K context", "Claude Opus 4.8 · reasoning_effort=medium · 300K context",
+    ]);
+    expect((await read(undefined, { GROK_HOME: home }))[0]!.displayName).toBe("Composer 2.5 · fast=false · 200K context");
+    // A model whose settings name its context shows that, not the default window: here the stand-in's other model list.
+    const own = await read(undefined, { GROK_HOME: home, KILN_CURSOR_FIXTURE_GROK: "" });
+    const opus = own.filter(entry => entry.resolvedModel === "claude-opus-4-8").map(entry => entry.displayName);
+    expect(opus).not.toHaveLength(0);
+    for (const name of opus) {
+      expect(name).toMatch(/context=(300k|1m)/);
+      expect(name).not.toMatch(/K context$|M context$/);
+    }
+    // A million-token window reads as 1M; a cache the CLI is rewriting, unreadable for a moment, names nothing.
+    writeFileSync(join(home, "agent-host", "models_cache.json"), JSON.stringify({ grok_version: "2.0.13", models: { "0003": { name: "composer-2.5", contextTokenLimit: 1000000 } } }));
+    expect((await read(undefined, { GROK_HOME: home }))[0]!.displayName).toBe("Composer 2.5 · fast=false · 1M context");
+    writeFileSync(join(home, "agent-host", "models_cache.json"), '{"grok_version": "2.0.13", "models": {');
+    expect((await read(undefined, { GROK_HOME: home }))[0]!.displayName).toBe("Composer 2.5 · fast=false");
+    expect((await read())[0]!.displayName).toBe("Composer 2.5 · fast=false");
   });
 
   it("publishes the entries and names the account it read them for", async () => {

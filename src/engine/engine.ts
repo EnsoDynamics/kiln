@@ -2020,6 +2020,11 @@ export class Engine {
     // Older extended-context Claude configurations have a separate first-use charge.
     return { agentId, model: agentId === "cursor" || agentId === "claude_code" && model.includes("[1m]") ? model : "" };
   }
+  /**
+   * The billing target that judges resuming a saved conversation, by Kiln or in a person's own
+   * terminal: subscription continuation unless the conversation last ran on a metered route (AC-SPEND-04).
+   */
+  resumeBillingTarget(session: SessionRecord) { return this.sessionBillingTarget(session, "resume"); }
   private sessionBillingTarget(session: SessionRecord, cause: SessionRun["cause"]) {
     const target = this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model);
     const hold = this.record.billing?.hold;

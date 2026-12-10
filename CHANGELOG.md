@@ -35,9 +35,10 @@ section to the new version.
   You can send feedback while a stage works, and choose the model for each stage, saved for
   that PRD or for every PRD. Requirements and build commits stay on one feature branch.
 - Cursor CLI runs builds alongside Claude Code and Codex, for every activity or for chosen
-  ones. Pick a Cursor model by name or ID, with its effort, context and speed settings; Kiln
-  launches exactly that model, never Auto. Messages, Pause now, terminal takeover and
-  hand-back work with Cursor as they do with Claude Code.
+  ones. Pick a Cursor model by name or ID, with the effort and speed settings Cursor CLI offers;
+  each result names the model's context window, such as `Claude Opus 5.5 · reasoning_effort=high,
+  fast=false · 300K context`. Kiln launches exactly that model, never Auto. Messages, Pause
+  now, terminal takeover and hand-back work with Cursor as they do with Claude Code.
 - Each model row takes up to two ordered fallbacks on different agents. Kiln moves to the
   next one only when the earlier choice refuses before any work starts, and says which
   fallback ran and why. An existing single fallback becomes Fallback 1.
@@ -132,6 +133,10 @@ section to the new version.
 
 ### Fixed
 
+- When Kiln can't read your Claude Code, Codex or Cursor account for a moment, a stopped or paused
+  conversation still offers the command that reopens it in your own terminal, on the stopped and
+  paused pages and from `kiln handoff`, as Kiln's own Resume already did. A sign-out still withholds it,
+  and a separately billed route still needs its acceptance first.
 - Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
   Kiln checks whether the stage's work was committed. Kiln stops as it does at any other moment.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below

@@ -42,6 +42,8 @@ export interface Inspection {
   reasonAbout?: "model";
   /** This saved subscription conversation can proceed with an incomplete account observation. */
   canContinueSubscription?: boolean;
+  /** The terms a saved subscription conversation continues on when this observation fell short, where `providerTerms` can't derive them (a Cursor identity read that failed). */
+  continuation?: import("./spending.js").SpendingEvidence;
   /** A launch's own bracketed Cursor panel read, on the account it inspected; never saved (Kiln Accounts and Usage, "Account Readings"). */
   cursorUsage?: import("./cursor.js").CursorAccountReading;
 }

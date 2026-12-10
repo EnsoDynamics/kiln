@@ -1,5 +1,7 @@
 # Phase 11: Offer the terminal resume without optional readings, show each Cursor result's context, and correct the release evidence for CLI 2.x
 
+**Closed:** 2026-12-09
+
 **Added by delivery audit:** 2026-12-09, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Spending authority", "Choosing and saving a model", "Cursor CLI 2.x (Grok Build), measured 2026-12-07", "Phase 10 session driver on Cursor CLI 2.x", "Delivery and evidence"
@@ -13,7 +15,7 @@ AC-SPEND-04 (completes it; owned by phase 2), AC-MODEL-01 (completes it; owned b
 
 ## What the audit found missing
 - **AC-SPEND-04, terminal hand-back:** the resume command offered for a person's own terminal is withheld when an optional account reading fails. `src/engine/snapshot.ts` (stopped-phase facts, `resumeBilling = engine.billing.forTarget(engine.billingTarget(...))`) and `terminalSpending` in `src/control/projection.ts` judge the existing conversation with the strict launch target, not the subscription-continuation scoping `sessionBillingTarget` / `BillingAuthority.forDispatch` give Kiln's own Resume. A failed Claude `auth status`, a failed Codex `account/read` (`readinessError` in the engine's `inspect`) or a failed Cursor identity read (`CURSOR_UNIDENTIFIED` from `inspectCursor`) sets `canLaunch` false, so `resumeCommand` is dropped and `terminalSpendingReason` shows instead, on the browser's stopped and paused pages and in `kiln handoff`. A metered route and an actual sign-out must still withhold it.
-- **AC-MODEL-01, results that share a model ID:** they show their distinguishing settings but not their context. `entryFor` and `wellFormed` in `src/agents/cursor-catalog.ts` drop the context window that `cursor/list_available_models` still carries as metadata on CLI 2.x, so no result's display name gives it.
+- **AC-MODEL-01, results that share a model ID:** they show their distinguishing settings but not their context. `entryFor` and `wellFormed` in `src/agents/cursor-catalog.ts` drop the context window that `cursor/list_available_models` still carries as metadata on CLI 2.x, so no result's display name gives it. (Built 2026-12-09: measured on CLI `2.0.15`, `cursor/list_available_models` carries no context window; the context comes from the CLI's model cache, as the technical design's "Choosing and saving a model" records.)
 - **AC-RUN-07, observed-live claims on a CLI Kiln now refuses:** `docs/release/kiln-cursor-macos-validation.md` rests live evidence for the supported route on CLI `2026.11.22-e9042b2` or the Opus 4.8 presets, which `cursorSessionsSupported` and `cursorParent` no longer launch, without naming the version or labelling the 2.x case:
   - "By provider and billing route", row "Cursor CLI, personal Pro subscription, on-demand disabled": launch, resume, delegation, steering, both pause controls and hand-back cite only `2026.11.22-e9042b2`. Delegation through Kiln on 2.x has no label anywhere.
   - Same table, row "Cursor CLI, installed package, multi-phase build": the Opus 4.8 restart, audit resume and real usage limit carry no version.

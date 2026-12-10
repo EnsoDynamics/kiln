@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { providerTerms } from "./provider-terms.js";
 import { inspectCursor } from "./cursor.js";
+import { onDemandSpending } from "./cursor-usage.js";
 import type { BillingSummary, Inspection } from "./inspection.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { createSandbox } from "../test-support/git-repositories.js";
@@ -84,7 +85,7 @@ describe("the Cursor release note's billing routes", () => {
     ["Subscription use across all three agents", "Subscription continuity and refusals", [/paid transitions/, /payable on-demand charges/, /top-up/, /optional account reading failing/, /switched/, /sign-out/, /model-access refusal/, /quota refusal/]],
     ["Up-front API or cloud warning", "By provider and billing route", [/separate Cursor fee/]],
     ["Up-front API or cloud warning", "Metered spending review", [/zero model calls/, /unreadable organization limit/, /withdrawal/, /withdrawn grant/]],
-    ["Every launch surface", "Cursor model selection and launch coverage", [/Every launch surface/]],
+    ["Every launch surface", "Cursor model selection and launch coverage", [/Every launch surface/, /\*\*Simulated\*\* for the requirements plan reader, which reads before Start/]],
     ["Control and ownership", "Cursor model selection and launch coverage", [/Blocked commands, outstanding delegates and competing owners/]],
     ["Control and ownership", "Cursor controls on the real CLI", [/stale target/, /reconnect/, /uncertain delivery/, /Verify on a released phase/]],
     ["Full run and regression", "Cursor model selection and launch coverage", [/Blocking questions and permission prompts/, /Worktree isolation/]],
@@ -134,6 +135,20 @@ describe("the Cursor release note's billing routes", () => {
     const control = note.slice(note.indexOf("\n### Cursor controls on the real CLI\n"));
     expect(control.split("\n").find(line => line.startsWith("**Observed live** on "))).toContain(`CLI \`${testedVersion()}\``);
   });
+  // AC-RUN-07: a live observation says which CLI it came from, so one on a CLI Kiln no longer launches
+  // can't read as evidence for the CLI it does.
+  it("names the CLI version in every observed live claim in the note", () => {
+    const clauses = note.split("\n").flatMap(line => [...line.matchAll(/\*\*Observed live\*\*([^*]*)/g)].map(m => [line.slice(0, 60), m[1]!] as const));
+    expect(clauses.length).toBeGreaterThan(10);
+    for (const [row, clause] of clauses) expect(clause, row).toMatch(/`\d+\.\d+\.\d+(?:-[0-9a-f]+)?`/);
+  });
+  // CLI 2.x reports whether pay-as-you-go is on and no cap, so the note claims no cap the parser can read.
+  it("claims no on-demand cap the usage parser doesn't read", () => {
+    expect(onDemandSpending({ state: "on" })).not.toHaveProperty("exposure");
+    const row = routeRows().find(cells => cells[0] === "Cursor CLI, personal Pro subscription, on-demand enabled")!;
+    expect(row[3]).toMatch(/reads no cap/);
+    expect(row[3]).not.toMatch(/capped/);
+  });
   it("labels the controlled refusal and the observed second-fallback launch separately", () => {
     const start = note.indexOf("\n### Ordered choices\n");
     const row = note.slice(start).split("\n").find(line => line.startsWith("| Packaged second fallback |"));
@@ -154,11 +169,21 @@ describe("the Cursor release note's billing routes", () => {
       "a restart from a historical record containing a withdrawn grant", "a full matrix crossing both save scopes",
       "live scheduled retry, merge and plan-push launches", "a packaged blocking-question exchange",
       "proof that every write stays inside the assigned worktree", "proof for an independently opened terminal Kiln cannot detect",
-      "repeatable proof in the full suite", "a launch with an unknown first-choice percentage or two skipped fallbacks",
+      "a launch with an unknown first-choice percentage or two skipped fallbacks",
       "a Threshold launch exercising Codex in each inherited position", "a live packaged Verify-and-advance from that hold",
       "a separate installed-package run from Start to delivery on a machine with only Cursor installed",
+      // Cases the release observed only on Cursor CLI 2026.11.22-e9042b2, which Kiln now refuses.
+      "delegation through Kiln on CLI 2.x", "a second-fallback launch, a test-fixing batch, a restart and a real usage limit on CLI 2.x",
+      "a live restart on CLI 2.x", "a live quota refusal on CLI 2.x", "a rejected substitution and agent-managed delegates on CLI 2.x",
+      "second fallback and test fixing on CLI 2.x", "both on CLI 2.x",
     ];
     expect(expected.filter(gap => !missing.some(clause => clause.startsWith(gap)))).toEqual([]);
+    expect(missing.filter(clause => clause.startsWith("it on CLI 2.x"))).toHaveLength(2);
+  });
+  it("describes the model-pool forecast by the Cursor models reading it uses", () => {
+    const row = note.split("\n").find(line => line.startsWith("| Cursor model-pool forecast and dispatch |"))!;
+    expect(row).toMatch(/97% Cursor models reading/);
+    expect(row).not.toMatch(/Other Models/);
   });
   // Controlled quota and paid-transition responses are labelled simulated, never observed live.
   it("labels the controlled quota and paid-transition responses as simulated", () => {

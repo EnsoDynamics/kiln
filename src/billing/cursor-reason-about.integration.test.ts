@@ -6,6 +6,8 @@ import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CURSOR_SESSIONS_UNSUPPORTED, inspectCursor, inspectCursorContinuation, readCursorAccount } from "./cursor.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { BillingAuthority, newBillingState } from "./authority.js";
+import type { Inspection } from "./inspection.js";
 import { createSandbox } from "../test-support/git-repositories.js";
 
 let sandbox: ReturnType<typeof createSandbox>;
@@ -82,5 +84,35 @@ describe("Cursor CLI versions", () => {
     const reading = await readCursorAccount(cursor, sandbox.root, { ...sandbox.env, KILN_CURSOR_FIXTURE: "personal", ...older }, AbortSignal.timeout(20000));
     expect(reading).toMatchObject({ account: { plan: "Pro" }, usage: { limit: { percent: 97 }, onDemand: { state: "off" } } });
     expect(reading).not.toHaveProperty("problem");
+  });
+});
+
+// AC-SPEND-04: an identity read that fails is optional for a saved conversation. The reading keeps
+// its reason, so a fresh launch stays refused, and carries the terms native resume continues on,
+// so the conversation's resume (by Kiln or in a terminal) proceeds. A sign-out carries none.
+describe("a Cursor identity read that fails", () => {
+  const authority = () => {
+    const state = newBillingState("execution-one");
+    let next: Inspection;
+    const billing = new BillingAuthority({ state: () => state, generation: () => 0, inspect: async () => next, save: () => {}, changed: () => {}, busy: () => false, readiness: () => true, cancelled: () => false, completed: () => false, now: () => new Date().toISOString() });
+    return { billing, read: async (one: Inspection) => { next = one; await billing.refresh(sandbox.root, {}, [], false, { agentId: "cursor", model: "composer-2.5" }); } };
+  };
+  const launch = { agentId: "cursor" as const, model: "composer-2.5" }, resume = { ...launch, subscriptionContinuation: true };
+
+  it("refuses a launch and admits the saved conversation's resume", async () => {
+    const read = await inspect({ KILN_CURSOR_FIXTURE_ACCOUNT_FAILS: "1" });
+    expect(read.readinessError).toMatch(/Cannot identify the signed-in Cursor user/);
+    expect(read).toMatchObject({ canContinueSubscription: true, continuation: { agentId: "cursor", subscription: true, charges: [{ route: "Cursor personal included pools" }] } });
+    const a = authority(); await a.read(read);
+    expect(a.billing.forTarget(launch).canLaunch).toBe(false);
+    expect(a.billing.forTarget(resume)).toMatchObject({ canLaunch: true, next: { spending: { permitted: true } } });
+  });
+
+  it("is no continuation once Cursor reports the user signed out", async () => {
+    const read = await inspect({ KILN_CURSOR_FIXTURE: "signed-out" });
+    expect(read.canContinueSubscription).toBeUndefined();
+    expect(read.continuation).toBeUndefined();
+    const a = authority(); await a.read(read);
+    expect(a.billing.forTarget(resume).canLaunch).toBe(false);
   });
 });

@@ -46,10 +46,13 @@ export function codexCredential(summary: BillingSummary, env: NodeJS.ProcessEnv)
   return { route: "chatgpt", account: summary.accountId, email: summary.email, home: comparable(realPathOfNearestAncestor(home)) };
 }
 
-/** A terminal resume can select an older CODEX_HOME than the one the account panel inspected. */
-export function reviewedCodexHome(state: BillingState | undefined, summary: BillingSummary | undefined, env: NodeJS.ProcessEnv): boolean {
+/**
+ * A terminal resume can select an older CODEX_HOME than the one the account panel inspected.
+ * `continuation`: the summary is a saved conversation's, judged on subscription-continuation terms (AC-SPEND-04).
+ */
+export function reviewedCodexHome(state: BillingState | undefined, summary: BillingSummary | undefined, env: NodeJS.ProcessEnv, continuation = false): boolean {
   if (!state?.spending || !summary?.spending?.permitted) return false;
-  const evidence = providerTerms({ summary, identity: codexCredential(summary, env), launchEnv: env });
+  const evidence = providerTerms({ summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: continuation }, continuation);
   const review = reviewSpending(state.key, state.spending, evidence, "cache");
   return review.permitted && review.charges.every(c => summary.spending!.charges.some(current => current.termsId === c.termsId));
 }

@@ -149,7 +149,7 @@ export class BillingAuthority {
   private forDispatch(read: Inspection, target: Target): Inspection {
     if (!target.subscriptionContinuation || !read.canContinueSubscription || read.summary.spending?.permitted) return read;
     const state = this.options.state();
-    const spending = reviewSpending(state.key, state.spending ?? emptySpending(), providerTerms(read, true), "cache");
+    const spending = reviewSpending(state.key, state.spending ?? emptySpending(), read.continuation ?? providerTerms(read, true), "cache");
     if (!spending.permitted) return read;
     const scoped = { ...read, summary: { ...read.summary, spending, approved: true } };
     delete scoped.readinessError;

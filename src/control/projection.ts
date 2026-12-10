@@ -516,21 +516,31 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
 }
-/** A disconnected handoff reads the cached inspection alongside the current private ledger.
- * Withdrawal takes effect even if the inspection sidecar predates it. */
-function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine): boolean {
+/** A disconnected handoff reads the cached inspection alongside the current private ledger,
+ * so a historical withdrawal takes effect even if the inspection sidecar predates it.
+ * `resuming`: the saved conversation being resumed, judged as Kiln's own Resume judges it, so an
+ * optional account reading that failed doesn't withhold it (AC-SPEND-04). With Kiln not running,
+ * the resume command its cached stop offered stands where the cached inspection alone would refuse
+ * it, apart from an API credential in the terminal's environment; that path reads no ledger, since
+ * metered acceptances can no longer be withdrawn. */
+function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
+  if (judged(work, view, agent, model, env, engine, resuming)) return true;
+  // Offline, a resume the cached stop offered for this conversation stands unless the terminal carries an API
+  // credential; a Codex conversation also needs its own saved home, which the command pins.
+  return !engine && !!resuming && view?.needsYou?.sessionId === resuming.sessionId && !!view.needsYou.resumeCommand && !overridden(agent, env) && (agent !== "codex" || !!resuming.conversation?.codexHome);
+}
+function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
   const panel = view?.agents?.find(a => a.agentId === agent);
   const exact = panel?.spendingRoutes?.find(r => r.model === model);
   const ordinary = agent === "codex" || agent === "claude_code" && !model.includes("[1m]");
   const ordinaryBilling = panel?.spendingRoutes?.length ? panel.spendingRoutes.find(r => !r.model.includes("[1m]"))?.billing : panel?.billing;
-  const billing = engine ? engine.billing.forTarget(engine.billingTarget(agent, model)) : exact?.billing ?? (ordinary ? ordinaryBilling : undefined);
+  const target = engine && resuming ? engine.resumeBillingTarget(resuming) : undefined;
+  const continuation = !!target?.subscriptionContinuation;
+  const billing = engine ? engine.billing.forTarget(target ?? engine.billingTarget(agent, model)) : exact?.billing ?? (ordinary ? ordinaryBilling : undefined);
   const review = billing?.next?.spending;
   if (!billing || billing.executionId !== work.record.executionId || !review?.permitted || !billing.canLaunch) return false;
-  if (billing.next?.route === "subscription" && !engine) {
-    if (agent === "cursor" && (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT)) return false;
-    if (agent === "claude_code" && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL || ["BEDROCK", "VERTEX", "FOUNDRY"].some(provider => env["CLAUDE_CODE_USE_" + provider] === "1"))) return false;
-  }
-  if (agent === "codex") return reviewedCodexHome(engine?.record.billing ?? work.record.billing, billing.next, env);
+  if (billing.next?.route === "subscription" && !engine && overridden(agent, env)) return false;
+  if (agent === "codex") return reviewedCodexHome(engine?.record.billing ?? work.record.billing, billing.next, env, continuation);
   const ledger = (engine?.record.billing ?? work.record.billing)?.spending;
   return review.charges.length > 0 && review.charges.every(c => {
     if (c.required === "subscription") return true;
@@ -538,6 +548,12 @@ function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: Ag
     return c.required === "included" || ledger?.decisions.some(d =>
       d.id === (c.required === "paid" ? c.paidId : c.warningId) && d.termsId === c.termsId && !d.withdrawnAt);
   });
+}
+/** A separately billed credential in the terminal's environment that would take the subscription's place. */
+function overridden(agent: AgentId, env: NodeJS.ProcessEnv): boolean {
+  if (agent === "cursor") return !!(env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT);
+  if (agent === "claude_code") return !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL || ["BEDROCK", "VERTEX", "FOUNDRY"].some(provider => env["CLAUDE_CODE_USE_" + provider] === "1"));
+  return false;
 }
 export async function handoffProjection(work: SavedWork, selector: string | undefined, env: NodeJS.ProcessEnv, engine?: Engine): Promise<Result> {
   const folders = failingFolders(engine?.record ?? work.record, engine, Date.now() + 5000);
@@ -626,7 +642,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   }
   const historyAvailable = available;
   const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
-  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine);
+  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine, session);
   const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.launchSpec ?? freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, env, engine);
   if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and check ${AGENT_NAMES[movedTo]}'s billing card before starting a fresh session.`;
   if (available && !permitted) {

@@ -209,5 +209,11 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
       }] } };
     }
     return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`, "model");
-  } catch { return unavailable(CURSOR_UNIDENTIFIED); }
+  } catch (error) {
+    // A failed identity read is optional for a saved conversation (AC-SPEND-04): it continues on the terms
+    // native resume establishes, which refuse only on positive evidence. A sign-out is not a failed read.
+    if (error instanceof CursorSignedOut || signal.aborted) return unavailable(CURSOR_UNIDENTIFIED);
+    const continuation = await inspectCursorContinuation(executable, cwd, env, signal);
+    return continuation.readinessError || !continuation.evidence ? unavailable(CURSOR_UNIDENTIFIED) : { ...unavailable(CURSOR_UNIDENTIFIED), canContinueSubscription: true, continuation: continuation.evidence };
+  }
 }
