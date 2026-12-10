@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d802ebb7-10a2-4227-91fb-86758065d8a6",
+  "activityId": "c1d78f5f-2901-4956-8597-3a5e3101c79d",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes batch 1 of 3 for Kiln Home Next Step: AC-GUIDE-01 (Missing), AC-READ-01 (high risk), AC-PATH-04 and AC-PATH-09 (Weak) raised to Adequate, confirmed by fresh re-graders, every new test seen to fail with its behavior broken. Tests only, no implementation changed (1ed82b85). 16 rows remain in batches 2 and 3 of test-audit.md. Integration suite: three pre-existing failures in files this session did not touch (kiln-run-exit, view-in-browser mockup layouts).",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "The Merge mark on a Kiln run that is not running and not delivered names \"Final pull request\" or \"Finalize delivery\" (src/home/scan.ts) instead of the merge as AC-NEXT-02 names it; no PRD or technical design records this.",
+      "action": "Decide whether to record this wording in AC-PATH-08's Merge row or revert it to the AC-NEXT-02 wording.",
+      "criterion": "AC-PATH-08"
+    }
+  ],
+  "settled": [
+    { "id": "item-2", "how": "AC-GUIDE-01 is now Adequate (15 of 15): src/readme-requirements.test.ts checks the README Quick start, the command-line guide's home section and the changelog's Unreleased section, red-checked (1ed82b85)." },
+    { "id": "item-3", "how": "AC-READ-01 is now Adequate (24 of 24): every relaunch path (usage wait, restart, sleep, preflight, preparation, Codex, waived plan through Start), the paused run page, the documents preview and the home line's counts are tested with a cancelled phase, each red-checked (1ed82b85)." }
+  ],
+  "changedImplementation": false,
+  "raised": ["AC-GUIDE-01", "AC-READ-01", "AC-PATH-04", "AC-PATH-09"],
+  "fixBatches": [
+    { "criteria": ["AC-READ-03", "AC-NEXT-03", "AC-NEXT-05", "AC-NEXT-07", "AC-PATH-08", "AC-LINE-02"] },
+    { "criteria": ["AC-NEXT-08", "AC-LINE-03", "AC-NEXT-01", "AC-NEXT-04", "AC-PATH-05", "AC-LINE-01", "AC-LINE-04", "AC-NEXT-02", "AC-PATH-01", "AC-PATH-03"] }
+  ]
+}
