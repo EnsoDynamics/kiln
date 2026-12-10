@@ -7,7 +7,7 @@
 
 import { stageNames, statuses } from "../test-support/home-track.js";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { SavedWork } from "../control/private-state.js";
@@ -280,6 +280,25 @@ it("says what a working run is on and what follows, and the step a usage wait in
   expect(statuses(lineIn(scan.items, "refining"))).toMatchObject({ "requirement:autonomous-prd-refinement#1": "to_come", "requirement:autonomous-design-refinement#1": "running_now", "requirement:phase-split#1": "to_come" });
 });
 
+// Catches a working or usage-limited run's line losing what it is on when the method's plan can't be read, and a following step
+// the run didn't name filled in with a guess.
+it("keeps a working and a usage-limited run's current step while the plan is unavailable, with no following step it didn't name (AC-NEXT-07)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  drafted(repo, "refining"); drafted(repo, "limited");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const started = (name: string) => record(repo, `docs/changes/${name}`, one => { one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = "develop"; });
+  const refining = started("refining");
+  const limited = started("limited");
+  const probe = async (work: SavedWork): Promise<RunProbe> => work === refining
+    ? { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Pass 1 of the PRD refinement", since: "2026-12-09T08:00:00Z" }, current: { title: "Refine the PRD", skill: "autonomous-prd-refinement" } } }
+    : { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since: "2026-12-09T08:00:00Z" }, limit: { label: "5-hour limit", resets_at: "2026-12-09T12:00:00Z" }, current: { title: "Write the technical design", skill: "technical-design-writing-standards" } } };
+
+  const scan = await scanOf(repo, { status: "unavailable" }, { works: [refining, limited], probe });
+  expect(lineIn(scan.items, "refining").nextStep).toEqual({ state: "known", lead: "Running now", skill: "autonomous-prd-refinement", title: "Refine the PRD" });
+  expect(lineIn(scan.items, "limited").nextStep).toEqual({ state: "known", lead: "Waiting for usage", skill: "technical-design-writing-standards", title: "Write the technical design" });
+});
+
 // Catches a stopped run's last recommendation shown after the work moved on, or for a skill no method Kiln read can place.
 it("names a run's reported next skill while the plan is unavailable only when that report still covers the work (AC-NEXT-07)", async () => {
   sandbox = createSandbox();
@@ -297,6 +316,9 @@ it("names a run's reported next skill while the plan is unavailable only when th
   expect(lineIn((await scanOf(repo, unavailable, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toEqual({ state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD" });
   // A skill no plan Kiln has read places.
   expect(lineIn((await scanOf(repo, unavailable, { works: [reported("some-other-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "unknown", detail: "Kiln can't place the stage the run reported next in a method it has read." });
+  // A saved plan that runs the reported skill twice can't say which occurrence is next.
+  const repeating: MethodForHome = { status: "unavailable", retained: [methodPlan(stages => { stages[5] = { skill: "autonomous-prd-refinement", title: "Refine the design", reaches: ["design_ready"] }; })] };
+  expect(lineIn((await scanOf(repo, repeating, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toEqual({ state: "unknown", lead: "Next step unknown", title: "Write the PRD", detail: "Kiln can't place the stage the run reported next in a method it has read." });
   // The work moved on after the report.
   empty(repo, "docs(reported): PRD refinement complete");
   expect(lineIn((await scanOf(repo, unavailable, { works: [reported("autonomous-prd-refinement")] })).items, "reported").nextStep).toMatchObject({ state: "unknown", detail: "The work changed after the run last reported what runs next." });
@@ -392,6 +414,36 @@ it("gives the Merge mark the line's lead while Kiln does its own merge after del
   const line = lineIn((await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [merging], probe })).items, "merging");
   expect(line.nextStep).toMatchObject({ state: "known", lead: "Running now", title: "Merging" });
   expect(statuses(line).merge).toBe("running_now");
+});
+
+// Catches a usage wait's step not marked as waiting, a person's step on source material given a skill, and the Merge mark of work built
+// on the shared branch itself naming a branch to merge rather than the finished build.
+it("marks the step a usage wait interrupted, a person's own step with no skill, and the merge of work on the shared branch (AC-PATH-08)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const phaseDoc = (id: string, closed: boolean) => `# Phase ${id}: Part ${id}\n\n${closed ? "**Closed:** 2026-12-01\n\n" : ""}## Acceptance criteria covered\nAC-X-0${id}\n`;
+  commit(repo, "docs/changes/limited", { "limited-prd.md": prd("limited"), "phase-1-part.md": phaseDoc("1", true), "phase-2-part.md": phaseDoc("2", true), "phase-3-part.md": phaseDoc("3", false), "phase-4-part.md": phaseDoc("4", false) }, "docs(limited): phase plan");
+  // Planned and partly built by hand straight on develop: nothing to merge from, so the merge is of the finished build.
+  commit(repo, "docs/changes/onshared", { "onshared-prd.md": prd("onshared"), "phase-1-part.md": phaseDoc("1", false), "phase-2-part.md": phaseDoc("2", false) }, "docs(onshared): phase plan");
+  buildPhase(repo, "onshared", "1");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  mkdirSync(join(repo, "source-material", "draft"), { recursive: true });
+  writeFileSync(join(repo, "source-material", "draft", "draft-brief.md"), "# Brief: Draft\n");
+  const limited = record(repo, "docs/changes/limited", one => { one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = "develop"; });
+  const probe = async (): Promise<RunProbe> => ({ state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since: "2026-12-09T08:00:00Z" }, limit: { label: "5-hour limit", resets_at: "2026-12-09T12:00:00Z" },
+    current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } } });
+
+  const scan = await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [limited], probe });
+  expect(statuses(lineIn(scan.items, "limited"))).toMatchObject({ "phase:2": "done", "phase:3": "waiting_for_usage", "phase:4": "to_come" });
+  const draft = lineIn(scan.items, "source-material/draft").track![0]!.steps[0]!;
+  expect(draft).toMatchObject({ key: "source", status: "next" });
+  expect(draft).not.toHaveProperty("skill");
+  const onshared = lineIn(scan.items, "onshared");
+  // A PRD with no intake record: its Source mark is done, named, and runs no skill.
+  expect(onshared.track![0]!.steps).toEqual([{ key: "source", title: "Bring in the source material", status: "done" }]);
+  expect(onshared.nextStep).toMatchObject({ state: "known", skill: "implement-from-requirements", title: "Phase 2: Part 2 (2 of 2)" });
+  expect(onshared.track!.at(-1)!.steps[0]).toMatchObject({ key: "merge", title: "Merge the finished build into develop", status: "to_come" });
+  expect(onshared.track!.at(-1)!.steps[0]).not.toHaveProperty("skill");
 });
 
 /** An artifact with an embedded source manifest, as the overview and review package renderers write it, recording each file's hash. */
@@ -515,6 +567,52 @@ it("weighs the repository's evidence against a run's record and at every stage (
   const unavailable = await scanOf(repo, { status: "unavailable", retained: [methodPlan()] }, { works: [pausedhand], probe });
   expect(lineIn(unavailable.items, "pausedhand").nextStep).toMatchObject({ state: "unknown", detail: "The work changed after the run last reported what runs next." });
   expect(lineIn(unavailable.items, "pausedhand").nextStep).not.toHaveProperty("skill");
+});
+
+// Catches a run held at a finished step keeping its older report over work done by hand since, a stage the plan repeats always read
+// as its first occurrence, and a history read that fails taken as no later step, naming a run's older report.
+it("weighs a held run's report and a repeated stage against the repository, and names nothing when the history can't be read (AC-NEXT-03)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  drafted(repo, "heldhand"); drafted(repo, "unreadable");
+  const draftedAt = git(sandbox, repo, "rev-parse", "HEAD").trim();
+  empty(repo, "docs(heldhand): PRD refinement complete"); empty(repo, "docs(unreadable): PRD refinement complete");
+  // The design refined after its overview, and changed since: the overview the plan runs again is next, not the first one.
+  reviewed(repo, "redesigned");
+  commit(repo, "docs/changes/redesigned", { "redesigned-technical-design-overview.html": manifested(repo, "redesigned", ["redesigned-technical-design.md"]) }, "docs(redesigned): design overview");
+  empty(repo, "docs(redesigned): design refinement complete");
+  commit(repo, "docs/changes/redesigned", { "redesigned-technical-design.md": "# Design, refined\n" }, "docs(redesigned): refine the design");
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  const stopped = (name: string) => record(repo, `docs/changes/${name}`, one => {
+    one.startedAt = "2026-12-01T00:00:00Z"; one.settings.featureBranch = "develop";
+    one.requirements = { ...newRequirements(), stages: [{ activityId: "1", key: "prd-writing-standards#1", task: "stage", ran: [{ skill: "prd-writing-standards", title: "Write the PRD" }], reaches: [], startedAt: "2026-12-01T00:00:00Z", pushedSha: draftedAt }],
+      standing: { milestones: [], next: { skill: "autonomous-prd-refinement", title: "Refine the PRD", kind: "requirements", reaches: ["prd_refined"] }, at: "2026-12-01T01:00:00Z" } };
+  });
+  const heldhand = stopped("heldhand");
+  const unreadable = stopped("unreadable");
+  const probe = async (work: SavedWork): Promise<RunProbe> => work === heldhand
+    ? { state: "working", feature: "held", line: { working: false, held: true, paused: false, next: "Refine the PRD", following: { title: "Refine the PRD", skill: "autonomous-prd-refinement" } } }
+    : { state: "not_running" };
+  const plan = checkingPlan();
+  plan.stages.splice(6, 0, { skill: "technical-design-overview", title: "Refresh the design overview", reaches: [] });
+  plan.bindings!.stages.splice(6, 0, { done: [{ fresh: "{name}-technical-design-overview.html", of: "{name}-technical-design.md" }, { commit: "design refinement complete" }], fact: "Design overview refreshed" });
+  plan.bindings!.routes = plan.bindings!.routes.filter(route => !("stage" in route.target) || route.target.stage !== 6);
+
+  const scan = await scanOf(repo, { status: "read", plan }, { works: [heldhand], probe });
+  expect(lineIn(scan.items, "heldhand").state?.kind).toBe("held");
+  expect(lineIn(scan.items, "heldhand").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "technical-design-writing-standards", title: "Write the technical design" });
+  expect(lineIn(scan.items, "redesigned").nextStep).toMatchObject({ state: "known", skill: "technical-design-overview", title: "Refresh the design overview", detail: "Design refinement recorded" });
+  expect(statuses(lineIn(scan.items, "redesigned"))).toMatchObject({ "requirement:technical-design-overview#2": "next" });
+
+  // A git that can't follow the PRD's history: the run's older report names nothing, and the line says why. A later commit moves
+  // the tip, so the scan reads the history again rather than the read cached above.
+  empty(repo, "chore: later");
+  const failing = join(sandbox.root, "git-without-history.sh");
+  writeFileSync(failing, `#!/bin/sh\ncase " $* " in *" --follow "*" --name-only "*) echo "fatal: bad object" >&2; exit 128;; esac\nexec git "$@"\n`);
+  chmodSync(failing, 0o755);
+  const broken = await scanRepository({ git: { git: failing, env: sandbox.env }, repository: { name: "shop", path: repo }, works: [unreadable], probe: async () => ({ state: "not_running" }), method: { status: "read", plan } });
+  expect(lineIn(broken.items, "unreadable").nextStep).toEqual({ state: "unknown", lead: "Next step unknown", title: "Write the PRD", detail: "Kiln couldn't read this PRD's history." });
 });
 
 // Catches a source run's report always called out of date, and a paused build line naming nothing it knows.

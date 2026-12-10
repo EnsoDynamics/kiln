@@ -141,3 +141,36 @@ it("cuts a line's Summary to one line with More even when it fits, opens it whol
     expect(await page.evaluate<number>(`document.querySelectorAll('li[data-item="acme-shop:Dropped"] button').length`)).toBe(0);
   } finally { await page.close(); }
 }, 60_000);
+
+// Catches a branch mark left out of More, a mark shown on the line with More closed, and the reason a line didn't open hidden behind
+// More rather than in view under the line.
+it("shows every branch mark under More only, and the reason a line didn't open in view with More closed (AC-LINE-02)", async () => {
+  const list = longList();
+  const marked: HomeItem = { ...list.workingNow[0]!, id: "acme-shop:Marked", title: "Marked", group: "idle", state: { kind: "not_running", words: "Not running" }, summary: "Customers choose which notifications they get.",
+    branch: { name: "feature/marked", marks: ["not_merged", "origin_only", "not_committed"] } };
+  delete marked.startedHere;
+  list.idle = [marked];
+  list.workingNow = [];
+  list.counts = { needsYou: 0, working: 0 };
+  const refusal = "Commit the changes under docs/prds/Marked on develop: docs/prds/Marked/draft.md";
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list, refuse: { "POST /api/home/open": refusal } });
+  const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 900 });
+  const row = `li[data-item="acme-shop:Marked"]`;
+  const shown = () => page.evaluate<{ expanded: string | null; marks: string[]; facts: string[]; alert: string | null; alertVisible: boolean }>(`(() => {
+    const row = document.querySelector('${row}'); const alert = row.querySelector('[role="alert"]');
+    return { expanded: row.querySelector("button.more").getAttribute("aria-expanded"), marks: [...row.querySelectorAll("[data-mark]")].filter(mark => mark.offsetParent).map(mark => mark.innerText),
+      facts: [...row.querySelectorAll("[data-fact]")].map(fact => fact.innerText.replace(/\\s+/g, " ").trim()), alert: alert && alert.innerText, alertVisible: !!alert && !!alert.offsetParent };
+  })()`);
+  try {
+    await page.waitFor(`!!document.querySelector('${row} button[data-open]')`, 15_000);
+    expect(await shown()).toEqual({ expanded: "false", marks: [], facts: [], alert: null, alertVisible: false });
+    await page.click(`${row} button[data-open]`);
+    await page.waitFor(`!!document.querySelector('${row} [role="alert"]')`);
+    expect(await shown()).toEqual({ expanded: "false", marks: [], facts: [], alert: refusal, alertVisible: true });
+    await page.click(`${row} button.more`);
+    await page.waitFor(`document.querySelector('${row} button.more').innerText === "Less"`);
+    expect(await shown()).toMatchObject({ expanded: "true", marks: ["Not merged", "On origin only", "Not committed"], facts: ["Branch feature/markedNot mergedOn origin onlyNot committed", "Documents docs/prds/Run 1/", "Last changed 42 min ago"] });
+  } finally {
+    await page.close();
+  }
+});

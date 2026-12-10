@@ -252,13 +252,13 @@ it("puts both stopped stakeholder reviews and a stopped phase under Needs you af
   const time = new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const needsYou = of(scan, "needsYou");
   expect(needsYou.map(item => item.title).sort()).toEqual(["building", "drafting", "early", "final", "phase", "pushing"]);
-  expect(needsYou.find(item => item.title === "drafting")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, nextStep: { title: "Draft PRD stopped. Kiln couldn't confirm: Pushed." } });
-  expect(needsYou.find(item => item.title === "pushing")).toMatchObject({ state: { kind: "needs_you" }, nextStep: { title: "Draft PRD is committed. Kiln couldn't push the feature branch." } });
+  expect(needsYou.find(item => item.title === "drafting")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, nextStep: { state: "known", lead: "Needs you", title: "Draft PRD stopped. Kiln couldn't confirm: Pushed." } });
+  expect(needsYou.find(item => item.title === "pushing")).toMatchObject({ state: { kind: "needs_you" }, nextStep: { state: "known", lead: "Needs you", title: "Draft PRD is committed. Kiln couldn't push the feature branch." } });
   // During the build the sentence names the phase, the count, and the checks that failed.
-  expect(needsYou.find(item => item.title === "building")).toMatchObject({ state: { kind: "needs_you" }, nextStep: { title: "Build stopped in phase 2, with 1 of 2 phases built. Kiln couldn't confirm: Pushed." } });
-  expect(needsYou.find(item => item.title === "early")).toMatchObject({ state: { kind: "review", words: "Waiting for your review" }, nextStep: { title: `The early stakeholder review has been ready since ${time}.` } });
-  expect(needsYou.find(item => item.title === "final")).toMatchObject({ state: { kind: "review" }, nextStep: { title: `The final stakeholder review has been ready since ${time}.` } });
-  expect(needsYou.find(item => item.title === "phase")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, nextStep: { title: "Phase 1 stopped." } });
+  expect(needsYou.find(item => item.title === "building")).toMatchObject({ state: { kind: "needs_you" }, nextStep: { state: "known", lead: "Needs you", title: "Build stopped in phase 2, with 1 of 2 phases built. Kiln couldn't confirm: Pushed." } });
+  expect(needsYou.find(item => item.title === "early")).toMatchObject({ state: { kind: "review", words: "Waiting for your review" }, nextStep: { state: "known", lead: "Needs you", title: `The early stakeholder review has been ready since ${time}.` } });
+  expect(needsYou.find(item => item.title === "final")).toMatchObject({ state: { kind: "review" }, nextStep: { state: "known", lead: "Needs you", title: `The final stakeholder review has been ready since ${time}.` } });
+  expect(needsYou.find(item => item.title === "phase")).toMatchObject({ state: { kind: "needs_you", words: "Needs you" }, nextStep: { state: "known", lead: "Needs you", title: "Phase 1 stopped." } });
   expect(of(scan, "idle").map(item => item.title)).toEqual(["ordinary"]);
   expect(of(scan, "finished").map(item => item.title)).toEqual(["merged"]);
 });

@@ -574,7 +574,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(of(scan, "idle").map(item => item.title).sort()).toEqual(["paused", "released"]);
   expect(line("paused")).toMatchObject({ state: { kind: "paused", words: "Paused" }, nextStep: { title: "Phase 2" } });
   expect(line("released")).toMatchObject({ state: { kind: "paused", words: "Paused in phase 2" } });
-  expect(of(scan, "needsYou").map(item => [item.title, item.state, item.nextStep?.title])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again."]]);
+  expect(of(scan, "needsYou").map(item => [item.title, item.state, item.nextStep?.lead, item.nextStep?.title])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "Needs you", "The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again."]]);
 });
 
 // Whether every phase is built, and whether it merged, comes from the phase documents and Git, whatever
