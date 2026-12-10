@@ -129,6 +129,10 @@ section to the new version.
 
 ### Fixed
 
+- A requirements run no longer reaches the final review with the phase plan unwritten because
+  a stage's session reported the requirements finished early. Kiln counts them finished only
+  once the phase plan is written or the method puts the build next. Otherwise it runs the
+  stage the method names next and says so on the requirements plan.
 - At a requirements stage's Needs you, **Mark complete** now becomes available once Check
   again still finds a failing check, as it does for a phase. Marking it records the failing
   checks as waived, pushes the feature branch and moves on to the next stage. Check again also

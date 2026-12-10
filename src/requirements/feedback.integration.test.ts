@@ -353,11 +353,11 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   expect(feedback()[0]).toMatchObject({ state: "applied" });
   // AC-EARLY-05: with the wait off, the early review is made and Kiln goes on to the design without stopping, then stops at the final review.
   expect(h.claudeCalls()).toHaveLength(5);
-  expect(h.claudeCalls()[3]!.prompt).toContain("stakeholder review");
+  expect(h.claudeCalls()[3]!.prompt).toContain("Make or refresh the stakeholder review");
   expect(h.engine.record.requirements!.earlyReviewHeld).toBe(true);
   expect(h.engine.record.requirements!.stages.find(stage => stage.key === "kiln:early")?.pushedSha).toBeTruthy();
   // The design stage ran straight after the early review session: nothing waited at the early review.
-  expect(h.claudeCalls()[4]!.prompt).not.toContain("stakeholder review");
+  expect(h.claudeCalls()[4]!.prompt).not.toContain("Make or refresh the stakeholder review");
   expect(h.engine.reviewStop).toBe("final");
   // AC-NOTE-01: the draft report gave no key statements, so none are shown.
   expect(h.engine.record.requirements!.draftNote).toBeUndefined();

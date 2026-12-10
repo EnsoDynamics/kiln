@@ -31,6 +31,12 @@ export function readPlanAt(worktreePath: string, prdDirectoryFromRoot: string): 
   }
 }
 
+/** Whether a PRD directory holds any phase document, whether or not they read as a plan. */
+export function hasPhaseDocuments(worktreePath: string, prdDirectoryFromRoot: string): boolean {
+  const prdDirectory = join(worktreePath, ...prdDirectoryFromRoot.split("/"));
+  return existsSync(prdDirectory) && readdirSync(prdDirectory).some(isPhaseFileName);
+}
+
 /** The next phase to implement: the first leaf without a Closed line, in plan order. */
 export function nextLeaf(plan: PhasePlan): PlannedPhase | undefined {
   return leavesOf(plan).find((phase) => !phase.closed);

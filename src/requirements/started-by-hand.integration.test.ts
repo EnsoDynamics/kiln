@@ -146,7 +146,7 @@ it("opens the early review for a PRD already refined by hand before any more wor
     expect(first!.prompt).toContain("Determine where this work stands and run exactly its next requirements stage.");
     expect(first!.prompt).toContain("run nothing and report where it stands");
     expect(first!.prompt).toContain(dir);
-    expect(second!.prompt).toContain("stakeholder review");
+    expect(second!.prompt).toContain("Make or refresh the stakeholder review");
     expect(git(h!.sandbox, first!.cwd, "log", "--format=%s", "develop..HEAD").trim()).toBe("stakeholder review");
     expect(readFileSync(join(first!.cwd, prdFile), "utf8")).toBe(PRD + "\nRefined by hand.\n");
   });

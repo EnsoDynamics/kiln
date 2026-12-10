@@ -9,7 +9,7 @@ import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "..
 import { runStartChecks, startChecksPassed, type StartCheckReport } from "../start-checks.js";
 import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
-import { expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
+import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
@@ -198,7 +198,7 @@ import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTra
 import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
 import { observeGitPlan, remoteBase } from "./completed-plan-sources.js";
 import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
-import { judgedPhase, nextLeaf, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
+import { hasPhaseDocuments, judgedPhase, nextLeaf, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
@@ -8282,6 +8282,10 @@ export class Engine {
     if (left.length) return stop([committed, { name: "Feedback worked in", passed: false, facts: left.map(message => `${message.id} was not worked in: ${message.text.length > 120 ? `${message.text.slice(0, 117)}...` : message.text}`) }])!;
     const prior = this.record.prdDirectory;
     const found = await locateWrittenPrd(this.git, this.worktreePath, this.record.repositories[0]!.baseCommit!, prior, report?.prdDirectory);
+    // requirements_finished holds only with the phase plan written or the build next (AC-PLAN-08): a report that
+    // gives it otherwise is recorded without it, so the driver runs the stage it names next and not the final review.
+    const reportedIn = found.directory ?? prior;
+    const unmetFinish = !!report && dropUnmetFinish(report, !!reportedIn && hasPhaseDocuments(this.worktreePath, reportedIn));
     const stopAt = reviewDue(report?.milestones ?? [], state, this.hasRequirementsDesign());
     const acceptable = !!report?.finished && (stage.task !== "stage" || report.ran.length > 0 || !!stopAt);
     if (stage.task === "review") {
@@ -8290,7 +8294,9 @@ export class Engine {
     }
     if (!committed.passed || !byHand && (!!found.missing || !acceptable)) {
       if (found.missing) committed.facts.push(found.missing);
-      else if (report?.finished && !report.ran.length && !stopAt) committed.facts.push("The session ran no stage, and the work stands at no stop Kiln makes.");
+      else if (report?.finished && !report.ran.length && !stopAt) committed.facts.push(unmetFinish
+        ? `The session ran no stage. It reported the requirements finished, but no phase plan is written and the method puts ${report.next!.title} next.`
+        : "The session ran no stage, and the work stands at no stop Kiln makes.");
       else if (!acceptable && !committed.facts.length) committed.facts.push("The session did not report a finished stage.");
       const stopped = stop([{ ...committed, passed: false }]);
       if (stopped) return stopped;
@@ -8308,10 +8314,9 @@ export class Engine {
     if (stage.task !== "review") {
       if (acceptable && report?.next && !found.missing) {
         // A stage or feedback report moves the cursor through the plan it launched on (technical design, "Rows").
-        if (plan) {
-          const changes = advanceCursor(plan, state, stage.task, report, !!stopAt);
-          if (changes.length) state.notice = { at, changes, ...(state.notice?.added ? { added: state.notice.added } : {}) };
-        }
+        const changes = plan ? advanceCursor(plan, state, stage.task, report, !!stopAt) : [];
+        if (unmetFinish) changes.unshift(`The session reported the requirements finished with no phase plan written and ${report.next.title} next, so Kiln goes on to ${report.next.title}.`);
+        if (changes.length) state.notice = { at, changes, ...(state.notice?.added ? { added: state.notice.added } : {}) };
         state.standing = { next: report.next, milestones: report.milestones!, at };
         delete state.standsAt;
         for (const m of report.milestones!) {
