@@ -205,3 +205,22 @@ it("resumes no interrupted session of a phase cancelled before Kiln restarted, a
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.completedAt).toBeDefined();
 });
+
+// Catches the recorded plan, the order source under a waived plan problem, still listing a phase cancelled since: with every
+// readable phase cancelled, the fallback started one (Phase 11 of Kiln Home Next Step, AC-READ-01).
+it("leaves phases cancelled since out of the recorded plan the run falls back to when no phase reads", async () => {
+  const release = (harness: Harness) => join(harness.sandbox.root, "release");
+  h = await createHarness({ sessions: [] });
+  const harness = h;
+  writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release(harness) }, ...landingSession().actions] }] }));
+  expect(await harness.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => harness.claudeCalls().length === 1);
+  expect(harness.engine.record.plan?.map(phase => phase.id)).toEqual(["1", "2", "2a", "2b", "3"]);
+
+  // Every phase document is cancelled in the run's worktree: the recorded plan still lists them all.
+  const directory = join(harness.engine.worktreePath, "docs/prds/customer-returns");
+  for (const fileName of harness.engine.record.plan!.map(phase => phase.file)) writeFileSync(join(directory, fileName), cancelled(readFileSync(join(directory, fileName), "utf8")));
+  const order = (harness.engine as unknown as { orderSource(): { id: string }[] }).orderSource();
+  expect(order.map(phase => phase.id)).toEqual([]);
+  await harness.engine.stop("sighup");
+});

@@ -146,7 +146,7 @@ async function fresh(one: { fresh: string; of?: string }, source: EvidenceSource
  * Which requirements stage a PRD run by hand stands before (AC-NEXT-03): the routes first, in the method's order, then the stage
  * after the furthest one its evidence shows done. A stage whose completion leaves nothing Kiln reads can't be shown not done, so
  * when it is the one that would be next the answer is unknown, as it is when a read fails, the plan has no bindings, or the records
- * conflict: a route or a run under way for a stage the evidence shows done, or a run under way behind the furthest stage done.
+ * conflict: a route or a run under way for a stage the evidence shows done, or either behind the furthest stage done.
  *
  *   await handRunStage(plan, source)  // { kind: "stage", index: 1, fact: "PRD draft recorded", done: 1, stages: ["done", "not_done", …] }
  */
@@ -173,6 +173,8 @@ export async function handRunStage(plan: Pick<RequirementsPlan, "stages" | "bind
     if (!("stage" in route.target)) return { kind: "route", skill: route.target, ...facts, ...count };
     // A route back to a stage the evidence shows done, such as a refinement's state file beside its completion commit, conflicts.
     if (shows[route.target.stage] === "done") return conflict(`${lowerFirst(plan.stages[route.target.stage]!.title)} shows both done and under way.`);
+    // So does one to a stage behind the furthest done, which the track draws Skipped: the work went past it (AC-PATH-05).
+    if (route.target.stage <= furthest) return conflict(`${lowerFirst(plan.stages[route.target.stage]!.title)} shows under way after ${lowerFirst(plan.stages[furthest]!.title)} is done.`);
     return { kind: "stage", index: route.target.stage, ...facts, ...count };
   }
   // A stage the repository shows under way past the furthest one done, such as a refinement whose state file is still there, is the one to resume.

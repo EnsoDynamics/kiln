@@ -148,8 +148,10 @@ export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?:
     const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
     // A review Kiln stops at is its own step, never a stage of the method's.
     const stop = active && here.stop && (here.stop === "final" || waits) ? { title: here.stop === "final" ? "Final stakeholder review" : "Early stakeholder review" } : undefined;
-    // Without the plan, a placeholder stands for stages Kiln can't name: what follows it is uncertain, and left out (AC-NEXT-07).
-    const certain = here.key !== "kiln:next" && after?.key !== "kiln:next";
+    // Without the plan, a placeholder stands for stages Kiln can't name: what follows it is uncertain, and left out (AC-NEXT-07). So is
+    // the build after a working stage when no plan is shown: the page lists no stage after it, though the method may run more first.
+    const planShown = requirements.plan.readAt !== undefined;
+    const certain = here.key !== "kiln:next" && after?.key !== "kiln:next" && !(active && after?.key === "build" && !planShown);
     return { ...(active ? { current: requirementsStep(here) } : {}), ...(stop ? { following: stop } : after && certain ? { following: requirementsStep(after) } : {}) };
   }
   const rows: PhaseView[] = snapshot.activities ?? snapshot.phases;
@@ -164,7 +166,8 @@ export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?:
   const row = at >= 0 ? rows[at] : undefined;
   // Stopped by Pause now, the run takes the interrupted step up again: that step is what follows, not the row after it.
   if (words.kind === "paused" && pauseNow && row && row.state !== "done") return { following: named(row) };
-  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
+  // An audit turned off is never what follows (AC-PATH-05): the run goes past it.
+  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity) && !row.skippedByLimit);
   // The page's own words for the step it is on: an audit's loop as its page counts it, or the activity it names.
   const own = words.kind !== "implementing" ? undefined : snapshot.auditLoops?.position ? words.label : /^(?:Running|Implementing) /.test(words.label) ? capital(words.label.replace(/^(?:Running|Implementing) /, "")) : undefined;
   return {

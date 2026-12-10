@@ -75,3 +75,23 @@ it("names the step a run is on as its page does, and the interrupted phase as wh
   expect(runWords(merging)).toEqual({ kind: "implementing", label: "Merging" });
   expect(runSteps(merging)).toEqual({ current: { title: "Merging" } });
 });
+
+// Catches a home line naming an audit turned off as what follows, or the build after a working stage when no plan says what runs before it (Kiln Home Next Step AC-PATH-05, AC-NEXT-07).
+it("never names an audit turned off, or an uncertain build after a working stage, as the step that follows", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  const onLast = { ...running, feature: { ...running.feature, currentPhaseId: "4" } };
+  const offAudit = { id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, skippedByLimit: true } as unknown as Snapshot["phases"][number];
+  const testAudit = { id: "planned-test-audit", kind: "test_audit", title: "Test audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false } as unknown as Snapshot["phases"][number];
+  expect(runSteps({ ...onLast, phases: [...onLast.phases, offAudit, testAudit] }).following?.skill).toBe("test-audit");
+  expect(runSteps({ ...onLast, phases: [...onLast.phases, offAudit] }).following).toBeUndefined();
+  expect(runSteps({ ...onLast, phases: [...onLast.phases, offAudit] }).current).toEqual({ title: "Phase 4", skill: build });
+
+  const write: RequirementsRow = { key: "s1", title: "Write the PRD", skill: "prd-writing-standards", state: "running" };
+  const buildRow: RequirementsRow = { key: "build", title: "Build", state: "planned" };
+  const withPlan = (rows: RequirementsRow[], readAt?: string): Snapshot => { const at = requirementsAt(rows); return { ...at, requirements: { ...at.requirements!, plan: { status: readAt ? "read" : "none", ...(readAt ? { readAt } : {}) } } as RequirementsView }; };
+  // No plan shown: the page lists nothing after the working stage, so the build is not named as what follows.
+  expect(runSteps(withPlan([write, buildRow]))).toEqual({ current: { title: "Write the PRD", skill: "prd-writing-standards" } });
+  // With the plan shown and the working stage its last, the build does follow.
+  expect(runSteps(withPlan([write, buildRow], "2026-12-01T00:00:00Z")).following).toEqual({ title: "Build", skill: build });
+});

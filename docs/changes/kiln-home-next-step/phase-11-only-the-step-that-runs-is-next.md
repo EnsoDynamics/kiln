@@ -1,5 +1,7 @@
 # Phase 11: Name and start only the step that will run
 
+**Closed:** 2026-12-10
+
 **Added by delivery audit:** 2026-12-09, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Home Next Step](kiln-home-next-step-prd.md)
 **Technical design:** [Reading the method and the repository](kiln-home-next-step-technical-design.md#reading-the-method-and-the-repository) · [Phase membership and audit decisions](kiln-home-next-step-technical-design.md#phase-membership-and-audit-decisions) · [The home list contract](kiln-home-next-step-technical-design.md#the-home-list-contract)

@@ -33,7 +33,7 @@ it("gives a run waiting for usage the limit it waits for, when that resets and w
 
 // Catches a working line that names its stage by the run's words with no skill, or names the build after it without one (Kiln Home Next Step AC-NEXT-04).
 it("names a running requirements stage by its skill and title, then the stage after it, and the build after the last", () => {
-  const stage = (rows: object[]) => ({ feature: { state: "implementing" }, phases: [], settings: {}, requirements: { rows } }) as unknown as Snapshot;
+  const stage = (rows: object[]) => ({ feature: { state: "implementing" }, phases: [], settings: {}, requirements: { rows, plan: { status: "read", readAt: "2026-12-01T00:00:00Z" } } }) as unknown as Snapshot;
   const refining = stage([{ key: "a#1", title: "Write the PRD", skill: "prd-writing-standards", state: "done" }, { key: "b#1", title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement", state: "running" },
     { key: "c#1", title: "Phase plan", skill: "phase-split", state: "planned" }, { key: "build", title: "Build", state: "planned" }]);
   expect(runLine(engine(undefined), refining)).toMatchObject({ current: { title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement" }, following: { title: "Phase plan", skill: "phase-split" } });

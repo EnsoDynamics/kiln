@@ -580,3 +580,55 @@ it("marks each requirements step done, skipped or to come by its own record or e
   const again = await scanOf(repo, { status: "read", plan: twice }, { works: [refresh] });
   expect(statuses(lineIn(again.items, "refresh"))).toMatchObject({ "requirement:technical-design-overview#1": "done", "requirement:autonomous-design-refinement#1": "done", "requirement:technical-design-overview#2": "next" });
 });
+
+// Catches a stopped run naming a phase closed by hand since, a run that pushed nothing keeping its step over history Kiln can't tie it
+// to, a worktree line read from its committed tip, and a route to a stage the work went past named next (Phase 11 of Kiln Home Next Step).
+it("names only a step the records say will run (Phase 11 of Kiln Home Next Step, AC-NEXT-03, AC-NEXT-07, AC-PATH-05)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const phase = (id: string, closed: boolean) => `# Phase ${id}: Part ${id}\n\n${closed ? "**Closed:** 2026-12-01\n\n" : ""}## Acceptance criteria covered\nAC-X-0${id}\n`;
+  // Its run paused before phase 2, which someone then built by hand.
+  commit(repo, "docs/changes/handclosed", { "handclosed-prd.md": prd("handclosed"), "phase-1-part.md": phase("1", true), "phase-2-part.md": phase("2", true), "phase-3-part.md": phase("3", false) }, "docs(handclosed): phase plan");
+  // Its run paused before phase 2, which someone then cancelled.
+  commit(repo, "docs/changes/handcancelled", { "handcancelled-prd.md": prd("handcancelled"), "phase-1-part.md": phase("1", true), "phase-2-part.md": phase("2", false).replace("\n\n", "\n\n**Cancelled:** 2026-12-01\n\n"), "phase-3-part.md": phase("3", false) }, "docs(handcancelled): phase plan");
+  // A refinement's state file left beside a technical design written after it: the refinement is behind the work.
+  drafted(repo, "leftover");
+  commit(repo, "docs/changes/leftover", { "leftover-prd-refinement-state.md": "Round 2\n" }, "docs(leftover): PRD refinement round 1");
+  commit(repo, "docs/changes/leftover", { "leftover-technical-design.md": "# Design\n" }, "docs(leftover): write the technical design");
+  // A run whose first stage pushed nothing.
+  drafted(repo, "unpushed");
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const at = "2026-12-01T00:00:00Z";
+  const started = (name: string, change: (one: ReturnType<typeof newPrdRecord>) => void = () => undefined) => record(repo, `docs/changes/${name}`, one => { one.startedAt = at; one.settings.featureBranch = "develop"; change(one); });
+  const handclosed = started("handclosed");
+  const handcancelled = started("handcancelled");
+  const unpushed = started("unpushed", one => { one.requirements = { ...newRequirements(), stages: [{ activityId: "1", key: "autonomous-prd-refinement#1", task: "stage", expected: { skill: "autonomous-prd-refinement", title: "Refine the PRD" }, ran: [], reaches: [], startedAt: at }] }; });
+  const probe = async (work: SavedWork): Promise<RunProbe> => work === handclosed || work === handcancelled
+    ? { state: "working", feature: "paused", line: { working: false, held: false, paused: true, following: { title: "Phase 2", skill: "implement-from-requirements" } } }
+    : { state: "not_running" };
+  const scan = await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [handclosed, handcancelled, unpushed], probe });
+  expect(lineIn(scan.items, "handcancelled").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: expect.stringMatching(/^Phase 3: Part 3/) });
+  expect(lineIn(scan.items, "handclosed").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "implement-from-requirements", title: "Phase 3: Part 3 (3 of 3)" });
+  expect(statuses(lineIn(scan.items, "handclosed"))).toMatchObject({ "phase:2": "done", "phase:3": "next" });
+  expect(lineIn(scan.items, "leftover").nextStep).toEqual({ state: "unknown", lead: "Next step unknown", title: "Technical design draft recorded", detail: "Its records conflict: refine the PRD shows under way after write the technical design is done." });
+  // Where the plan has no bindings, nothing ties the unpushed run's step to the history read.
+  const bare = methodPlan();
+  delete bare.bindings;
+  expect(lineIn((await scanOf(repo, { status: "read", plan: bare }, { works: [unpushed] })).items, "unpushed").nextStep).toMatchObject({ state: "unknown", detail: "Nothing the run recorded ties its report to the history Kiln reads." });
+  // Started at the tip read, with nothing committed since: its report still covers the work.
+  const tip = git(sandbox, repo, "rev-parse", "HEAD").trim();
+  const anchored = started("unpushed", one => { one.requirements = unpushed.record.requirements!; one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, github: "acme/shop", baseBranch: "develop", worktreePath: repo, runStartCommit: tip }]; });
+  expect(lineIn((await scanOf(repo, { status: "read", plan: bare }, { works: [anchored] })).items, "unpushed").nextStep).toMatchObject({ state: "known", skill: "autonomous-prd-refinement" });
+  empty(repo, "docs(unpushed): PRD refinement complete");
+  expect(lineIn((await scanOf(repo, { status: "read", plan: bare }, { works: [anchored] })).items, "unpushed").nextStep).toMatchObject({ state: "unknown", detail: "The work changed after the run last reported what runs next." });
+
+  // A run's worktree with a follow-on marker written but not committed: the line reads it as it is on disk.
+  git(sandbox, repo, "branch", "feature/followon");
+  const worktree = join(sandbox.root, "wt", "followon");
+  git(sandbox, repo, "worktree", "add", "-q", worktree, "feature/followon");
+  commit(worktree, "docs/changes/followon", { "followon-prd.md": prd("followon") }, "docs(followon): draft PRD");
+  empty(worktree, "docs(followon): PRD refinement complete");
+  writeFileSync(join(worktree, "docs/changes/followon/followon-prd.md"), `# PRD: Followon\n\n**Follow-on to:** [Returns](../returns/returns-prd.md)\n\n## Summary\n\nMore.\n`);
+  const followon = record(repo, "docs/changes/followon", one => { one.startedAt = at; one.settings.featureBranch = "feature/followon"; one.settings.worktreePath = worktree; });
+  expect(lineIn((await scanOf(repo, { status: "read", plan: checkingPlan() }, { works: [followon] })).items, "followon").nextStep).toMatchObject({ state: "known", skill: "stakeholder-review-package" });
+});

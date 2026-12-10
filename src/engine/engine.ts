@@ -11041,17 +11041,20 @@ export class Engine {
 
   /**
    * The phases Normal Order takes its order from while the plan does not read: the readable
-   * phases the parser returns, otherwise the plan Kiln last recorded (AC-WAIVE-04).
+   * phases the parser returns, otherwise the plan Kiln last recorded, less every phase the readable
+   * structure marks cancelled since (AC-WAIVE-04, AC-READ-01).
    */
   private orderSource(): PlannedPhase[] {
+    const cancelled = new Set<string>();
     try {
       const directory = join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/"));
       const files = readdirSync(directory).filter(isPhaseFileName).map(fileName => ({ fileName, markdown: readFileSync(join(directory, fileName), "utf8") }));
-      const readable = readPhasePlan(files).phases;
-      if (readable.length) return readable;
+      const read = readPhasePlan(files);
+      if (read.phases.length) return read.phases;
+      for (const phase of structureOf(read)) if (phase.cancelled) cancelled.add(phase.fileName);
     } catch { /* Unreadable: the recorded plan is the order source. */ }
     const directory = join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/"));
-    return (this.record.plan ?? []).filter(phase => existsSync(join(directory, phase.file))).map(phase => ({ id: phase.id, fileName: phase.file, title: phase.title, closed: phase.closed, repositories: phase.repositories, ...(phase.attended === undefined ? {} : { attended: phase.attended }), ...(phase.earlyMerge === undefined ? {} : { earlyMerge: phase.earlyMerge }), ...(phase.modelTier === undefined ? {} : { modelTier: phase.modelTier }), splitInto: phase.splitInto, citedCriteria: [], dependenciesText: undefined }));
+    return (this.record.plan ?? []).filter(phase => existsSync(join(directory, phase.file)) && !cancelled.has(phase.file)).map(phase => ({ id: phase.id, fileName: phase.file, title: phase.title, closed: phase.closed, repositories: phase.repositories, ...(phase.attended === undefined ? {} : { attended: phase.attended }), ...(phase.earlyMerge === undefined ? {} : { earlyMerge: phase.earlyMerge }), ...(phase.modelTier === undefined ? {} : { modelTier: phase.modelTier }), splitInto: phase.splitInto, citedCriteria: [], dependenciesText: undefined }));
   }
 
   /** The leaves a Closed-line item is judged against: the plan as read, else the order source. */
