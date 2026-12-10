@@ -64,7 +64,7 @@ function env(): NodeJS.ProcessEnv {
 }
 
 /** `kiln` in `cwd` until `whileRunning` is done with its page, then Ctrl+C. */
-async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = [], childEnv: NodeJS.ProcessEnv = {}) {
+async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = [], childEnv: NodeJS.ProcessEnv = {}, options: { firstScan?: "wait" | "skip" } = {}) {
   let out = "";
   let address = "";
   const signals = new EventEmitter();
@@ -83,6 +83,8 @@ async function home(cwd: string, whileRunning: (page: { address: string; list():
     const token = /name="kiln-token" content="([^"]+)"/.exec(html)?.[1] ?? "";
     expect(token).not.toBe("");
     const streams: AbortController[] = [];
+    // The page is served before the repositories are read (Kiln Home Next Step AC-NEXT-08): a test about the list itself starts once each first scan has landed.
+    if (options.firstScan !== "skip") await waitFor(async () => !((await (await fetch(`${origin}/api/home/list`, { headers: { "X-Kiln-Token": token } })).json()) as HomeList).scope.scanning, 30_000);
     try { await whileRunning({
       address,
       // The page's event stream, as the browser holds it: every list the server sends, as text.
@@ -111,6 +113,16 @@ async function home(cwd: string, whileRunning: (page: { address: string; list():
     code = await done;
   }
   return { code, out };
+}
+
+/**
+ * The list once the reads it deferred have settled it (Kiln Home Next Step AC-NEXT-08): no line still Checking, and each Finished
+ * line with its landing, for a test whose every Finished line has one.
+ */
+async function settledList(page: { list(): Promise<HomeList> }): Promise<HomeList> {
+  let list = await page.list();
+  await waitFor(async () => { list = await page.list(); return allLines(list).every(one => one.nextStep?.state !== "checking") && list.finished.every(one => !!one.finished?.landing); }, 30_000);
+  return list;
 }
 
 /** The per-PRD page gives the test the same token the browser uses. */
@@ -215,7 +227,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   let stoppedId = "";
   // Run from a folder deep inside the repository: the whole repository is covered (AC-HOME-08).
   const { code, out } = await home(join(repo, "docs/prds"), async (page, output) => {
-    const list = await page.list();
+    const list = await settledList(page);
     expect(list.scope).toMatchObject({ kind: "repository", name: "acme-shop", sharedBranch: "develop" });
     const titles = (items: HomeList["ready"]) => items.map(item => item.title);
     expect(titles(list.ready).sort()).toEqual(["Gift card balance lookup", "Loyalty program: Points earning", "Loyalty program: Redemption", "Wholesale price lists"]);
@@ -651,7 +663,7 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
   saveRun(repo, "worked-since", "Worked since", record => { record.settings.featureBranch = "develop"; record.phases["1"] = { sessionIds: [], finishedByPerson: false, repositories: {}, doneAt: "2026-12-02T00:00:00Z" } as unknown as PrdRecord["phases"][string]; });
   writeFileSync(setAsidePath(root), JSON.stringify({ schemaVersion: 1, repositories: { [repo]: { "docs/prds/earlier-merge": { at: "2026-12-01T00:00:00Z" }, "docs/prds/worked-since": { at: "2026-12-01T00:00:00Z" } } } }));
   await home(repo, async page => {
-    const first = await page.list();
+    const first = await settledList(page);
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
     const viewer = first.needsYou.find(item => item.title === "Data viewer")!;
     expect(first.finished.map(item => [item.title, item.finished])).toMatchObject([
@@ -934,6 +946,20 @@ it("lists a run started with kiln run, opens it in the home's tab, leads every r
   }
 });
 
+/** An installed method whose two-stage plan Kiln has already read and saved, so the home starts no plan-read session. */
+function knownTwoStageMethod(): NodeJS.ProcessEnv {
+  const skill = join(sandbox!.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const runEnv = env();
+  const { fingerprint, updatedAt } = methodOf(join(skill, "SKILL.md"), runEnv);
+  const at = new Date().toISOString();
+  updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => { file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: updatedAt, readAt: at, usedAt: at, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" },
+    stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }],
+    bindings: { version: 2, routes: [], stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "PRD refinement complete" }] }] } } }; });
+  return runEnv;
+}
+
 // Catches a next step that needs a page reload to settle, a slow check holding the other lines back, and a terminal answer that
 // disagrees with the page's (Kiln Home Next Step AC-NEXT-08; technical design, "Progressive display").
 it("settles a line's next step in place once its history is read, the other lines usable meanwhile, as the terminal gives it (AC-NEXT-08)", async () => {
@@ -946,15 +972,7 @@ it("settles a line's next step in place once its history is read, the other line
   git(sandbox, repo.path, "commit", "-q", "-m", "docs(returns): draft PRD");
   commitFiles(sandbox, repo.path, "docs/prds/labels", { "labels-prd.md": "# PRD: Labels\n", "phase-1-print.md": "# Phase 1: Print\n\n## Acceptance criteria covered\nAC-1\n" });
   git(sandbox, repo.path, "push", "-q", "origin", "develop");
-  const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
-  mkdirSync(skill, { recursive: true });
-  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
-  const runEnv = env();
-  const { fingerprint, updatedAt } = methodOf(join(skill, "SKILL.md"), runEnv);
-  const at = new Date().toISOString();
-  updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => { file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: updatedAt, readAt: at, usedAt: at, reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" },
-    stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "autonomous-prd-refinement", title: "Refine the PRD", reaches: ["prd_refined"] }],
-    bindings: { version: 2, routes: [], stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "PRD refinement complete" }] }] } } }; });
+  const runEnv = knownTwoStageMethod();
 
   // With no home running, the list answers settled.
   let terminal = "";
@@ -973,4 +991,83 @@ it("settles a line's next step in place once its history is read, the other line
     const later = await page.list();
     expect(later.idle.find(one => one.id === id)?.nextStep).toEqual(settled);
   });
+});
+
+// Catches a home that serves nothing until its slowest repository is scanned, a folder whose ready repository waits for another's scan
+// on the first visit or on a rescan, and a slow history read that holds up lines beside it (Kiln Home Next Step AC-NEXT-08;
+// technical design, "Progressive display" and "Verification and delivery"). A git stand-in holds one repository's scan and another's
+// history read until the test lets them go.
+it.skipIf(process.platform === "win32")("shows each repository's lines as soon as its own scan lands, on the first visit and on a rescan, with a slow history read leaving only its line Checking (AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const folder = join(sandbox.root, "acme");
+  mkdirSync(folder);
+  const make = (name: string) => {
+    const origin = createGithubOrigin(sandbox!, "acme", name);
+    const path = createRepository(sandbox!, join("acme", name), origin.url);
+    git(sandbox!, path, "push", "-qu", "origin", "develop");
+    return path;
+  };
+  const fast = make("acme-fast");
+  const slow = make("acme-slow");
+  mkdirSync(join(fast, "docs/prds/returns"), { recursive: true });
+  writeFileSync(join(fast, "docs/prds/returns/returns-prd.md"), "# PRD: Returns\n\n## Summary\n\nReturns.\n");
+  git(sandbox, fast, "add", "-A");
+  git(sandbox, fast, "commit", "-q", "-m", "docs(returns): draft PRD");
+  commitFiles(sandbox, fast, "docs/prds/labels", { "labels-prd.md": "# PRD: Labels\n", "phase-1-print.md": "# Phase 1: Print\n\n## Acceptance criteria covered\nAC-1\n" });
+  commitFiles(sandbox, slow, "docs/prds/invoices", { "invoices-prd.md": "# PRD: Invoices\n", "phase-1-send.md": "# Phase 1: Send\n\n## Acceptance criteria covered\nAC-1\n" });
+  for (const path of [fast, slow]) git(sandbox, path, "push", "-q", "origin", "develop");
+  knownTwoStageMethod();
+
+  // The git the home runs: the real one, except that while a hold file exists it holds the slow repository's last-change read (part
+  // of its scan) and the fast repository's PRD history read (the deferred evidence read).
+  const holdScan = join(sandbox.root, "hold-scan");
+  const holdEvidence = join(sandbox.root, "hold-evidence");
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(sandbox.root, "bin", "git"), `#!/bin/sh
+here=$(pwd -P)
+case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.05; done;; esac;; esac
+case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.05; done;; esac;; esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+  writeFileSync(holdScan, "");
+  writeFileSync(holdEvidence, "");
+  const line = (list: HomeList, title: string) => allLines(list).find(one => one.title === title);
+
+  await home(folder, async page => {
+    const events = page.events();
+    // The page is served, and the fast repository's lines are listed with their controls, while the slow one is still being read.
+    await waitFor(async () => !!line(await page.list(), "Labels"), 20_000);
+    const first = await page.list();
+    expect(first.scope.scanning).toEqual(["acme-slow"]);
+    expect(first.scope.nothingFound).toEqual([]);
+    expect(line(first, "Labels")).toMatchObject({ button: "open", nextStep: { state: "known", skill: "implement-from-requirements" } });
+    // The line whose history read is held says Checking; nothing else waits for it.
+    expect(line(first, "Returns")).toMatchObject({ button: "open", nextStep: { state: "checking", lead: "Checking next step…" } });
+    expect(line(first, "Invoices")).toBeUndefined();
+
+    // Released, the read settles its line in place, without a reload, under the same id.
+    rmSync(holdEvidence);
+    await waitFor(() => events().includes("\"lead\":\"Next session runs\",\"title\":\"Refine the PRD\""), 20_000);
+    expect(line(await page.list(), "Returns")).toMatchObject({ id: line(first, "Returns")!.id, nextStep: { state: "known", skill: "autonomous-prd-refinement" } });
+    // The slow repository's scan still hasn't landed, and a line beside it opens.
+    expect((await page.list()).scope.scanning).toEqual(["acme-slow"]);
+    const opened = await page.open(line(first, "Returns")!.id);
+    expect(opened.body, JSON.stringify(opened.body)).toMatchObject({ ok: true });
+
+    // Released, the slow repository's lines arrive on the stream.
+    rmSync(holdScan);
+    await waitFor(() => events().includes("\"title\":\"Invoices\""), 20_000);
+    expect((await page.list()).scope.scanning).toBeUndefined();
+
+    // On a rescan, the slow repository keeps its last lines while its new scan is held, and the fast one's new line shows meanwhile.
+    writeFileSync(holdScan, "");
+    commitFiles(sandbox!, slow, "docs/prds/credits", { "credits-prd.md": "# PRD: Credits\n" });
+    commitFiles(sandbox!, fast, "docs/prds/coupons", { "coupons-prd.md": "# PRD: Coupons\n" });
+    await waitFor(async () => !!line(await page.list(), "Coupons"), 30_000);
+    const during = await page.list();
+    expect(line(during, "Invoices")).toBeDefined();
+    expect(line(during, "Credits")).toBeUndefined();
+    rmSync(holdScan);
+    await waitFor(async () => !!line(await page.list(), "Credits"), 30_000);
+  }, [], {}, { firstScan: "skip" });
 });

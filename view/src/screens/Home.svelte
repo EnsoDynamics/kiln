@@ -93,7 +93,8 @@
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
-  const empty = $derived(!!list && !allLines(list).length);
+  // Nothing found only once every repository has been read: until then the lines already read show, and the rest are named as being read (AC-NEXT-08).
+  const empty = $derived(!!list && !allLines(list).length && !list.scope.scanning?.length);
   const prompt = $derived(list ? bringInPrompt(list) : "");
   // A line waiting for the person takes the accent; one working is outlined; one quiet is dashed.
   const STATE_TONES: Record<NonNullable<HomeItem["state"]>["kind"], PillTone> = { folder_missing: "red", review: "red", needs_you: "red", ready_to_merge: "red", working: "strong-outline", usage_limit: "outline", paused: "outline", not_started: "dashed", held: "outline", not_running: "dashed", unreadable: "dashed" };
@@ -258,6 +259,8 @@
     <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
     {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
+    <!-- Each repository whose scan hasn't landed yet, while the lines of those that have show (Kiln Home Next Step AC-NEXT-08). -->
+    {#if list.scope.scanning?.length}<p class="status" role="status" data-scanning><span class="spin small" aria-hidden="true"></span>Reading {list.scope.scanning.join(", ")}…</p>{/if}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03). -->
     {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
     {:else if list.plan.status === "failed"}<p class="status">Kiln couldn't read the requirements plan{#if list.plan.failure}: {list.plan.failure}{/if}. Each PRD's stages still run. <button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button></p>

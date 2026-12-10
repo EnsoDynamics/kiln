@@ -156,6 +156,13 @@ it("answers kiln home --help and each subcommand's help, and refuses kiln home w
     expect(one.stdout, name).toContain(`kiln home ${name}`);
   }
   expect((await kiln(sandbox.root, ["home", "exit", "--help"])).stdout).toContain("kiln home exit [--after-current-step | --now] [--only-if-status-matches <token>] [--json]");
+  // The list's help describes each line as the list now gives it: its next step and track, and a Finished line's landing, never
+  // the sentence and five steps it replaced (Kiln Home Next Step AC-CLI-01).
+  for (const args of [["home", "list", "--help"], ["home", "list", "--help", "--json"]]) {
+    const listHelp = (await kiln(sandbox.root, args)).stdout;
+    for (const field of ["next_step", "track", "review_plan", "landing", "scanning", "checking"]) expect(listHelp, `${args.join(" ")}: ${field}`).toContain(field);
+    for (const gone of ["sentence", "steps (source, prd, design, plan, build", "built,"]) expect(listHelp, `${args.join(" ")}: ${gone}`).not.toContain(gone);
+  }
   const bare = await kiln(sandbox.root, ["home", "--json"]);
   expect(bare.code).toBe(2);
   expect(bare.json().errors[0]).toMatchObject({ code: "invalid_input" });
@@ -173,6 +180,9 @@ it("asks the home screen running for the folder: its list, Set aside, Fetch, and
   try {
     await waitFor(() => !!address || ended !== undefined, 30_000);
     expect(address, out).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/home$/);
+    // The page is served before the repository is read (Kiln Home Next Step AC-NEXT-08): the list is compared once its scan has landed.
+    const pageToken = /name="kiln-token" content="([^"]+)"/.exec(await (await globalThis.fetch(address)).text())?.[1] ?? "";
+    await waitFor(async () => !((await (await globalThis.fetch(`${new URL(address).origin}/api/home/list`, { headers: { "X-Kiln-Token": pageToken } })).json()) as HomeList).scope.scanning, 30_000);
     const listed = await kiln(join(repo, "docs"), ["home", "list", "--json"], environment);
     expect(listed.code, listed.stdout).toBe(0);
     const list = listed.json();

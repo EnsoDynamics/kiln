@@ -88,9 +88,10 @@ export interface HomeItem {
    * A Finished line's record (AC-FIN-01, AC-FIN-02). `build` is how it was built: `whole` for a PRD closed with no phase
    * document (AC-DONE-02). `phases` is the phases built, 0 for a PRD built whole or a plan whose every phase was
    * cancelled; `cancelled` the cancelled phases, when any (AC-READ-01). `landing` is the commit that brought the build,
-   * or the final cancellation, to `sharedBranch`, and `landedAt` its date, when Kiln can find it.
+   * or the final cancellation, to `sharedBranch`, and `landedAt` its date, when Kiln can find it. `landingChecking` says the
+   * walk that finds them is still running on a home screen, so neither is known yet (Kiln Home Next Step AC-NEXT-08).
    */
-  finished?: { build: "whole" | "phased"; phases: number; cancelled?: number; sharedBranch: string; landedAt?: string; landing?: Landing };
+  finished?: { build: "whole" | "phased"; phases: number; cancelled?: number; sharedBranch: string; landedAt?: string; landing?: Landing; landingChecking?: true };
   /** Which whole-PRD audits still cover the work, on an unfinished line with a PRD (AC-PATH-09). */
   audits?: AuditSteps;
   alsoChanges: string[];
@@ -267,6 +268,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   const name = input.repository.name;
   const scan: RepositoryScan = { name, path: cwd, items: [], workedSinceAside: [], checks: [] };
   const method = input.method ?? { status: "unavailable" as const };
+  // Every recorded run is probed at once, up to two seconds each, rather than one line after another (AC-NEXT-08).
+  const probes = new Map(works.map(work => [work, input.probe(work)]));
+  const probeOf = (work: SavedWork) => probes.get(work) ?? input.probe(work);
   const refs = await readBranchRefs(git, cwd);
   const shared = await sharedBranchOf(git, cwd, new Set(refs.remote.keys()));
   if (shared) scan.sharedBranch = shared;
@@ -600,7 +604,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const record = work?.record;
     const begun = record?.startedAt !== undefined ? record : undefined;
     const running = begun && !begun.completedAt ? begun : undefined;
-    const probe = work ? await input.probe(work) : undefined;
+    const probe = work ? await probeOf(work) : undefined;
     // The branch the line is judged against: the shared branch; where Kiln can't tell it, a started run reads its record's base, and a PRD with no started run has none (Placing).
     const base = shared ?? begun?.settings.baseBranch;
     const baseTips = shared ? sharedTips : tipsOf(base);
@@ -684,10 +688,16 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // Which audits still cover the work: a PRD built whole schedules neither; a started run's record decides for it; work built by hand
     // is read from the copy the line reads, once every phase is built and the build isn't merged (AC-PATH-09).
     const phased = leaves.length > 0 || cancelled > 0 && planReads;
+    // The hand-run audit history read is a slow walk: a deferred scan leaves the line Checking and queues it, as the evidence read is (AC-NEXT-08).
+    const handRun = phased && everyPhaseBuilt && !merged && !!commit && !fromWorktree && !(begun && work);
+    const auditsKey = `audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`;
+    const readHandRun = async () => handRunAudits({ git, cwd, tip: commit!, directory, shared: baseTips, leaves,
+      leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" });
+    const auditsPending = handRun && !builtWhole && evidenceMode() === "defer" && !cache.has(auditsKey);
+    if (auditsPending) scan.checks.push(async () => { await cached(auditsKey, readHandRun); });
     const audits: AuditSteps = builtWhole ? wholeBuildAudits()
       : begun && work ? await runAudits(begun, work.directory, leaves, auditCurrent(begun, work.directory), chain => { try { return untouchedBetweenAudits({ record: begun, stateDirectory: work.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
-      : phased && everyPhaseBuilt && !merged && commit && !fromWorktree ? await cached(`audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`, async () => handRunAudits({ git, cwd, tip: commit, directory, shared: baseTips, leaves,
-        leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" })).then(async ({ verdict, ...found }) => {
+      : handRun && !auditsPending ? await cached(auditsKey, readHandRun).then(async ({ verdict, ...found }) => {
           // A change in another repository the plan names since the verdict leaves both to come, as one in this repository does.
           if (found.delivery.status !== "done" || !verdict) return found;
           const since = (await text(git, cwd, ["show", "-s", "--format=%cI", verdict]))?.trim();
@@ -705,7 +715,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // Stakeholder feedback not yet applied comes before any stage, the build's and the merge included (AC-NEXT-03).
     const outside = lineEvidence.evidence?.answer.kind === "route" ? lineEvidence.evidence.answer.skill : undefined;
     // While the evidence is still being read, a route it may hold could still stand before the merge (AC-NEXT-08).
-    const noAuditLeft = auditsSettled(audits) && !outside && !lineEvidence.pending;
+    const noAuditLeft = auditsSettled(audits) && !outside && !lineEvidence.pending && !auditsPending;
 
     // Every phase built and merged from a branch of the run's own: a run built on the shared branch itself is "merged" as soon as its last phase closes, before its audits.
     const mergedFromRunBranch = everyPhaseBuilt && merged && !!begun && begun.settings.featureBranch !== base;
@@ -783,13 +793,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     } else if (behindOnly) nextStep = known("Next step", `Bring your local ${shared} up to date to open it.`);
     else if (!shared && !begun) nextStep = known("Next step", "Run git remote set-head origin --auto, so Kiln can tell this repository's shared branch.");
     // A live run says what it is on; one that isn't working, before its build, is weighed against the repository's evidence like work done by hand (AC-NEXT-03).
-    else if (probe?.line && (probe.line.working || buildFrom && !outside && !lineEvidence.pending)) {
+    else if (probe?.line && (probe.line.working || buildFrom && !outside && !lineEvidence.pending && !auditsPending)) {
       nextStep = liveNext(probe.line, placed.state, leaves, stand);
       requirementsDone = begun ? recordedDone(begun) : undefined;
       at = liveAt(probe.line, nextStep, { leaves, building: buildFrom, done: requirementsDone });
     } else if (outside && buildFrom) {
       nextStep = known("Next session runs", outside.title, { skill: outside.skill, detail: builtCount });
-    } else if (lineEvidence.pending && buildFrom) {
+    } else if ((lineEvidence.pending || auditsPending) && buildFrom) {
       nextStep = checking(builtCount);
     } else if (buildFrom && !phased && !builtWhole) {
       // The requirements finished with no phase plan and the PRD not built: the method builds it whole next, and runs no audit after (AC-NEXT-02, AC-PATH-09).
@@ -825,7 +835,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       audits: wholeNext ? wholeBuildAudits() : audits, merge: at?.at === "merge" && nextStep?.lead === "Next step" ? nextStep.title : base ? mergeStep(readName, base) : "Merge into the shared branch", ...(at ? { next: at } : {}) });
 
     const finished = group === "finished" ? { build: builtWhole ? "whole" as const : "phased" as const, phases: leaves.length, ...(cancelled ? { cancelled } : {}), sharedBranch: base!,
-      ...(await landingFor({ tip: mergedCopy!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
+      ...(await landingSettled({ tip: mergedCopy!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
     const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
       ...(state ? { state } : {}), ...(lineBranch ? { branch: lineBranch } : {}), ...(evidenceBranch && !begun ? { startBranch: evidenceBranch.name } : holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
@@ -839,7 +849,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   for (const work of works) {
     const record = work.record;
     if (!record.origin || record.prdDirectory || record.startedAt === undefined || record.completedAt) continue;
-    const probe = await input.probe(work);
+    const probe = await probeOf(work);
     const placed = facts({ work, record, running: record, probe, everyPhaseBuilt: false, merged: false, roundPartWay: false, path: record.origin.path, noShared: !shared });
     const group = placeWork(placed.place);
     let needsWords = "";
@@ -1215,6 +1225,17 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    * the commit its Closed line links when that is on the shared branch, else the commit that added the line. A plan cancelled in
    * full before any build is anchored on the change that left it with no phase to build (PHASE-002).
    */
+  /**
+   * A Finished line's landing, read at once by a waiting scan; a deferred scan lists the line without it and queues the walk, so
+   * it holds up no other line, and a scan after it gives the date and link (AC-NEXT-08, AC-FIN-01).
+   */
+  async function landingSettled(input: Parameters<typeof landingFor>[0]): Promise<{ landedAt?: string; landing?: Landing; landingChecking?: true }> {
+    const key = `landing-for\0${cwd}\0${input.tip}\0${input.base}\0${input.directory}\0${JSON.stringify((input.record?.deliveryHistory?.repositories ?? []).flatMap(one => one.events).map(event => [event.kind, event.commit, event.number]))}`;
+    if (cache.has(key) || evidenceMode() !== "defer") return cached(key, () => landingFor(input));
+    scan.checks.push(async () => { await cached(key, () => landingFor(input)); });
+    return { landingChecking: true };
+  }
+
   async function landingFor(input: { tip: string; base: string; directory: string; prd: string; phaseNames: string[]; leaves: PlannedPhase[]; builtWhole: boolean; record: PrdRecord | undefined }): Promise<{ landedAt?: string; landing?: Landing }> {
     const { tip, directory } = input;
     let anchors: string[] = [];

@@ -59,6 +59,8 @@ describe("a Finished line's words (Kiln Home Next Step AC-READ-01, AC-FIN-01, AC
     expect(landedWords(at("commit", "cancellation"))).toBe("Cancellation on develop Dec 8, 2026");
     expect(landedWords(at("pull_request", "cancellation", { number: 3 }))).toBe("Cancellation merged into develop Dec 8, 2026");
     expect(landedWords({ sharedBranch: "trunk" })).toBe("On trunk");
+    // While the home is still finding where it landed, it says so rather than look like a build with no landing (Kiln Home Next Step AC-NEXT-08).
+    expect(landedWords({ sharedBranch: "trunk", landingChecking: true })).toBe("Checking where it reached trunk…");
     expect(landingReference(at("pull_request", "build", { number: 36, url: `${url}pull/36` }))).toEqual({ words: "Pull request #36", url: `${url}pull/36` });
     expect(landingReference(at("local_merge", "build", { url: `${url}commit/${sha}` }))).toEqual({ words: "No pull request · merge a5ce1c35", url: `${url}commit/${sha}` });
     expect(landingReference(at("merge"))).toEqual({ words: "No pull request recorded · merge a5ce1c35" });

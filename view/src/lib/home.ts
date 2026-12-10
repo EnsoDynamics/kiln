@@ -90,7 +90,9 @@ export function mergedOn(iso: string | undefined): string | undefined {
  *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "build", kind: "commit", … } })           // "On develop Oct 30, 2026"
  *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "cancellation", kind: "commit", … } })    // "Cancellation on develop Nov 12, 2026"
  */
-export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing">): string {
+export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing" | "landingChecking">): string {
+  // While the walk that finds the landing runs, the line says so, rather than look like a build Kiln found no landing for (AC-NEXT-08).
+  if (finished.landingChecking) return `Checking where it reached ${finished.sharedBranch}…`;
   // Without a landing Kiln found, it says only what placing the line established: the build is on the shared branch.
   const on = !finished.landing || finished.landing.kind === "commit";
   const words = `${on ? "On" : "Merged into"} ${finished.sharedBranch}`;

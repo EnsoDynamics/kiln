@@ -136,6 +136,20 @@ it("in a folder where every repository is empty, names each of them (AC-HOME-09)
   expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
 });
 
+// Catches a folder's page that waits for its slowest repository, or calls a repository still being read empty (Kiln Home Next Step AC-NEXT-08).
+it("shows the lines of the repositories read so far with their controls, and names those still being read, never as empty (Kiln Home Next Step AC-NEXT-08)", () => {
+  const folder = { kind: "folder" as const, name: "acme", repositories: ["acme-admin", "acme-shop"], nothingFound: [] };
+  const shown = page(list({ scope: { ...folder, scanning: ["acme-shop"] }, ...empty, idle: [item("Supplier contacts", { repository: "acme-admin", button: "open" })] }));
+  expect(shown).toContain("Reading acme-shop…");
+  expect(shown).toContain("Supplier contacts acme-admin");
+  expect(markup(list({ scope: { ...folder, scanning: ["acme-shop"] }, ...empty, idle: [item("Supplier contacts", { repository: "acme-admin", button: "open" })] }))).toMatch(/data-open[^>]*>\s*Open/);
+  // Before any repository's scan lands there is nothing to list, and still nothing is said to be missing.
+  const first = page(list({ scope: { ...folder, scanning: ["acme-admin", "acme-shop"] }, ...empty }));
+  expect(first).toContain("Reading acme-admin, acme-shop…");
+  expect(first).not.toContain("Kiln found no source material");
+  expect(first).not.toContain("Nothing found");
+});
+
 it("before Start, a PRD started by hand shows where it stands, the branch holding it selected under Start from, and the Next stage first (AC-BEGIN-04, AC-BEGIN-08)", () => {
   const base = runningSnapshot();
   const requirements: RequirementsView = {

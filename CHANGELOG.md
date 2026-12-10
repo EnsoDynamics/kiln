@@ -63,7 +63,10 @@ section to the new version.
   merge. A working line says **Running now** or **Waiting for usage**, the step it is on and the
   skill that follows. Where Kiln can't settle the step, the line says **Next step unknown**, the
   last thing it could establish and why. A slow check shows **Checking next step…** on its own line
-  while the rest of Home stays usable, and settles without a reload.
+  while the rest of Home stays usable, and settles without a reload. Home opens before every
+  repository is read: in a folder of repositories, each one's lines show as soon as that
+  repository is read, on the first visit and each time the list refreshes, and the page names the
+  repositories still being read.
 
 ### Changed
 
