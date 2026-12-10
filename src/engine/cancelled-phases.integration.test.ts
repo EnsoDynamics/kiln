@@ -15,6 +15,7 @@ import { buildSnapshot } from "./snapshot.js";
 import { writePrdRecord } from "../state/records.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import type { Sleep } from "../platform/sleep-readings.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
@@ -79,6 +80,34 @@ it("recomputes the next leaf when a phase is cancelled mid-run against a plan re
   const now = readBaseline(harness.stateDirectory, harness.engine.record.planReconciliation!.baselineId!);
   expect(now.normalizerVersion).toBe(PLAN_NORMALIZER_VERSION);
   expect(Object.keys(now.completions).sort()).toEqual(["1", "2a", "3"]);
+});
+
+// Catches the run's page keeping a row, or the paused run's next marker, on a phase cancelled while the run worked (AC-READ-01).
+it("shows no row and no next marker for a phase cancelled mid-run on the paused run's page", async () => {
+  const gate = (harness: Harness) => join(harness.sandbox.root, "phase-1-may-finish");
+  const files = prdDirectoryFiles();
+  h = await createHarness({ sessions: [] });
+  const harness = h;
+  writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [{ actions: [
+    { waitForFile: gate(harness) }, { skill: "enso-method:implement-from-requirements" }, { write: { path: "src/intake.txt", content: "work\n" } },
+    { write: { path: `docs/prds/customer-returns/${STORE_CREDIT}`, content: cancelled(files[STORE_CREDIT]!) } },
+    { skill: "enso-method:deliverable-review" }, { close: true }, { commit: "feat: the phase" }, { skill: "enso-method:refactor-pass" }, { push: true },
+    { result: "Phase landed." }, { exit: 0 },
+  ] }, landingSession("src/dashboard.txt"), pullRequestSession(218)] }));
+  expect(await harness.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => phaseEvents(harness).includes("1 started"));
+  expect(harness.engine.pause()).toMatchObject({ ok: true });
+  writeFileSync(gate(harness), "");
+  await harness.engine.settled();
+  expect(harness.engine.record.pause.activeSince).toBeDefined();
+
+  const page = buildSnapshot(harness.engine);
+  expect(page.phases.map(phase => phase.id)).not.toContain("2b");
+  expect(page.phases.filter(phase => phase.state === "next").map(phase => phase.id)).toEqual(["3"]);
+  expect(page.feature).toMatchObject({ phasesDone: 2, phasesTotal: 3 });
+  expect(await harness.engine.start()).toMatchObject({ ok: true });
+  await harness.engine.settled();
+  expect(phaseEvents(harness)).toEqual(["1 started", "1 done", "3 started", "3 done", "PR started", "PR opened"]);
 });
 
 it("offers no added work for a cancelled phase on a delivered run with a retained pre-change plan, and only the open one beside it", async () => {
@@ -223,4 +252,41 @@ it("leaves phases cancelled since out of the recorded plan the run falls back to
   const order = (harness.engine as unknown as { orderSource(): { id: string }[] }).orderSource();
   expect(order.map(phase => phase.id)).toEqual([]);
   await harness.engine.stop("sighup");
+});
+
+// Catches a session the computer's sleep interrupted being resumed, or judged done, after its phase was cancelled (AC-READ-01).
+it("resumes no session a sleep interrupted once its phase is cancelled, and starts the next eligible leaf", async () => {
+  let slept = "";
+  // One sleep of ten minutes, reported the first time it is read after the flag exists; then `<flag>.found` is written.
+  let reported = false;
+  const sleepReader = { next: (): Promise<Sleep[]> => {
+    if (reported || !slept || !existsSync(slept)) return Promise.resolve([]);
+    reported = true;
+    setTimeout(() => writeFileSync(`${slept}.found`, ""), 20);
+    return Promise.resolve([{ at: new Date(Date.now() - 600_000).toISOString(), seconds: 600 }]);
+  } };
+  h = await createHarness({ sessions: [], engineOptions: { sleepReader, sleepCheckMs: 50 } });
+  const harness = h;
+  slept = join(harness.sandbox.root, "slept");
+  const intake = "docs/prds/customer-returns/phase-1-return-intake.md";
+  const files = prdDirectoryFiles();
+  writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [
+    // The person cancels phase 1 while it works; the computer then sleeps and the session gives up with no response.
+    // Kiln reads the session's last response before the sleep, so the exit after waking is an interruption.
+    { actions: [{ skill: "enso-method:implement-from-requirements" },
+      { write: { path: intake, content: cancelled(files["phase-1-return-intake.md"]!) } }, { commit: "docs(customer-returns): cancel phase 1" }, { push: true },
+      { text: "Building the intake form." }, { waitForFile: `${slept}.found` }, { stderr: "API Error: Connection error." }, { exit: 1 }] },
+    landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218),
+  ] }));
+  expect(await harness.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => { const session = harness.engine.latestSession("1"); return session !== undefined && harness.engine.outputLines(session).some(line => line.text === "Building the intake form."); });
+  writeFileSync(slept, "");
+  await harness.engine.settled();
+
+  const session = harness.engine.latestSession("1")!;
+  expect(session.runs).toHaveLength(1);
+  expect(session.runs[0]).toMatchObject({ interruptedBy: "sleep" });
+  expect(harness.engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(harness.claudeCalls().slice(1).some(call => call.args.includes("--resume"))).toBe(false);
+  expect(phaseEvents(harness)).toEqual(["1 started", "2b started", "2b done", "3 started", "3 done", "PR started", "PR opened"]);
 });

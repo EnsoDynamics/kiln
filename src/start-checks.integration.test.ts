@@ -49,6 +49,11 @@ describe("runStartChecks", () => {
     expect(report.problems).toEqual([]);
     expect(report.found.phaseDocCount).toBe(4);
     expect(report.plan?.phases.map(phase => phase.id)).toEqual(["1", "2", "2a", "3"]);
+    // The pre-start Documents found preview counts and lists the same phases.
+    const location = await locate();
+    const documents = documentsFound(location.prdDirectory, location.folderName, report.plan!, { ...report.found, repositories: report.repositories }, location.repositoryName);
+    expect(documents.plan).toMatchObject({ phaseDocCount: 4, leafCount: 3 });
+    expect(documents.plan!.phases.map(phase => phase.id)).toEqual(["1", "2", "2a", "3"]);
   });
 
   it("lists links it won't follow without failing, and passes them to Documents found (Kiln Linked Documents AC-LINK-04)", async () => {

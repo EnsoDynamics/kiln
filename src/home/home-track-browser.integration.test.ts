@@ -80,6 +80,34 @@ it("opens each piece's tip by pointer and by keyboard focus, says the step, skil
     const [done, next, toCome] = await Promise.all([look("Invoices", "requirement:prd-writing-standards#1"), look("Invoices", "requirement:technical-design-writing-standards#1"), look("Invoices", "test_audit")]);
     expect(new Set([JSON.stringify(done), JSON.stringify(next), JSON.stringify(toCome)]).size).toBe(3);
     expect(next).toMatchObject({ background: "rgba(0, 0, 0, 0)", outline: expect.stringContaining("inset") });
+    // Done is filled, with no outline; the next step's outline is Kiln's red; a step to come is faint, with no outline.
+    const alpha = (colour: string) => { const parts = colour.match(/[\d.]+/g)!.map(Number); return parts.length > 3 ? parts[3]! : 1; };
+    const red = await page.evaluate<string>(`(() => { const probe = document.createElement("span"); probe.style.color = "var(--red)"; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; })()`);
+    expect(alpha(done.background)).toBe(1);
+    expect(done.outline).toBe("none");
+    expect(next.outline).toContain(red);
+    expect(alpha(toCome.background)).toBeLessThan(0.3);
+    expect(toCome.outline).toBe("none");
+    // On a line Kiln is working, the step it is on is hollow and outlined in green instead.
+    const greenVar = await page.evaluate<string>(`(() => { const probe = document.createElement("span"); probe.style.color = "var(--green)"; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; })()`);
+    expect(await look("Returns", "phase:3")).toEqual({ background: "rgba(0, 0, 0, 0)", outline: expect.stringContaining(greenVar) });
+    // The Needs you line's Merge mark, its next step, is hollow and red too.
+    expect(await look("Labels", "merge")).toEqual({ background: "rgba(0, 0, 0, 0)", outline: expect.stringContaining(red) });
+    await page.evaluate(`document.activeElement.blur()`);
+    await page.waitFor(`!document.querySelector("[data-track] [role='tooltip']")`);
+    // No key and no tick: each track reads only its seven stage names, with no icon and no pseudo-element content but an end name's hidden bold copy.
+    const tracks = await page.evaluate<{ text: string[]; names: string[]; media: number; extra: number }[]>(`[...document.querySelectorAll("[data-track]")].map(track => ({
+      text: track.innerText.split("\\n").map(part => part.trim()).filter(Boolean),
+      names: [...track.querySelectorAll(".name")].map(name => name.textContent.trim()),
+      media: track.querySelectorAll("svg, img, i, canvas").length,
+      extra: [...track.querySelectorAll("*")].flatMap(el => ["::before", "::after"].map(at => ({ el, style: getComputedStyle(el, at) })))
+        .filter(({ el, style }) => !["none", "normal"].includes(style.content) && !(el.hasAttribute("data-name") && style.visibility === "hidden")).length }))`);
+    expect(tracks).toHaveLength(3);
+    for (const one of tracks) {
+      expect(one.names.map(name => name.split(" · ")[0])).toEqual(["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"]);
+      expect(one.text).toEqual(one.names);
+      expect(one).toMatchObject({ media: 0, extra: 0 });
+    }
     // The stage the next step is in has its name in bold.
     expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Invoices"] .name')].filter(name => Number(getComputedStyle(name).fontWeight) >= 600).map(name => name.innerText)`)).toEqual(["Technical design"]);
     // A Needs you line is a tinted, outlined panel with its lead filled and its Open solid (AC-LINE-03).

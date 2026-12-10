@@ -3,7 +3,7 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 // real Git with the stand-in claude and gh: when it runs, how its report's first line is read, its
 // stop, Check Preflight again, Mark complete, the refused controls, its row and terminal lines.
 
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -328,6 +328,23 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
     const phaseOne = prompts(h).filter(prompt => !isPreflightPrompt(prompt))[1]!;
     expect(phaseOne).toContain("Carry on with");
     expect(h.engine.record.completedAt).toBeDefined();
+  });
+
+  // Catches a phase cancelled while Kiln restarted being resumed behind the preflight (Kiln Home Next Step AC-READ-01).
+  it("an interrupted phase cancelled after the restart decided to resume it is not resumed behind the preflight; the next eligible leaf starts", async () => {
+    const h = await interruptedRun([noReport, ready]);
+    const worktree = h.engine.worktreePath;
+    const doc = "docs/prds/customer-returns/phase-1-return-intake.md";
+    writeFileSync(join(worktree, doc), readFileSync(join(worktree, doc), "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — intake dropped\n"));
+    git(h.sandbox, worktree, "commit", "-qm", "docs(customer-returns): cancel phase 1", "--", doc);
+    git(h.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+    await h.engine.start();
+    await h.engine.settled();
+    expect(prompts(h).filter(isPreflightPrompt)).toHaveLength(2);
+    expect(prompts(h).some(prompt => prompt.includes("Carry on with"))).toBe(false);
+    expect(h.engine.record.phases["1"]!.sessionIds).toHaveLength(1);
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    expect(h.engine.record.phases["2b"]?.doneAt).toBeDefined();
   });
 
   it("none after Resume once the preflight reported ready", async () => {

@@ -270,3 +270,53 @@ describe("the README's guide to the home screen (Kiln Home Status and Navigation
     expect(readme).not.toContain("in a Kiln of its own");
   });
 });
+
+describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const cli = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const between = (text: string, from: string, to: RegExp) => {
+    const start = text.indexOf(from);
+    expect(start, from).toBeGreaterThanOrEqual(0);
+    const rest = text.slice(start + from.length);
+    const end = rest.search(to);
+    return flat(end < 0 ? rest : rest.slice(0, end));
+  };
+  const guides = {
+    readme: flat(section("Quick start")),
+    cli: between(cli, "\n## The home screen from a terminal\n", /\n## /),
+    changelog: between(changelog, "\n## [Unreleased]\n", /\n## \[/),
+  };
+  const STAGES = ["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"];
+
+  it("the README leads each line with its next step, names the seven stages in order, says what More opens and links the pull request on a Finished line", () => {
+    const text = guides.readme;
+    expect(text).toContain("Each unfinished line leads with its next step: the skill the next session runs and the step in plain words");
+    expect(text).toContain("a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between");
+    expect(text).toContain("**More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed");
+    expect(text).toContain("A Finished line instead says how it was built and links the pull request");
+  });
+
+  it("the command-line guide gives each line's next_step, its track by the seven stages in order, what More shows, and a Finished line's pull request with its url", () => {
+    const text = guides.cli;
+    expect(text).toContain("`next_step` (its lead, the skill where it has one, the step in plain words");
+    expect(text).toContain(`\`track\` (the seven stages in order: ${STAGES.slice(0, -1).join(", ")} and Merge`);
+    expect(text).toContain("**More** shows the rest with the line's branch, its documents folder and when it last changed");
+    expect(text).toContain("`finished` on a Finished line (how it was built and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
+  });
+
+  it("the changelog's Unreleased entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
+    const text = guides.changelog;
+    expect(text).toContain("Each unfinished line leads with its next step");
+    expect(text).toContain("a track runs from Source material to Merge, with PRD, Technical design, Review & plan, Build and Audits between");
+    expect(text).toContain("with More to read the rest and see the line's branch, documents folder and last change");
+    expect(text).toContain("links the pull request that brought it there");
+  });
+
+  it("none still describes the line as it was: five steps, the old stage names, or a sentence", () => {
+    for (const [name, text] of Object.entries(guides)) {
+      expect(text, name).not.toMatch(/five[- ]step|\bsentence\b/i);
+      expect(text, name).not.toMatch(/\bSource, PRD, Design, Plan\b/);
+    }
+  });
+});

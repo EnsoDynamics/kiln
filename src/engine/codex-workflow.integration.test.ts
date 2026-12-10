@@ -19,6 +19,7 @@ import { sessionFiles } from "../session/claude-session.js";
 import { appendJsonLine } from "../state/state-files.js";
 import { CodexOutputReader } from "../session/codex-output.js";
 import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
+import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 
 let h: Harness;
 let f: ReturnType<typeof codexWorkFixture>;
@@ -26,8 +27,8 @@ let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
 afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); await f?.sandbox.cleanup(); });
 
-async function setup(value: Record<string, unknown> = {}, engineOptions: Partial<EngineOptions> = {}) {
-  h = await createHarness({ sessions: [], claude: join("missing", "claude") });
+async function setup(value: Record<string, unknown> = {}, engineOptions: Partial<EngineOptions> = {}, files?: Record<string, string>) {
+  h = await createHarness({ sessions: [], claude: join("missing", "claude"), ...(files ? { files } : {}) });
   f = codexWorkFixture();
   Object.assign(h.tools, { codex: f.options.executable });
   f.configureEnvironment(h.env);
@@ -544,4 +545,33 @@ it("dispatches every later Codex activity with no new acknowledgement after the 
   expect(h.engine.record.billing?.lastLaunch?.codex).toMatchObject({ route: "subscription", approved: true, credits: [{ balance: "25", hasCredits: true }], spending: { permitted: true, charges: [{ required: "subscription", route: "ChatGPT personal credits" }] } });
   expect(h.engine.record.billing?.spending?.decisions ?? []).toEqual([]);
   expect(h.engine.record.billing?.hold).toBeUndefined();
+});
+
+// Catches a Codex run starting a conversation for a phase cancelled in its plan (Kiln Home Next Step AC-READ-01, AC-WORK-01).
+it("starts no Codex conversation for a cancelled leaf, and builds the eligible ones through to the pull request", async () => {
+  const files = prdDirectoryFiles();
+  await setup({}, {}, { ...files, "phase-2b-store-credit.md": files["phase-2b-store-credit.md"]!.replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — store credit dropped\n") });
+  const program = `
+    const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
+    const fixture=JSON.parse(fs.readFileSync(process.env.KILN_CODEX_WORK_FIXTURE,'utf8'));
+    const prd=JSON.parse(fs.readFileSync(path.join(fixture.stateDirectory,'prd.json'),'utf8'));
+    const [key]=Object.entries(prd.phases).reverse().find(([key,facts])=>facts.sessionIds.length && !facts.doneAt);
+    const dir='docs/prds/customer-returns';
+    if(key==='pr') {
+      fs.writeFileSync(process.env.KILN_STANDIN_GH_STATE,JSON.stringify({pulls:[{repo:'acme/acme-shop',number:220,title:'Codex workflow',url:'https://github.com/acme/acme-shop/pull/220',isDraft:false,isCrossRepository:false,headRefName:prd.settings.featureBranch,baseRefName:'develop',additions:4,deletions:0,commits:[{oid:'proof'}]}]}));
+    } else {
+      const file=path.join(dir,fs.readdirSync(dir).find(name=>name.startsWith('phase-'+key+'-')));
+      fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^(#.*)\\n/,'$1\\n**Closed:** 2026-10-23\\n'));
+      const run=(...args)=>cp.execFileSync('git',args,{encoding:'utf8'});
+      run('add',file);run('commit','-m','feat(proof): land '+key);run('push','-u','origin',prd.settings.featureBranch);
+    }
+  `;
+  set({ command: `${JSON.stringify(process.execPath)} -e '${program.replaceAll("'", "'\\''")}'`, delayMs: 250 });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  expect(buildSnapshot(h.engine).feature.state).toBe("complete");
+  expect(h.engine.latestSession("2b")).toBeUndefined();
+  expect(["1", "3", "pr"].map(key => h.engine.latestSession(key)?.agentId)).toEqual(["codex", "codex", "codex"]);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(3);
+  expect(h.claudeCalls()).toEqual([]);
 });
