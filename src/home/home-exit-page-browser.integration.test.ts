@@ -103,6 +103,11 @@ it("cuts a line's Summary to one line with More even when it fits, opens it whol
     expect(await state("Long")).toEqual({ lines: 1, cut: true, button: "More", expanded: "false", facts: [] });
     // More is there even when the summary fits, since it also opens the line's facts.
     expect(await state("Short")).toEqual({ lines: 1, cut: false, button: "More", expanded: "false", facts: [] });
+    // More follows the cut, on the summary's one line: inside it, after its words, at the same height.
+    for (const title of ["Long", "Short"]) expect(await page.evaluate<{ inside: boolean; after: boolean; level: boolean }>(`(() => {
+      const text = document.querySelector('li[data-item="acme-shop:${title}"] [data-summary]'); const words = text.querySelector(".text").getBoundingClientRect(); const more = document.querySelector('li[data-item="acme-shop:${title}"] button.more');
+      const button = more.getBoundingClientRect(); const line = text.getBoundingClientRect();
+      return { inside: text.contains(more), after: button.left >= words.left + Math.min(words.width, text.querySelector(".text").scrollWidth) - 1, level: button.top + button.height / 2 >= line.top && button.top + button.height / 2 <= line.bottom }; })()`), title).toEqual({ inside: true, after: true, level: true });
     await page.click('li[data-item="acme-shop:Long"] button.more');
     await page.waitFor(`document.querySelector('li[data-item="acme-shop:Long"] button.more').innerText === "Less"`);
     const opened = await state("Long");

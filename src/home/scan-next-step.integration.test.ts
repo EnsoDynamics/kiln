@@ -133,6 +133,10 @@ it("names a stage the installed method renamed or added, with no change to Kiln 
   empty(repo, "docs(drafted): PRD checked");
   const retitled = methodPlan(stages => { stages[1] = { ...stages[1]!, title: "Refine the PRD until it holds" }; });
   expect(lineIn((await scanOf(repo, { status: "read", plan: retitled })).items, "drafted").nextStep).toMatchObject({ skill: "autonomous-prd-refinement", title: "Refine the PRD until it holds" });
+  // Ready source material leads with the plan's first stage, whatever the method calls it.
+  commit(repo, "source-material/labels", { "labels-brief.md": "# Brief: Labels\n" }, "docs(labels): brief");
+  const firstRenamed = methodPlan(stages => { stages[0] = { skill: "prd-drafting", title: "Draft the PRD", reaches: [] }; });
+  expect(lineIn((await scanOf(repo, { status: "read", plan: firstRenamed })).items, "source-material/labels").nextStep).toEqual({ state: "known", lead: "Next session runs", skill: "prd-drafting", title: "Draft the PRD" });
 });
 
 // Catches an empty review commit missed because its branch's tree is the shared branch's, so the line stays a stage behind.
@@ -198,7 +202,7 @@ function planned(repo: string, name: string, ids: string[]): void {
 }
 
 // Catches a build line naming the phase without its place, the merge without its branch, or an audit as the merge.
-it("names the next phase with its place, the audit left, and the merge a person makes (AC-NEXT-02, AC-NEXT-05)", async () => {
+it("names the next phase with its place, the audit left, and the merge a person makes, with no sentence beside it (AC-NEXT-01, AC-NEXT-02, AC-NEXT-05)", async () => {
   sandbox = createSandbox();
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
   git(sandbox, repo, "push", "-qu", "origin", "develop");
@@ -227,6 +231,13 @@ it("names the next phase with its place, the audit left, and the merge a person 
   expect(statuses(lineIn(scan.items, "unaudited"))).toMatchObject({ "phase:2": "done", delivery_audit: "next", test_audit: "to_come", merge: "to_come" });
   expect(statuses(lineIn(scan.items, "audited"))).toMatchObject({ delivery_audit: "done", test_audit: "done", merge: "needs_you" });
   expect(statuses(lineIn(scan.items, "whole"))).toMatchObject({ "requirement:design": "skipped", build: "done", delivery_audit: "skipped", test_audit: "skipped", merge: "needs_you" });
+  // The next step replaces the sentence the line had (Kiln Home Next Step AC-NEXT-01): no line carries one, or the five steps it went with.
+  for (const name of ["three", "only", "unaudited", "audited", "whole"]) {
+    const shown = JSON.parse(JSON.stringify(lineIn(scan.items, name))) as Record<string, unknown>;
+    expect(Object.keys(shown), name).not.toContain("sentence");
+    expect(Object.keys(shown), name).not.toContain("steps");
+    expect(JSON.stringify(shown), name).not.toMatch(/"Next: /);
+  }
 });
 
 // Catches source material one step from ready named as a session the person should start, and the intake session left unnamed.
@@ -783,6 +794,8 @@ it("draws each track step by its own evidence (Phase 12 of Kiln Home Next Step, 
   await Promise.all(first.checks.map(check => check()));
   const scan = await scanOf(repo, { status: "read", plan }, { works: [passing, madeReview, begun], evidence: "defer" });
   expect(statuses(lineIn(scan.items, "nooverview"))["requirement:technical-design-overview#1"]).toBe("skipped");
+  // The stakeholder review leaves nothing the method names to read: the work has gone past it to the phase plan, so it is done.
+  expect(statuses(lineIn(scan.items, "nooverview"))["requirement:stakeholder-review-package#1"]).toBe("done");
 
   expect(statuses(lineIn(scan.items, "whole"))).toMatchObject({ "requirement:phase-split#1": "done", build: "done", delivery_audit: "skipped", test_audit: "skipped" });
   const passed = statuses(lineIn(scan.items, "passing"));

@@ -54,11 +54,15 @@ function saveRun(checkout: string, folder: string, title: string, configure: (re
   writePrdRecord(prdStateDirectory(stateRoot(sandbox!.env), checkout, "acme-shop", directory), record);
 }
 
+/** The stand-in's scenario for a test that scripts the home's plan read; cleared after each test. */
+let scriptedPlanRead: object | undefined;
+afterEach(() => { scriptedPlanRead = undefined; });
+
 function env(): NodeJS.ProcessEnv {
   const bin = join(sandbox!.root, "bin");
   installStandIns(bin);
   const scenario = join(sandbox!.root, "home-sessions.json");
-  writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ result: "Need a person to continue this PRD." }, { exit: 0 }] }] }));
+  writeFileSync(scenario, JSON.stringify(scriptedPlanRead ?? { sessions: [{ actions: [{ result: "Need a person to continue this PRD." }, { exit: 0 }] }] }));
   // Home scans during this test's commits. Keep its background Git reads from refreshing the fixture index.
   return { ...sandbox!.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, PATH: [bin, sandbox!.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: ports };
 }
@@ -637,7 +641,7 @@ it("shows the reason the plan read it just made failed, never an older method's 
   });
 });
 
-it("sets a line aside and puts it back from the page, keeps the choice in the state root, sets aside a line that needs the person, and drops the choice once a line finishes or its run works again (AC-ASIDE-01 to 04)", async () => {
+it("sets a line aside and puts it back from the page, keeps the choice in the state root, sets aside a line that needs the person, and drops the choice once a line finishes or its run works again (AC-ASIDE-01 to 04; Kiln Home Next Step AC-LINE-01)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
   commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n" });
@@ -706,6 +710,14 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     await browser.click('section[data-group="setAside"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="setAside"] li').length === 1`);
     expect(await stepsIn("setAside")).toEqual([["source:done", "requirement:prd:to_come", "requirement:design:to_come", "requirement:review_plan:to_come", "build:to_come", "delivery_audit:to_come", "test_audit:to_come", "merge:to_come"]]);
+    // A set-aside line has More, which opens its details and reads Less, and Less closes them (Kiln Home Next Step AC-LINE-01).
+    const aside = `section[data-group="setAside"] ${row}`;
+    await browser.click(`${aside} button.more`);
+    await browser.waitFor(`!!document.querySelector('${aside} [data-details]')`);
+    expect(await browser.evaluate<string>(`document.querySelector('${aside} button.more').textContent.trim()`)).toBe("Less");
+    await browser.click(`${aside} button.more`);
+    await browser.waitFor(`!document.querySelector('${aside} [data-details]')`);
+    expect(await browser.evaluate<string>(`document.querySelector('${aside} button.more').textContent.trim()`)).toBe("More");
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     // Later, in the opened Set aside group, the line's only control is Put back, which returns it to its group (AC-ASIDE-02).
@@ -993,6 +1005,70 @@ it("settles a line's next step in place once its history is read, the other line
   });
 });
 
+// Catches a line left Checking, or needing a reload, once the plan read it waits on fails (Kiln Home Next Step AC-NEXT-08).
+it("settles a line Checking on the plan read as Next step unknown in place when that read fails (AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  git(sandbox, repo.path, "commit", "-q", "--allow-empty", "-m", "chore: start");
+  commitFiles(sandbox, repo.path, "docs/prds/returns", { "returns-prd.md": "# PRD: Returns\n\n## Summary\n\nReturns.\n" });
+  git(sandbox, repo.path, "push", "-q", "origin", "develop");
+  const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  // The method's plan has never been read: the home reads it, and the read takes a moment, then gives no plan.
+  scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ sleepFor: 2_000 }, { result: "No plan here." }, { exit: 0 }] }] };
+
+  await home(repo.path, async page => {
+    const events = page.events();
+    const first = await page.list();
+    expect(first.plan.status).toBe("reading");
+    const returns = first.idle.find(one => one.title === "Returns")!;
+    expect(returns).toMatchObject({ button: "open", nextStep: { state: "checking", lead: "Checking next step…" } });
+    // The failed read reaches the open page on its event stream: the same line, now Next step unknown.
+    await waitFor(() => events().includes("\"lead\":\"Next step unknown\""), 30_000);
+    const later = await page.list();
+    expect(later.plan.status).toBe("failed");
+    expect(later.idle.find(one => one.id === returns.id)?.nextStep).toMatchObject({ state: "unknown", lead: "Next step unknown" });
+  });
+});
+
+// Catches a repository whose method's plan is already saved left Checking until another repository's plan read, which starts an
+// agent session, finishes (Kiln Home Next Step AC-NEXT-08; technical design, "Progressive display").
+it("settles the lines of a repository whose plan is saved while another repository's plan is still being read (AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const folder = join(sandbox.root, "acme");
+  mkdirSync(folder);
+  const make = (name: string) => {
+    const path = createRepository(sandbox!, join("acme", name), createGithubOrigin(sandbox!, "acme", name).url);
+    mkdirSync(join(path, `docs/prds/${name}-work`), { recursive: true });
+    writeFileSync(join(path, `docs/prds/${name}-work/${name}-work-prd.md`), `# PRD: ${name} work\n\n## Summary\n\nWork.\n`);
+    git(sandbox!, path, "add", "-A");
+    git(sandbox!, path, "commit", "-q", "-m", `docs(${name}-work): draft PRD`);
+    git(sandbox!, path, "push", "-qu", "origin", "develop");
+    return path;
+  };
+  // The repository read first has a method of its own, never read, whose read takes a while; the other uses the method whose plan is saved.
+  const reading = make("acme-a-reading");
+  make("acme-b-saved");
+  const own = join(reading, ".claude", "skills", "using-the-enso-method");
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# This repository's own method\n");
+  knownTwoStageMethod();
+  scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ sleepFor: 6_000 }, { result: "No plan here." }, { exit: 0 }] }] };
+  const line = (list: HomeList, title: string) => allLines(list).find(one => one.title === title);
+
+  await home(folder, async page => {
+    // While the first repository's read runs, the second's line is settled from its saved plan.
+    await waitFor(async () => line(await page.list(), "acme-b-saved work")?.nextStep?.state === "known", 20_000);
+    const during = await page.list();
+    expect(during.plan.status).toBe("reading");
+    expect(line(during, "acme-b-saved work")?.nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD" });
+    expect(line(during, "acme-a-reading work")?.nextStep).toMatchObject({ state: "checking" });
+    // The read then ends, and its line settles too.
+    await waitFor(async () => line(await page.list(), "acme-a-reading work")?.nextStep?.state === "unknown", 30_000);
+  });
+});
+
 // Catches a home that serves nothing until its slowest repository is scanned, a folder whose ready repository waits for another's scan
 // on the first visit or on a rescan, a first visit that waits for every repository's fingerprint read before scanning any, and a
 // slow history read that holds up lines beside it (Kiln Home Next Step AC-NEXT-08;
@@ -1050,14 +1126,26 @@ exec "${realGit}" "$@"
     expect(line(first, "Returns")).toMatchObject({ button: "open", nextStep: { state: "checking", lead: "Checking next step…" } });
     expect(line(first, "Invoices")).toBeUndefined();
 
+    // While both the history read and the other repository's scan are held, the Checking line opens, and Set aside and Put back on a
+    // line whose repository has been read answer and show at once.
+    expect((await page.list()).scope.scanning).toEqual(["acme-slow"]);
+    const opened = await page.open(line(first, "Returns")!.id);
+    expect(opened.body, JSON.stringify(opened.body)).toMatchObject({ ok: true });
+    const within = <T,>(work: Promise<T>) => Promise.race([work, new Promise<"timed out">(resolve => setTimeout(() => resolve("timed out"), 10_000))]);
+    const labels = line(first, "Labels")!.id;
+    expect(await within(page.post("set-aside", labels))).toMatchObject({ body: { ok: true } });
+    expect(line(await page.list(), "Labels")?.group).toBe("setAside");
+    expect(await within(page.post("put-back", labels))).toMatchObject({ body: { ok: true } });
+    expect(line(await page.list(), "Labels")?.group).toBe("idle");
+    expect((await page.list()).scope.scanning).toEqual(["acme-slow"]);
+    expect(line(await page.list(), "Returns")?.nextStep).toMatchObject({ state: "checking" });
+
     // Released, the read settles its line in place, without a reload, under the same id.
     rmSync(holdEvidence);
     await waitFor(() => events().includes("\"lead\":\"Next session runs\",\"title\":\"Refine the PRD\""), 20_000);
     expect(line(await page.list(), "Returns")).toMatchObject({ id: line(first, "Returns")!.id, nextStep: { state: "known", skill: "autonomous-prd-refinement" } });
-    // The slow repository's scan still hasn't landed, and a line beside it opens.
+    // The slow repository's scan still hasn't landed.
     expect((await page.list()).scope.scanning).toEqual(["acme-slow"]);
-    const opened = await page.open(line(first, "Returns")!.id);
-    expect(opened.body, JSON.stringify(opened.body)).toMatchObject({ ok: true });
 
     // Released, the slow repository's lines arrive on the stream.
     rmSync(holdRefs);

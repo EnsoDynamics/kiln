@@ -136,6 +136,20 @@ it("in a folder where every repository is empty, names each of them (AC-HOME-09)
   expect(shown).toContain("Open Claude Code or Codex in the repository this work belongs to.");
 });
 
+// Catches an Idle line that says it isn't running, and one whose run is open with Start not pressed, or held until the home screen
+// exits, left without saying so beside its buttons (Kiln Home Next Step AC-LINE-04).
+it("gives an Idle line a state only when its run is not started, held, paused or unreadable (Kiln Home Next Step AC-LINE-04)", () => {
+  const shown = page(list({ idle: [
+    item("Quiet one", { button: "open", state: { kind: "not_running", words: "Not running" } }),
+    item("Opened one", { button: "open", state: { kind: "not_started", words: "Open, not started" } }),
+    item("Held one", { button: "open", state: { kind: "held", words: "Step finished · ends when the home screen exits" } }),
+  ] }));
+  expect(shown).toContain("Quiet one Open More");
+  expect(shown).not.toContain("Not running");
+  expect(shown).toContain("Opened one Open, not started Open More");
+  expect(shown).toContain("Held one Step finished · ends when the home screen exits Open More");
+});
+
 // Catches a folder's page that waits for its slowest repository, or calls a repository still being read empty (Kiln Home Next Step AC-NEXT-08).
 it("shows the lines of the repositories read so far with their controls, and names those still being read, never as empty (Kiln Home Next Step AC-NEXT-08)", () => {
   const folder = { kind: "folder" as const, name: "acme", repositories: ["acme-admin", "acme-shop"], nothingFound: [] };
@@ -186,10 +200,12 @@ it("shows no Finished or Set aside group when it holds no line", () => {
   expect(shown).not.toMatch(/Finished \d|Set aside \d/);
 });
 
-// Catches a working line without its time or moving mark, and a waiting line that moves (AC-GROUP-03).
-it("puts the time on this step under a working line's words, with the moving mark and a green step while a session works, and nothing moving while it waits", () => {
+// Catches a working line without its time or moving mark, a waiting line that moves, a track step that moves with the work, and a
+// following step with no skill left unsaid (AC-GROUP-03; Kiln Home Next Step AC-NEXT-04).
+it("puts the time on this step under a working line's words, with the moving mark and a green step while a session works, and nothing moving while it waits (Kiln Home Next Step AC-NEXT-04)", () => {
   const since = new Date(Date.now() - 7 * 60_000).toISOString();
-  const working = item("Customer returns", { group: "workingNow", track: building(2, 5), moving: true, state: { kind: "working", words: "Implementing phase 3", since } });
+  const working = item("Customer returns", { group: "workingNow", track: building(2, 5), moving: true, state: { kind: "working", words: "Implementing phase 3", since },
+    nextStep: { state: "known", lead: "Running now", skill: "autonomous-design-refinement", title: "Pass 2 of the technical design refinement", then: { title: "Plan the phases" } } });
   const waiting = item("Order export", { group: "workingNow", track: building(2, 5, "waiting_for_usage"), state: { kind: "usage_limit", words: "Waiting for the 5-hour limit", since, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() } });
   const row = (html: string, title: string) => html.slice(html.indexOf(`data-item="acme-shop:${title}"`), html.indexOf("</li>", html.indexOf(`data-item="acme-shop:${title}"`)));
   const html = markup(list({ workingNow: [working, waiting] }));
@@ -197,6 +213,11 @@ it("puts the time on this step under a working line's words, with the moving mar
   expect(text(live)).toContain("Implementing phase 3 7 min on this step");
   expect(live).toMatch(/<span class="spin[^"]*" aria-hidden="true"><\/span>/);
   expect(live).toMatch(/data-status="running_now"[^>]*><span class="shape running_now[^"]*\bgreen\b/);
+  // The track's step is only outlined: the moving mark is the spinner by the words, never on the track (AC-NEXT-04).
+  expect(live.match(/data-status="running_now"[^>]*><span class="([^"]*)"/)![1]!.split(" ").filter(name => !name.startsWith("svelte-"))).toEqual(["shape", "running_now", "green"]);
+  expect(live.slice(live.indexOf("data-track"))).not.toMatch(/spin|moving|pulse|animat/);
+  // A following step with no skill is said in its words after "then".
+  expect(text(live)).toContain("Running now autonomous-design-refinement Pass 2 of the technical design refinement then Plan the phases");
   const wait = row(html, "Order export");
   expect(text(wait)).toMatch(/Waiting for the 5-hour limit, resets \d{1,2}:\d{2} [AP]M 7 min on this step/);
   expect(wait).not.toContain('class="spin');

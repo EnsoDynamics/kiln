@@ -552,7 +552,12 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       if (!offered(item)) return refuse(c, 409, setAsideRefusal(item));
       const changed = await changeSetAside(root, { [change]: [{ checkout: item.checkout, path: item.path }] });
       if (!changed.ok) return refuse(c, 409, changed.problem);
-      await rescan();
+      // Only the line's own repository is read again, so the answer never waits for another repository's scan (Kiln Home Next Step AC-NEXT-08).
+      const index = scope.repositories.findIndex(one => one.path === item.checkout);
+      if (index < 0) throw new Error(`Kiln lists ${item.title} from ${item.checkout}, which is not a repository it reads.`);
+      await rescanOne(index);
+      void tellRuns();
+      if (exitState === "waiting" && !list.exit.stops.length) void exitHome(exitVia, false);
       return c.json({ ok: true });
     });
   }

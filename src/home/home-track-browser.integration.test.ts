@@ -1,4 +1,4 @@
-// A home line's track and details in headless Chrome (Kiln Home Next Step AC-PATH-04, AC-PATH-06,
+// A home line's track and details in headless Chrome (Kiln Home Next Step AC-NEXT-01, AC-PATH-01, AC-PATH-04, AC-PATH-05, AC-PATH-06,
 // AC-PATH-08, AC-LINE-02, AC-LINE-03): each piece's tip by pointer and by keyboard focus, closed by
 // Escape; tracks aligned at a wide and a narrow window with nothing running off the page; a Needs you
 // line drawn as a panel; and a refresh of the list that keeps the focused piece, its tip and an opened
@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { HomeList } from "./home.js";
 import type { HomeItem } from "./scan.js";
+import { TURNED_OFF } from "./audits.js";
 import { buildTrack, type TrackInput } from "./track.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { METHOD_STAGES, phases } from "../test-support/home-track.js";
@@ -25,14 +26,14 @@ const track = (change: Partial<TrackInput>) => buildTrack({ stages: METHOD_STAGE
 const line = (title: string, change: Partial<HomeItem>): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle",
   canSetAside: false, canPutBack: false, alsoChanges: [], button: "open", summary: `${title} for the shop's customers.`, branch: { name: `feature/${title.toLowerCase()}`, marks: ["not_merged"] }, lastChanged: SINCE, ...change });
 
-/** A home with a line ready to merge, one building phase `on` of seven, and one in its requirements. */
+/** A home with a line ready to merge, one building phase `on` of seven with its test audit turned off, and one in its requirements. */
 function home(on = 3): HomeList {
   const merge = line("Labels", { group: "needsYou", state: { kind: "ready_to_merge", words: "Ready to merge" },
     nextStep: { state: "known", lead: "Needs you", title: "Merge feature/labels into develop", detail: "All 2 phases are built and both audits are done." },
     track: track({ build: { kind: "phases", leaves: phases(2, 2) }, audits: { delivery: { status: "done" }, test: { status: "done" } }, merge: "Merge feature/labels into develop", next: { at: "merge", status: "needs_you" } }) });
   const working = line("Returns", { group: "workingNow", moving: true, state: { kind: "working", words: `Implementing phase ${on}`, since: SINCE },
     nextStep: { state: "known", lead: "Running now", skill: "implement-from-requirements", title: `Phase ${on}` },
-    track: track({ build: { kind: "phases", leaves: phases(7, on - 1) }, next: { at: { phase: String(on) }, status: "running_now" } }) });
+    track: track({ build: { kind: "phases", leaves: phases(7, on - 1) }, audits: { delivery: { status: "to_come" }, test: { status: "skipped", reason: TURNED_OFF } }, next: { at: { phase: String(on) }, status: "running_now" } }) });
   const idle = line("Invoices", { state: { kind: "not_running", words: "Not running" }, nextStep: { state: "known", lead: "Next session runs", skill: "technical-design-writing-standards", title: "Write the technical design" },
     track: track({ requirements: { finished: false, done: 2 }, next: { at: { requirement: 2 }, status: "next" } }) });
   return {
@@ -47,7 +48,7 @@ const piece = (title: string, step: string) => `li[data-item="acme-shop:${title}
 const tipOf = (title: string, step: string) => `(() => { const tip = document.querySelector('${piece(title, step)}').parentElement.querySelector('[role="tooltip"]'); return tip ? [...tip.children].map(part => part.textContent.trim()).join(" ") : null; })()`;
 
 // Catches a piece whose tip opens only by pointer, never closes, or says something other than its step and status.
-it("opens each piece's tip by pointer and by keyboard focus, says the step, skill and status, and closes it with Escape (AC-PATH-04, AC-PATH-08, AC-LINE-03)", async () => {
+it("opens each piece's tip by pointer and by keyboard focus, says the step, skill and status, and closes it with Escape (AC-NEXT-01, AC-NEXT-04, AC-PATH-04, AC-PATH-05, AC-PATH-08, AC-LINE-03)", async () => {
   server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: home() });
   const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 900 });
   try {
@@ -91,8 +92,14 @@ it("opens each piece's tip by pointer and by keyboard focus, says the step, skil
     // On a line Kiln is working, the step it is on is hollow and outlined in green instead.
     const greenVar = await page.evaluate<string>(`(() => { const probe = document.createElement("span"); probe.style.color = "var(--green)"; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; })()`);
     expect(await look("Returns", "phase:3")).toEqual({ background: "rgba(0, 0, 0, 0)", outline: expect.stringContaining(greenVar) });
+    // Its bar does not move: no animation on the step or its piece (AC-NEXT-04).
+    expect(await page.evaluate<string[]>(`[...document.querySelector('${piece("Returns", "phase:3")}').parentElement.querySelectorAll("*")].concat(document.querySelector('${piece("Returns", "phase:3")}').parentElement).map(el => getComputedStyle(el).animationName)`)).toSatisfy((names: string[]) => names.every(name => name === "none"));
     // The Needs you line's Merge mark, its next step, is hollow and red too.
     expect(await look("Labels", "merge")).toEqual({ background: "rgba(0, 0, 0, 0)", outline: expect.stringContaining(red) });
+    // A test audit turned off is drawn like a step to come, never done, and its tip says Skipped and why (AC-PATH-05).
+    expect(await look("Returns", "test_audit")).toEqual(toCome);
+    await page.evaluate(`document.querySelector('${piece("Returns", "test_audit")}').focus()`);
+    expect(await page.evaluate<string>(tipOf("Returns", "test_audit"))).toBe("Skipped Test audit of the whole PRD test-audit Turned off in this PRD's settings.");
     await page.evaluate(`document.activeElement.blur()`);
     await page.waitFor(`!document.querySelector("[data-track] [role='tooltip']")`);
     // No key and no tick: each track reads only its seven stage names, with no icon and no pseudo-element content but an end name's hidden bold copy.
@@ -117,13 +124,24 @@ it("opens each piece's tip by pointer and by keyboard focus, says the step, skil
     expect(panel.shadow).toContain("inset");
     expect(panel.lead).not.toBe("rgba(0, 0, 0, 0)");
     expect(panel.open).not.toBe("rgba(0, 0, 0, 0)");
+    // Its state is filled, and its action is in larger bold words than another line's step.
+    const text = (title: string, part: string) => page.evaluate<{ background: string; weight: number; size: number; colour: string }>(`(() => { const style = getComputedStyle(document.querySelector('li[data-item="acme-shop:${title}"] ${part}'));
+      return { background: style.backgroundColor, weight: Number(style.fontWeight), size: parseFloat(style.fontSize), colour: style.color }; })()`);
+    expect((await text("Labels", "[data-state] .pill")).background).not.toBe("rgba(0, 0, 0, 0)");
+    const [action, otherStep] = await Promise.all([text("Labels", ".next .words"), text("Invoices", ".next .words")]);
+    expect(action.weight).toBeGreaterThanOrEqual(600);
+    expect(action.size).toBeGreaterThan(otherStep.size);
+    // A Next session runs line leads with its skill, and its plain words beside it are quieter: dimmer and no larger (AC-NEXT-01).
+    const skill = await text("Invoices", ".next [data-skill]");
+    expect(otherStep.colour).not.toBe(skill.colour);
+    expect(otherStep.size).toBeLessThanOrEqual(skill.size);
     expect(page.problems).toEqual([]);
   } finally { await page.close(); }
 }, 60_000);
 
 // Catches tracks that don't line up between lines, a Build bar that grows with its phases, a bold end name that moves a line's bars,
 // and a track running off a narrow window.
-it("aligns every line's track and keeps the bars' proportions at a wide and a narrow window, with nothing running off the page (AC-PATH-06)", async () => {
+it("aligns every line's track and keeps the bars' proportions at a wide and a narrow window, with nothing running off the page and Source material and Merge as small end marks (AC-PATH-01, AC-PATH-06)", async () => {
   const list = home();
   // A line whose Source material mark is next, and one whose Merge mark is: each end's name is bold.
   list.idle.push(line("Notes", { state: { kind: "not_running", words: "Not running" }, nextStep: { state: "known", lead: "Next session runs", skill: "requirements-intake", title: "Bring in the source material" },
@@ -147,6 +165,16 @@ it("aligns every line's track and keeps the bars' proportions at a wide and a na
       expect(Object.keys(bars[0]!)).toEqual(Object.keys(shares));
       for (const [stage, share] of Object.entries(shares)) expect(bars[0]![stage]!.width / prd, `${width}px ${stage}`).toBeCloseTo(share / 4, 2);
       expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
+      // Source material and Merge are small marks at the track's two ends, left of the PRD bar and right of the Audits bar (AC-PATH-01).
+      type Box = { left: number; right: number; width: number; height: number };
+      const ends = await page.evaluate<{ source: Box; merge: Box; prd: Box; audits: Box }[]>(`[...document.querySelectorAll("[data-track]")].map(track => ({
+        source: track.querySelector('[data-step="source"] .shape').getBoundingClientRect().toJSON(), merge: track.querySelector('[data-step="merge"] .shape').getBoundingClientRect().toJSON(),
+        prd: track.querySelector('[data-stage="prd"]').getBoundingClientRect().toJSON(), audits: track.querySelector('[data-stage="audits"]').getBoundingClientRect().toJSON() }))`);
+      for (const one of ends) {
+        for (const mark of [one.source, one.merge]) expect(Math.max(mark.width, mark.height), `${width}px end mark`).toBeLessThanOrEqual(12);
+        expect(one.source.right).toBeLessThan(one.prd.left);
+        expect(one.merge.left).toBeGreaterThan(one.audits.right);
+      }
       // Opened with More, a line's facts wrap within the window too.
       await page.click('li[data-item="acme-shop:Invoices"] button.more');
       await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Invoices"] [data-details]')`);

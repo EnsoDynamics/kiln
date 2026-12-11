@@ -4,7 +4,7 @@
 import { expect, it } from "vitest";
 import type { RequirementsPlan } from "../requirements/plan.js";
 import { BINDINGS_VERSION } from "../requirements/plan.js";
-import { handRunStage, type CommitReader, type EvidenceSource } from "./next-step.js";
+import { handRunStage, mergeStep, type CommitReader, type EvidenceSource } from "./next-step.js";
 
 const plan: Pick<RequirementsPlan, "stages" | "bindings"> = {
   stages: [
@@ -35,4 +35,11 @@ it("leaves the step unknown when more than one stage shows under way (AC-NEXT-03
     .toMatchObject({ kind: "unknown", fact: "PRD draft recorded", reason: "Its records conflict: more than one stage shows under way." });
   // One under way is the stage to resume.
   expect(await handRunStage(plan, source(["returns-prd.md", "returns-design-refinement-state.md"], drafted))).toMatchObject({ kind: "stage", index: 3 });
+});
+
+// Catches the merge of work whose documents are on the shared branch named as a merge of that branch into itself (AC-NEXT-02, last row).
+it("names the merge of a branch into the shared branch, and of the finished build when the work has no branch of its own (AC-NEXT-02)", () => {
+  expect(mergeStep("feature/returns", "develop")).toBe("Merge feature/returns into develop");
+  expect(mergeStep("develop", "develop")).toBe("Merge the finished build into develop");
+  expect(mergeStep(undefined, "main")).toBe("Merge the finished build into main");
 });

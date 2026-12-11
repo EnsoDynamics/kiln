@@ -704,3 +704,26 @@ it("gives each source-material line its folder and when it last changed (Kiln Ho
   expect(line("source-material/crates")).toMatchObject({ group: "notReady", where: "source-material/crates/" });
   expect(Date.now() - Date.parse(line("source-material/crates").lastChanged!)).toBeLessThan(60_000);
 });
+
+// Catches runs probed one after another, so one slow run's Kiln holds up every line after it (Kiln Home Next Step AC-NEXT-08).
+it("asks every run's Kiln at once, so a slow answer holds up no other line (Kiln Home Next Step AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  commitFiles(sandbox, repo, "docs/prds/slow", { "slow-prd.md": "# PRD: Slow\n" });
+  commitFiles(sandbox, repo, "docs/prds/quick", { "quick-prd.md": "# PRD: Quick\n" });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const slow = record(repo, "docs/prds/slow", () => undefined);
+  const quick = record(repo, "docs/prds/quick", () => undefined);
+  // Each run's Kiln answers only once the other has been asked too; asked one at a time, the first would give up and say it can't be read.
+  const asked = new Set<SavedWork>();
+  let bothAsked!: () => void;
+  const both = new Promise<void>(resolve => { bothAsked = resolve; });
+  const probe = async (work: SavedWork) => {
+    asked.add(work);
+    if (asked.size === 2) bothAsked();
+    const answered = await Promise.race([both.then(() => true), new Promise<false>(resolve => setTimeout(() => resolve(false), 3_000))]);
+    return answered ? { state: "waiting_for_you" as const, feature: "not_started" } : { state: "unreadable" as const, address: "http://127.0.0.1:4701/slow" };
+  };
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [slow, quick], probe });
+  for (const path of ["docs/prds/slow", "docs/prds/quick"]) expect(scan.items.find(one => one.path === path), path).toMatchObject({ state: { kind: "not_started", words: "Open, not started" } });
+});
