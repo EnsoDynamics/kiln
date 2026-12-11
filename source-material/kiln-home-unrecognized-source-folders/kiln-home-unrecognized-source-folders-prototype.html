@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Kiln home, a source folder Kiln can't start from</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>body{margin:0;background:#12110e}button{font-family:Inter,-apple-system,sans-serif}</style>
+</head>
+<body>
+<!-- Prototype with sample data only. Add #fix-open to the address to open with the panel shown. -->
+<div style="background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,sans-serif;min-height:100vh;box-sizing:border-box;padding:28px 36px 64px">
+<div style="max-width:1180px;margin:0 auto;display:flex;flex-direction:column">
+
+<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding-bottom:20px;border-bottom:1px solid rgba(237,232,221,0.12)">
+<span style="font-family:'Instrument Serif',Georgia,serif;font-size:34px">kiln</span>
+<span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#8c8577">v1.5.1 · dev 3cb69d27</span>
+</div>
+<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px 24px;flex-wrap:wrap;margin-top:28px">
+<h1 style="margin:0;font-family:'Instrument Serif',Georgia,serif;font-weight:400;font-size:72px;line-height:1.05">What are we building?</h1>
+<button type="button" style="min-height:44px;padding:0 20px;border-radius:999px;background:transparent;color:#ede8dd;border:1px solid rgba(237,232,221,0.24);font-size:14.5px;font-weight:600">Bring in something new</button>
+</div>
+
+<section style="margin-top:44px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px">
+<h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#bdb6a8">Idle <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#8c8577;margin-left:4px;letter-spacing:0">11</span></h2>
+<span style="font-size:13px;color:#8c8577"></span>
+</div>
+<ul style="list-style:none;margin:0;padding:0;border-top:1px solid rgba(237,232,221,0.12)">
+<li style="display:flex;flex-direction:column;gap:22px;padding:28px 0 30px;border-bottom:1px solid rgba(237,232,221,0.12)">
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px">
+<h3 style="flex:999 1 360px;min-width:0;margin:0;font-size:19px;font-weight:600;line-height:1.3">Simpler Order Search</h3>
+<div style="flex:0 0 auto;display:flex;align-items:center;gap:6px">
+<button type="button" style="min-height:44px;padding:0 16px;border-radius:999px;background:transparent;border:0;color:#bdb6a8;font-size:14.5px;font-weight:600">Set aside</button>
+<button type="button" style="min-height:44px;padding:0 20px;border-radius:999px;background:transparent;color:#ede8dd;border:1px solid rgba(237,232,221,0.24);font-size:14.5px;font-weight:600">Open</button>
+</div>
+</div>
+<span style="font-size:14.5px;color:#bdb6a8">Order search keeps everything it can do today but shows far less at once. <span style="color:#e2694f">More</span></span>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+<p style="margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px">
+<span style="font-size:11.5px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#e2694f">Next session runs</span>
+<span style="font-family:'JetBrains Mono',monospace;font-size:14.5px;font-weight:500;padding:4px 11px;border-radius:8px;background:#1b1a16;border:1px solid rgba(237,232,221,0.18)">technical-design-writing-standards</span>
+<span style="font-size:14px;color:#bdb6a8">Write the technical design</span>
+<span style="font-size:13.5px;color:#8c8577;overflow-wrap:anywhere"></span>
+</p>
+<div style="display:flex;align-items:flex-start;gap:18px">
+<div style="flex:none;display:flex;flex-direction:column;align-items:flex-start">
+<span style="font-size:12.5px;line-height:1.4;color:#bdb6a8">Source material</span>
+<span style="height:24px;display:flex;align-items:center"><span style="width:8px;height:8px;border-radius:50%;background:#bdb6a8"></span></span>
+</div>
+<div style="flex:1 1 0;min-width:0;display:flex;align-items:flex-start;gap:12px">
+
+<div style="flex:4 1 0;min-width:0;display:flex;flex-direction:column">
+<span style="font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#bdb6a8">PRD</span>
+<div style="display:flex;gap:3px;height:24px;align-items:center">
+<span style="flex:1 1 0;height:8px;border-radius:4px;background:#bdb6a8"></span><span style="flex:1 1 0;height:8px;border-radius:4px;background:#bdb6a8"></span><span style="flex:1 1 0;height:8px;border-radius:4px;background:#bdb6a8"></span>
+</div>
+</div>
+
+<div style="flex:5 1 0;min-width:0;display:flex;flex-direction:column">
+<span style="font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:#ede8dd">Technical design</span>
+<div style="display:flex;gap:3px;height:24px;align-items:center">
+<span style="flex:1 1 0;height:8px;border-radius:4px;background:transparent;box-shadow:inset 0 0 0 1.5px #e2694f"></span><span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span><span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span>
+</div>
+</div>
+
+<div style="flex:2.4 1 0;min-width:0;display:flex;flex-direction:column">
+<span style="font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#8c8577">Review & plan</span>
+<div style="display:flex;gap:3px;height:24px;align-items:center">
+<span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span><span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span>
+</div>
+</div>
+
+<div style="flex:8 1 0;min-width:0;display:flex;flex-direction:column">
+<span style="font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#8c8577">Build</span>
+<div style="display:flex;gap:3px;height:24px;align-items:center">
+<span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span>
+</div>
+</div>
+
+<div style="flex:3 1 0;min-width:0;display:flex;flex-direction:column">
+<span style="font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#8c8577">Audits</span>
+<div style="display:flex;gap:3px;height:24px;align-items:center">
+<span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span><span style="flex:1 1 0;height:8px;border-radius:4px;background:rgba(237,232,221,0.14)"></span>
+</div>
+</div>
+
+</div>
+<div style="flex:none;display:flex;flex-direction:column;align-items:flex-end">
+<span style="font-size:12.5px;line-height:1.4;color:#8c8577">Merge</span>
+<span style="height:24px;display:flex;align-items:center"><span style="width:8px;height:8px;border-radius:50%;background:rgba(237,232,221,0.14)"></span></span>
+</div>
+</div>
+</div>
+</li>
+</ul>
+</section>
+<div id="closed"><section style="margin-top:44px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px">
+<h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#bdb6a8">Not ready yet <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#8c8577;margin-left:4px;letter-spacing:0">1</span></h2>
+<span style="font-size:13px;color:#8c8577">One step from ready to start</span>
+</div>
+<ul style="list-style:none;margin:0;padding:0;border-top:1px solid rgba(237,232,221,0.12)">
+<li style="display:flex;flex-direction:column;gap:18px;padding:28px 0 30px;border-bottom:1px solid rgba(237,232,221,0.12)">
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px">
+<h3 style="flex:999 1 360px;min-width:0;margin:0;font-size:19px;font-weight:600;line-height:1.3">Store Hours Export Request</h3>
+<div style="flex:0 0 auto;display:flex;align-items:center;gap:6px">
+<button type="button" style="min-height:44px;padding:0 16px;border-radius:999px;background:transparent;border:0;color:#bdb6a8;font-size:14.5px;font-weight:600">Set aside</button>
+<button type="button" onclick="show(true)" style="cursor:pointer;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #e6b450;font-size:14.5px;font-weight:600;background:#e6b450;color:#12110e">See what to fix</button>
+</div>
+</div>
+<span style="font-size:14.5px;color:#bdb6a8">In <span style="font-family:'JetBrains Mono',monospace;font-size:13px">source-material/</span>, 2 files, none named as a brief · changed today</span>
+</div>
+<p style="margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px">
+<span style="font-size:11.5px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#e6b450">Needs you</span>
+<span style="font-size:14px;color:#bdb6a8">One file here is probably the brief, but it isn't named <span style="font-family:'JetBrains Mono',monospace;font-size:13px">store-hours-export-request-2026-12-10-brief.md</span>, so Kiln won't start from it.</span>
+</p>
+</li>
+</ul>
+</section>
+</div><div id="open" hidden><section style="margin-top:44px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px">
+<h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#bdb6a8">Not ready yet <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#8c8577;margin-left:4px;letter-spacing:0">1</span></h2>
+<span style="font-size:13px;color:#8c8577">One step from ready to start</span>
+</div>
+<ul style="list-style:none;margin:0;padding:0;border-top:1px solid rgba(237,232,221,0.12)">
+<li style="display:flex;flex-direction:column;gap:18px;padding:28px 0 30px;border-bottom:1px solid rgba(237,232,221,0.12)">
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px">
+<h3 style="flex:999 1 360px;min-width:0;margin:0;font-size:19px;font-weight:600;line-height:1.3">Store Hours Export Request</h3>
+<div style="flex:0 0 auto;display:flex;align-items:center;gap:6px">
+<button type="button" style="min-height:44px;padding:0 16px;border-radius:999px;background:transparent;border:0;color:#bdb6a8;font-size:14.5px;font-weight:600">Set aside</button>
+<button type="button" style="min-height:44px;padding:0 16px;border-radius:999px;background:transparent;border:0;color:#bdb6a8;font-size:14.5px;font-weight:600;cursor:pointer" onclick="show(false)">Close</button>
+</div>
+</div>
+<span style="font-size:14.5px;color:#bdb6a8">In <span style="font-family:'JetBrains Mono',monospace;font-size:13px">source-material/</span>, 2 files, none named as a brief · changed today</span>
+</div>
+<p style="margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px">
+<span style="font-size:11.5px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#e6b450">Needs you</span>
+<span style="font-size:14px;color:#bdb6a8">One file here is probably the brief, but it isn't named <span style="font-family:'JetBrains Mono',monospace;font-size:13px">store-hours-export-request-2026-12-10-brief.md</span>, so Kiln won't start from it.</span>
+</p>
+<div style="display:flex;flex-direction:column;gap:20px;padding:24px 26px 26px;border-radius:14px;background:#1b1a16;border:1px solid rgba(237,232,221,0.18)">
+<div style="display:flex;flex-direction:column;gap:10px">
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#bdb6a8">Why it isn't ready</p>
+<p style="margin:0;font-size:13.5px;color:#bdb6a8;line-height:1.55;max-width:680px">Kiln starts a folder from a brief named <code style="font-family:'JetBrains Mono',monospace;font-size:0.9em;color:#ede8dd">store-hours-export-request-2026-12-10-brief.md</code>, or from an intake record. None of the files in this folder has either name, so Kiln can't tell which one says what to build. Nothing new needs bringing in; the folder just needs finishing.</p>
+<ul style="list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-family:'JetBrains Mono',monospace;font-size:12.5px;color:#8c8577">
+<li>store-hours-export-requirements-brief-2026-12-11.md</li>
+<li>store-hours-export-email-thread-2026-12-10.md</li>
+</ul>
+</div>
+<ol style="list-style:none;margin:0;padding:20px 0 0;border-top:1px solid rgba(237,232,221,0.12);display:flex;flex-direction:column;gap:16px">
+<li style="position:relative;padding-left:40px;display:flex;flex-direction:column;gap:10px;font-size:14.5px"><span style="position:absolute;left:0;top:0;width:26px;height:26px;border-radius:999px;border:1px solid rgba(237,232,221,0.4);display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;box-sizing:border-box">1</span><span>Open Claude Code or Codex in this repository. From a terminal, this does it.</span>
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;background:#12110e;border:1px solid rgba(237,232,221,0.18)"><pre style="flex:1;margin:0;font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.6">cd ~/code/shop &amp;&amp; claude</pre><button type="button" style="min-height:44px;padding:0 20px;border-radius:999px;background:transparent;color:#ede8dd;border:1px solid rgba(237,232,221,0.24);font-size:14.5px;font-weight:600">Copy command</button></div></li>
+<li style="position:relative;padding-left:40px;display:flex;flex-direction:column;gap:10px;font-size:14.5px"><span style="position:absolute;left:0;top:0;width:26px;height:26px;border-radius:999px;border:1px solid rgba(237,232,221,0.4);display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;box-sizing:border-box">2</span><span>Paste this. It's complete; there's nothing to add.</span>
+<div style="display:flex;align-items:flex-end;gap:12px;padding:14px 16px;border-radius:12px;background:#12110e;border:1px solid rgba(237,232,221,0.18)"><pre style="flex:1;min-width:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.6">Use the Enso Method's requirements-intake skill. source-material/store-hours-export-request-2026-12-10/ is already in this repository, but it was brought in without that skill, so Kiln can't find its brief. Finish bringing it in, commit it on develop, and stop there.</pre><button type="button" style="min-height:44px;padding:0 20px;border-radius:999px;background:transparent;color:#ede8dd;border:1px solid rgba(237,232,221,0.24);font-size:14.5px;font-weight:600">Copy prompt</button></div></li>
+<li style="position:relative;padding-left:40px;font-size:14.5px"><span style="position:absolute;left:0;top:0;width:26px;height:26px;border-radius:999px;border:1px solid rgba(237,232,221,0.4);display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;box-sizing:border-box">3</span>The session names the brief, or asks you which file it is, and commits. This line then moves up to Ready to start by itself.</li>
+</ol>
+</div>
+</li>
+</ul>
+</section>
+</div><div style="margin-top:32px;display:flex;flex-direction:column">
+<button type="button" style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0;border:0;background:transparent;color:#bdb6a8;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;text-align:left">▸ Finished <span style="font-family:'JetBrains Mono',monospace;color:#8c8577;letter-spacing:0">6</span></button>
+</div>
+
+</div>
+</div>
+
+<script>
+function show(open) { document.getElementById('open').hidden = !open; document.getElementById('closed').hidden = open; }
+if (location.hash === '#fix-open') show(true);
+</script>
+</body>
+</html>
