@@ -127,6 +127,9 @@ it("with nothing found, leads with bringing source material in and what each kin
   expect(shown).toContain("Open Claude Code or Codex in this repository. From a terminal, this does it. cd /work/acme-shop && claude Copy command For Codex, type codex in place of claude.");
   expect(shown).toContain("Paste this, and finish its last line with what you have and where it is. Use the Enso Method's requirements-intake skill. I have something new to build in this repository. Help me bring what I have into source-material/, commit it on develop, and stop there. Kiln will take it from the PRD on. What I have and where it is: Copy prompt");
   expect(shown).toContain("Already have a PRD somewhere else? kiln run <PRD folder> opens it at the stage it reached.");
+  // The lead panel's sentence says only feedback folders are left out (Kiln Home Unrecognized Source Folders AC-BRING-01).
+  expect(shown).toContain("Kiln starts from a brief, an intake record or a planned PRD. Feedback folders in source-material/ are not listed.");
+  expect(shown).not.toContain("Other folders");
   expect(shown).not.toContain("Needs you");
 });
 

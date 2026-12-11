@@ -10,11 +10,13 @@
 
   let { item, text, now }: { item: HomeItem; text: string; now: Date } = $props();
   let open = $state(false);
+  // A folder Kiln can't start from shows source-material/ in mono, as its mockup does (Kiln Home Unrecognized Source Folders AC-FOLDER-03).
+  const folderPath = $derived(item.unstartable && text.startsWith("In source-material/") ? "In source-material/" : undefined);
 </script>
 
 {#if open}
   <div class="opened" data-details>
-    <p class="summary" data-summary>{text} <button type="button" class="more" aria-expanded="true" onclick={() => (open = false)}>Less</button></p>
+    <p class="summary" data-summary>{#if folderPath}In <span class="mono">source-material/</span>{text.slice(folderPath.length)}{:else}{text}{/if} <button type="button" class="more" aria-expanded="true" onclick={() => (open = false)}>Less</button></p>
     <div class="facts">
       {#if item.branch}<span data-fact="branch">Branch <span class="value mono" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}</span>{/if}
       <span data-fact="documents">Documents <span class="value mono">{item.where}</span></span>
@@ -22,7 +24,7 @@
     </div>
   </div>
 {:else}
-  <p class="summary cut" data-summary><span class="text">{text}</span><button type="button" class="more" aria-expanded="false" onclick={() => (open = true)}>More</button></p>
+  <p class="summary cut" data-summary><span class="text">{#if folderPath}In <span class="mono">source-material/</span>{text.slice(folderPath.length)}{:else}{text}{/if}</span><button type="button" class="more" aria-expanded="false" onclick={() => (open = true)}>More</button></p>
 {/if}
 
 <style>

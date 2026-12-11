@@ -236,7 +236,16 @@ async function repositoryPrint(repository: { path: string }, env: NodeJS.Process
     ["status", "--porcelain", "--untracked-files=all", "--", "source-material", "docs/prds", "docs/changes", "docs/initiatives"],
     ["worktree", "list", "--porcelain"],
   ].map(args => runGit({ git, env }, repository.path, args)));
-  return reads.map(read => read.stdout).join("");
+  // A folder Kiln can't start from may be on disk only in another worktree, and its panel lists the files there (Kiln Home
+  // Unrecognized Source Folders AC-FIX-06), so each other worktree's source-material/ counts too.
+  const here = realpathOr(repository.path);
+  const others = [...reads[2]!.stdout.matchAll(/^worktree (.+)$/gm)].map(match => match[1]!).filter(path => realpathOr(path) !== here);
+  const elsewhere = await Promise.all(others.map(path => runGit({ git, env }, path, ["status", "--porcelain", "--untracked-files=all", "--", "source-material"])));
+  return [...reads, ...elsewhere].map(read => read.stdout).join("");
+}
+
+function realpathOr(path: string): string {
+  try { return realpathSync(path); } catch { return resolve(path); }
 }
 
 /**

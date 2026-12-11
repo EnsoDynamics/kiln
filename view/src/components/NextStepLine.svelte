@@ -4,17 +4,22 @@
   // line says what follows; Checking and Unknown name no skill, Unknown saying why. A Needs you line's
   // lead is filled and its action larger.
   import type { NextStep } from "../../../src/home/next-step.js";
-  let { step }: { step: NextStep } = $props();
-  const needs = $derived(step.state === "known" && step.lead === "Needs you");
+  // `amber`: a line for a folder Kiln can't start from, whose Needs you is a label in Kiln's amber
+  // rather than the filled lead of the Needs you group, and `code` a name in its words set in mono
+  // (Kiln Home Unrecognized Source Folders AC-FOLDER-03).
+  let { step, amber = false, code }: { step: NextStep; amber?: boolean; code?: string } = $props();
+  const needs = $derived(!amber && step.state === "known" && step.lead === "Needs you");
+  const parts = $derived(code && step.title?.includes(code) ? step.title.split(code) : undefined);
   // A line Kiln is working leads in green, as its track's step is outlined in green (AC-PATH-04).
   const working = $derived(step.lead === "Running now" || step.lead === "Waiting for usage");
   const skill = $derived(step.state === "known" ? step.skill : undefined);
 </script>
 
 <p class="next" data-next={step.state} data-lead={step.lead} aria-live="polite">
-  <span class="lead" class:needs class:working>{step.lead}</span>
+  <span class="lead" class:needs class:working class:amber>{step.lead}</span>
   {#if skill}<span class="skill mono" data-skill>{skill}</span>{/if}
-  {#if step.title}<span class="words" class:plain={!skill} class:needs>{step.title}</span>{/if}
+  {#if parts}<span class="words">{#each parts as part, index (index)}{#if index}<span class="mono code">{code}</span>{/if}{part}{/each}</span>
+  {:else if step.title}<span class="words" class:plain={!skill && !amber} class:needs>{step.title}</span>{/if}
   {#if step.state === "known" && step.detail}<span class="why">{step.detail}</span>{/if}
   {#if step.state === "unknown"}<span class="why" data-why>{step.detail}</span>{/if}
   {#if step.state === "known" && step.then}<span class="why" data-then>then {#if step.then.skill}<span class="mono then">{step.then.skill}</span>{:else}{step.then.title}{/if}</span>{/if}
@@ -24,6 +29,8 @@
   .next { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
   .lead { font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--red); border-radius: 6px; }
   .lead.working { color: var(--green); }
+  .lead.amber { color: var(--amber); }
+  .code { font-size: 13px; }
   .lead.needs { font-size: 12.5px; padding: 5px 10px; background: var(--red); color: var(--bg); }
   .skill { font-size: 14.5px; font-weight: 500; padding: 4px 11px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-strong); overflow-wrap: anywhere; }
   .words { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }

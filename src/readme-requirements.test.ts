@@ -320,3 +320,25 @@ describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)
     }
   });
 });
+
+describe("the guides to a source-material folder Kiln can't start from (Kiln Home Unrecognized Source Folders AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const unreleased = flat(changelog.slice(changelog.indexOf("\n## [Unreleased]\n"), changelog.indexOf("\n## [", changelog.indexOf("\n## [Unreleased]\n") + 1)));
+
+  it("the README lists such a folder under Not ready yet with See what to fix, leaves only feedback off, and no longer says other folders are not listed", () => {
+    const text = flat(section("Starting from source material"));
+    expect(text).toContain("A folder under `source-material/` holding neither a brief nor an intake record by those names, and not feedback, is listed under **Not ready yet** with **See what to fix**");
+    expect(text).toContain("Feedback folders, such as `source-material/acme-feedback-2026-11-03/`, `source-material/discovery-findings-2026-12-04/` or a folder a document under `docs/` names, are not listed.");
+    expect(flat(readme)).not.toMatch(/Other folders under `source-material\/`[^.]*are not listed/);
+  });
+
+  it("the command-line guide gives the line under not_ready with track null, and the changelog's Unreleased entry describes the line and its panel", () => {
+    expect(cli).toContain("is listed under `not_ready` with its `summary`");
+    expect(cli).toContain("and `track` set to `null`");
+    expect(unreleased).toContain("under Not ready yet instead of skipping it");
+    expect(unreleased).toContain("**See what to fix** opens a panel under it with the folder's files");
+    expect(unreleased).toContain("Feedback folders stay off the home screen, and **Bring in something new** now says so.");
+  });
+});

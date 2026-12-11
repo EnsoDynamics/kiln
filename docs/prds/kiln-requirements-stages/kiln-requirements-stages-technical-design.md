@@ -577,6 +577,6 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ## Open Questions
 
-1. **HOME-004 is open.** Either other answer changes only the scan's placement of folders that hold neither a brief nor an intake record, and the panel's line saying they aren't listed.
+1. **HOME-004 is answered.** The product owner's correction on 2026-12-11 lists such folders under Not ready yet unless they are feedback, built by the Kiln Home Unrecognized Source Folders PRD.
 2. **The brief's file name** is this design's reading of a method change not yet made. If the method sets another name, one constant changes.
 3. **Kiln Phase Model Tiers is designed and not built.** This design assumes its contracts as its refined design states them: activities resolved by one resolver, the start line, the launch decision, the Model defaults file and page, and `kiln model`. Its open questions DEF-001 and DEF-002 decide the two new rows' fallback values and nothing else here. Its design names its record schema 25, which the code already uses, so its migration takes the next free version and this design's the one after.
