@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln Pick Up Work Built by Hand mockup</title>
+<!-- Kiln design mockup. Fictional sample data. Shows what the criteria in kiln-pick-up-work-built-by-hand-prd.md require, state by state. -->
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0d0c0a;color:#ede8dd;font-family:Inter,sans-serif}
+main.states{max-width:1320px;margin:0 auto;padding:32px 16px;display:flex;flex-direction:column;gap:40px}
+main.states>section>h2{margin:0 0 4px;font-size:18px;font-weight:600}
+.about{margin:0 0 12px;font-size:14px;color:#bdb6a8}
+.screen{overflow-x:auto;border:1px solid rgba(237,232,221,0.18);border-radius:12px}
+.screen a{color:#e2694f}
+.screen a:hover{color:#f0866e}
+.screen .mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}
+.screen .serif{font-family:'Instrument Serif',Georgia,serif;font-weight:400}
+.screen .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;font:600 14.5px Inter,sans-serif;text-decoration:none;cursor:pointer;box-sizing:border-box;white-space:nowrap}
+.screen .solid{background:#ede8dd;color:#12110e;border:1px solid #ede8dd}
+.screen .outline{background:transparent;color:#ede8dd;border:1px solid rgba(237,232,221,.32)}
+.screen .clay{background:#e2694f;color:#12110e;border:1px solid #e2694f}
+.screen .card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:28px;display:flex;flex-direction:column;gap:14px}
+.screen .eyebrow{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.screen .hint{margin:0;font-size:13px;color:#8c8577}
+.screen .variant{font-size:12.5px;color:#8c8577}
+.screen .note{margin:0;padding:12px 16px;background:#12110e;border:1px solid rgba(237,232,221,.12);border-radius:12px;font-size:13.5px;color:#bdb6a8}
+.screen .phases{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14.5px}
+.screen .row{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.screen .num{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;box-sizing:border-box;background:rgba(156,196,154,.09);border:1px solid rgba(156,196,154,.45);color:#9cc49a}
+.screen .name{flex:1 1 auto;display:flex;flex-direction:column;gap:2px}
+.screen .name b{font-size:16px;font-weight:500;color:#ede8dd}
+.screen .name span{font-size:13px;color:#8c8577}
+.screen .pill{padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.screen .done{background:rgba(156,196,154,.09);color:#9cc49a;border:1px solid rgba(156,196,154,.45)}
+.screen .run{background:rgba(226,105,79,.14);color:#f0866e;border:1px solid rgba(226,105,79,.5)}
+.screen .time{font-size:13px;color:#8c8577}
+.screen select{background:#12110e;color:#ede8dd;border:1px solid rgba(237,232,221,.32);border-radius:10px;padding:9px 12px;font:500 14px 'JetBrains Mono',ui-monospace,monospace;min-width:420px}
+.screen .hand{background:rgba(237,232,221,.06);color:#bdb6a8;border:1px solid rgba(237,232,221,.24)}
+</style>
+</head>
+<body>
+<main class="states">
+
+<section>
+<h2>1. Coming back to a finished, merged PRD whose later work is on a branch of its own</h2>
+<p class="about">Kiln delivered phases 1 to 4. Phases 5 and 6 were added afterwards and built by hand on their own branch, and the delivery audit was run there by hand. The page before Continue picks that branch up as it stands. Covers AC-PICKUP-01, AC-PICKUP-02 and AC-PICKUP-04.</p>
+<div class="screen">
+<div style="width: 1280px; min-height: 760px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
+<main style="max-width: 1120px; margin: 0 auto; padding: 44px 32px 56px; display: flex; flex-direction: column; gap: 18px">
+<h1 class="serif" style="margin: 0; font-size: 44px; line-height: 1.05">Customer returns</h1>
+<section class="card" style="border-color: rgba(156,196,154,.45)">
+<h2 class="serif" style="margin: 0; font-size: 32px; line-height: 1.1">2 phases were added and built after Kiln finished this PRD</h2>
+<ul class="phases"><li>Phase 5 · Return labels <span style="color: #8c8577">· built by hand</span></li><li>Phase 6 · Carrier pickup scheduling <span style="color: #8c8577">· built by hand</span></li></ul>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Start from</span>
+<select aria-label="Start from"><option selected>feature/return-labels · 2 phases built · 3 commits only on this machine</option><option>wt/pickup-windows · 1 phase planned</option></select></div>
+<p class="note">Kiln continues on feature/return-labels as it is on this machine, including the 3 commits GitHub doesn’t have yet, and ends with that branch’s pull request into develop. Nothing is merged or pushed to develop first.</p>
+<p class="note">The delivery audit was run by hand on Dec 11 and still covers the work, so Kiln starts with the test audit.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid">Continue with the test audit</button><button type="button" class="btn outline">Not now</button></div>
+<p class="hint">Earlier delivery: phases 1 to 4, the closing audits and pull request #218, merged Dec 1. It stays on this page as it was.</p>
+</section>
+</main>
+</div>
+</div>
+</section>
+
+<section>
+<h2>2. After Continue: the phase plan</h2>
+<p class="about">Phases built by hand show as built, the audit run by hand shows as Done and marked as run by hand, and Kiln runs the first audit not counted. Covers AC-PICKUP-03, AC-PICKUP-04, AC-HAND-01 to AC-HAND-03.</p>
+<div class="screen">
+<div style="width: 1280px; min-height: 560px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box; padding: 40px 80px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #8c8577">Phase plan · on feature/return-labels</span><span style="font-size: 13px; color: #8c8577">6 of 6 phases done</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12); margin-top: 6px">
+<div style="padding: 14px 0; border-bottom: 1px solid rgba(237,232,221,.12); color: #8c8577; font-size: 14px">Earlier delivery: phases 1 to 4, the closing audits, pull request #218 and Merge, all Done.</div>
+<div class="row"><span class="num mono">5</span><span class="name"><b>Return labels</b><span>Built by hand after delivery</span></span><span class="pill hand">Built by hand</span></div>
+<div class="row"><span class="num mono">6</span><span class="name"><b>Carrier pickup scheduling</b><span>Built by hand after delivery</span></span><span class="pill hand">Built by hand</span></div>
+<div class="row"><span class="num mono">DA</span><span class="name"><b>Delivery audit</b><span>Run by hand · Dec 11 · “docs(customer-returns): delivery audit complete (whole PRD), every criterion implemented”</span></span><span class="pill done">Done</span></div>
+<div class="row"><span class="num mono" style="background: rgba(226,105,79,.14); border-color: rgba(226,105,79,.5); color: #f0866e">TA</span><span class="name"><b>Test audit</b><span>Loop 1 of 4 · Claude Code · Opus 5.5</span></span><span class="time">6m so far</span><span class="pill run">Running</span></div>
+<div class="row"><span class="num mono" style="background: transparent; border-color: rgba(237,232,221,.24); color: #8c8577">PR</span><span class="name"><b>Pull request</b><span>feature/return-labels into develop</span></span><span class="pill" style="color: #8c8577; border: 1px solid rgba(237,232,221,.24)">Waiting</span></div>
+</div>
+</div>
+</div>
+</section>
+
+<section>
+<h2>3. A worktree holding the branch has uncommitted changes</h2>
+<p class="about">Kiln starts nothing and names the worktree and files. Covers AC-PICKUP-05.</p>
+<div class="screen">
+<div style="width: 1280px; min-height: 380px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
+<main style="max-width: 1120px; margin: 0 auto; padding: 44px 32px 56px; display: flex; flex-direction: column; gap: 18px">
+<section class="card">
+<h2 class="serif" style="margin: 0; font-size: 32px; line-height: 1.1">2 phases were added and built after Kiln finished this PRD</h2>
+<p class="note" style="border-color: rgba(226,105,79,.5)">The worktree at ~/code/.worktrees/return-labels/acme-shop has feature/return-labels checked out with changes that aren’t committed: src/labels/print.ts, docs/changes/customer-returns/phase-6-carrier-pickup.md. Kiln won’t start on this branch until they are committed or removed there; it doesn’t touch them.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid" disabled style="opacity: .45">Continue with the test audit</button><button type="button" class="btn outline">Check again</button></div>
+</section>
+</main>
+</div>
+</div>
+</section>
+
+</main>
+</body>
+</html>
