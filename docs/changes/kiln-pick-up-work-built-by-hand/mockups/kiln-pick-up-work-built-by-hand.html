@@ -44,20 +44,21 @@ main.states>section>h2{margin:0 0 4px;font-size:18px;font-weight:600}
 
 <section>
 <h2>1. Coming back to a finished, merged PRD whose later work is on a branch of its own</h2>
-<p class="about">Kiln delivered phases 1 to 4. Phases 5 and 6 were added afterwards and built by hand on their own branch, and the delivery audit was run there by hand. The page before Continue picks that branch up as it stands. Covers AC-PICKUP-01, AC-PICKUP-02 and AC-PICKUP-04.</p>
+<p class="about">Kiln delivered phases 1 to 4. Phases 5 and 6 were added afterwards and built by hand on their own branch, and the delivery audit was run there by hand. The home screen's line reads that branch, so it is selected; with both phases closed there, Continue names the step it goes on to, and the branch lines follow Documents found’s (AC-FROM-04). Covers AC-PICKUP-01, AC-PICKUP-02, AC-PICKUP-06 and AC-HAND-02.</p>
 <div class="screen">
-<div style="width: 1280px; min-height: 760px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
+<div style="width: 1280px; min-height: 640px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
 <main style="max-width: 1120px; margin: 0 auto; padding: 44px 32px 56px; display: flex; flex-direction: column; gap: 18px">
 <h1 class="serif" style="margin: 0; font-size: 44px; line-height: 1.05">Customer returns</h1>
 <section class="card" style="border-color: rgba(156,196,154,.45)">
-<h2 class="serif" style="margin: 0; font-size: 32px; line-height: 1.1">2 phases were added and built after Kiln finished this PRD</h2>
-<ul class="phases"><li>Phase 5 · Return labels <span style="color: #8c8577">· built by hand</span></li><li>Phase 6 · Carrier pickup scheduling <span style="color: #8c8577">· built by hand</span></li></ul>
+<h2 class="serif" style="margin: 0; font-size: 32px; line-height: 1.1">2 phases added to this PRD after Kiln finished it</h2>
+<ul class="phases"><li>Phase 5 · Return labels <span style="color: #8c8577">· closed on feature/return-labels</span></li><li>Phase 6 · Carrier pickup scheduling <span style="color: #8c8577">· closed on feature/return-labels</span></li><li>Delivery audit <span style="color: #8c8577">· run by hand · Dec 11 · “docs(customer-returns): delivery audit complete (whole PRD), every criterion implemented” · Done</span></li></ul>
 <div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Start from</span>
-<select aria-label="Start from"><option selected>feature/return-labels · 2 phases built · 3 commits only on this machine</option><option>wt/pickup-windows · 1 phase planned</option></select></div>
-<p class="note">Kiln continues on feature/return-labels as it is on this machine, including the 3 commits GitHub doesn’t have yet, and ends with that branch’s pull request into develop. Nothing is merged or pushed to develop first.</p>
-<p class="note">The delivery audit was run by hand on Dec 11 and still covers the work, so Kiln starts with the test audit.</p>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid">Continue with the test audit</button><button type="button" class="btn outline">Not now</button></div>
-<p class="hint">Earlier delivery: phases 1 to 4, the closing audits and pull request #218, merged Dec 1. It stays on this page as it was.</p>
+<select aria-label="Start from"><option selected>feature/return-labels · 3 commits not on origin yet</option><option>wt/pickup-windows</option></select></div>
+<p class="note">Kiln works on feature/return-labels as it is on this machine and pushes it to feature/return-labels on origin, including the 3 commits not on origin yet. The work ends with that branch’s pull request into develop. Nothing is merged or pushed to develop.</p>
+<div style="display: flex; flex-direction: column; gap: 8px"><strong style="font-size: 14px">Starting lets Kiln</strong>
+<ul class="phases" style="font-size: 14px; color: #bdb6a8"><li><span style="color: #9cc49a">✓</span> Commit and push to <span class="mono">feature/return-labels</span></li><li><span style="color: #9cc49a">✓</span> Open its pull request into <span class="mono">develop</span> once the audits are done</li><li><span style="color: #8c8577">✕</span> Never merge, deploy, or touch other branches</li></ul>
+<span class="hint">Kiln adds to feature/return-labels and never rewrites it.</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid">Continue with the test audit</button></div>
 </section>
 </main>
 </div>
@@ -66,16 +67,20 @@ main.states>section>h2{margin:0 0 4px;font-size:18px;font-weight:600}
 
 <section>
 <h2>2. After Continue: the phase plan</h2>
-<p class="about">Phases built by hand show as built, the audit run by hand shows as Done and marked as run by hand, and Kiln runs the first audit not counted. Covers AC-PICKUP-03, AC-PICKUP-04, AC-HAND-01 to AC-HAND-03.</p>
+<p class="about">Phases closed on the branch stay done, the delivery audit run by hand shows as Done and marked as run by hand, and the preflight sits above the first audit not counted, the test audit, which Kiln runs next. Covers AC-PICKUP-03, AC-HAND-01 to AC-HAND-03.</p>
 <div class="screen">
 <div style="width: 1280px; min-height: 560px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box; padding: 40px 80px">
 <div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #8c8577">Phase plan · on feature/return-labels</span><span style="font-size: 13px; color: #8c8577">6 of 6 phases done</span></div>
 <div style="border-top: 1px solid rgba(237,232,221,.12); margin-top: 6px">
-<div style="padding: 14px 0; border-bottom: 1px solid rgba(237,232,221,.12); color: #8c8577; font-size: 14px">Earlier delivery: phases 1 to 4, the closing audits, pull request #218 and Merge, all Done.</div>
-<div class="row"><span class="num mono">5</span><span class="name"><b>Return labels</b><span>Built by hand after delivery</span></span><span class="pill hand">Built by hand</span></div>
-<div class="row"><span class="num mono">6</span><span class="name"><b>Carrier pickup scheduling</b><span>Built by hand after delivery</span></span><span class="pill hand">Built by hand</span></div>
+<div class="row"><span class="num mono">1</span><span class="name"><b>Return requests</b></span><span class="pill done">Done</span></div>
+<div class="row"><span class="num mono">2</span><span class="name"><b>Eligibility rules</b></span><span class="pill done">Done</span></div>
+<div class="row"><span class="num mono">3</span><span class="name"><b>Refund methods</b></span><span class="pill done">Done</span></div>
+<div class="row"><span class="num mono">4</span><span class="name"><b>Return status emails</b></span><span class="pill done">Done</span></div>
+<div class="row"><span class="num mono">5</span><span class="name"><b>Return labels</b></span><span class="pill done">Done</span></div>
+<div class="row"><span class="num mono">6</span><span class="name"><b>Carrier pickup scheduling</b></span><span class="pill done">Done</span></div>
 <div class="row"><span class="num mono">DA</span><span class="name"><b>Delivery audit</b><span>Run by hand · Dec 11 · “docs(customer-returns): delivery audit complete (whole PRD), every criterion implemented”</span></span><span class="pill done">Done</span></div>
-<div class="row"><span class="num mono" style="background: rgba(226,105,79,.14); border-color: rgba(226,105,79,.5); color: #f0866e">TA</span><span class="name"><b>Test audit</b><span>Loop 1 of 4 · Claude Code · Opus 5.5</span></span><span class="time">6m so far</span><span class="pill run">Running</span></div>
+<div class="row"><span class="num mono">PF</span><span class="name"><b>Preflight</b><span>Nothing to settle</span></span><span class="time">1m 52s</span><span class="pill done">Ready</span></div>
+<div class="row"><span class="num mono" style="background: rgba(226,105,79,.14); border-color: rgba(226,105,79,.5); color: #f0866e">TA</span><span class="name"><b>Test audit</b><span>Loop 1 of 4</span></span><span class="time">6m so far</span><span class="pill run">Running</span></div>
 <div class="row"><span class="num mono" style="background: transparent; border-color: rgba(237,232,221,.24); color: #8c8577">PR</span><span class="name"><b>Pull request</b><span>feature/return-labels into develop</span></span><span class="pill" style="color: #8c8577; border: 1px solid rgba(237,232,221,.24)">Waiting</span></div>
 </div>
 </div>
@@ -83,15 +88,41 @@ main.states>section>h2{margin:0 0 4px;font-size:18px;font-weight:600}
 </section>
 
 <section>
-<h2>3. A worktree holding the branch has uncommitted changes</h2>
-<p class="about">Kiln starts nothing and names the worktree and files. Covers AC-PICKUP-05.</p>
+<h2>3. The branch’s worktree has uncommitted changes in the PRD’s folder</h2>
+<p class="about">Otherwise as state 1. Continue is unavailable, naming the files in the PRD’s folder; other uncommitted files are only counted. Covers AC-PICKUP-06 (by AC-FROM-03).</p>
 <div class="screen">
-<div style="width: 1280px; min-height: 380px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
+<div style="width: 1280px; min-height: 520px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
 <main style="max-width: 1120px; margin: 0 auto; padding: 44px 32px 56px; display: flex; flex-direction: column; gap: 18px">
 <section class="card">
-<h2 class="serif" style="margin: 0; font-size: 32px; line-height: 1.1">2 phases were added and built after Kiln finished this PRD</h2>
-<p class="note" style="border-color: rgba(226,105,79,.5)">The worktree at ~/code/.worktrees/return-labels/acme-shop has feature/return-labels checked out with changes that aren’t committed: src/labels/print.ts, docs/changes/customer-returns/phase-6-carrier-pickup.md. Kiln won’t start on this branch until they are committed or removed there; it doesn’t touch them.</p>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid" disabled style="opacity: .45">Continue with the test audit</button><button type="button" class="btn outline">Check again</button></div>
+<h2 class="serif" style="margin: 0; font-size: 32px; line-height: 1.1">2 phases added to this PRD after Kiln finished it</h2>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Start from</span>
+<select aria-label="Start from"><option selected>feature/return-labels · 3 commits not on origin yet</option><option>wt/pickup-windows</option></select>
+<span class="hint">Worktree: ~/code/.worktrees/return-labels/acme-shop · 2 other uncommitted files</span></div>
+<ul class="phases"><li>Phase 5 · Return labels <span style="color: #8c8577">· closed on feature/return-labels</span></li><li>Phase 6 · Carrier pickup scheduling <span style="color: #8c8577">· closed on feature/return-labels</span></li><li>Delivery audit <span style="color: #8c8577">· run by hand · Dec 11 · “docs(customer-returns): delivery audit complete (whole PRD), every criterion implemented” · Done</span></li></ul>
+<p class="note">Kiln works on feature/return-labels as it is on this machine and pushes it to feature/return-labels on origin, including the 3 commits not on origin yet. The work ends with that branch’s pull request into develop. Nothing is merged or pushed to develop.</p>
+<p class="note" style="border-color: rgba(226,105,79,.5)">docs/changes/customer-returns/phase-6-carrier-pickup-scheduling.md isn’t committed. Commit or discard it in ~/code/.worktrees/return-labels/acme-shop.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid" disabled style="opacity: .45">Continue with the test audit</button></div>
+</section>
+</main>
+</div>
+</div>
+</section>
+
+<section>
+<h2>4. A PRD Kiln never ran, built by hand on its own branch</h2>
+<p class="about">The PRD’s documents are on develop, and phases 1 to 3 were built and the delivery audit run by hand on feature/loyalty-points. The home screen’s line reads that branch, so Documents found selects it, and after the preflight Start goes on to the test audit. Covers AC-PICKUP-06 and AC-HAND-01.</p>
+<div class="screen">
+<div style="width: 1280px; min-height: 520px; background: #12110e; color: #ede8dd; font-family: Inter, sans-serif; font-size: 15px; line-height: 1.55; box-sizing: border-box">
+<main style="max-width: 1120px; margin: 0 auto; padding: 44px 32px 56px; display: flex; flex-direction: column; gap: 18px">
+<h1 class="serif" style="margin: 0; font-size: 44px; line-height: 1.05">Loyalty points</h1>
+<section class="card">
+<span class="eyebrow">Documents found</span>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Start from</span>
+<span style="font-size: 14.5px">◯ A new feature branch &nbsp;&nbsp; ◉ A branch that already exists</span>
+<select aria-label="Feature branch"><option selected>feature/loyalty-points</option><option>feature/points-expiry</option></select>
+<span class="hint">PR into develop</span></div>
+<ul class="phases"><li>Phase 1 · Earning points <span style="color: #8c8577">· closed</span></li><li>Phase 2 · Spending points <span style="color: #8c8577">· closed</span></li><li>Phase 3 · Points statement <span style="color: #8c8577">· closed</span></li><li>Delivery audit <span style="color: #8c8577">· run by hand · Dec 9 · “docs(loyalty-points): delivery audit complete (whole PRD), every criterion implemented” · Done</span></li><li>Preflight <span style="color: #8c8577">· runs first</span></li><li>Test audit <span style="color: #8c8577">· next</span></li></ul>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" class="btn solid">Start</button></div>
 </section>
 </main>
 </div>
