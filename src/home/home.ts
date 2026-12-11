@@ -37,7 +37,8 @@ import type { CommandContext } from "../kiln-command.js";
 /** The home list the page shows (Kiln Home Status and Navigation, technical design "The home list"): every line in one group, in the groups' order. */
 export interface HomeList extends Record<Group, HomeItem[]> {
   scope: { kind: "repository" | "folder"; name: string; sharedBranch?: string; repositories: string[]; nothingFound: string[] };
-  plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true };
+  /** `agent` and `fallback`: the agent a read ran on and why it ran on a fallback, or kept its first choice although a limit opened the list (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06). */
+  plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true; agent?: string; fallback?: import("../engine/activity-models.js").FallbackView };
   /** How many lines are under Needs you and under Working now, whatever repository filter is chosen. */
   counts: { needsYou: number; working: number };
   /** The fetch of each repository's origin: under way, or when the last finished and which origins couldn't be reached (AC-FETCH-01 to 04). */
@@ -310,7 +311,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
 
   // The plan read the home screen starts when it opens, for each repository it lists (AC-PLAN-03).
   const readPlans = async (force = false) => {
-    const tools = { claude: findExecutable("claude", context.env) ?? "claude", ...(findExecutable("codex", context.env) ? { codex: findExecutable("codex", context.env)! } : {}) };
+    const tools = { claude: findExecutable("claude", context.env) ?? "claude", ...(findExecutable("codex", context.env) ? { codex: findExecutable("codex", context.env)! } : {}), ...(findExecutable("agent", context.env) ? { cursor: findExecutable("agent", context.env)! } : {}) };
     // Read again asks for a fresh read: the failures saved for it no longer hold it back.
     if (force) updatePlanFile(root, file => { for (const agent of Object.keys(file.failures)) file.failures[agent] = {}; });
     const results: Awaited<ReturnType<typeof readPlanForHome>>[] = [];
@@ -324,7 +325,10 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     // The reason of the read that failed, never an older failure saved for another method (AC-PLAN-05).
     const failure = results.find(one => one.outcome === "failed")?.failure;
     // One line for the scope: a failed read is shown first, then a wait for billing, then read.
-    plan = outcomes.includes("failed") ? { status: "failed", ...(failure ? { failure } : {}) } : outcomes.includes("metered") ? { status: "none", waitsForBilling: true } : outcomes.some(one => one === "read" || one === "known") ? { status: "read" } : { status: "none" };
+    // A read that ran on a fallback says so, and why (AC-MODEL-06).
+    const decided = results.find(one => "fallback" in one && one.fallback && (one.outcome === "failed" ? one.failure === failure : one.outcome === "read" || one.outcome === "known"));
+    const ranOn = decided && "fallback" in decided && decided.fallback ? { ...(decided.agent ? { agent: decided.agent } : {}), fallback: decided.fallback } : {};
+    plan = outcomes.includes("failed") ? { status: "failed", ...(failure ? { failure } : {}), ...ranOn } : outcomes.includes("metered") ? { status: "none", waitsForBilling: true } : outcomes.some(one => one === "read" || one === "known") ? { status: "read", ...ranOn } : { status: "none" };
     await rescan();
   };
   void readPlans();

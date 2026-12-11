@@ -111,3 +111,8 @@ it("names the requirements stage running and where Kiln stops next in the header
   const header = headerState({ ...base, feature: { ...base.feature, state: "implementing" }, requirements: running }, true, new Date("2026-11-27T19:28:00Z"));
   expect(header).toMatchObject({ kind: "implementing", label: "Running Refine the PRD", facts: ["1 of 3 requirements stages done", "Kiln stops next at the early review"] });
 });
+
+it("says the plan was read on a fallback, which one and why (AC-MODEL-06)", () => {
+  const shown = page(view({ plan: { status: "read", agent: "Cursor CLI", ranOnAgent: "Cursor CLI", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true, fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as RequirementsView["plan"] }));
+  expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
+});

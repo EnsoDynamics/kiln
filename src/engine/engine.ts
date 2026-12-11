@@ -99,7 +99,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type FallbackView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -129,7 +129,7 @@ import { leavesOf, namedRepositories, type PhasePlan, type PlannedPhase } from "
 import { endProcessTree } from "../platform/helper-process.js";
 import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
-import { earlierPlan, findFailure, findPlan, methodOf, planChanges, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { earlierPlan, findFailure, findPlan, methodOf, planRanOn, planChanges, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 import { advanceCursor, freeKey, plannedNext, plannedRows as plannedRowsOf } from "../requirements/rows.js";
 import { platformSleepReader, type SleepReader } from "../platform/sleep-readings.js";
@@ -7708,49 +7708,87 @@ export class Engine {
    * which reads past a saved failure or plan. A failed read isn't retried until the fingerprint
    * changes, and the driver doesn't wait on it.
    */
-  async refreshRequirementsPlan(options: { wait?: boolean; force?: boolean } = {}): Promise<void> {
+  async refreshRequirementsPlan(options: { wait?: boolean; force?: boolean; decided?: LaunchDecision } = {}): Promise<void> {
     if (!this.requirementsOpen || this.closed) return;
     // Only a read of a method other than the one the PRD's plan came from is waited for: Read again of that same method is not a method update.
     const waitsFor = (fingerprint: string | undefined) => !!options.wait && fingerprint !== this.record.requirements?.planFingerprint;
     if (this.planRun) { if (waitsFor(this.planMethod?.fingerprint)) await this.planRun; return; }
-    const choice = this.notStartedChoice(PLAN_READ_KEY);
-    const agentId = choice.agentId;
+    // The agent whose copy of the method is looked up: the launch decision's, else the agent that read the plan this PRD
+    // shows while it is still a position of the route, so a plan read on a fallback needs no new decision, else the first choice's.
+    const shownBy = this.shownPlanAgent();
+    const agentId = options.decided?.choice.agentId ?? shownBy ?? this.notStartedChoice(PLAN_READ_KEY).agentId;
     const found = await resolveSkill({ name: "using-the-enso-method", agent: agentId, cwd: this.paths.mainCheckoutPath, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
     if (this.closed) return;
-    if (found.kind !== "found") { this.planMethod = undefined; this.planHeld(found.message); return; }
-    let method: ReturnType<typeof methodOf>;
-    try { method = methodOf(found.skill.path, this.options.env); }
-    catch (error) { this.planHeld(`Kiln can't read the installed method: ${(error as Error).message}`); return; }
-    this.planMethod = { agentId, ...method, skillPath: found.skill.path };
-    this.planProblem = undefined;
-    this.planHeldOn = undefined;
-    const file = this.planFile();
-    const known = findPlan(file, agentId, method.fingerprint);
-    if (known && !options.force) {
-      this.planLanded();
-      // A plan in use stays: it is dropped only after 30 days unused.
-      if (Date.now() - Date.parse(known.usedAt) > 24 * 60 * 60_000) updatePlanFile(this.planRoot, one => { const kept = one.plans[agentId]?.[method.fingerprint]; if (kept) kept.usedAt = this.now().toISOString(); }, this.now());
-      this.adoptPlan(); this.changed(); return;
+    let method: ReturnType<typeof methodOf> | undefined;
+    let lookupProblem: string | undefined;
+    const skillPath = found.kind === "found" ? found.skill.path : undefined;
+    if (found.kind !== "found") lookupProblem = found.message;
+    else {
+      try { method = methodOf(skillPath!, this.options.env); }
+      catch (error) { lookupProblem = `Kiln can't read the installed method: ${(error as Error).message}`; }
     }
-    if (findFailure(file, agentId, method.fingerprint) && !options.force) { this.changed(); return; }
-    if (file.reading?.fingerprint === method.fingerprint && file.reading.agentId === agentId && await isProcessLive(file.reading.pid, file.reading.processStartTime)) {
-      // Another Kiln reads it: the screen says so now, and the watch republishes when it lands (AC-PLAN-04).
-      this.changed();
-      if (waitsFor(method.fingerprint)) await this.waitForOtherRead(agentId, method.fingerprint);
-      return;
+    // An agent whose method can't be read is left to the route, which may pass it over (AC-ROUTE-01); only the agent the route picked holds the read.
+    if (!method || !skillPath) {
+      if (options.decided) { if (!skillPath) this.planMethod = undefined; this.planHeld(lookupProblem!); return; }
+    } else {
+      this.planMethod = { agentId, ...method, skillPath };
+      this.planProblem = undefined;
+      this.planHeldOn = undefined;
+      const file = this.planFile();
+      const known = findPlan(file, agentId, method.fingerprint);
+      if (known && !options.force) {
+        this.planLanded();
+        // A plan in use stays: it is dropped only after 30 days unused.
+        if (Date.now() - Date.parse(known.usedAt) > 24 * 60 * 60_000) updatePlanFile(this.planRoot, one => { const kept = one.plans[agentId]?.[method.fingerprint]; if (kept) kept.usedAt = this.now().toISOString(); }, this.now());
+        this.adoptPlan(); this.changed(); return;
+      }
+      if (findFailure(file, agentId, method.fingerprint) && !options.force) { this.changed(); return; }
+      if (file.reading?.fingerprint === method.fingerprint && file.reading.agentId === agentId && await isProcessLive(file.reading.pid, file.reading.processStartTime)) {
+        // Another Kiln reads it: the screen says so now, and the watch republishes when it lands (AC-PLAN-04).
+        this.changed();
+        if (waitsFor(method.fingerprint)) await this.waitForOtherRead(agentId, method.fingerprint);
+        return;
+      }
     }
-    // The choice as the model list now stands: the lookup above may have outlasted a list that was loading.
-    const now = this.notStartedChoice(PLAN_READ_KEY);
-    if (now.agentId !== agentId) { void this.refreshRequirementsPlan(options); return; }
-    if (!now.model || now.problem) {
-      // A model list still loading starts the read once it arrives; any other problem is the read's failure.
-      const list = this.modelContext.lists[agentId];
-      if (!list || list.pending) { this.planProblem = "Waiting for the agent's model list before reading the plan."; this.changed(); return; }
-      this.planHeld(now.problem ?? "The Requirements stages choice has no model to read the plan on.");
-      return;
+    if (!options.decided) {
+      // A model list still loading starts the read once it arrives (the first choice's, which the route reads first).
+      const now = this.notStartedChoice(PLAN_READ_KEY);
+      const list = this.modelContext.lists[now.agentId];
+      if ((!now.model || now.problem) && (!list || list.pending)) { this.planProblem = "Waiting for the agent's model list before reading the plan."; this.changed(); return; }
     }
-    const run = this.startPlanRead(agentId, { model: now.model, modelName: now.modelName, ...(now.effort ? { effort: now.effort } : {}) }, this.planMethod);
+    // The read launches on the route the fallback policy picks, as every other session does (AC-ROUTE-01, AC-ROUTE-02).
+    const decided = options.decided ?? await this.decideLaunch(PLAN_READ_KEY, false);
+    if (this.closed) return;
+    if (decided.problem) { this.planBlocked(decided.problem); return; }
+    // The agent the route picked reads its own copy of the method; a stage boundary waits for that read as for any other.
+    if (decided.choice.agentId !== agentId || !method) { if (!options.decided) await this.refreshRequirementsPlan({ ...options, decided }); else this.planHeld(lookupProblem!); return; }
+    const run = this.startPlanRead(decided, this.planMethod!);
     if (waitsFor(method.fingerprint)) await run;
+  }
+
+  /** The agent that read the plan this PRD shows, while that agent is still a position of the plan read's route. */
+  private shownPlanAgent(): AgentId | undefined {
+    const fingerprint = this.record.requirements?.planFingerprint;
+    if (!fingerprint) return undefined;
+    const agent = (Object.entries(this.planFile().plans) as [AgentId, Record<string, RequirementsPlan>][]).find(([, plans]) => plans[fingerprint])?.[0];
+    const route = this.routesFor(PLAN_READ_KEY);
+    return agent && [route.first, ...route.alternatives].some(position => position.agentId === agent) ? agent : undefined;
+  }
+
+  /**
+   * A route the decision can't launch: a position whose only obstacle is a separate charge this PRD
+   * can approve waits for that approval, as the first choice's own does (AC-PLAN-03); anything else
+   * holds the read with the decision's reason.
+   */
+  private planBlocked(problem: string): void {
+    const route = this.routesFor(PLAN_READ_KEY);
+    const approvable = [route.first, ...route.alternatives].some(position => {
+      if (position.problem || this.agentProblem(position.agentId)) return false;
+      const view = this.billing.routeView(this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? ""));
+      return !!view.next && !view.next.readinessError && !view.next.spending?.unavailable && view.next.spending?.charges.some(charge => charge.required === "paid" && !charge.paidId) === true;
+    });
+    if (approvable) { this.planWaitsForBilling = true; this.planWaitSince = this.now().toISOString(); this.changed(); return; }
+    this.planHeld(problem);
   }
 
   private async waitForOtherRead(agentId: AgentId, fingerprint: string): Promise<void> {
@@ -7801,22 +7839,31 @@ export class Engine {
     this.changed();
   }
 
-  private startPlanRead(agentId: AgentId, choice: { model: string; modelName: string; effort?: string }, method: NonNullable<Engine["planMethod"]>): Promise<void> {
+  private startPlanRead(decided: LaunchDecision, method: NonNullable<Engine["planMethod"]>): Promise<void> {
+    const { agentId } = decided.choice;
+    const choice = { model: decided.choice.model, modelName: decided.choice.modelName, ...(decided.choice.effort ? { effort: decided.choice.effort } : {}), ...(decided.choice.launchSpec ? { launchSpec: decided.choice.launchSpec } : {}) };
     this.planRun = (async () => {
       let env = this.sessionEnv();
-      if (agentId === "claude_code") {
-        // The read's launch runs the billing check; on a metered route it starts once this PRD's billing approval is given (AC-PLAN-03, AC-STAGE-04).
-        try {
-          const inspection = await this.billing.refresh(this.billingCwd, env, launchArguments(randomUUID(), choice.model, choice.effort), true);
-          if (inspection.summary.route === "metered" && !inspection.summary.approved) { this.planWaitsForBilling = true; this.planWaitSince = this.now().toISOString(); return; }
-          if (inspection.readinessError) { this.planHeld(inspection.readinessError); return; }
-          env = inspection.launchEnv;
-        } catch (error) {
-          if (this.closed) return;
-          this.planHeld(error instanceof Error ? error.message : "Billing inspection failed.");
-          return;
-        }
+      const target = this.billingTarget(agentId, choice.launchSpec ?? choice.model);
+      let billing: BillingSummary;
+      // The read's launch runs the billing check before its first model request, on every agent: on a metered
+      // route it starts once this PRD's billing approval is given, and a route that isn't permitted holds it (AC-PLAN-03, AC-SPEND-02).
+      try {
+        const inspection = await this.billing.refresh(this.billingCwd, env, agentId === "claude_code" ? launchArguments(randomUUID(), choice.model, choice.effort) : [], true, target);
+        const summary = inspection.summary;
+        // Only a separate charge can be approved (the Accounts card's Allow); any other route that isn't permitted holds the read.
+        const unapproved = !inspection.readinessError && !summary.spending?.unavailable && summary.spending?.charges.some(charge => charge.required === "paid" && !charge.paidId);
+        if (summary.route === "metered" && !summary.approved || unapproved) { this.planWaitsForBilling = true; this.planWaitSince = this.now().toISOString(); return; }
+        if (inspection.readinessError) { this.planHeld(inspection.readinessError); return; }
+        if (!summary.spending?.permitted) { this.planHeld(summary.spending?.unavailable ?? this.billingRemedy(summary, "before Kiln reads the plan")); return; }
+        env = inspection.launchEnv;
+        billing = summary;
+      } catch (error) {
+        if (this.closed) return;
+        this.planHeld(error instanceof Error ? error.message : "Billing inspection failed.");
+        return;
       }
+      this.planLaunch = { ...decided.launch, agentId };
       this.planWaitsForBilling = false;
       this.planWaitSince = undefined;
       const startedAt = this.now().toISOString();
@@ -7825,10 +7872,11 @@ export class Engine {
       this.planReadingSince = startedAt;
       this.changed();
       try {
-        const result = await runPlanRead({ agentId, choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal });
+        const result = await runPlanRead({ agentId, choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
+          launch: decided.launch, billing, checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The billing route changed. ${this.billingRemedy(billing, "before Kiln reads the plan")}`); } });
         const at = this.now().toISOString();
         if (result.ok) updatePlanFile(this.planRoot, file => {
-          (file.plans[agentId] ??= {})[method.fingerprint] = { methodUpdatedAt: method.updatedAt, readAt: at, usedAt: at, stages: result.stages, reviewSkill: result.reviewSkill };
+          (file.plans[agentId] ??= {})[method.fingerprint] = { methodUpdatedAt: method.updatedAt, readAt: at, usedAt: at, stages: result.stages, reviewSkill: result.reviewSkill, ...planRanOn(agentId, decided.launch) };
           delete file.failures[agentId]?.[method.fingerprint];
         }, this.now());
         else if (!result.stopped) updatePlanFile(this.planRoot, file => { (file.failures[agentId] ??= {})[method.fingerprint] = { reason: result.reason, at }; }, this.now());
@@ -7842,6 +7890,8 @@ export class Engine {
 
   /** When this process's plan read started, while it runs. */
   planReadingSince: string | undefined;
+  /** The launch decision of this process's latest plan read, with the agent it ran on (AC-MODEL-06). */
+  private planLaunch: (NonNullable<SessionRecord["launch"]> & { agentId: AgentId }) | undefined;
 
   /**
    * Read again (`POST /api/requirements-plan/read`): reads the plan on request. Refused while a
@@ -7896,20 +7946,25 @@ export class Engine {
   }
 
   /** The plan read's state as the screen shows it (AC-PLAN-03 to 05). */
-  planView(): { status: "reading" | "read" | "failed" | "none"; agent: string; methodUpdatedAt?: string; readAt?: string; readingSince?: string; failure?: { reason: string; at: string }; canReadAgain: boolean; waitsForBilling?: true } {
+  planView(): { status: "reading" | "read" | "failed" | "none"; agent: string; methodUpdatedAt?: string; readAt?: string; readingSince?: string; failure?: { reason: string; at: string }; canReadAgain: boolean; waitsForBilling?: true; fallback?: FallbackView; ranOnAgent?: string } {
     const method = this.planMethod;
     const agent = AGENT_NAMES[method?.agentId ?? this.notStartedChoice(PLAN_READ_KEY).agentId];
+    // Why the read ran on a fallback, or kept its first choice although a limit opened the list (AC-MODEL-06):
+    // this process's latest read while it runs or failed, otherwise the decision saved with the plan shown.
+    const latest = this.planLaunch && planRanOn(this.planLaunch.agentId, this.planLaunch).ranOn;
+    const saved = latest && latest.agentId === method?.agentId ? latest : this.requirementsPlan?.ranOn;
+    const fallback = saved ? { fallback: fallbackView(saved.fallback, saved.from), ranOnAgent: AGENT_NAMES[saved.agentId] } : {};
     const file = this.planFile();
     const reading = this.planReadingSince ?? (method && file.reading?.fingerprint === method.fingerprint && file.reading.agentId === method.agentId ? file.reading.startedAt : undefined);
     const shown = this.requirementsPlan;
     const failure = method ? findFailure(file, method.agentId, method.fingerprint) : undefined;
     const canReadAgain = !reading && !this.planRun && !this.planWaitsForBilling && !!method;
     const read = shown ? { methodUpdatedAt: shown.methodUpdatedAt, readAt: shown.readAt } : method ? { methodUpdatedAt: method.updatedAt } : {};
-    if (reading) return { status: "reading", agent, readingSince: reading, ...read, canReadAgain: false };
-    if (failure) return { status: "failed", agent, failure, ...read, canReadAgain };
+    if (reading) return { status: "reading", agent, readingSince: reading, ...read, canReadAgain: false, ...fallback };
+    if (failure) return { status: "failed", agent, failure, ...read, canReadAgain, ...fallback };
     // A read that couldn't launch says why, beside the plan the PRD last showed when it has one.
     if (this.planProblem && !this.planProblem.startsWith("Waiting")) return { status: "failed", agent, failure: { reason: this.planProblem, at: this.now().toISOString() }, ...read, canReadAgain: !this.planRun };
-    if (shown) return { status: "read", agent, ...read, canReadAgain };
+    if (shown) return { status: "read", agent, ...read, canReadAgain, ...fallback };
     return { status: "none", agent, ...read, canReadAgain, ...(this.planWaitsForBilling ? { waitsForBilling: true as const } : {}) };
   }
 

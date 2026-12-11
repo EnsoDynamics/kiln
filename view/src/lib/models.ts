@@ -340,6 +340,19 @@ export function fallbackStory(fallback: FallbackView | undefined, noun: string, 
   return { heading: `This ${noun} started on the fallback${position}`, body: `${limit}.${first}${finishes}${earlier}` };
 }
 
+/**
+ * Why the requirements plan was read on a fallback, or read on its first choice although a limit
+ * opened the list (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06): the run's plan and the home
+ * screen's plan line both say it.
+ *
+ *   planReadFallbackText({ used: true, slot: 1, forEverything: true, first }, "Codex")
+ *   // "This plan read started on the fallback (Fallback 1). The fallback is set to be used for everything, so the plan read began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The plan read finishes on Codex."
+ */
+export function planReadFallbackText(fallback: FallbackView | undefined, agent: string | undefined): string | undefined {
+  const story = fallbackStory(fallback, "plan read", agent);
+  return story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(fallback);
+}
+
 /** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */
 export function cursorCatalogKey(agents: Snapshot["agents"]): string {
   const cursor = agents.find(agent => agent.agentId === "cursor");

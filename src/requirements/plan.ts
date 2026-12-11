@@ -10,6 +10,7 @@ import { readJson, writeJsonAtomically, ensurePrivateDirectory } from "../state/
 import { isProcessLive } from "../platform/process-start-time.js";
 import { claudeConfigFolder } from "../session/transcripts.js";
 import { MILESTONES, type MilestoneName, type Skill } from "./stages.js";
+import type { AgentId, SessionRecord } from "../state/records.js";
 
 export const PLAN_FILE = "requirements-plan.json";
 export const PLAN_LOCK = "requirements-plan.lock";
@@ -18,7 +19,19 @@ export const PLAN_READ_LIMIT_MS = 10 * 60_000;
 const UNUSED_MS = 30 * 24 * 60 * 60_000;
 
 export interface PlanStage extends Skill { reaches: MilestoneName[] }
-export interface RequirementsPlan { methodUpdatedAt: string; readAt: string; usedAt: string; stages: PlanStage[]; reviewSkill: Skill }
+/**
+ * `ranOn`: when the read ran on a fallback, or kept its first choice although a limit opened the
+ * list, the agent it ran on and the decision, so every later screen can say why (Kiln Cursor CLI
+ * and Ordered Fallbacks AC-MODEL-06).
+ */
+export interface RequirementsPlan { methodUpdatedAt: string; readAt: string; usedAt: string; stages: PlanStage[]; reviewSkill: Skill; ranOn?: PlanRanOn }
+export interface PlanRanOn { agentId: AgentId; from: NonNullable<SessionRecord["launch"]>["from"]; fallback: NonNullable<NonNullable<SessionRecord["launch"]>["fallback"]> }
+
+/** The decision worth saving with a plan: one that used a fallback or read a limit at or above the threshold. */
+export function planRanOn(agentId: AgentId, launch: SessionRecord["launch"] | undefined): { ranOn: PlanRanOn } | Record<string, never> {
+  const fallback = launch?.fallback;
+  return launch && fallback && (fallback.used || fallback.limit) ? { ranOn: { agentId, from: launch.from, fallback } } : {};
+}
 export interface PlanFile {
   schemaVersion: 1;
   plans: Record<string, Record<string, RequirementsPlan>>;

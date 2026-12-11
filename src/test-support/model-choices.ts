@@ -38,7 +38,8 @@ export function writeModelDefaults(env: NodeJS.ProcessEnv, rows: Partial<Record<
 export interface SavedSettings {
   mode?: ModelMode;
   oneModel?: FamilyChoice;
-  rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallback?: FamilyChoice }>>;
+  /** `fallbacks` is a row's ordered list as saved; `fallback` its first alone. */
+  rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallback?: FamilyChoice; fallbacks?: FamilyChoice[] }>>;
   /** `threshold` is written as every agent's, as a save of it does; `thresholds` as given. */
   fallback?: { use?: FallbackUse; threshold?: number; thresholds?: Partial<Record<AgentId, number>> };
 }

@@ -1,5 +1,7 @@
 # Phase 13: Read the requirements plan under the same model, usage and spending rules
 
+**Closed:** 2026-12-10
+
 **Added by delivery audit:** 2026-12-10, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Delivery and evidence" (its first paragraph extends the same contracts to the plan reader and authorizes it before its first model request), "Forecast, dispatch and recovery", "Spending authority", "Phase 10 session driver on Cursor CLI 2.x"

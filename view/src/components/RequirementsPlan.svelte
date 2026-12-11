@@ -10,6 +10,7 @@
   import { readPlanAgain } from "../lib/api.js";
   import { reviewRow, rowFacts, rowLook, skillVerb, stageCount, stageMark, stageRows, stopTag } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
+  import { planReadFallbackText } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import PhaseCircle from "./PhaseCircle.svelte";
   import Pill from "./Pill.svelte";
@@ -70,6 +71,9 @@
   {:else}
     <div class="source" data-plan="none"><p>{plan.waitsForBilling ? "Kiln reads the plan once billing is approved for this PRD." : "Kiln hasn't read the plan yet."}</p>{@render readButton("Read the plan")}</div>
   {/if}
+
+  <!-- The choice the read ran on, when a fallback was taken or a limit opened the list (AC-MODEL-06). -->
+  {#if planReadFallbackText(plan.fallback, plan.ranOnAgent)}<p class="why" data-plan-fallback>{planReadFallbackText(plan.fallback, plan.ranOnAgent)}</p>{/if}
 
   {#if plan.status === "reading" || (plan.status !== "read" && !plan.readAt)}
     <div class="holds">

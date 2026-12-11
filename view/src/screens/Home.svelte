@@ -21,6 +21,7 @@
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
+  import { planReadFallbackText } from "../lib/models.js";
   import { allLines, type Group } from "../../../src/home/place.js";
   import { atItFor, bringInPrompt, doingWords, fetchWords, finishedPhases, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, namesRepository, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
 
@@ -256,6 +257,8 @@
     {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
     {:else if list.plan.status === "failed"}<p class="status">Kiln couldn't read the requirements plan{#if list.plan.failure}: {list.plan.failure}{/if}. Each PRD's stages still run. <button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button></p>
     {:else if list.plan.waitsForBilling}<p class="status">Kiln reads the requirements plan once billing is approved for a PRD.</p>{/if}
+    <!-- The choice the read ran on, when a fallback was taken or a limit opened the list (AC-MODEL-06). -->
+    {#if planReadFallbackText(list.plan.fallback, list.plan.agent)}<p class="status" data-plan-fallback>{planReadFallbackText(list.plan.fallback, list.plan.agent)}</p>{/if}
     {#if empty}
       <!-- Each repository is named even when nothing was found in any of them (AC-HOME-09). -->
       {#if folder && list.scope.nothingFound.length}<p class="status">Nothing found in {list.scope.nothingFound.join(" or ")}</p>{/if}
