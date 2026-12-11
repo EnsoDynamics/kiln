@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d802ebb7-10a2-4227-91fb-86758065d8a6",
+  "activityId": "d189f3e3-b81e-4cb9-9c67-79bdafc634ff",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "Test fixes batch 3 of 3 for Kiln Home Next Step: AC-NEXT-08, AC-LINE-03, AC-NEXT-01, AC-NEXT-04, AC-PATH-05, AC-LINE-01, AC-LINE-04, AC-NEXT-02, AC-PATH-01 and AC-PATH-03 raised from Weak to Adequate, confirmed by fresh re-graders, every new test seen to fail with its behavior broken. Every criterion is now Adequate or better. One defect was found and fixed (2c31bbc2): Set aside and Put back waited for every repository's scan, so in a folder they hung while another repository was still being read; they now rescan only the line's own repository, reviewed with no finding above Low. Lint, typecheck and unit tests pass; the integration run was cut off at its two-hour limit, and the tests that had failed by then pass alone, except view-in-browser's AC-LOOK-01 layouts, which develop fixes in 3c39ee6b. A full integration run still has to finish on the branch, which the pull request's checks provide.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "The Merge mark on a Kiln run that is not running and not delivered names \"Final pull request\" or \"Finalize delivery\" (src/home/scan.ts) instead of the merge as AC-NEXT-02 names it; no PRD or technical design records this.",
+      "action": "Decide whether to record this wording in AC-PATH-08's Merge row or revert it to the AC-NEXT-02 wording.",
+      "criterion": "AC-PATH-08"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": true
+}
