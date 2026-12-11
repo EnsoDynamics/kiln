@@ -60,7 +60,7 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 <div style="flex: 0 0 auto; display: flex; align-items: center; gap: 6px">
 <sc-if value="{{ line.hasWhy }}" hint-placeholder-val="{{ true }}"><button type="button" class="why" onClick="{{ line.toggleLook }}" aria-expanded="{{ line.lookOpen }}" style="min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid {{ line.whyBorder }}; background: {{ line.whyBg }}; color: #ede8dd; font-size: 14.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.5"></circle><path d="M6.2 6.1a1.9 1.9 0 0 1 3.7.6c0 1.3-1.9 1.6-1.9 2.8"></path><circle cx="8" cy="11.6" r="0.4" fill="currentColor"></circle></svg>Why is this here?</button></sc-if>
 <sc-if value="{{ line.canAside }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ line.setAside }}" style="min-height: 44px; padding: 0 14px; border: 0; background: none; color: #ede8dd; font-size: 14.5px; font-weight: 600">Set aside</button></sc-if>
-<button type="button" style="min-height: 44px; padding: 0 24px; border-radius: 999px; background: {{ line.openBg }}; color: {{ line.openColor }}; border: 1px solid {{ line.openBorder }}; font-size: 14.5px; font-weight: 600">{{ line.openLabel }}</button>
+<sc-if value="{{ line.hasOpen }}" hint-placeholder-val="{{ true }}"><button type="button" style="min-height: 44px; padding: 0 24px; border-radius: 999px; background: {{ line.openBg }}; color: {{ line.openColor }}; border: 1px solid {{ line.openBorder }}; font-size: 14.5px; font-weight: 600">{{ line.openLabel }}</button></sc-if>
 </div>
 </div>
 <p style="margin: 0; max-width: 860px; font-size: 14px; line-height: 1.5; color: #bdb6a8">{{ line.summary }}</p>
@@ -121,6 +121,7 @@ button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
 <li>{{ f.text }}</li>
 </sc-for>
 </ul>
+<p style="margin: 0; max-width: 860px; font-size: 14px; line-height: 1.5; color: #ede8dd">{{ line.move }}</p>
 </div>
 
 <div style="padding: 20px 24px 24px; border-top: 1px solid rgba(237,232,221,0.12); display: flex; flex-direction: column; gap: 14px">
@@ -194,6 +195,7 @@ class Component extends DCLogic {
     if (hash === '#copied') return { look: { optional: true }, copied: { optional: true } };
     if (hash === '#copy-failed') return { look: { optional: true }, failed: { optional: true } };
     if (hash === '#not-ready-open') return { look: { draft: true } };
+    if (hash === '#idle-open') return { look: { recovery: true }, show: { recovery: true } };
     return {};
   }
 
@@ -226,8 +228,10 @@ class Component extends DCLogic {
         found: [
           'Its documents are in docs/changes/kiln-cursor-cli-and-ordered-fallbacks/ on develop, with 15 phase documents.',
           'Phases 1 to 14 each have a Closed line. Phase 15 doesn’t, so it’s next.',
-          'No session is running for it. The last one stopped at the end of phase 14.'
-        ] },
+          'No Kiln run is working on it. The last one stopped at the end of phase 14.',
+          'Its documents last changed 9 hours ago.'
+        ],
+        move: 'Kiln shows it under Finished once phase 15 has a Closed line.' },
       { id: 'recovery', group: 'Idle', title: 'Kiln delivery check recovery', done: 3, nextAt: 7, mark: 'Not merged', details: true,
         summary: 'Let the implementing agent correct a mistaken deployment or verification check and continue through the existing delivery workflow.',
         fact: 'PRD refinement finished',
@@ -238,25 +242,27 @@ class Component extends DCLogic {
           'The PRD is refined and has no technical design. It follows on from an earlier PRD, so the Enso Method’s next step is a stakeholder review.',
           'The PRD has no Closed line and no phase documents, so Kiln counts nothing on the branch as built.',
           'The branch hasn’t changed in 4 weeks.'
-        ] },
+        ],
+        move: 'Kiln shows it under Finished once its PRD, or each of its phases, has a Closed line and feature/delivery-matcher-correction is merged into develop.' },
       { id: 'optional', group: 'Ready to start', title: 'Kiln Optional Implementation Steps: Business Intent', done: 1, ready: true, details: true,
         summary: 'Brief', fact: '',
         path: 'source-material/kiln-optional-steps/', branch: 'develop', changed: '7 days ago',
         because: 'Kiln found a brief, and no PRD written from it.',
         found: [
           'A brief is in source-material/kiln-optional-steps/ on develop.',
-          'Kiln links a brief to its PRD by folder name, or by the Kiln session started from the brief.',
-          'No PRD or change under docs/ is named kiln-optional-steps, on any branch, and no Kiln session started from this brief.'
-        ] },
+          'No PRD, change or initiative folder is named kiln-optional-steps, on any branch.',
+          'No Kiln run started from this brief.'
+        ],
+        move: 'Kiln stops showing it here once a PRD, change or initiative folder named kiln-optional-steps is on any branch, or a Kiln run starts from it.' },
       { id: 'draft', group: 'Not ready yet', title: 'Kiln Run History Export: Business Intent', done: 0, notReady: true, details: true, mark: 'Not committed',
         summary: 'Brief', fact: '', sentence: 'Brief not yet committed on develop. Commit it there and it moves up.',
         path: 'source-material/kiln-run-history-export/', branch: 'develop', changed: '20 min ago',
         because: 'Its brief isn’t committed on develop yet.',
         found: [
           'A brief is in source-material/kiln-run-history-export/ in this checkout.',
-          'It isn’t committed on develop, so nothing can be started from it.',
-          'Once it is committed on develop, it moves to Ready to start.'
-        ] }
+          'It isn’t committed on develop, so nothing can be started from it.'
+        ],
+        move: 'Kiln shows it under Ready to start once the brief is committed on develop.' }
     ];
   }
 
@@ -269,7 +275,7 @@ class Component extends DCLogic {
       + 'Kiln’s next step for it: ' + (line.notReady ? line.sentence : next.skill + ' (' + next.name + ')') + '\n'
       + 'Documents: ' + line.path + '\n'
       + 'Branch: ' + line.branch + (line.mark === 'Not merged' ? ' (not merged into develop)' : line.mark === 'Not committed' ? ' (not committed)' : '') + '\n\n'
-      + 'Why Kiln shows it there (Kiln 1.5.1): ' + line.because + '\n' + facts + '\n\n'
+      + 'Why Kiln shows it there (Kiln 1.5.1): ' + line.because + '\n' + facts + '\n' + 'What would move it: ' + line.move + '\n\n'
       + 'What I need:\n'
       + '1. Read only, first. Check the documents, the git history and every branch, here and on origin, to see whether this work was already written, built or merged, under this name or another.\n'
       + '2. Tell me in a few lines where it really stands and whether Kiln has it right.\n'
@@ -311,12 +317,12 @@ class Component extends DCLogic {
       sourceBg: '#bdb6a8', stages: stages,
       openLabel: line.ready ? 'Review and start' : 'Open',
       openBg: line.ready ? '#ede8dd' : 'transparent', openColor: line.ready ? '#12110e' : '#ede8dd', openBorder: line.ready ? '#ede8dd' : 'rgba(237,232,221,0.24)',
-      lookOpen: !!this.state.look[line.id], toggleLook: flip('look'),
+      lookOpen: !!this.state.look[line.id], toggleLook: () => this.setState((st) => ({ look: { ...st.look, [line.id]: !st.look[line.id] }, show: { ...st.show, [line.id]: false }, copied: { ...st.copied, [line.id]: false }, failed: { ...st.failed, [line.id]: false } })),
       whyBg: this.state.look[line.id] ? 'rgba(237,232,221,0.08)' : 'transparent', whyBorder: this.state.look[line.id] ? 'rgba(237,232,221,0.4)' : 'rgba(237,232,221,0.24)',
       found: line.found.map((f) => ({ text: f })),
       prompt: text, showPrompt: show, showLabel: show ? 'Hide the prompt' : 'Show the prompt', toggleShow: () => this.setState((st) => ({ show: { ...st.show, [line.id]: !show }, failed: { ...st.failed, [line.id]: false } })),
       copied: copied, notCopied: !copied, copyFailed: failed,
-      hasWhy: !line.working, canAside: !line.working, lead: line.working ? 'Running now' : line.notReady ? 'Next step' : 'Next session runs', hasSkill: !line.notReady, copyShort: copied ? 'Copied' : 'Copy', copyLabel: copied ? 'Copied' : 'Copy a prompt for an agent',
+      hasWhy: !line.working, hasOpen: !line.notReady, move: line.move || '', canAside: !line.working, lead: line.working ? 'Running now' : line.notReady ? 'Next step' : 'Next session runs', hasSkill: !line.notReady, copyShort: copied ? 'Copied' : 'Copy', copyLabel: copied ? 'Copied' : 'Copy a prompt for an agent',
       copy: () => {
         try { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
         this.setState((st) => ({ copied: { ...st.copied, [line.id]: true } }));
