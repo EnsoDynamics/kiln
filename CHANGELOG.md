@@ -12,6 +12,10 @@ section to the new version.
 
 ### Added
 
+- The final review links the technical design overview beside the stakeholder review, each
+  opening in a new tab: one page for what will be built, one for how. Feedback on either page
+  goes in the same box, and Kiln refreshes the overview as well as the review whenever the
+  technical design changes, before it shows you the final review.
 - Home shows where every piece of work stands. Each unfinished line leads with its next step,
   and under it a track runs from Source material to Merge, with PRD, Technical design, Review &
   plan, Build and Audits between, each cut into its steps. A done step is filled and the next
@@ -51,9 +55,10 @@ section to the new version.
   its batch and its number of gaps.
 - A PRD's settings have a section, **Each implementation phase runs**, where you can turn off
   deliverable review, test hardening or the refactor pass for the PRD's phases. Every step is on
-  until you turn it off. A phase is asked to skip what is off when it starts; a change made
-  during a phase applies from the next phase. Skipped steps show on the phase's card, on the
-  plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
+  until you turn it off. A requirements run shows it, with the audit loop limits, before Start
+  and at the final review, so both can be set before the build begins. A phase is asked to skip
+  what is off when it starts; a change made during a phase applies from the next phase.
+  Skipped steps show on the phase's card, on the plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
   `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
   or later in each agent.
 - Every unfinished line on Home leads with its next step: the skill the next session would run and, beside it, the step in plain words, such as
@@ -69,6 +74,11 @@ section to the new version.
   repositories still being read.
 
 ### Changed
+
+- Bringing source material in takes less typing. On Home, the panel's first step now gives a
+  command to copy that changes to the repository and starts Claude Code there, when Kiln was run
+  in one repository. The prompt in its second step names the Enso Method's `requirements-intake`
+  skill and ends with a line for you to finish, saying what you have and where it is.
 
 - One **Accounts** card on a run's pages replaces the separate account and billing cards. It
   lists every signed-in Claude Code, Codex and Cursor CLI account, tagged with its place in the
@@ -166,9 +176,32 @@ section to the new version.
   delivery audit stops counting as current after any later change to the build, including a new
   file, an edit to a guide or skill file the build wrote, or a change in another repository the
   plan names.
+- A requirements run no longer reaches the final review with the phase plan unwritten because
+  a stage's session reported the requirements finished early. Kiln counts them finished only
+  once the phase plan is written or the method puts the build next. Otherwise it runs the
+  stage the method names next and says so on the requirements plan.
+- At a requirements stage's Needs you, **Mark complete** now becomes available once Check
+  again still finds a failing check, as it does for a phase. Marking it records the failing
+  checks as waived, pushes the feature branch and moves on to the next stage. Check again also
+  keeps the time Kiln stopped rather than replacing it with the time of the check.
 - Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
   on the shared branch after the merge, the line shows that phase waiting to be built instead
   of Ready to merge.
+- A Claude session that read several large tool results at once, such as three screenshots,
+  no longer stops partway with "Kiln checkpoint unavailable: Hook input too large." Kiln's
+  checkpoint hook now reads results of any ordinary size, and keeps only the little it needs
+  from each one.
+- When a hook stops a Claude session, the stop page says so, and the session's last lines end
+  with the hook's reason, which before was only in Claude Code's own transcript.
+- A stop page's last lines start with the session's last message and show each tool call on
+  one row, so a long tool output no longer fills the excerpt.
+- Opening a line from Home no longer moves it to Idle for a moment, reading "Kiln can't read its
+  state", when Home was refreshing its list as you opened it. The line stays where it was until
+  its Kiln answers.
+- Documents found for a branch that already exists now lists the "1 repository to locate" check
+  when Kiln has to ask about every repository the plan names. Only the question showed before.
+- Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
+  Kiln checks whether the stage's work was committed. Kiln stops as it does at any other moment.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below
   it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
   under its own text, and on the run's page each number and state line up with the phase name.

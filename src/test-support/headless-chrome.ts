@@ -28,6 +28,14 @@ export interface BrowserPage {
   evaluate<T>(expression: string): Promise<T>;
   /** Waits until the expression is truthy, or fails after `timeoutMs`. */
   waitFor(expression: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Runs `script`, which leaves the page (`history.back()`, `location.reload()`, setting
+   * `location.href`), and resolves once the page has left: a new document has loaded, or the
+   * address changed within this one. Run inside `evaluate`, Chrome can answer "Inspected target
+   * navigated or closed" when the navigation commits before the evaluation does, and a wait right
+   * after can still see the page being left.
+   */
+  navigate(script: string, timeoutMs?: number): Promise<void>;
   /** Addresses of tabs this page opened through the browser. */
   popupUrls(): Promise<string[]>;
   /** Clicks the element with Chrome's user activation, so it can open a new tab. */
@@ -161,6 +169,16 @@ export async function launchChrome(): Promise<HeadlessChrome> {
       return {
         problems,
         evaluate,
+        async navigate(script, timeoutMs = 10_000) {
+          // The page being left is marked, so its own document can't pass for the next one.
+          const from = await evaluate<string>(`(() => { window.__kilnLeaving = true; setTimeout(() => { ${script}; }, 0); return location.href; })()`);
+          const left = `(window.__kilnLeaving !== true || location.href !== ${JSON.stringify(from)}) && document.readyState === "complete"`;
+          const until = Date.now() + timeoutMs;
+          while (!(await evaluate<boolean>(left).catch(() => false))) {
+            if (Date.now() > until) throw new Error(`The page did not leave ${from} after ${script}.`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        },
         async popupUrls() {
           const { targetInfos } = await send("Target.getTargets") as { targetInfos: { type: string; url: string; openerId?: string }[] };
           return targetInfos.filter(info => info.type === "page" && info.openerId === targetId).map(info => info.url);

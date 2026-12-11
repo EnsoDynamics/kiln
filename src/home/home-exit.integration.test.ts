@@ -340,7 +340,7 @@ it("keeps a run it started and a run started with kiln run working while the per
     await page.click(`li[data-item=${JSON.stringify(returns.id)}] button[data-open]`);
     await page.waitFor(`location.href.startsWith(${JSON.stringify(returns.address)})`, 20_000);
     // Another of the run's pages, its phase page, leads back to the home too.
-    await page.evaluate(`location.href = ${JSON.stringify(`${returns.address}/phase/1`)}`);
+    await page.navigate(`location.href = ${JSON.stringify(`${returns.address}/phase/1`)}`);
     await page.waitFor(`location.pathname.endsWith("/phase/1") && document.body.innerText.includes("Phase 1")`, 20_000);
     await page.waitFor(`document.querySelector("[data-all-work]")?.href === ${JSON.stringify(homeAddress)}`, 10_000);
     // The run's page counts what the home lists: both runs working, nothing needing the person (AC-NAV-03).
@@ -559,6 +559,8 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
     await openExitPage();
     await page.evaluate(`document.querySelector(".choice [data-keep-open]").click()`);
     await waitFor(async () => (await stock.snapshot()).exit?.waiting === undefined, 15_000);
+    // The page shows the wait cancelled before the next press: a press sent with the status the page held while it waited is refused as out of date.
+    await page.waitFor(`!document.querySelector("[data-exit-waiting]") && !document.querySelector("[data-exit-banner]")`, 15_000);
     expect(stock.child.exitCode).toBeNull();
     // Exit now reaches the run: interrupted as Ctrl+C interrupts it, and the page names where, keeping All work.
     const homeAddress = `${s.homeOrigin}/home`;

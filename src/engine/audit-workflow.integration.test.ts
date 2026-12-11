@@ -428,7 +428,7 @@ describe("automatic completion activities", () => {
         expect(await page.evaluate(`document.body.innerText`)).not.toContain("Remaining human actions");
         expect(await page.evaluate(`${section}.querySelectorAll('li').length`)).toBe(1);
         expect(await page.evaluate(`${section}.querySelector('li').innerText`)).toBe(action);
-        await page.evaluate(`location.reload()`);
+        await page.navigate("location.reload()");
         await page.waitFor(`document.getElementById('for-you')`);
         expect(await page.evaluate(`${section}.querySelector('li').innerText`)).toBe(action);
       }

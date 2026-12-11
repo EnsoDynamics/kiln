@@ -515,6 +515,55 @@ it("runs a design stage the plan expects on Refining the design, and a stage the
   expect(h.engine.record.requirements!.notice?.changes).toEqual(["Passed Phase plan, which the method didn't run for this PRD."]);
 });
 
+it("goes on to the stage the method names next when a report gives requirements_finished with no phase plan written (AC-PLAN-08)", async () => {
+  const reviewSession = (content: string) => ({ actions: [{ write: { path: review, content } }, { commit: "review" }, { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" }, { exit: 0 }] });
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY)],
+    sessions: [
+      { actions: [{ write: { path: prd, content: PRD } }, { commit: "draft" }, report(["prd-writing-standards"], "autonomous-prd-refinement", []), { exit: 0 }] },
+      { actions: [{ write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report(["autonomous-prd-refinement"], "technical-design-writing-standards", ["prd_refined"]), { exit: 0 }] },
+      reviewSession("<h1>Early</h1>"),
+      { actions: [{ write: { path: `${dir}/technical-design.md`, content: DESIGN } }, { commit: "design" }, report(["technical-design-writing-standards"], "review-technical-design", ["prd_refined"]), { exit: 0 }] },
+      { actions: [{ write: { path: `${dir}/technical-design.md`, content: DESIGN + "\nReviewed.\n" } }, { commit: "design review" }, report(["review-technical-design"], "autonomous-design-refinement", ["prd_refined"], ["design_ready"]), { exit: 0 }] },
+      // The design refinement reads the milestone as "my stage finished": no phase document is written and it names the phase split next.
+      { actions: [{ write: { path: `${dir}/technical-design.md`, content: DESIGN + "\nReviewed.\nRefined.\n" } }, { commit: "refine design" }, report(["autonomous-design-refinement"], "phase-split", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
+      { actions: [{ write: { path: `${dir}/phase-1-return-intake.md`, content: PHASES["phase-1-return-intake.md"]! } }, { commit: "phase plan" }, report(["phase-split"], "build", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
+      reviewSession("<h1>Final</h1>"),
+    ] });
+  hosted();
+  h.engine.record.settings.waitAtEarlyReview = false;
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  // The phase split ran as its own stage before the final review, which then has a plan to build from.
+  expect(h.engine.reviewStop).toBe("final");
+  const requirements = h.engine.record.requirements!;
+  expect(requirements.stages.map(stage => stage.key)).toEqual(["prd-writing-standards#1", "autonomous-prd-refinement#1", "kiln:early", "technical-design-writing-standards#1", "review-technical-design#1", "autonomous-design-refinement#1", "phase-split#1", "kiln:final"]);
+  // The refinement's row is recorded without the milestone it didn't reach, and the plan says why Kiln carried on.
+  expect(requirements.stages[5]!.report?.milestones?.map(one => one.name)).toEqual(["prd_refined", "design_ready"]);
+  expect(requirements.notice?.changes).toEqual(["The session reported the requirements finished with no phase plan written and Phase plan next, so Kiln goes on to Phase plan."]);
+  expect(h.engine.requirementsBuildPlan?.ok).toBe(true);
+  expect(view().build?.noPhasePlan).toBeUndefined();
+});
+
+it("stops a session that ran nothing and gave requirements_finished with no phase plan written, saying what it reported (AC-PLAN-08)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession(TODAY)],
+    sessions: [
+      { actions: [{ write: { path: prd, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } }, { commit: "requirements" }, report(["autonomous-design-refinement"], "phase-split", ["prd_refined", "design_ready"]), { exit: 0 }] },
+      // Told the work holds at requirements_finished, the session runs nothing and gives the milestone, with the phase split still next.
+      { actions: [report([], "phase-split", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
+    ] });
+  hosted();
+  await h.engine.refreshAgents();
+  await waitFor(() => view().plan.status === "read", 20_000);
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  // No final review with nothing to build from: the person is told what the session reported.
+  expect(h.engine.reviewStop).toBeUndefined();
+  const stopped = h.engine.record.requirements!.stages.at(-1)!;
+  expect(h.engine.record.phases[`req-${stopped.activityId}`]?.stop?.checks.flatMap(check => check.facts)).toContain("The session ran no stage. It reported the requirements finished, but no phase plan is written and the method puts Phase plan next.");
+});
+
 it("reads the plan on the requirements row and switches model at the design span boundaries without a plan (AC-MODEL-02)", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-design-span-"));
   const feedback = { result: "```kiln-report\n" + JSON.stringify({

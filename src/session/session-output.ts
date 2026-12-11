@@ -7,6 +7,21 @@ import { runsGitCommit, runsGitPush } from "./bash-command.js";
 import { toolMainInput } from "./tool-main-input.js";
 import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
 
+/**
+ * The records a stop page's excerpt is cut from: the last ten, and before them the session's last
+ * message when none of the ten is one, so the excerpt says what the session was doing and not
+ * only what its last tool printed.
+ *
+ *   stopExcerpt(lines) // [{ source: "claude", text: "Now capturing the screens…" }, …the last ten records]
+ */
+export function stopExcerpt(lines: OutputLine[]): OutputLine[] {
+  const tail = lines.slice(-10);
+  const isMessage = (line: OutputLine) => (line.source === "claude" || line.source === "codex") && line.text.trim() !== "";
+  if (tail.some(isMessage)) return tail;
+  const message = lines.slice(0, -10).findLast(isMessage);
+  return message ? [message, ...tail] : tail;
+}
+
 export type OutputSource = "claude" | "codex" | "tool" | "out" | "skill" | "reviewer" | "subagent" | "stderr" | "exit";
 
 export interface OutputLine {

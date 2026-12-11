@@ -38,12 +38,13 @@ import type { FallbackView, ModelView, TierView } from "./activity-models.js";
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { overviewFile } from "../requirements/git.js";
 import { countAssumptions, countDesignCitations, countPrdCriteria } from "../plan/document-counts.js";
 import { leavesOf, phaseDocumentCount, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullRequestSessionPrompt, resumePrompt } from "../session/prompts.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
-import { stepStates, type OutputLine } from "../session/session-output.js";
+import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow } from "../session/usage-limit.js";
 import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
@@ -398,6 +399,8 @@ export interface MergeView {
 export interface RequirementsRow {
   key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
   startedAt?: string; pushedSha?: string; model?: ModelView;
+  /** Checks a stage marked complete met only through its waiver (Kiln Requirements Stages AC-STAGE-04, waivers AC-WAIVE-10). */
+  waivedChecks?: number;
   /** When a done row's activity finished, for how long it took (AC-STAGE-03). */
   finishedAt?: string;
   addedByKiln?: "early" | "final"; noSession?: true; reaches?: string[];
@@ -430,7 +433,7 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
-  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
+  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
   build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
@@ -618,6 +621,8 @@ export interface Snapshot {
     spawnError?: { code: string; message: string };
     lastSkill?: { name: string; at: string };
     lastLines?: OutputLine[];
+    /** A hook, not Kiln's pause, ended the session; its last lines say which and why. */
+    stoppedByHook?: true;
     /** The latest check run's rows, marked by the coverage rule (AC-WAIVE-10, AC-WAIVE-11). */
     checks: CheckResult[];
     /** Their counts, waived checks separately (AC-WAIVE-10). */
@@ -785,6 +790,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
+      ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
       ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model };
   });
   for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));
@@ -863,7 +869,9 @@ export function requirementsView(engine: Engine): RequirementsView {
     const session = latest && engine.latestSession(latest);
     const codex = !!session && session.agentId === "codex";
     const cwd = session && session.workingDirectory || engine.worktreePath;
-    view.review = { kind: review.kind, file: review.file, readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
+    // The final review links the technical design overview beside the review, when one is there (AC-FINAL-02).
+    const overview = review.kind === "final" ? overviewFile(dir) : undefined;
+    view.review = { kind: review.kind, file: review.file, ...(overview && existsSync(join(engine.worktreePath, overview)) ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
       freshSessionCommand: codex ? codexCommand(cwd) : claudeCommand(cwd),
       ...(latest && session && engine.reopenCheck(latest).state === "available" ? { resumeCommand: codex ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId) } : {}) };
     if (review.kind === "final") {
@@ -1409,7 +1417,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
       ...(pressedResume ? { pressedResume: true as const } : {}),
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
-      ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : { finalMessage }),
+      ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : { finalMessage }),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
@@ -1443,7 +1451,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("signal", run?.signal),
     ...optional("spawnError", run?.spawnError),
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
-    ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
+    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
+    ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
       resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!, engine.stateDirectory) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
@@ -1537,7 +1546,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
     ...optional("launchFailure", failure),
-    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: engine.outputLines(earlier).slice(-10) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
+    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
     ...(known?.builtNothing && checkRun?.origin === "stop" ? { nothingToCheck: true as const } : {}),
     ...(began ? { reopen: engine.reopenCheck(phaseKey) } : {}),
     ...optional("carryOn", carryOn),
@@ -1568,7 +1577,7 @@ function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
     ...optional("exitCode", run?.exitCode),
     ...optional("signal", run?.signal),
     ...optional("lastSkill", session?.lastSkill),
-    ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
+    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     outputLineCount: lines.length,
     ...(engine.checking ? { checking: true as const } : {}),
     model: session?.modelDisplayName ?? "",
@@ -2057,7 +2066,9 @@ function gitDocumentsFound(preview: StartPreview, engine: Engine): DocumentsFoun
   const assumptionsFile = pick("assumptions.md");
   const read = (name: string) => contents[`${directory}/${name}`] ?? "";
   const repositories = preview.repositories.filter(repository => repository.kind !== "prd").map(repository => ({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github }));
-  return documentsFound("", folder, preview.plan!, { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseDocumentCount(names, preview.plan), ...(unfollowed.length ? { unfollowedLinks: unfollowed.map(link => ({ ...link, href: link.target })) as unknown as NonNullable<StartCheckReport["found"]["unfollowedLinks"]> } : {}), repositories }, engine.labelOf(engine.paths.repositoryName), read);
+  return documentsFound("", folder, preview.plan!, { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseDocumentCount(names, preview.plan), ...(unfollowed.length ? { unfollowedLinks: unfollowed.map(link => ({ ...link, href: link.target })) as unknown as NonNullable<StartCheckReport["found"]["unfollowedLinks"]> } : {}), repositories,
+    // Every repository the start commit's plan names counts, found or asked about: with each one asked about, the checks still say how many there are to locate.
+    ...(preview.named?.length ? { namedCount: preview.named.length } : {}) }, engine.labelOf(engine.paths.repositoryName), read);
 }
 
 /** A catch-up offer with each repository's label beside its name (find repositories anywhere AC-FOLDER-02). */

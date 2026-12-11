@@ -398,7 +398,7 @@ An `interrupted` entry marked `unreadable` is a run whose state Kiln couldn't re
 ### The home list
 
 ```
-scope:    { kind, name, sharedBranch?, repositories[], nothingFound[] }
+scope:    { kind, name, sharedBranch?, sessionCommand?, repositories[], nothingFound[] }
 plan:     as today
 fetch:    { state: "fetching" | "idle", lastFetchedAt?, unreachable: string[] }
 counts:   { needsYou, working }

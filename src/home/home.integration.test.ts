@@ -17,6 +17,7 @@ import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
 import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, type HomeList } from "./home.js";
+import { sessionCommand } from "./session-command.js";
 import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
 import { methodOf, updatePlanFile } from "../requirements/plan.js";
@@ -148,10 +149,10 @@ async function openedRun(address: string) {
  * The Bring in something new panel's words beside a list, as the home screen said them before it moved behind a button
  * (Kiln Home Status and Navigation AC-NAV-06: "It says what it says today"), with the panel's new Close button, spaces collapsed.
  */
-function bringInPanel(scope: "repository" | "folder"): string {
+function bringInPanel(scope: "repository" | "folder", repo?: string): string {
   const where = scope === "folder" ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository";
   return "NOT LISTED? Bring your source material in Close Kiln starts from source material committed in " + where + ". That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Other folders in source-material/, such as a stakeholder's feedback, are not listed. " +
-    "Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln. Open Claude Code or Codex in " + (scope === "folder" ? "the repository this work belongs to" : "this repository") + ". Paste this, and say what you have and where it is. Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on " + (scope === "folder" ? "the shared branch" : "develop") + ", and stop there. Kiln will take it from the PRD on. Copy prompt When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on. HOW MUCH IS ENOUGH Several paragraphs on what you want and why, and screens wherever there is something to look at. Everything Kiln writes afterwards is only as good as this. Already know the folder? kiln run source-material/<name> opens it directly.";
+    "Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln. Open Claude Code or Codex in " + (repo ? "this repository. From a terminal, this does it. " + sessionCommand(repo) + " Copy command For Codex, type codex in place of claude" : "the repository this work belongs to") + ". Paste this, and finish its last line with what you have and where it is. Use the Enso Method's requirements-intake skill. I have something new to build in this repository. Help me bring what I have into source-material/, commit it on " + (scope === "folder" ? "the shared branch" : "develop") + ", and stop there. Kiln will take it from the PRD on. What I have and where it is: Copy prompt When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on. HOW MUCH IS ENOUGH Several paragraphs on what you want and why, and screens wherever there is something to look at. Everything Kiln writes afterwards is only as good as this. Already know the folder? kiln run source-material/<name> opens it directly.";
 }
 const panelWords = (page: { evaluate<T>(expression: string): Promise<T> }) => page.evaluate<string>(`document.querySelector("section.panel").innerText`).then(text => text.replace(/\s+/g, " ").trim());
 
@@ -179,7 +180,7 @@ async function openFromHome(homeAddress: string, itemId: string, action: string,
   const homeCounts = async () => countsText(((await (await fetch(`${new URL(homeAddress).origin}/api/home/list`, { headers: { "X-Kiln-Token": homeToken } })).json()) as HomeList).counts);
   await waitFor(async () => await page.evaluate<string>(`document.querySelector('[data-testid="counts"]').textContent`) === await homeCounts(), 20_000);
   // Back returns to the list with the line ready to open again, never stuck on "Opening…".
-  await page.evaluate("history.back()");
+  await page.navigate("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(homeAddress)} && ${button}?.textContent.trim() === ${JSON.stringify(action)} && !${button}.disabled`, 20_000);
   await page.close();
   return opened;
@@ -330,9 +331,13 @@ it("lists each item in one place by file names and Git, keeps the list current, 
 
   // Open also restores a saved run whose Kiln is no longer live, without resuming it.
   // The Kiln it starts reads Git slowly, so the home lists the line while that Kiln can't answer yet.
+  // Slowly only until a sample shows the line as starting: a running Kiln's status reads Git too, and one that
+  // takes longer than the home's two-second probe is a Kiln whose state can't be read, which isn't the case checked here.
   const slowGit = join(sandbox.root, "slow-git");
+  const slow = join(sandbox.root, "git-is-slow");
   mkdirSync(slowGit);
-  writeFileSync(join(slowGit, "git"), `#!/bin/sh\nsleep 0.2\nexec '${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(slow, "");
+  writeFileSync(join(slowGit, "git"), `#!/bin/sh\n[ -e '${slow}' ] && sleep 0.2\nexec '${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
   await home(repo, async page => {
     // A stop saved in the record keeps it under Needs you with no Kiln running (technical design, "Placing").
     const labels = (await page.list()).needsYou.find(item => item.id === stoppedId)!;
@@ -347,6 +352,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
         expect((await page.post(aside ? "set-aside" : "put-back", other.id)).status).toBe(200);
         const line = allLines(await page.list()).find(item => item.id === labels.id);
         seen.push(`${line?.group}:${line?.starting ? "starting" : line?.state?.kind}`);
+        if (line?.starting) rmSync(slow, { force: true });
       }
       await page.post("put-back", other.id);
     })();
@@ -610,8 +616,12 @@ it("copies the intake prompt and shows a newly committed brief on the open Home 
     expect(await page.evaluate("document.querySelector('section.panel .eyebrow').textContent")).toBe("Start here");
     // Capture the browser clipboard write without replacing the person's clipboard.
     await page.evaluate("navigator.clipboard.writeText = async text => { window.copiedPrompt = text; }; window.sameDocument = true");
-    await page.click("section.panel button");
-    expect(await page.evaluate("window.copiedPrompt")).toBe("Use the Enso Method. I have source material for something new to build in this repository. Help me bring it into source-material/ the way the method describes, commit it on develop, and stop there. Kiln will take it from the PRD on.");
+    // Step one's command changes to this repository and starts the agent; step two's prompt ends with the line the person finishes.
+    await page.click("section.panel .steps li:nth-child(1) button");
+    expect(await page.evaluate("window.copiedPrompt")).toBe(sessionCommand(repo));
+    expect(sessionCommand(repo)).toContain(repo);
+    await page.click("section.panel .steps li:nth-child(2) button");
+    expect(await page.evaluate("window.copiedPrompt")).toBe("Use the Enso Method's requirements-intake skill. I have something new to build in this repository. Help me bring what I have into source-material/, commit it on develop, and stop there. Kiln will take it from the PRD on.\n\nWhat I have and where it is:");
     commitFiles(sandbox!, repo, "source-material/parcel", { "parcel-brief.md": "# Brief: Track a parcel" });
     const readyTitle = `document.querySelector('section[aria-label="Ready to start"] li [data-title]')?.textContent`;
     await page.waitFor(readyTitle, 20_000);
@@ -620,7 +630,7 @@ it("copies the intake prompt and shows a newly committed brief on the open Home 
     expect(await page.evaluate<boolean>(`!!document.querySelector("section.panel")`)).toBe(false);
     await page.click(".heading-row button");
     await page.waitFor(`!!document.querySelector("section.panel")`);
-    expect(await panelWords(page)).toBe(bringInPanel("repository"));
+    expect(await panelWords(page)).toBe(bringInPanel("repository", repo));
     expect(await page.evaluate("window.sameDocument")).toBe(true);
     await page.close();
   });

@@ -146,7 +146,7 @@ it("opens the early review for a PRD already refined by hand before any more wor
     expect(first!.prompt).toContain("Determine where this work stands and run exactly its next requirements stage.");
     expect(first!.prompt).toContain("run nothing and report where it stands");
     expect(first!.prompt).toContain(dir);
-    expect(second!.prompt).toContain("stakeholder review");
+    expect(second!.prompt).toContain("Make or refresh the stakeholder review");
     expect(git(h!.sandbox, first!.cwd, "log", "--format=%s", "develop..HEAD").trim()).toBe("stakeholder review");
     expect(readFileSync(join(first!.cwd, prdFile), "utf8")).toBe(PRD + "\nRefined by hand.\n");
   });
@@ -295,7 +295,8 @@ it("checks the Next stage row at Start for a PRD started by hand whose plan is k
   // Then the Requirements stages row is set to a family this account's model list doesn't offer, which every row resolves to.
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
   await kilnRun(h, [dir], async (page) => {
-    await waitFor(async () => { const now = await page.snapshot(); return now.requirements?.start?.previewId !== undefined && now.requirements.plan.readAt !== undefined; }, 30_000);
+    // Start names the row's model only once Kiln has read the account's model list; until then it says it is still reading it.
+    await waitFor(async () => { const now = await page.snapshot(); return now.requirements?.start?.previewId !== undefined && now.requirements.plan.readAt !== undefined && now.agents.every(agent => !agent.pending); }, 30_000);
     const before = await page.snapshot();
     expect(before.requirements!.rows[0]).toMatchObject({ key: "kiln:next", title: "Next stage" });
     expect(before.requirements!.rows.map(row => row.skill)).toContain("phase-split");

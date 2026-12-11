@@ -61,6 +61,8 @@ async function shot(page: BrowserPage, name: string) {
   mkdirSync(shots, { recursive: true });
   writeFileSync(join(shots, `${name}.png`), await page.screenshot());
 }
+// Puts a value in a limit's field and leaves it, firing the events typing does.
+const setLimit = (page: BrowserPage, field: "deliveryLimit" | "testLimit", value: string) => page.evaluate(`(() => { const box = document.querySelector("#loops-${field}"); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event("input", { bubbles: true })); box.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 const text = (page: BrowserPage, selector = "body") => page.evaluate<string>(`(document.querySelector(${JSON.stringify(selector)})?.innerText ?? "").replace(/\\s+/g, " ").trim()`);
 const state = () => buildSnapshot(h!.engine).feature.state;
 // Eyebrows are set in capitals by the stylesheet, so the page is compared in lower case.
@@ -105,6 +107,13 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(before).toContain("r3 early stakeholder review kiln waits for you here will run stakeholder-review-package");
   expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
   expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
+  // A phase's steps and the audit loop limits can be set before Start, and Start keeps them (Kiln Optional Implementation Steps AC-STEPS-01).
+  expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
+  await page.click("#step-refactorPass");
+  await setLimit(page, "testLimit", "2");
+  await setLimit(page, "deliveryLimit", "0");
+  await waitFor(() => h!.engine.record.settings.stepsOff?.includes("refactor_pass") === true && h!.engine.record.settings.auditLoops?.testLimit === 2 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
+  await page.waitFor(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`);
 
   await waitFor(() => buildSnapshot(h!.engine).settings.baseCheck === "ok", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
@@ -148,6 +157,12 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main.requirements .columns > section.panel > h2")].map(h => h.textContent)`)).toEqual(["What Kiln will build from", "How Kiln will deliver it"]);
   expect(await shown(page, "main.requirements .phases")).toContain("return intake");
   expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start-build"]').disabled`)).toBe(false);
+  // The final review shows the choices made before Start and changes them before the build (AC-STEPS-01).
+  expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
+  expect(await page.evaluate<boolean>(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`)).toBe(true);
+  await page.click("#step-testHardening");
+  await setLimit(page, "testLimit", "0");
+  await waitFor(() => ["refactor_pass", "test_hardening"].every(step => h!.engine.record.settings.stepsOff?.includes(step as "refactor_pass")) && h!.engine.record.settings.auditLoops?.testLimit === 0 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
 }, 240_000);
 
 it("shows Needs you for a requirements stage that ended without its report", async () => {

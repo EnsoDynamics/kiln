@@ -167,6 +167,7 @@ describe("the Needs you screen's copy", () => {
   it("says how a session with no final message ended: exit 0, or a signal from something else", () => {
     const noMessage = without(base, "finalMessage");
     expect(needsYouCopy({ ...noMessage, exitCode: 0 }, settings, now).line).toBe("The session exited with no final message. These are the last lines it wrote.");
+    expect(needsYouCopy({ ...noMessage, exitCode: 0, stoppedByHook: true }, settings, now).line).toBe("A hook stopped the session before it gave a final message. These are the last lines it wrote, ending with the hook’s reason.");
     const signalled = without(noMessage, "exitCode");
     expect(needsYouCopy({ ...signalled, signal: "SIGKILL" }, settings, now).line).toBe("The session was ended by SIGKILL with no final message. These are the last lines it wrote.");
     expect(endingFact({ ...signalled, signal: "SIGKILL" })).toBe("SIGKILL");

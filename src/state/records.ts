@@ -561,7 +561,10 @@ export interface SessionRun {
   interruptedAt?: string;
   /** Result sidecars retain per-result cost deltas; this is the final cumulative observation, never their sum. */
   claudeResults?: { count: number; cumulativeCostUsd?: number };
-  result?: { subtype: string; isError: boolean; text?: string };
+  /** Why a hook, not Kiln's pause, ended a Claude session that gave no final message, as its output says. */
+  hookStop?: string;
+  /** `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. */
+  result?: { subtype: string; isError: boolean; text?: string; terminalReason?: string };
 }
 
 export interface CodexAccountProvenance {

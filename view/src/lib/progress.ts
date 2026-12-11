@@ -634,6 +634,7 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
   // A check stopped an implementation phase no Kiln session worked on: there is no session ending to describe.
   if (!isPr && !namedActivity(stop.phaseId) && stop.sessionId === undefined && stop.finalMessage === undefined && stop.exitCode === undefined && stop.signal === undefined) return { ...copy, headline: `${name} hasn’t passed its checks.`, line: "No Kiln session ran this phase. Kiln checked it and found what’s under Why Kiln stopped.", showFacts: false, firstStep: "fresh", freshLink: false };
   if (stop.finalMessage !== undefined) return { ...copy, line: "Kiln doesn’t try to interpret why. This is how the session ended." };
+  if (stop.stoppedByHook) return { ...copy, line: "A hook stopped the session before it gave a final message. These are the last lines it wrote, ending with the hook’s reason." };
   if (stop.signal !== undefined) return { ...copy, line: `The session was ended by ${stop.signal} with no final message. These are the last lines it wrote.` };
   if (stop.exitCode !== undefined && stop.exitCode !== 0) return { ...copy, line: "The session exited with an error and no final message. These are the last lines it wrote." };
   return { ...copy, line: "The session exited with no final message. These are the last lines it wrote." };

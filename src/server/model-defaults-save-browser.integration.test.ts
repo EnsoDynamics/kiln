@@ -225,7 +225,7 @@ it("settles the page when it is left: the Kiln mark and the buttons back wait fo
   await page.evaluate(`${cell("Standard", "First choice")}.click()`);
   await page.waitFor(`document.querySelector('[data-editor="standard:first"]') !== null`);
   await typeThreshold(page, "claude_code", "70");
-  await page.evaluate(`history.back()`);
+  await page.navigate("history.back()");
   await page.waitFor(`location.pathname === "/customer-returns"`);
   await waitFor(() => threshold() === 70);
   await page.evaluate(`history.forward()`);
@@ -303,7 +303,7 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
 
   // Reloading drops a threshold typed and never left.
   await typeThreshold(page, "claude_code", "70");
-  await page.evaluate(`(() => { setTimeout(() => location.reload(), 0); return true; })()`);
+  await page.navigate("location.reload()");
   await page.waitFor(`${field}?.value === "95" && document.activeElement !== ${field}`);
   expect(readFileSync(defaults, "utf8")).toBe(before);
 

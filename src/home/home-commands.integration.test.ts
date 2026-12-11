@@ -15,6 +15,7 @@ import { commitFiles, commitWholePrdAudits, createGithubOrigin, createRepository
 import { reservePortRange } from "../test-support/os-ports.js";
 import { stateRoot } from "../state/state-files.js";
 import { runHome, type HomeList } from "./home.js";
+import { sessionCommand } from "./session-command.js";
 import { readSetAside } from "./set-aside.js";
 
 let sandbox: Sandbox | undefined;
@@ -69,6 +70,11 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   const list = listed.json();
   expect(list.data.home).toEqual({ running: false, reason: "No home screen is running for acme-shop." });
   expect(list.data).toMatchObject({ fetch: null, exit: null, scope: { kind: "repository", name: "acme-shop" } });
+  // The command for starting an agent session names the repository, not the folder inside it that Kiln was run in (AC-HOME-06).
+  const command = (list.data.scope as { session_command?: string }).session_command;
+  expect(command).toBe(sessionCommand(repo));
+  expect(command).toContain(repo);
+  expect(command).not.toContain(join(repo, "docs"));
   const quiet = line(list, "Saved addresses");
   expect(quiet).toMatchObject({ group: "idle", run_path: join(repo, "docs/changes/saved-addresses"), started_here: null, next_step: expect.any(Object), track: expect.any(Array), summary: "Customers keep several addresses." });
   // Its state, as the page words it (AC-CLI-02).
@@ -107,6 +113,7 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   // Every home screen on the machine that lists the work agrees: the folder holding the repository, and a linked worktree of it (AC-ASIDE-03).
   const folderHome = (await kiln(sandbox.root, ["home", "list", "--json"], environment)).json();
   expect(folderHome.data).toMatchObject({ scope: { kind: "folder" } });
+  expect(folderHome.data.scope).not.toHaveProperty("session_command");
   expect(line(folderHome, "Saved addresses").group).toBe("set_aside");
   const linked = join(sandbox.root, "linked", "acme-shop-side");
   git(sandbox, repo, "worktree", "add", "-q", "-b", "side", linked, "develop");

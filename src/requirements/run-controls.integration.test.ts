@@ -65,7 +65,7 @@ it.each(["review", "feedback"] as const)("checks billing again before launching 
   expect(await engine.checkAgain(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
   expect(h.claudeCalls()).toHaveLength(2);
-  expect(h.claudeCalls()[1]!.prompt).toContain(task === "review" ? "stakeholder review" : "Message m-1:\nCount crates too.");
+  expect(h.claudeCalls()[1]!.prompt).toContain(task === "review" ? "Make or refresh the stakeholder review" : "Message m-1:\nCount crates too.");
 });
 
 it("uses billing approval given before Start for the later feedback session (AC-STAGE-04)", async () => {

@@ -14,7 +14,7 @@ No new service, repository, database or dependency.
 
 ## Existing Code
 
-**Posture: Preserve**, by default; nobody stated one. Kiln is released. The three designed parts of the PRD's Design to Build section are new, and each is drawn only on the screens that section names: the step line is drawn on the current phase's card alone, the plan on the run's pages and Documents found, and the settings on Documents found and in Settings for this PRD.
+**Posture: Preserve**, by default; nobody stated one. Kiln is released. The three designed parts of the PRD's Design to Build section are new, and each is drawn only on the screens that section names: the step line is drawn on the current phase's card alone, the plan on the run's pages and Documents found, and the settings on Documents found, on a requirements run's screen before Start and its final review, and in Settings for this PRD.
 
 - **Reused:** the PRD record's settings with their save route, `settings` control, receipt echo and `kiln settings`; the reset and the continuation, which already drop and copy the whole settings; the phase facts and their write-once start commits; the phase prompt builders and the template loader; the step readers of Claude Code and Codex; the read of each retained earlier execution's archived record that gives a phase finished there its model; the loop ledger, the limits in force, the floor and the closed-kind routing; the planned rows; the delivery block and its description check; the command contracts file.
 - **Kept, and not visible from the code alone:**
@@ -58,7 +58,7 @@ Claude Code and Codex through their existing adapters. The Enso Method's impleme
 
 ## The Setting (AC-STEPS-01 to 05, AC-BOT-01)
 
-**One component, one place.** The section is one component drawn directly above the Audit loops settings wherever those are drawn, so the two never part: Documents found before Start, and Settings for this PRD on a run's pages. It is built to mockups 1 to 5.
+**One component, one place.** The section is one component drawn directly above the Audit loops settings wherever those are drawn, so the two never part: Documents found before Start, a requirements run's screen before Start and its final review beside Start the build, and Settings for this PRD on a run's pages. It is built to mockups 1 to 5 and 7; on the requirements run's two screens the pair sits in the How Kiln will run it or How Kiln will deliver it panel, above the Accounts card, saving through the same settings route as Documents found.
 
 **Saving.** Each checkbox saves by itself, as a loop limit does: one request naming the one step, written to the record before Start and sent through the `settings` control once the run has started. A change is refused only when a loop limit's would be. While the page is not connected, or Start is under way, the checkboxes are disabled as the limits are.
 

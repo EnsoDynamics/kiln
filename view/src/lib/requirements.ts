@@ -4,6 +4,7 @@
 
 import type { RequirementsRow, Snapshot } from "../../../src/engine/snapshot.js";
 import { clockTime, shortDuration } from "./time.js";
+import { checksWord } from "./waivers.js";
 
 /** The plan's stages in order, without the Build row. */
 export function stageRows(snapshot: Snapshot): RequirementsRow[] {
@@ -96,14 +97,16 @@ export function skillVerb(row: RequirementsRow): string {
  * A row's facts beside its pill: how long a finished stage took and what it pushed, or since when
  * a running one has run.
  *
- *   rowFacts(done, now)     // "38m · pushed 7c2e4f1"
+ *   rowFacts(done, now)     // "38m · pushed 7c2e4f1", or "38m · pushed 7c2e4f1 · 1 check waived"
  *   rowFacts(running, now)  // "Started 9:12 AM · 1h 40m"
  */
 export function rowFacts(row: RequirementsRow, now: number): string | undefined {
   if (row.state === "done") {
     const took = row.startedAt && row.finishedAt && !row.noSession ? shortDuration(Date.parse(row.finishedAt) - Date.parse(row.startedAt)) : undefined;
     const pushed = row.pushedSha ? `pushed ${row.pushedSha.slice(0, 7)}` : undefined;
-    return [took, pushed].filter(Boolean).join(" · ") || undefined;
+    // A stage marked complete never reads as passed (waivers AC-WAIVE-10).
+    const waived = row.waivedChecks ? `${checksWord(row.waivedChecks)} waived` : undefined;
+    return [took, pushed, waived].filter(Boolean).join(" · ") || undefined;
   }
   if (row.state === "running" && row.startedAt) return `Started ${clockTime(row.startedAt, new Date(now), { afterWord: true })} · ${shortDuration(Math.max(0, now - Date.parse(row.startedAt)))}`;
   return undefined;
