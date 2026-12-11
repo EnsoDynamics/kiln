@@ -124,6 +124,10 @@ it("says how long ago a source-material run's documents last changed, on its bra
   const line = (title: string) => of(scan, "idle").find(item => item.title === title);
   expect(Date.parse(line("boxes")!.lastChanged!)).toBe(Date.parse("2026-11-20T12:00:00Z"));
   expect(Date.parse(line("tags")!.lastChanged!)).toBe(Date.parse("2026-11-25T12:00:00Z"));
+  // Its reason starts from the run and its source material, and gives the date its documents last changed (Kiln Home Why Is This Here AC-WHY-04, AC-WHY-05, Idle row).
+  expect(line("boxes")!.why).toMatchObject({ because: "Its PRD isn't written yet, and Kiln can't tell its next step.", changed: line("boxes")!.lastChanged,
+    facts: expect.arrayContaining(["A Kiln run started from source-material/boxes/ on feature/boxes.", "Its PRD isn't written yet.", "No Kiln run is working on it."]),
+    move: "Kiln shows it under Finished once its PRD is written and built (a Closed line on the PRD or on each of its phases) and feature/boxes is merged into develop.", sharedBranch: "develop" });
 });
 
 // Catches lines that name no branch where Kiln can't tell the shared branch: source material, and a started run whose branch isn't made yet.
@@ -230,7 +234,11 @@ it("keeps a starting run's Needs you placing through the list build, with the re
   // One this home started, no longer starting, whose state can't be read: Exit Kiln lists it as such and counts it as working, so the one Exit Kiln isn't offered and both exit choices are (AC-EXIT-02).
   const startedUnread = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { startedHere: () => true });
   expect(startedUnread.exit.stops).toEqual([{ id: startedUnread.idle[0]!.id, title: "stopped", unreadable: true }]);
+  // Its reason says Kiln can't read its run, and can't place it until it can (Kiln Home Why Is This Here AC-WHY-04, AC-WHY-05, the Idle rows).
+  expect([startedUnread.idle[0]!.why?.because, startedUnread.idle[0]!.why?.move]).toEqual(["Its Kiln run is running, but Kiln can't read its state.", "Kiln places it once it can read its run's state."]);
   const projected = projectList(startedUnread, { running: true, address: "http://127.0.0.1:4790" });
+  // The command lists no reason: that is the page's alone (Kiln Home Why Is This Here, Out of Scope).
+  expect((projected.idle as Record<string, unknown>[])[0]).not.toHaveProperty("why");
   // Its Set aside isn't available from the command line, and says why (AC-CLI-02).
   expect((projected.idle as { controls: unknown[] }[])[0]!.controls[0]).toMatchObject({ name: "set-aside", available: false, reason: "Kiln can't read this run's state, so it may be working; it can't be set aside." });
   const controls = projected.controls as { name: string; mode?: string; available: boolean }[];

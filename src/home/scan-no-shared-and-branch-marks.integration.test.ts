@@ -127,11 +127,16 @@ it("marks Not committed an initiative list whose rows can't be read when it has 
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   const clean = line(await scanOf(repo, []), "Growth");
   expect([clean.group, clean.branch]).toEqual(["notReady", { name: "develop", marks: [] }]);
+  // Its reason gives the line's own sentence and what would move it (Kiln Home Why Is This Here AC-WHY-04, AC-WHY-05, Not ready yet row).
+  const unreadable = { because: "Commit the planned PRD contracts file docs/initiatives/growth/c.md on the shared branch.", facts: ["It's in docs/initiatives/growth/.", "Kiln can't read the planned PRDs docs/initiatives/growth/growth-initiative-prds.md lists, on develop."],
+    move: "Kiln shows its planned PRDs once docs/initiatives/growth/growth-initiative-prds.md and what it links can be read on develop.", sharedBranch: "develop" };
+  expect(clean.why).toEqual(unreadable);
   writeFileSync(join(repo, "docs/initiatives/growth/growth-initiative-prds.md"), `${list}| 2 | [Referrals](c.md#referrals) | None | planned |\n`);
   const changed = line(await scanOf(repo, []), "Growth");
   expect([changed.group, changed.branch]).toEqual(["notReady", { name: "develop", marks: ["not_committed"] }]);
   // The line is the list whose rows can't be read, not its readable sibling's.
   expect(changed.nextStep?.title).toBe("Commit the planned PRD contracts file docs/initiatives/growth/c.md on the shared branch. Its planned PRDs appear once it is.");
+  expect(changed.why).toEqual(unreadable);
 });
 
 // Catches source material only in a linked worktree named by the main checkout's branch where Kiln can't tell the shared branch.

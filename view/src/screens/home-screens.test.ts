@@ -234,3 +234,27 @@ it("puts the time on this step under a working line's words, with the moving mar
   expect(wait).not.toContain('class="spin');
   expect(wait).toMatch(/data-status="waiting_for_usage"[^>]*><span class="shape waiting_for_usage[^"]*\bgreen\b/);
 });
+
+// Catches the button on a line whose place Kiln didn't work out, or after the line's other buttons (Kiln Home Why Is This Here AC-WHY-01).
+it("puts Why is this here? first among the buttons of each line under Idle, Ready to start and Not ready yet, and on no other line (Kiln Home Why Is This Here AC-WHY-01, AC-WHY-02)", () => {
+  const why = { because: "Because.", facts: ["A fact."], move: "Kiln shows it elsewhere once it moves.", sharedBranch: "develop" };
+  const base = list();
+  const withWhy = (items: HomeItem[]) => items.map(one => ({ ...one, why }));
+  // Every line is given a reason, so only the group decides where the button shows.
+  const shown = list({ needsYou: withWhy(base.needsYou), workingNow: withWhy(base.workingNow), idle: withWhy(base.idle), ready: withWhy(base.ready), notReady: withWhy(base.notReady), setAside: withWhy(base.setAside) });
+  const html = markup(shown);
+  const actionsOf = (id: string) => html.match(new RegExp(`data-item="${id}"[\\s\\S]*?<div class="actions[^"]*">([\\s\\S]*?)</div>`))![1]!;
+  for (const one of [...shown.idle, ...shown.ready, ...shown.notReady]) {
+    const actions = actionsOf(one.id);
+    expect(actions.indexOf("data-why-button"), one.title).toBeGreaterThanOrEqual(0);
+    expect(actions.indexOf("<button"), one.title).toBe(actions.lastIndexOf("<button", actions.indexOf("data-why-button")));
+    expect(text(actions)).toMatch(/^(?:.* )?Why is this here\?/);
+    // Closed until pressed, and says so to assistive technology.
+    expect(actions).toMatch(/aria-expanded="false"[^>]*data-why-button/);
+  }
+  for (const one of [...shown.needsYou, ...shown.workingNow]) expect(actionsOf(one.id), one.title).not.toContain("data-why-button");
+  // Set aside is folded; opened, its lines carry Put back and no Why is this here?.
+  expect(html.match(/data-why-button/g)).toHaveLength(shown.idle.length + shown.ready.length + shown.notReady.length);
+  // No panel is open on first sight.
+  expect(html).not.toContain("data-why-panel");
+});

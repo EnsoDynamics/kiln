@@ -342,3 +342,21 @@ describe("the guides to a source-material folder Kiln can't start from (Kiln Hom
     expect(unreleased).toContain("Feedback folders stay off the home screen, and **Bring in something new** now says so.");
   });
 });
+
+describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const changelog = flat(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split("\n## [Unreleased]\n")[1]!.split(/\n## \[/)[0]!);
+  const guides = { readme: flat(section("Quick start")), changelog };
+
+  // Catches a guide that leaves out which groups have the button, what the panel says, or what the prompt asks of an agent.
+  it("each says which groups have the button, what the panel says, and what the prompt asks an agent to do", () => {
+    for (const [name, text] of Object.entries(guides)) {
+      expect(text, name).toContain("**Why is this here?**");
+      expect(text, name).toMatch(/under Idle, Ready to start and Not ready yet/);
+      expect(text, name).toMatch(/says why (?:the line is|Kiln put it) in that group, lists the facts Kiln read for it/);
+      expect(text, name).toMatch(/the documents, the git history and every branch/);
+      expect(text, name).toMatch(/where the work really stands/);
+      expect(text, name).toMatch(/changing nothing until you agree/);
+    }
+  });
+});

@@ -12,6 +12,14 @@ section to the new version.
 
 ### Added
 
+- Home lines under Idle, Ready to start and Not ready yet have a **Why is this here?** button.
+  It opens a panel under the line that says why Kiln put it in that group, lists the facts
+  Kiln read for it, such as its branch, which phases have a Closed line and whether the branch
+  is merged, and says what would show it elsewhere. If you think the work is already done or
+  further along, the panel copies a prompt for a new Claude Code, Codex or Cursor session: the
+  agent checks the documents, the git history and every branch, says where the work really
+  stands, and proposes what to change in the repository, changing nothing until you agree.
+
 - The final review links the technical design overview beside the stakeholder review, each
   opening in a new tab: one page for what will be built, one for how. Feedback on either page
   goes in the same box, and Kiln refreshes the overview as well as the review whenever the

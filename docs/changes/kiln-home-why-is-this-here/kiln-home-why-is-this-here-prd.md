@@ -1,5 +1,7 @@
 # PRD: Kiln Home Why Is This Here
 
+**Closed:** 2026-12-11
+
 **Source:** The product owner's report on 2026-12-11 after finding finished-looking work on the home screen, and the prototype the owner approved on 2026-12-11.
 
 **Review alongside:** [the home screen](mockups/kiln-home-why-is-this-here-home-screen.html), one page to click through. Add `#why-open`, `#idle-open`, `#prompt-shown`, `#copied`, `#copy-failed` or `#not-ready-open` to its address to open on that state.
@@ -43,7 +45,7 @@ The first part of the panel answers the user's question directly, in Kiln's own 
   | Idle, with no run working on it | What the track shows done and what is next | Where its documents are and on which branch; whether that branch is merged into the shared branch; what is marked built, such as "Phases 1 to 14 have a Closed line"; its next step; when its documents last changed |
   | Idle, with a run in a state its line shows, such as paused, not started or unreadable | That its run is in that state | The same facts, and the run's state |
   | Ready to start: a brief or intake record | That nothing has been written from it | Where it is and on which branch; that no PRD, change or initiative folder of its folder's name is on any branch; that no Kiln run started from it |
-  | Ready to start: a planned PRD from an initiative | That its initiative lists it as planned and it has not been written | Its initiative's PRD list and the row's status; that no PRD or change folder of the row's directory is on any branch; that no Kiln run started from it |
+  | Ready to start: a planned PRD from an initiative | That its initiative lists it as planned and it has not been written | Its initiative's PRD list and the row's status; that no PRD or change folder of the row's directory is on any branch, or, where its entry names no PRD directory, that Kiln looks for no folder written from it; that no Kiln run started from it |
   | Not ready yet | What keeps it from being ready, as the line's next step says it | Where it is; which holds: not committed on the shared branch, only on origin, its intake not finished, its initiative's PRD list unreadable, or the shared branch unknown |
 
   - Replaces in part: AC-LINE-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the panel may give the line's branch, documents and last change among its facts; the rest remains).
@@ -52,8 +54,9 @@ The first part of the panel answers the user's question directly, in Kiln's own 
   | The line | The sentence says Kiln would show it elsewhere once |
   |---|---|
   | Idle | Each phase not yet marked built has a Closed line, or the PRD has one when it was built whole, and its branch is merged into the shared branch: Kiln then shows it under Finished |
+| Idle, with a run whose state Kiln can't read | Kiln can read its run's state, and places it then |
   | Ready to start: a brief or intake record | A PRD, change or initiative folder of its folder's name is on any branch, or a Kiln run starts from it |
-  | Ready to start: a planned PRD | Its row in the initiative's PRD list is no longer marked planned, a PRD or change folder of the row's directory is on any branch, or a Kiln run starts from it |
+  | Ready to start: a planned PRD | Its row in the initiative's PRD list is no longer marked planned, a PRD or change folder of the row's directory is on any branch (where its entry names one), or a Kiln run starts from it |
   | Not ready yet | What its next step says will move it up, such as the brief being committed on the shared branch |
 
 ### Hand the question to an agent

@@ -10,7 +10,9 @@
   // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
   // to exit the list says so (AC-EXIT-05), and once it has exited the page says what exited (AC-EXIT-07).
   // A Finished line is a record with no track or button (Kiln Home Next Step AC-FIN-01): FinishedLine.
-  import { onDestroy, onMount } from "svelte";
+  // Lines under Idle, Ready to start and Not ready yet carry Why is this here?, first among their buttons, which opens
+  // WhyPanel under the line's track (Kiln Home Why Is This Here AC-WHY-01 to 03).
+  import { onDestroy, onMount, tick } from "svelte";
   import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
   import ExitPage from "../components/ExitPage.svelte";
   import { exitedLabel, exitHome, HOME_EXIT_PATH, homeWaitingText, keepHomeOpen, keepsRunningText, stopLine } from "../lib/exit.js";
@@ -20,11 +22,14 @@
   import type { HomeItem } from "../../../src/home/scan.js";
   import CopyButton from "../components/CopyButton.svelte";
   import FinishedLine from "../components/FinishedLine.svelte";
+  import Icon from "../components/Icon.svelte";
   import HomeTrack from "../components/HomeTrack.svelte";
   import LineDetails from "../components/LineDetails.svelte";
   import NextStepLine from "../components/NextStepLine.svelte";
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import WhyPanel, { type WhyPanelState } from "../components/WhyPanel.svelte";
+  import { hasWhy } from "../../../src/home/why.js";
   import type { PageConfig } from "../lib/api.js";
   import { allLines, type Group } from "../../../src/home/place.js";
   import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, OPEN_GROUPS, repositoryFilters, unreachableWords } from "../lib/home.js";
@@ -81,6 +86,25 @@
     if (kept.length !== open.length) fixOpen = Object.fromEntries(kept.map(id => [id, true as const]));
   });
   const toggleFix = (id: string) => { const { [id]: was, ...rest } = fixOpen; fixOpen = was ? rest : { ...rest, [id]: true }; };
+  // Each open Why is this here? panel, by line, kept here so the list's updates leave it as the person left it (AC-WHY-03).
+  let whyPanels = $state<Record<string, WhyPanelState>>({});
+  /** Opens or closes a line's panel; closing forgets it, so it opens again with its prompt hidden and nothing Copied (AC-WHY-02, AC-WHY-03). */
+  function toggleWhy(id: string) {
+    if (whyPanels[id]) delete whyPanels[id];
+    else whyPanels[id] = { show: false, copied: false, failed: false };
+  }
+  /** The panel's close button takes itself away: focus goes back to the line's Why is this here?. */
+  async function closeWhy(id: string) {
+    toggleWhy(id);
+    await tick();
+    document.getElementById(`why-button-${id}`)?.focus();
+  }
+  // A line that leaves Idle, Ready to start and Not ready yet, or the list, has its panel closed (AC-WHY-03).
+  $effect(() => {
+    if (!list) return;
+    const kept = new Set([...list.idle, ...list.ready, ...list.notReady].filter(item => item.why).map(item => item.id));
+    for (const id of Object.keys(whyPanels)) if (!kept.has(id)) delete whyPanels[id];
+  });
 
   /** Asks the home to fetch each origin, or join the fetch running (AC-FETCH-01, AC-FETCH-02); the list shows the result. */
   function fetchOrigin() {
@@ -193,6 +217,8 @@
   <!-- A folder Kiln can't start from offers See what to fix under Not ready yet only (Kiln Home Unrecognized Source Folders AC-FOLDER-04, AC-FIX-06). -->
   {@const fix = group === "notReady" ? item.unstartable?.fix : undefined}
   {@const fixShown = !!fix && !!fixOpen[item.id]}
+  {@const why = hasWhy(group) ? item.why : undefined}
+  {@const whyPanel = why ? whyPanels[item.id] : undefined}
   <!-- Title and buttons, the summary with More, then what runs next and the track (Kiln Home Next Step AC-LINE-01 to 04). -->
   <li class="item" class:needs-panel={needs} data-item={item.id} data-group={group}>
     <div class="top">
@@ -203,6 +229,7 @@
             <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
           <!-- An Idle line whose run isn't running carries no state: the Idle heading says it (AC-LINE-04). -->
           {:else if item.state && group !== "setAside" && item.state.kind !== "not_running"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
+          {#if why}<button type="button" id={`why-button-${item.id}`} class="button why-button" class:pressed={!!whyPanel} aria-expanded={!!whyPanel} aria-controls={whyPanel ? `why-${item.id}` : undefined} data-why-button onclick={() => toggleWhy(item.id)}><Icon name="question" size={16} />Why is this here?</button>{/if}
           {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
           {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
           {#if fix}<button type="button" class="button" class:amber={!fixShown} class:quiet={fixShown} data-fix aria-expanded={fixShown} aria-controls={fixShown ? `fix-${item.id}` : undefined} onclick={() => toggleFix(item.id)}>{fixShown ? "Close" : "See what to fix"}</button>{/if}
@@ -222,6 +249,7 @@
       {#if item.track}<HomeTrack track={item.track} {working} lead={item.nextStep?.lead} />{/if}
     </div>
     {#if fixShown && fix && item.unstartable}{@render fixPanel(item.id, item.unstartable.brief, item.unstartable.files, fix)}{/if}
+    {#if why && whyPanel}<WhyPanel {item} {why} group={GROUP_HEADINGS[group]} now={new Date(now)} panel={whyPanel} onClose={() => closeWhy(item.id)} />{/if}
   </li>
 {/snippet}
 
@@ -421,12 +449,15 @@
   .button.amber:hover { color: var(--bg); }
   .fix-panel { display: flex; flex-direction: column; gap: 20px; padding: 24px 26px 26px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-strong); }
   .files { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .button.why-button { padding: 0 16px; }
+  .button.why-button:hover { background: rgba(237, 232, 221, 0.06); }
+  .button.why-button.pressed { background: rgba(237, 232, 221, 0.08); border-color: rgba(237, 232, 221, 0.4); }
   .exiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 8px 10px 8px 18px; border-radius: 14px; border: 1px solid var(--amber-border); color: var(--amber); font-size: 14.5px; font-weight: 500; }
   .exiting .button { min-height: 36px; padding: 0 14px; font-size: 13px; }
   .exiting .problem { flex-basis: 100%; }
   .toast { position: sticky; bottom: 20px; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 8px 6px 20px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; }
   .toast .button { color: var(--bg); border-color: rgba(18, 17, 14, 0.35); }
-  .actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+  .actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
   .state { display: inline-flex; }
   .panel { flex: 1 1 340px; min-width: 0; gap: 20px; }
   .intro { display: flex; flex-direction: column; gap: 8px; }

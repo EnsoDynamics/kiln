@@ -189,6 +189,13 @@ function snake(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [toSnake(key), snake(inner)]));
 }
 
+/** A line without the reason the page's panel gives. */
+function withoutWhy(one: HomeItem): Omit<HomeItem, "why"> {
+  const rest = { ...one };
+  delete rest.why;
+  return rest;
+}
+
 /**
  * `kiln home list`'s `data` (AC-CLI-02): the home list in snake_case, each line with its group,
  * whether this home started it, and its Set aside and Put back controls; the home's own controls
@@ -198,7 +205,8 @@ function snake(value: unknown): unknown {
 export function projectList(list: HomeList, home: { running: boolean; address?: string; reason?: string }): Record<string, unknown> {
   const problem = list.setAsideProblem;
   // A folder Kiln can't start from gives its summary and next step, and a null track; its panel's files and prompt stay on the page (Kiln Home Unrecognized Source Folders AC-CLI-01).
-  const line = ({ unstartable, ...one }: HomeItem) => ({
+  // The panel's reason and prompt are the page's alone: the command lists no reason (Kiln Home Why Is This Here, Out of Scope).
+  const line = ({ unstartable, ...one }: Omit<HomeItem, "why">) => ({
     ...(snake(one) as Record<string, unknown>),
     ...(unstartable ? { track: null } : {}),
     group: toSnake(one.group),
@@ -211,7 +219,7 @@ export function projectList(list: HomeList, home: { running: boolean; address?: 
     ].map(control => ({ ...control, reason: control.available ? null : control.reason })),
   });
   const exit = home.running ? list.exit : undefined;
-  const groups = Object.fromEntries(GROUPS.map(group => [toSnake(group), list[group].map(line)]));
+  const groups = Object.fromEntries(GROUPS.map(group => [toSnake(group), list[group].map(one => line(withoutWhy(one)))]));
   return {
     home,
     scope: snake(list.scope), plan: snake(list.plan), counts: snake(list.counts),
