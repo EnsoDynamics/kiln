@@ -5,7 +5,7 @@
 
 ## Why This, Why Now (required)
 
-The owner brought source material for new work into a client repository's `source-material/` folder, and Kiln's home screen did not show it. "I was pretty sure that we wrote it out in the correct source material folder, but it's not showing up in Kiln. Shouldn't it? I'm not supposed to use the "bring in something new" for that, right? Because "bring in something new," I thought, just put it in the proper source material folder to begin with, which I thought I already did."
+The owner brought source material for new work into a repository's `source-material/` folder, and Kiln's home screen did not show it. "I was pretty sure that we wrote it out in the correct source material folder, but it's not showing up in Kiln. Shouldn't it? I'm not supposed to use the "bring in something new" for that, right? Because "bring in something new," I thought, just put it in the proper source material folder to begin with, which I thought I already did."
 
 The folder was in the right place. Its brief was not named `{folder}-brief.md`, so Kiln skipped the folder without saying anything. This happened because the session that wrote the folder never loaded the Enso Method's requirements-intake skill; that skill has since been changed to cover the case. The owner wants the friction gone for users, not only for this one folder: "Don't just fix it by renaming the file. I need to fix this permanently so that it works better in the future." "I don't want users to experience this friction and to have to do what we just did here."
 
@@ -48,7 +48,7 @@ Not discussed.
 
 **"Bring in something new" changes by one sentence.** It currently says "Other folders in `source-material/`, such as a stakeholder's feedback, are not listed." That becomes "Feedback folders in `source-material/` are not listed."
 
-**Older folders.** The owner raised them: "there could be source material for a bunch of things that predated all of this. If it finds anything in source material, is it always going to have it here? Do we need to have a set-aside kind of thing, or is it only for things that were recently written? If so, for how long?" Claude's read, not confirmed: there is no time window. Set aside clears a folder for good. On one real repository, 3 of its 17 folders would show; the rest are feedback or are named from `docs/`.
+**Older folders.** The owner raised them: "there could be source material for a bunch of things that predated all of this. If it finds anything in source material, is it always going to have it here? Do we need to have a set-aside kind of thing, or is it only for things that were recently written? If so, for how long?" Claude's read, not confirmed: there is no time window. Set aside clears a folder for good.
 
 ## How It Should Work and Feel
 
