@@ -25,7 +25,57 @@
 
 ---
 
-## The Line
+## Which Folders Are Listed
+
+### SCOPE-001. Is every such folder listed however old it is, with Set aside the way to clear one for good?
+
+**Assumption**: **Yes.** There is **no time window**: a folder last changed years ago is listed like one written today. **Set aside** hides a line for good on this machine, as it does for any Not ready yet line.
+
+You asked whether older folders would always show. On 2026-12-11, every repository on this machine with a `source-material/` folder held **19 folders** with no brief, intake record or `received/` folder, in **four repositories**. **17 are feedback** by the PRD's rule (12 by name, 5 named by a document under `docs/`) and stay off. **Two would be listed**, both in one repository, and **neither is new work**:
+
+- a prototype handoff whose PRD was written under another name;
+- a bug report's findings, written up as one file.
+
+Their names are withheld here because the repository holding them is private. Each would be **set aside once**. A time window would hide them for a while, but would also hide a real folder that sat unnoticed longer than the window, which is the case this change exists for.
+
+**If they choose otherwise**: Kiln lists only folders changed within a set time, such as the last 90 days, and older ones stay off the home screen with nothing saying they exist.
+
+**Confirm or Correct**:
+- [ ] Correct — no time window; Set aside clears a folder
+- [ ] Wrong — only folders changed in the last ___ days
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+
+**Researched**: 2026-12-11; every branch of every repository on this machine with a `source-material/` folder; the brief; HOME-004 in Kiln Requirements Stages, whose 2026-11 count of such folders this supersedes.
+
+---
+
+### UI-002. Where the prototype differs from today's home screen in ways the brief doesn't ask for, does today's screen win?
+
+**Assumption**: **Yes**, in the two places they differ:
+
+- The line's summary has **More**, which shows the branch, the folder and when it last changed, as every line outside Finished does. The prototype instead puts "changed today" beside the summary and has no More.
+- Step 1 has the note saying what to type for Codex in place of `claude`, as the **Bring in something new** panel's step 1 does. The prototype leaves it out.
+
+The brief asks for the line's summary as drawn, and the summary's words stay as drawn. **More** is kept because it holds the line's **Branch**, with its **Not committed** or **On origin only** mark, which shows nowhere else: without it a user can't see that the folder isn't on the shared branch yet. The brief lists what makes this line different on purpose (the amber button, the Needs you sentence, no track), and neither More nor the Codex note is on that list.
+
+**If they choose otherwise**: this line alone shows when it last changed beside its summary and has no More, so its branch and its marks don't show, and step 1 has no Codex note.
+
+**Confirm or Correct**:
+- [ ] Correct — keep today's More and Codex note
+- [ ] Wrong — build the prototype exactly
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-11; the brief, the prototype and its design canvas notes, the home screen's code, the Kiln Home Next Step PRD (AC-LINE-01, AC-LINE-02).
+
+---
+
+## Decided by the Project Team
+
+> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or is easy to change later. A stakeholder can still correct any of them.
 
 ### UI-001. Does the line for a folder Kiln can't start from also carry "Why is this here?"?
 
@@ -43,54 +93,6 @@
 **Confidence**: 85% | **Impact**: 🟢 LOW
 
 **Researched**: 2026-12-11; the brief and prototype for this change, the Why Is This Here PRD and its prototype (AC-WHY-01, AC-WHY-04), the requirements-intake skill's handling of such folders.
-
-### SCOPE-001. Is every such folder listed however old it is, with Set aside the way to clear one for good?
-
-**Assumption**: **Yes.** There is **no time window**: a folder last changed years ago is listed like one written today. **Set aside** hides a line for good on this machine, as it does for any Not ready yet line.
-
-You asked whether older folders would always show. On 2026-12-11, every repository on this machine with a `source-material/` folder held **19 folders** with no brief, intake record or `received/` folder, in **four repositories**. **17 are feedback** by the PRD's rule (12 by name, 5 named by a document under `docs/`) and stay off. **Two would be listed**, both in one repository, and **neither is new work**:
-
-- a prototype handoff whose PRD was written under another name;
-- a bug report's findings, written up as one file.
-
-Each would be **set aside once**. A time window would hide them for a while, but would also hide a real folder that sat unnoticed longer than the window, which is the case this change exists for.
-
-**If they choose otherwise**: Kiln lists only folders changed within a set time, such as the last 90 days, and older ones stay off the home screen with nothing saying they exist.
-
-**Confirm or Correct**:
-- [ ] Correct — no time window; Set aside clears a folder
-- [ ] Wrong — only folders changed in the last ___ days
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
-
-**Researched**: 2026-12-11; every branch of every repository on this machine with a `source-material/` folder; the brief; HOME-004 in Kiln Requirements Stages, whose 2026-11 count of such folders this supersedes.
-
----
-
-## Decided by the Project Team
-
-> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or is easy to change later. A stakeholder can still correct any of them.
-
-### UI-002. Where the prototype differs from today's home screen in a part the brief doesn't mention, does today's screen win?
-
-**Assumption**: **Yes**, in the two places they differ:
-
-- The line's summary has **More**, which shows the branch, the folder and when it last changed, as every line outside Finished does. The prototype instead puts "changed today" beside the summary and has no More.
-- Step 1 has the line saying what to type for Codex in place of `claude`, as the **Bring in something new** panel's step 1 does. The prototype leaves it out.
-
-The brief lists what makes this line different on purpose (the amber button, the Needs you sentence, no track), and neither of these is on that list. The prototype's Idle line, drawn from today's screen, has **More**.
-
-**If they choose otherwise**: this line alone shows when it last changed beside its summary and has no More, and step 1 has no Codex line.
-
-**Confirm or Correct**:
-- [ ] Correct — keep today's More and Codex line
-- [ ] Wrong — build the prototype exactly
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 80% | **Impact**: 🟢 LOW
-
-**Researched**: 2026-12-11; the brief, the prototype and its design canvas notes, the home screen's code, the Kiln Home Next Step PRD (AC-LINE-01, AC-LINE-02).
 
 ---
 
