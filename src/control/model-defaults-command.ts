@@ -133,7 +133,13 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
     // A family is kept as the newest version each launch; anything else is an exact model value (AC-MODEL-03).
     const { skill, agent, model, effort } = flags;
     if (typeof skill !== "string" || !skill.trim() || typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", "Give --skill, --agent and --model.", 2);
-    if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", "--agent takes claude_code or codex.", 2);
+    // Cursor takes the quoted complete preset, as `set` does (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03).
+    if (agent === "cursor") {
+      const choice = parseCursorSpec(model);
+      if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
+      return { remember: { skill, choice } };
+    }
+    if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
     const family = /^[a-z]+$/.test(model);
     const extra = typeof effort === "string" ? { effort } : {};
     return { remember: { skill, choice: family ? { agentId: agent, family: model, ...extra } : rememberedForm({ agentId: agent, model, ...extra }) } };

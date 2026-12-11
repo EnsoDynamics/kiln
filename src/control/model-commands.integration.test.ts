@@ -342,6 +342,13 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const primaryOnly = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--remove-fallback", "all", "--json"]);
   expect(primaryOnly.code, primaryOnly.stdout).toBe(0);
   expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [] } } });
+  // AC-CHOICE-03: a Cursor model is remembered for a skill as Cursor, with its parameters, even when its ID starts claude-.
+  const rememberedCursor = await cli(["model-defaults", "remember", "--skill", "phase-split", "--agent", "cursor", "--model", "claude-opus-4-8[context=1m,fast=false]", "--json"]);
+  expect(rememberedCursor.code, rememberedCursor.stdout).toBe(0);
+  expect(saved()).toMatchObject({ skills: { "phase-split": cursor } });
+  const bare = await cli(["model-defaults", "remember", "--skill", "phase-split", "--agent", "cursor", "--model", "claude-opus-4-8", "--json"]);
+  expect([bare.code, bare.json().errors]).toEqual([2, [expect.objectContaining({ message: "Give a quoted complete Cursor preset, including its parameters." })]]);
+  expect(saved()).toMatchObject({ skills: { "phase-split": cursor } });
   const help = await cli(["--help"]);
   expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");

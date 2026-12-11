@@ -400,6 +400,8 @@ export interface MergeView {
 export interface RequirementsRow {
   key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
   startedAt?: string; pushedSha?: string; model?: ModelView;
+  /** A stopped or waiting stage's fallback decision when its row's model doesn't carry one, as when it stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+  stoppedFallback?: FallbackView;
   /** When a done row's activity finished, for how long it took (AC-STAGE-03). */
   finishedAt?: string;
   addedByKiln?: "early" | "final"; noSession?: true; reaches?: string[];
@@ -432,8 +434,9 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
-  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string; terminalSpendingReason?: string };
-  build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
+  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
+  /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
@@ -787,7 +790,9 @@ export function requirementsView(engine: Engine): RequirementsView {
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
-      ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model };
+      ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model,
+      // A stage that stopped or waits tells, in its details, the fallback decision it launched or tried to launch on (AC-ROUTE-04).
+      ...(!stage.pushedSha && !current && !model.fallback && (facts?.stop || facts?.wait) ? optional("stoppedFallback", engine.detailsLaunchRoute(key)?.fallback) : {}) };
   });
   for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));
   const active = rows.find(row => row.state === "running" || row.state === "waiting" || row.state === "needs_you");
@@ -875,11 +880,13 @@ export function requirementsView(engine: Engine): RequirementsView {
       freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : claudeCommand(cwd),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
-      ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId) } : {}) };
+      ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId), resumeSessionId: session.sessionId } : {}) };
     if (review.kind === "final") {
       const plan = engine.requirementsBuildPlan;
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+      // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
+      const routeHold = engine.buildRouteHold();
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
     }
   }
   return view;

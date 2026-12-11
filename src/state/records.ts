@@ -688,6 +688,8 @@ export interface SessionRecord {
     executionId?: string;
     reviewedTerms?: string[];
     attemptedSlots?: number[];
+    /** The dispatch this attempt belonged to ended, so a later launch decides afresh instead of continuing after its refusal (AC-ROUTE-03). */
+    dispatchEnded?: true;
     settingsRevision?: string;
     candidates?: (import("../models/launch-decision.js").DecisionChoice & { slot: number })[];
     substituteSlot?: number;

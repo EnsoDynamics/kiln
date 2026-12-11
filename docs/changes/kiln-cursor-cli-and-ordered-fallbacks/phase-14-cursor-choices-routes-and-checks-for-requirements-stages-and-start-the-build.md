@@ -1,5 +1,7 @@
 # Phase 14: Save Cursor for requirements stages, route design stages from their own row, check the build at Start the build, keep refused positions across a restart, and correct the release evidence
 
+**Closed:** 2026-12-10
+
 **Added by delivery audit:** 2026-12-10, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Choosing and saving a model", "Forecast, dispatch and recovery", "Spending authority", "Delivery and evidence"
@@ -29,3 +31,8 @@ AC-MODEL-01 (completes it; owned by phase 1), AC-MODEL-05 (completes it; owned b
 
 ## Phase dependencies
 13 (the plan reader on Cursor, which the release-evidence entry labels).
+
+## Known failures, not this PRD's
+Verified 2026-12-10 on this branch. Each passes when run alone or failed on the branch before this PRD's work:
+- `src/kiln-run-start.integration.test.ts`: the "prints what it found" test and the "two PRDs at once" test.
+- Under the full integration run's load only, passing alone: `src/home/home.integration.test.ts` "covers each repository directly inside a folder…", `src/engine/audit-workflow.integration.test.ts` "steers and pauses a running Cursor audit…", and `src/home/home-exit.integration.test.ts` "a home killed while it waits".

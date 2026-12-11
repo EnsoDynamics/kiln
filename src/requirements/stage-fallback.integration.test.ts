@@ -120,6 +120,8 @@ it("keeps the heads-up on a stage stopped before it started, with its Change the
   expect(h.engine.headsUp()!.key).toBe(stopped);
   const row = rows().find(one => one.activityId && `req-${one.activityId}` === stopped)!;
   expect(row).toMatchObject({ state: "needs_you", model: { forecast: { choice: { agent: "Codex" }, threshold: 95 }, change: { available: true } } });
+  // Its details tell the fallback decision it stopped on (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
+  expect(row.stoppedFallback).toMatchObject({ used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, first: { agent: "Claude Code" } });
 });
 
 it("with a plan, keeps the heads-up on the stopped stage's row and takes a Change made there at its relaunch (AC-PICK-06)", async () => {

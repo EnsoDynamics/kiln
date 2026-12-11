@@ -1168,6 +1168,11 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
     if (body.remember !== undefined && body.remember !== true) return "remember is true.";
     const remember = body.remember === true;
     if (body.choice === "default") return remember ? "Choose a model to save for every PRD." : { stage: target.stage, choice: "default", remember };
+    // A stage takes a Cursor configuration as a phase does (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03).
+    if (isRecord(body.choice) && body.choice.agentId === "cursor") {
+      const cursor = cursorChoice(body.choice);
+      return cursor ? { stage: target.stage, remember, choice: cursor } : "A Cursor choice takes model and parameters.";
+    }
     const choice = modelChoiceOf(body.choice, "model");
     return typeof choice === "string" ? choice : { stage: target.stage, remember, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
   }

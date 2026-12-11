@@ -888,6 +888,59 @@ describe("ordered dispatch through Start", () => {
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
+  /** A Codex fallback refuses the model before work; Kiln dies as it decides the next position, and is reopened at the stop. */
+  async function refusedThenRestarted(fallbacks: object[]) {
+    const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], new SetClaude(weekly(10)), { withCodex: true });
+    codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, mismatch: true, usage: codexUsage(10) });
+    const path = writeModelDefaults(h.env, {});
+    writeFileSync(path, JSON.stringify({ schemaVersion: 4, fallback: { use: "everything" }, rows: Object.fromEntries(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"]
+      .map(row => [row, { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks }])) }));
+    await applyChoices(h.engine);
+    // Kiln dies just as it decides the position after the refusal: that decision never returns and nothing more is written.
+    const running = h.engine as unknown as { decideLaunch: (...args: unknown[]) => Promise<unknown> };
+    const decide = running.decideLaunch.bind(running);
+    let stalled = false;
+    running.decideLaunch = async (...args: unknown[]) => { if (args[2]) { stalled = true; return new Promise(() => {}); } return decide(...args); };
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => stalled, 30_000);
+    const ids = h.engine.record.phases["1"]?.sessionIds ?? [];
+    expect(ids).toHaveLength(1);
+    const refused = h.engine.sessionRecord("1", ids[0]!)!;
+    expect(refused.runs[0]).toMatchObject({ endedAt: expect.any(String), preWorkRefusal: { kind: "selection" } });
+    const reopened = h.reopenFromDisk();
+    await applyChoices(reopened);
+    await reopened.prepare();
+    // The ended refusal settles at its stop after the restart. Codex would now take the model.
+    expect(await reopened.decide()).toMatchObject({ kind: "needs_you", phaseKey: "1" });
+    codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: codexUsage(10) });
+    const agents = () => reopened.record.phases["1"]!.sessionIds.map(id => reopened.sessionRecord("1", id)!);
+    return { h, reopened, refused, agents };
+  }
+
+  it("after a restart between a settled refusal and the next position, continues the same decision and never relaunches the refused position (AC-ROUTE-03)", async () => {
+    const { h, reopened, refused, agents } = await refusedThenRestarted([{ agentId: "codex", family: "sol", effort: "high" }, { agentId: "claude_code", family: "opus", effort: "high" }]);
+    // Check again continues the same decision past the position it refused rather than deciding afresh.
+    expect(await reopened.checkAgain(recoveryRequest(reopened, "verify"))).toMatchObject({ ok: true });
+    await waitFor(() => (reopened.record.phases["1"]?.sessionIds.length ?? 0) === 2, 30_000);
+    await reopened.settled();
+    expect(agents()[1]).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2 } } });
+    // The refused Codex position was not tried again.
+    expect(agents().map(one => one.agentId)).toEqual(["codex", "claude_code"]);
+    // Check again's own launch-settings probe opens a Codex thread, but no Codex work ever started.
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+    expect(h.claudeCalls()).toHaveLength(1);
+  });
+
+  it("after that restart, stops with the refusal when no later position is left, and the next launch decides afresh (AC-ROUTE-03)", async () => {
+    const { reopened, refused, agents } = await refusedThenRestarted([{ agentId: "codex", family: "sol", effort: "high" }]);
+    await reopened.checkAgain(recoveryRequest(reopened, "verify"));
+    await reopened.settled();
+    expect(reopened.record.phases["1"]!.stop?.checks.flatMap(check => check.facts ?? []).join(" ")).toContain(refused.runs[0]!.preWorkRefusal!.reason);
+    expect(agents()).toHaveLength(1);
+    expect(agents()[0]!.launch!.dispatchEnded).toBe(true);
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
+  });
+
   it("uses the second authorized alternative in Always, but holds when another activity requires the declined route", async () => {
     const h = await fixture([{ actions: [{ text: "Work on the permitted route." }, { exit: 0 }] }], new SetClaude(weekly(100)), { withCodex: true });
     h.env.ANTHROPIC_API_KEY = "offline-test-credential";

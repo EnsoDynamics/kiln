@@ -38,6 +38,8 @@
   const fileName = (path: string) => path.split("/").at(-1) ?? path;
   // The final review's phase plan, as the screen before Start shows it: each phase's tier and model with Change, the Preflight row above the first (AC-FINAL-02, AC-FINAL-04).
   const phaseRows = $derived(withPlannedPreflight(snapshot.phases.filter(p => p.id !== "pr" && p.state !== "split"), snapshot));
+  // The audits and the pull request session after the phases, each with its choices and where they stand (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
+  const afterRows = $derived((snapshot.activities ?? []).filter(row => row.plannedActivity && !row.skippedByLimit && !row.fixing && (row.kind === "delivery_audit" || row.kind === "test_audit" || row.kind === "final_delivery")));
   const stages = $derived(stageRows(snapshot));
   const noPhasePlan = $derived(requirements.build?.noPhasePlan === true);
   const assumptions = $derived(review?.openAssumptions ?? 0);
@@ -56,6 +58,7 @@
   const buildHold = $derived(!connected ? "Not connected to Kiln."
     : noPhasePlan ? "The requirements finished without a phase plan. Kiln builds only from phase documents."
     : requirements.build?.checksFailed?.[0]
+    ?? requirements.build?.routeHold
     ?? (requirements.build?.refinementConfirmation === "needed" && !confirmed ? "Confirm refinement to start." : undefined));
 
   // Where the documents stand before Start, for the header's lead.
@@ -158,6 +161,12 @@
                   {#if phase.file}<span class="mono file">{phase.file}</span>{/if}
                   {#if phase.model}<RowModel model={phase.model} underway={false} target={phase.kind === "preflight" ? "preflight" : { phase: phase.id }} agents={snapshot.agents} {connected} label={`${phase.title} model`} />{/if}
                   {#if phase.skips && rowSkipsLine(phase.skips)}<span class="skips">{rowSkipsLine(phase.skips)}</span>{/if}</span>
+              </li>
+            {/each}{#each afterRows as row (row.id)}
+              <li data-phase={row.id}>
+                <PhaseCircle id={row.kind === "final_delivery" ? "PR" : row.kind === "delivery_audit" ? "DA" : "TA"} tone="planned" />
+                <span class="names"><span class="title-line"><span class="title">{row.title}</span></span>
+                  {#if row.model}<RowModel model={row.model} underway={false} target={row.kind === "final_delivery" ? "pull_request" : "audits"} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}</span>
               </li>
             {/each}</ol>
           {/if}

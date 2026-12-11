@@ -529,7 +529,10 @@ function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: Ag
   if (judged(work, view, agent, model, env, engine, resuming)) return true;
   // Offline, a resume the cached stop offered for this conversation stands unless the terminal carries an API
   // credential; a Codex conversation also needs its own saved home, which the command pins.
-  return !engine && !!resuming && view?.needsYou?.sessionId === resuming.sessionId && !!view.needsYou.resumeCommand && !overridden(agent, env) && (agent !== "codex" || !!resuming.conversation?.codexHome);
+  // The requirements review's hand-back command is judged by billing the same way, so it stands offline too (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+  const offered = view?.needsYou?.sessionId === resuming?.sessionId && !!view?.needsYou?.resumeCommand
+    || view?.requirements?.review?.resumeSessionId === resuming?.sessionId && !!view?.requirements?.review?.resumeCommand;
+  return !engine && !!resuming && offered && !overridden(agent, env) && (agent !== "codex" || !!resuming.conversation?.codexHome);
 }
 function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
   const panel = view?.agents?.find(a => a.agentId === agent);

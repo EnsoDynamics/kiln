@@ -106,6 +106,8 @@ export type SkillChange =
  *   rememberedForm({ agentId: "claude_code", model: "opus", effort: "high" })     // { agentId: "claude_code", family: "opus", effort: "high" }
  */
 export function rememberedForm(choice: ModelChoice): FamilyChoice | ModelChoice {
+  // A Cursor configuration is kept whole: its model ID can look like another agent's family (AC-CHOICE-03).
+  if (choice.agentId === "cursor") return choice;
   const effort = choice.effort ? { effort: choice.effort } : {};
   if (choice.agentId === "codex") { const parsed = codexFamilyOf(choice.model); return parsed ? { agentId: "codex", family: parsed.family, ...effort } : choice; }
   const family = /^claude-([a-z]+)-\d/.exec(choice.model)?.[1] ?? (/^[a-z]+$/.test(choice.model) ? choice.model : undefined);

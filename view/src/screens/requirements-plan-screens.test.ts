@@ -11,6 +11,7 @@ import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/e
 import { needsYouMessageSnapshot, runningSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import RequirementsPlan from "../components/RequirementsPlan.svelte";
 import NeedsYou from "./NeedsYou.svelte";
+import PhaseDetail from "./PhaseDetail.svelte";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 const choice = (model: string, effort = "high") => ({ agentId: "claude_code" as const, agent: "Claude Code", model, modelName: model.charAt(0).toUpperCase() + model.slice(1), effort });
@@ -115,4 +116,28 @@ it("names the requirements stage running and where Kiln stops next in the header
 it("says the plan was read on a fallback, which one and why (AC-MODEL-06)", () => {
   const shown = page(view({ plan: { status: "read", agent: "Cursor CLI", ranOnAgent: "Cursor CLI", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true, fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as RequirementsView["plan"] }));
   expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
+});
+
+it("tells a stopped requirements stage's fallback story in its details: the position, the limit, the first choice and what finishes it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+  const snapshot = needsYouMessageSnapshot();
+  const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
+  snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you", model: {
+    state: "running_on", choice: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" }, from: "model_defaults",
+    fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" },
+  } as RequirementsRow["model"] })] });
+  Object.assign(snapshot.needsYou!, { phaseId: "req-draft" });
+  const shown = text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  expect(shown).toContain("This stage started on the fallback (Fallback 1)");
+  expect(shown).toContain("Claude Code's weekly limit was at 97% when the stage began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The stage finishes on Cursor CLI.");
+});
+
+it("tells the fallback story of a requirements stage that stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+  const snapshot = needsYouMessageSnapshot();
+  const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
+  snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you",
+    stoppedFallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" } as RequirementsRow["stoppedFallback"] })] });
+  Object.assign(snapshot.needsYou!, { phaseId: "req-draft" });
+  const shown = text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  expect(shown).toContain("This stage started on the fallback (Fallback 1)");
+  expect(shown).toContain("The first choice was Claude Code · Fable · high.");
 });

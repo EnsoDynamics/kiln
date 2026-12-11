@@ -73,8 +73,10 @@
   const pausingState = $derived(pausing ? headerState(snapshot, connected, new Date(shownNow)) : undefined);
   const pausingHeader = $derived(pausingState && /^(Last known: )?Pausing /.test(pausingState.label) ? pausingState : undefined);
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
-  const decision = $derived(row?.details?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined));
-  const story = $derived(fallbackStory(decision, isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? identity?.agent));
+  // A requirements stage stopped or waiting keeps the fallback story its own row carries (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
+  const stageRow = $derived(snapshot.requirements?.rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
+  const decision = $derived(row?.details?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined) ?? stageRow?.model?.fallback ?? stageRow?.stoppedFallback);
+  const story = $derived(fallbackStory(decision, stageRow ? "stage" : isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? stageRow?.model?.choice?.agent ?? identity?.agent));
   const standIn = $derived(codexStandInNote(row?.details, true));
   const notUsed = $derived(fallbackNotUsedNote(decision));
 </script>

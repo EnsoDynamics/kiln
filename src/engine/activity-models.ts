@@ -401,7 +401,7 @@ export function modelView(context: ModelContext, key: string, state: RowState): 
   const choice = notStartedChoice(context, key);
   const view = resolvedView(choice);
   const current = settingsNow(context);
-  const fallbacks = "defaults" in current ? configuredFallbacks({ defaults: current.defaults, row: rowOfActivity(context.plan, key), lists: context.lists }, choice.everything?.first ?? choice).flatMap(item => {
+  const fallbacks = "defaults" in current ? configuredFallbacks({ defaults: current.defaults, row: rowOfActivity(context.plan, key, context.record, context.stageInfo), lists: context.lists }, choice.everything?.first ?? choice).flatMap(item => {
     const resolved = resolvedView(item);
     return resolved ? [{ slot: item.slot, choice: resolved }] : [];
   }) : [];

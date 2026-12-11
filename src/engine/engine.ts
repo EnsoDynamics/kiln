@@ -701,8 +701,9 @@ export class Engine {
     const savedCursorChoices = () => {
       const current = settingsInForce(this.settingsPaths).read;
       const saved = this.record.settings.modelChoices;
-      const values = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases)];
-      const defaults = current.ok ? [current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks])] : [];
+      // A stage's choice and a skill's remembered choice are saved choices too, so Refresh keeps them in the catalog (AC-MODEL-05).
+      const values = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})];
+      const defaults = current.ok ? [current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]), ...Object.values(current.defaults.skills)] : [];
       return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
     const siblingReader = (agentId: "codex" | "cursor") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
@@ -848,7 +849,7 @@ export class Engine {
       "request-pause": this.isUnderway && !this.currentlyComplete && !openAfterDeliveryKey(this.record) && !key && !wait && !paused && !this.record.pause.requestedAt && this.current?.phaseKey !== PR_PHASE_KEY && !this.commands?.busy,
       "cancel-pause": !!this.record.pause.requestedAt && !paused && !wait && !this.commands?.busy,
       continue: (paused || this.reviewStop === "early") && !busy,
-      "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !busy,
+      "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !this.buildRouteHold() && !this.billing.busy && !busy,
       // Feedback is taken whenever the requirements side is open, during any activity; it never waits on one (AC-TALK-03).
       feedback: this.requirementsOpen && this.record.startedAt !== undefined && !this.folderMissing && !this.commands?.busy,
       "check-again": !!key && !this.phaseRecoveryTarget() && !busy,
@@ -883,7 +884,7 @@ export class Engine {
     const liveReason = afterDeliveryKey === MERGE_KEY ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON;
     const unavailable: Partial<Record<Action, string>> = {
       // With no phase documents the reason is the plan read's own fact, as the screen shows it (AC-FINAL-06).
-      "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? "The phase plan must pass the start checks."; })() : "Start the build is available only at the final review.",
+      "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once Start is pressed." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
       "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude or Cursor phase or audit."),
       message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude or Cursor input is available."),
@@ -1854,7 +1855,7 @@ export class Engine {
   private plannedRoutes() {
     const context = this.modelContext;
     const settings = settingsNow(context);
-    return this.unfinishedActivityKeys().map(({ key, row }) => {
+    return this.plannedActivityKeys().map(({ key, row }) => {
       const started = startedSession(context, key);
       if (started) return { key, row, started: { agentId: started.agentId ?? "claude_code" as AgentId, model: started.cursor?.launchSpec ?? started.model } };
       return this.plannedRoute(key, row, this.rowAuditKind(key, row), context, settings);
@@ -1959,10 +1960,10 @@ export class Engine {
   private choicesOf(key: string, auditKind?: AuditKind): ChoiceStandingView[] {
     const strip = (list: ReturnType<Engine["standings"]>): ChoiceStandingView[] => list.map(one => ({ slot: one.slot, choice: one.choice, standing: one.standing, ...(one.why ? { why: one.why } : {}) }));
     if (key !== PLANNED_AUDITS_KEY) {
-      const row = this.unfinishedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
+      const row = this.plannedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
       return strip(this.standings(this.plannedRoute(key, row, undefined)));
     }
-    const planned = this.unfinishedActivityKeys().filter(one => one.key === key).map(one => this.rowAuditKind(key, one.row)!);
+    const planned = this.plannedActivityKeys().filter(one => one.key === key).map(one => this.rowAuditKind(key, one.row)!);
     const kinds = auditKind ? [auditKind] : [...new Set(planned.length ? planned : this.expectedAuditKinds())];
     if (kinds.length === 0) return strip(this.standings(this.plannedRoute(key, this.activityName(key), undefined)));
     const per = kinds.map(kind => ({ audit: `the ${auditLabel(kind).toLowerCase()}`, choices: strip(this.standings(this.plannedRoute(key, `the ${auditLabel(kind).toLowerCase()}`, kind))) }));
@@ -2364,6 +2365,8 @@ export class Engine {
 
   /** Each activity's launch decision, from its launch checks until its launch ends. */
   private readonly decisions = new Map<string, LaunchDecision>();
+  /** The fallback decision of an activity's latest launch that stopped before a session started, so its details still tell it (AC-ROUTE-04). */
+  private readonly unlaunchedRoutes = new Map<string, NonNullable<SessionRecord["launch"]>>();
 
   /** Resolve the effective primary and the remaining candidates in their original saved slots. */
   private routesFor(key: string, context = this.modelContext, settings = settingsNow(context)) {
@@ -2373,7 +2376,7 @@ export class Engine {
     // The route reads each choice against its own agent's threshold (AC-THRESH-02); only the threshold setting reads them.
     const thresholds = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
     const alternatives = policy !== "never" && "defaults" in settings
-      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key) }, first) : [];
+      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: this.rowOf(key) }, first) : [];
     return { resolved, policy, thresholds, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
   }
 
@@ -2517,8 +2520,17 @@ export class Engine {
       if (start === "started") return true;
     }
     const prior = this.recoveringAttempt(key);
-    const decided: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { ...(prior.cursor ? { launchSpec: prior.cursor.launchSpec, parameters: parseCursorSpec(prior.cursor.launchSpec)!.parameters } : {}), agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait);
+    // A position the provider refused before any work stays passed over after a restart: the decision continues from
+    // that attempt, with its id and the slots already tried, as the launch loop would have (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03).
+    const latest = prior ? undefined : this.latestSession(key);
+    const latestRun = latest?.runs.at(-1);
+    const refused = latest?.launch?.decisionId && !latest.launch.dispatchEnded && latestRun?.preWorkRefusal && latestRun.endedAt && !latestRun.interruptedBy ? latest : undefined;
+    const deciding: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { ...(prior.cursor ? { launchSpec: prior.cursor.launchSpec, parameters: parseCursorSpec(prior.cursor.launchSpec)!.parameters } : {}), agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait, refused);
     if (this.stopping) return false;
+    // A continued dispatch with no later position left ends here, as the launch loop's would, and never relaunches the refused one.
+    const ended = !!refused && (!!deciding.problem || !deciding.launch.fallback?.used);
+    if (ended) { refused!.launch!.dispatchEnded = true; writeSessionRecord(this.stateDirectory, refused!); }
+    const decided: LaunchDecision = ended && !deciding.problem ? { ...deciding, problem: refused!.runs.at(-1)!.preWorkRefusal!.reason } : deciding;
     if (decided.problem) {
       this.current = undefined;
       this.recordStop(key, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [decided.problem] }]);
@@ -2710,7 +2722,7 @@ export class Engine {
 
   /** The fallback facts an activity's phase detail keeps (AC-FALLBACK-03): the decision of the session that started it, or of the latest session while none has. */
   detailsLaunchRoute(key: string): Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> | undefined {
-    const launch = (this.startedSessionOf(key) ?? this.latestSession(key))?.launch;
+    const launch = this.unlaunchedRoutes.get(key) ?? (this.startedSessionOf(key) ?? this.latestSession(key))?.launch;
     if (!launch || (!launch.fallback && !launch.claudeCodeMissing)) return;
     return {
       ...(launch.fallback ? { fallback: fallbackView(launch.fallback, launch.from) } : {}),
@@ -2945,11 +2957,26 @@ export class Engine {
       return [...(current ? [{ key: current, row: this.titleOf(current) }] : unknown ? [{ key: "req-next", row: "Next stage" }] : []),
         ...plannedRowsOf(plan, state, { ...(currentKey ? { currentKey } : {}), next: false }).map(row => ({ key: `${PLANNED_STAGE_PREFIX}${row.key}`, row: row.title }))];
     }
+    return this.buildActivityKeys(false);
+  }
+
+  /**
+   * Every activity Kiln plans to run, for the checks and choices shown before it starts: at the final
+   * review the build's activities too, which Start the build checks as Start does (Kiln Cursor CLI and
+   * Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+   */
+  private plannedActivityKeys(): { key: string; row: string }[] {
+    const keys = this.unfinishedActivityKeys();
+    return this.reviewStop === "final" ? [...keys, ...this.buildActivityKeys(true)] : keys;
+  }
+
+  /** The build's unfinished activities; `startingBuild`: as Start the build will run them, with the preflight it makes due. */
+  private buildActivityKeys(startingBuild: boolean): { key: string; row: string }[] {
     const rows: { key: string; row: string }[] = [];
     const finished = (key: string) => !!this.record.phases[key]?.doneAt;
     const preflight = latestPreflight(this.record);
     if (preflight && !finished(preflightKeyOf(preflight))) rows.push({ key: preflightKeyOf(preflight), row: "the preflight" });
-    else if (!this.record.completedAt && this.readers[this.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight && (!this.isUnderway || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
+    else if (!this.record.completedAt && this.readers[this.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight && (!this.isUnderway || startingBuild || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
     for (const phase of this.shownPlan) {
       if (phase.splitInto !== undefined) continue;
       const key = this.factsKeyOf(phase.id);
@@ -2962,7 +2989,7 @@ export class Engine {
     if (!this.record.completedAt) {
       // Before Start, an audit whose limit is 0 never runs, so its agent isn't needed (Kiln Optional Implementation Steps, "A Limit of 0").
       const limits = loopSettings(this.record.settings);
-      const expected = this.isUnderway ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0);
+      const expected = this.isUnderway && !startingBuild ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0);
       const open = (kind: AuditActivity["kind"]) => (this.record.completionAudits?.activities ?? []).some(a => a.kind === kind && !finished(auditKey(a)));
       for (const kind of ["delivery_audit", "test_audit"] as const) if (expected.includes(kind) && !open(kind)) rows.push({ key: PLANNED_AUDITS_KEY, row: `the ${auditLabel(kind).toLowerCase()}` });
       rows.push({ key: PR_PHASE_KEY, row: "the pull request session" });
@@ -3304,7 +3331,7 @@ export class Engine {
       const problem = this.agentProblem(agentId);
       if (problem) return problem.startsWith("Reading ") ? problem : this.neededAgentReason(agentId, problem, need);
     }
-    for (const { key } of this.unfinishedActivityKeys()) {
+    for (const { key } of this.plannedActivityKeys()) {
       if (this.startedSessionOf(key)) continue;
       const choice = this.notStartedChoice(key);
       const preview = this.previewRoute(key);
@@ -7359,7 +7386,8 @@ export class Engine {
    */
   private async launchReadiness(nextKey: string, options: { endsWait?: boolean; beforeFirstResponse?: boolean } = {}): Promise<boolean> {
     const ready = await this.launchReadinessNow(nextKey, options);
-    if (!ready) { this.decisions.delete(nextKey); this.changed(); }
+    if (ready) this.unlaunchedRoutes.delete(nextKey);
+    if (!ready) { this.keepUnlaunchedRoute(nextKey); this.decisions.delete(nextKey); this.changed(); }
     return ready;
   }
 
@@ -7519,6 +7547,15 @@ export class Engine {
     return state.standing.milestones.some(m => (m.name === "prd_refined" || m.name === "design_ready") && !state.reachedByKiln.includes(m.name));
   }
 
+  /**
+   * What holds Start the build on the build's own routes at the final review: a build activity with no permitted
+   * route, or a spending decision one of them still needs (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+   * Undefined when nothing does, or there is no phase plan to build from yet.
+   */
+  buildRouteHold(): string | undefined {
+    return this.reviewStop === "final" && this.requirementsBuildPlan?.ok ? this.modelsProblem ?? this.spendingHold() : undefined;
+  }
+
   async startRequirementsBuild(confirmed: boolean): Promise<CommandResult> {
     if (this.reviewStop !== "final") return refuse("Start the build is available only at the final review.");
     const dir = this.record.prdDirectory;
@@ -7527,6 +7564,11 @@ export class Engine {
     if (this.needsRefinementConfirmation && !confirmed) return { ok: false, status: 400, reason: "Confirm the documents have been through requirements refinement first." };
     const report = await this.readFinalStartChecks();
     if (!report?.plan || !startChecksPassed(report)) { this.changed(); return refuse(this.finalStartProblems.join("\n")); }
+    if (this.billing.busy) return refuse("Kiln is saving a billing approval. Press Start the build again once it’s saved.");
+    // Every build activity needs a permitted route, read fresh, as Start requires (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+    await this.refreshBilling(true);
+    const routeHold = this.buildRouteHold();
+    if (routeHold) { this.changed(); return refuse(routeHold); }
     const review = await reviewState(this.git, this.worktreePath, dir);
     if (!review.current) return refuse("The stakeholder review needs refreshing. Press Resume.");
     const committed = await this.requirementsCommitted();
@@ -9248,7 +9290,13 @@ export class Engine {
         if (previous && previous.sessionId === priorSession?.sessionId && priorRuns === previous.runs.length) break;
         if (!previous?.launch?.decisionId || !run?.preWorkRefusal || !run.endedAt || run.interruptedBy || this.stopping || this.record.liveControl || this.record.billing?.hold || this.commands.blocked || this.startedSessionOf(phaseKey)) break;
         const next = await this.decideLaunch(phaseKey, false, previous);
-        if (next.problem || !next.launch.fallback?.used || this.stopping) break;
+        if (this.stopping) break;
+        if (next.problem || !next.launch.fallback?.used) {
+          // No later position launches in this dispatch: a restart or Resume after this decides afresh (AC-ROUTE-03).
+          previous.launch.dispatchEnded = true;
+          writeSessionRecord(this.stateDirectory, previous);
+          break;
+        }
         this.decisions.set(phaseKey, next);
         if (!await this.skillForDecision(phaseKey, next)) break;
         const audit = this.auditActivity(phaseKey);
@@ -10954,11 +11002,19 @@ export class Engine {
     this.save();
   }
 
+  /** Keeps a pending decision's fallback for the activity's details when it stops before its session starts (AC-ROUTE-04). */
+  private keepUnlaunchedRoute(key: string): void {
+    const pending = this.decisions.get(key)?.launch;
+    if (pending?.fallback) this.unlaunchedRoutes.set(key, pending);
+    else if (pending) this.unlaunchedRoutes.delete(key);
+  }
+
   private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[], ownStep?: OwnStep): void {
     // A real stop replaces the overview with its own recovery controls.
     if (this.restartReview) { this.restartReview = undefined; this.reviewingRestart = false; }
     // A merge or push stop leaves the early-merge ledger's completion result as it was (Kiln After Delivery, "Ending").
     if (deliveryEnabled(this.record) && !isAfterDeliveryKey(phaseKey)) ledger(this.record).currentComplete = false;
+    this.keepUnlaunchedRoute(phaseKey);
     this.decisions.delete(phaseKey);
     const at = this.now().toISOString();
     const facts = this.phaseFacts(phaseKey);
