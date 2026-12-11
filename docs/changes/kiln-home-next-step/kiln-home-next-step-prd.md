@@ -97,8 +97,8 @@ One track runs from source material to merge on every unfinished line. A person 
 
   | The work | An audit is done when |
   |---|---|
-  | Kiln holds a run of it (a started run, finished or not) | The run has finished it, passed, marked complete (AC-WAIVE-12) or with its loops run out (AC-LAST-03), and will not run it again, as its record says. So a phase added after the run delivered leaves it not done, and a fix pushed after delivery leaves it done (READ-002) |
-  | Kiln holds no run of it | The delivery audit: a clean one is current, as `delivery-audit` defines currentness, and no phase was added after it. The test audit: the delivery audit is done, and the test audit last ended Done after it |
+  | Kiln holds a run of it (a started run, finished or not), and the line reads the run's own work: its worktree or branch, or the shared branch once the build is merged | The run has finished it, passed, marked complete (AC-WAIVE-12) or with its loops run out (AC-LAST-03), and will not run it again, as its record says. So a phase added after the run delivered leaves it not done, and a fix pushed after delivery leaves it done (READ-002) |
+  | Kiln holds no run of it, or the run finished and the line reads another branch, such as one with phases built by hand after the run's branch merged or was deleted | The delivery audit: a clean one is current, as `delivery-audit` defines currentness, and no phase was added after it. The test audit: the delivery audit is done, and the test audit last ended Done after it |
   - Added in refinement.
 
 ### Read finished and cancelled work correctly

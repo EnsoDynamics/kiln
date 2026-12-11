@@ -197,6 +197,45 @@ it("reads a started run's audits from its record: settled in order, turned off i
   expect(line("grown").state?.kind).not.toBe("ready_to_merge");
 });
 
+// Catches a finished run's record deciding the audits of phases built by hand on another branch after its own merged or was deleted, so a clean
+// hand-run delivery verdict is ignored and the delivery audit is named again (AC-PATH-09).
+it("reads the audits of phases built by hand after a delivered run's branch merged or was deleted from the repository, not the run's record (AC-PATH-09)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const works: SavedWork[] = [];
+  for (const folder of ["resumed", "unchecked", "pruned", "revised", "tested"]) {
+    planned(repo, folder, ["1"]);
+    buildPhase(repo, folder, "1");
+    git(sandbox, repo, "switch", "-q", "develop");
+    git(sandbox, repo, "merge", "-q", "--no-ff", "--no-edit", `feature/${folder}`);
+    // After the run delivered and merged, a phase is added and built by hand on a branch of its own; or, for revised, the
+    // run's phase is changed by hand with no audit, where the record alone would call both audits done.
+    git(sandbox, repo, "switch", "-q", "-c", `wt/${folder}`);
+    if (folder === "revised") commitFiles(sandbox, repo, `docs/changes/${folder}`, { "phase-1-part.md": `${closed("1")}\nRevised by hand after delivery.\n` });
+    else buildPhase(repo, folder, "2");
+    if (folder === "tested") commitWholePrdAudits(sandbox, repo, `docs/changes/${folder}`);
+    else if (folder !== "unchecked" && folder !== "revised") git(sandbox, repo, "commit", "-q", "--allow-empty", "-m", `docs(${folder}): delivery audit complete (whole PRD), every criterion implemented`);
+    git(sandbox, repo, "switch", "-q", "develop");
+    // The run's branch deleted after its merge, as a merge's cleanup does.
+    if (folder === "pruned") git(sandbox, repo, "branch", "-q", "-D", `feature/${folder}`);
+    works.push(record(repo, `docs/changes/${folder}`, one => {
+      one.startedAt = "2026-11-01T00:00:00Z"; one.completedAt = "2026-11-02T00:00:00Z"; one.settings.featureBranch = `feature/${folder}`;
+      one.plan = [{ id: "1", title: "Part 1", file: "phase-1-part.md", closed: true, repositories: [] }] as unknown as NonNullable<PrdRecord["plan"]>;
+      one.phases = { "1": { sessionIds: [], doneAt: "2026-11-01T01:00:00Z" } } as unknown as PrdRecord["phases"];
+    }));
+  }
+
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works, probe: async () => ({ state: "not_running" }) });
+  const line = (title: string) => scan.items.find(item => item.where === `docs/changes/${title}/`)!;
+
+  expect(line("resumed")).toMatchObject({ group: "idle", branch: { name: "wt/resumed" }, audits: { delivery: done, test: toCome }, nextStep: { title: "Test audit", skill: "test-audit" } });
+  expect(line("pruned")).toMatchObject({ group: "idle", branch: { name: "wt/pruned" }, audits: { delivery: done, test: toCome }, nextStep: { title: "Test audit", skill: "test-audit" } });
+  expect(line("unchecked")).toMatchObject({ group: "idle", branch: { name: "wt/unchecked" }, audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit", skill: "delivery-audit" } });
+  expect(line("revised")).toMatchObject({ group: "idle", branch: { name: "wt/revised" }, audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit", skill: "delivery-audit" } });
+  expect(line("tested")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge" }, branch: { name: "wt/tested" }, audits: { delivery: done, test: done }, nextStep: { title: "Merge wt/tested into develop" } });
+});
+
 // Catches an audit shown done while its last allowed loop is still under way, or after a test audit that changed the
 // implementation sent the run back to the delivery audit, and a source-material run whose turned-off audit is drawn to come (AC-PATH-09, AC-PATH-05).
 it("shows a run's audit done only once the run will not run it again, and an audit turned off as Skipped on a run from source material (AC-PATH-09)", async () => {

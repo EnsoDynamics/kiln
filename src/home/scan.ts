@@ -694,10 +694,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const heldRound = begun ? new Set<string>() : notCommitted;
 
     // Which audits still cover the work: a PRD built whole schedules neither; a started run's record decides for it; work built by hand
-    // is read from the copy the line reads, once every phase is built and the build isn't merged (AC-PATH-09).
+    // is read from the copy the line reads, once every phase is built and the build isn't merged (AC-PATH-09). A finished run decides
+    // only for its own copy: once its branch is merged into the base or gone, a line reading another branch reads phases built by
+    // hand since, and their audits are read from the repository.
     const phased = leaves.length > 0 || cancelled > 0 && planReads;
+    const runDecides = !!begun && !!work && (merged || !begun.completedAt || !!runRef);
     // The hand-run audit history read is a slow walk: a deferred scan leaves the line Checking and queues it, as the evidence read is (AC-NEXT-08).
-    const handRun = phased && everyPhaseBuilt && !merged && !!commit && !fromWorktree && !(begun && work);
+    const handRun = phased && everyPhaseBuilt && !merged && !!commit && !fromWorktree && !runDecides;
     const auditsKey = `audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`;
     const readHandRun = async () => handRunAudits({ git, cwd, tip: commit!, directory, shared: baseTips, leaves,
       leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" });
@@ -705,9 +708,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (auditsPending) scan.checks.push(async () => { await cached(auditsKey, readHandRun); });
     // Whether a started run's settled audit still covers its work is read from its worktrees: a deferred scan leaves the line
     // Checking until it is read, rather than holding up every line in the repository (AC-NEXT-08).
-    const runCheck = begun && work ? (evidenceMode() === "defer" ? deferredCurrent(begun, work.directory) : { current: auditCurrent(begun, work.directory), pending: () => false }) : undefined;
+    const runCheck = runDecides ? (evidenceMode() === "defer" ? deferredCurrent(begun!, work!.directory) : { current: auditCurrent(begun!, work!.directory), pending: () => false }) : undefined;
     const audits: AuditSteps = builtWhole ? wholeBuildAudits()
-      : begun && work ? await runAudits(begun, work.directory, leaves, runCheck!.current, chain => { try { return untouchedBetweenAudits({ record: begun, stateDirectory: work.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
+      : runDecides ? await runAudits(begun!, work!.directory, leaves, runCheck!.current, chain => { try { return untouchedBetweenAudits({ record: begun!, stateDirectory: work!.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
       : handRun && !auditsPending ? await cached(auditsKey, readHandRun).then(async ({ verdict, ...found }) => {
           // A change in another repository the plan names since the verdict leaves both to come, as one in this repository does.
           if (found.delivery.status !== "done" || !verdict) return found;
