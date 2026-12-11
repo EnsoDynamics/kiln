@@ -96,7 +96,7 @@ import { accountReadingOf, cursorReadingCurrent, type AccountReading } from "./a
 import { adjustedAccount, type AccountsContext, type UsageAdjust } from "./accounts.js";
 import { CURSOR_LIMIT_LABEL } from "../models/counted-limits.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
-import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
+import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
 import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type FallbackView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
@@ -699,11 +699,14 @@ export class Engine {
     // One reader per agent (Kiln Phase Model Tiers, "Agents"): each holds its own readiness, model list, account and usage.
     const claudeReader = new AgentInfo({ agentId: "claude_code", ...(options.claude ? { claude: options.claude } : {}), executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
     const savedCursorChoices = () => {
-      const current = settingsInForce(this.settingsPaths).read;
+      const inForce = settingsInForce(this.settingsPaths);
       const saved = this.record.settings.modelChoices;
       // A stage's choice and a skill's remembered choice are saved choices too, so Refresh keeps them in the catalog (AC-MODEL-05).
       const values = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})];
-      const defaults = current.ok ? [current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]), ...Object.values(current.defaults.skills)] : [];
+      const held = (read: ModelDefaultsRead) => read.ok ? [read.defaults.oneModel, ...Object.values(read.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]), ...Object.values(read.defaults.skills)] : [];
+      // While the PRD has its own settings, Model defaults still holds the remembered skill choices its stages use and the
+      // values the Every PRD view shows, so its Cursor choices are read too.
+      const defaults = [...held(inForce.read), ...(inForce.source === "prd" ? held(readModelDefaults(this.defaultsPath)) : [])];
       return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
     const siblingReader = (agentId: "codex" | "cursor") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });

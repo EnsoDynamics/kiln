@@ -596,6 +596,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const request = body === undefined ? undefined : settingsRequest(operation);
     if (request === undefined || typeof request === "string") return refused(400, request ?? "The body must be a JSON object.");
     const save = "save" in request ? request.save : undefined;
+    if ("remember" in request) {
+      const problem = await engine.loadCursorChoices([request.remember.choice]);
+      if (problem) return refused(422, problem);
+    }
     if (save) {
       const problem = await engine.loadCursorChoices([save.changes.oneModel, ...Object.values(save.changes.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []])]);
       if (problem) return refused(422, problem);
@@ -1217,6 +1221,11 @@ function settingsRequest(body: Record<string, unknown>): { save: { target: SaveT
     const remember = body.remember as Record<string, unknown> | null;
     if (!remember || typeof remember !== "object" || Array.isArray(remember) || Object.keys(remember).some(key => key !== "skill" && key !== "choice") || typeof remember.skill !== "string" || remember.skill === "") return "remember is { skill, choice }.";
     const raw = remember.choice as Record<string, unknown> | undefined;
+    // A Cursor configuration is taken whole, as a save's choices are (AC-CHOICE-03).
+    if (isRecord(raw) && raw.agentId === "cursor") {
+      const cursor = cursorChoice(raw);
+      return cursor ? { remember: { skill: remember.skill, choice: cursor } } : "A Cursor choice takes model and parameters.";
+    }
     const family = !!raw && typeof raw === "object" && "family" in raw;
     const choice = modelChoiceOf(raw, family ? "family" : "model");
     if (typeof choice === "string") return choice;

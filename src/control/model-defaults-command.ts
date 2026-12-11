@@ -13,7 +13,7 @@ import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
 import { holdsAuditsChoice, namesAuditsFirstChoice } from "../models/audits-row.js";
 import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
-import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
+import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
 import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
@@ -82,7 +82,7 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
     : view.source === "prd" ? `Models for ${view.prd}: this PRD has its own settings. Every other PRD keeps your defaults.`
       : `Models for ${view.prd}: it follows Model defaults, for every PRD on this computer.`;
   return [heading,
-    ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}`),
+    ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}${one.modelName ? ` (${one.modelName})` : ""}`),
     `How Kiln picks a model: ${oneModel ? "One model for everything" : "Model for each kind of work"}`,
     ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Model for each kind of work, and not used while one model runs everything:"] : []),
     ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
@@ -223,6 +223,9 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   const settingsAsked = asked && !("remember" in asked) && !("forget" in asked) ? asked : undefined;
   const choices = [settingsAsked?.oneModel, ...Object.values(settingsAsked?.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []]), ...(asked && "remember" in asked ? [asked.remember.choice] : [])];
   if (current.ok) choices.push(current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]));
+  // Remembered skill choices live in Model defaults even when a PRD has its own settings, and the view lists them.
+  const remembered = readModelDefaults(paths.defaultsPath);
+  if (remembered.ok) choices.push(...Object.values(remembered.defaults.skills));
   const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }));
   const context = { ...(work ? { prd: work.record.prdDirectory ? featureNameFor(basename(work.record.prdDirectory)) : work.record.featureName } : {}), lists, agents };
   const facts = (path: string) => ({ path, ...(work ? { prd_path: work.canonical } : {}) });

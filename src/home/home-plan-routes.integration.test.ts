@@ -90,6 +90,17 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(await read(h, { claude: h.tools.claude, cursor })).toMatchObject({ outcome: "known", ...why });
 });
 
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("under Always, reads on Cursor CLI's Fallback 1 on its saved configuration, with Claude Code ready and below its limit (AC-ROUTE-01, AC-RUN-07)", async () => {
+  h = await harness();
+  claudeUsage(h, 10);
+  const cursor = cursorBeside(h, 10);
+  writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } }, fallback: { use: "everything" } });
+  expect(await read(h, { claude: h.tools.claude, cursor })).toMatchObject({ outcome: "read", agent: "Cursor CLI", fallback: { used: true, slot: 1 } });
+  const turns = readFileSync(join(h.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { model: string });
+  expect(turns.map(turn => turn.model)).toEqual(["composer-2.5[fast=false]"]);
+  expect(h.planReadCalls()).toHaveLength(0);
+});
+
 it("under Never, uses the first choice even with its limit reached and a fallback configured (AC-ROUTE-01)", async () => {
   h = await harness();
   claudeUsage(h, 97);

@@ -407,7 +407,7 @@ export interface ModelDefaultsView extends SettingsValuesView {
   /** The PRD the settings are in force for; absent for Model defaults read with no PRD. */
   prd?: string;
   /** Choices remembered for every PRD against a requirements stage's skill (Kiln Requirements Stages AC-MODEL-03). */
-  skills: { skill: string; agent: string; agentId: AgentId; name: string; effort?: string; family?: string; model?: string }[];
+  skills: { skill: string; agent: string; agentId: AgentId; name: string; effort?: string; family?: string; model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; modelName?: string }[];
   /** `readinessKnown` is false while Kiln hasn't read that agent's readiness; then no readiness is claimed. */
   agents: { agentId: AgentId; agent: string; installed: boolean; readinessKnown: boolean; families: FamilyOption[]; modelListError?: string; readinessErrors?: string[] }[];
   /** The settings as an empty file reads now, which Restore Kiln's defaults puts on the page. */
@@ -466,6 +466,13 @@ export function settingsView(paths: SettingsPaths, context: SettingsViewContext)
   return changeSettings(paths, undefined, () => settingsViewLocked(paths, context), false);
 }
 
+/** The catalog's display name for a remembered Cursor configuration, while the catalog offers it. */
+function cursorModelName(choice: CursorChoice, lists: Lists): { modelName?: string } {
+  const models = lists.cursor?.models;
+  const entry = models ? newestOfFamily(choice, models).entry : undefined;
+  return entry ? { modelName: entry.displayName } : {};
+}
+
 function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext): { ok: true; view: ModelDefaultsView } | Refusal {
   const forPrd = settingsInForce(paths);
   const follows = paths.settingsPath !== undefined && forPrd.source === "defaults";
@@ -484,7 +491,10 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
     return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback) };
   };
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
-  const skills = Object.entries(defaults.ok ? defaults.defaults.skills : {}).map(([skill, choice]) => ({ skill, agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], name: "family" in choice ? familyName(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}), ...("family" in choice ? { family: choice.family } : { model: choice.model }) }));
+  // A remembered Cursor choice is returned whole and named by its configuration, so two configurations of one model read apart (AC-MODEL-01, AC-CHOICE-03).
+  const skills = Object.entries(defaults.ok ? defaults.defaults.skills : {}).map(([skill, choice]) => choice.agentId === "cursor"
+    ? { skill, agentId: choice.agentId, agent: AGENT_NAMES.cursor, name: cursorKey(choice), model: choice.model, parameters: choice.parameters, ...(choice.launchSpec ? { launchSpec: choice.launchSpec } : {}), ...cursorModelName(choice, lists) }
+    : { skill, agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], name: "family" in choice ? familyName(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}), ...("family" in choice ? { family: choice.family } : { model: choice.model }) });
   return { ok: true, view: { skills,
     revision: settingsRevision(paths), view: context.view ?? (inForce.source === "prd" ? "this_prd" : "every_prd"), source: inForce.source, follows, ...(context.prd === undefined ? {} : { prd: context.prd }), ...values(inForce.read.defaults),
     agents: agents.map(agent => ({ agentId: agent.agentId, agent: AGENT_NAMES[agent.agentId], installed: agent.installed, readinessKnown: agent.readinessKnown ?? true, families: lists[agent.agentId]?.models ? familyOptions(agent.agentId, lists[agent.agentId]!.models!) : [], ...(lists[agent.agentId]?.error ? { modelListError: lists[agent.agentId]!.error! } : {}), ...(agent.readinessErrors?.length ? { readinessErrors: agent.readinessErrors } : {}) })),

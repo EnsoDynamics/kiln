@@ -175,7 +175,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           const target: import("../engine/engine.js").ModelTarget = typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight === true ? "preflight" : inputs.pull_request === true ? "pull_request" : "audits";
           const choice = inputs.use_default === true ? "default" as const : controlModelChoice(inputs);
           if (choice && typeof inputs.stage === "string") {
-            // A requirements stage (Kiln Requirements Stages AC-MODEL-05): checked as `POST /api/model` checks `{ stage }`.
+            // A requirements stage (Kiln Requirements Stages AC-MODEL-05): checked as `POST /api/model` checks `{ stage }`,
+            // with a Cursor configuration looked up in the catalog first (AC-MODEL-01, AC-CHOICE-03).
+            const lookup = await current().loadCursorChoices([choice]);
+            if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
             const checked = current().checkStageModelChange(inputs.stage, choice, inputs.remember === true);
             if (!checked.ok) throw new ControlFailure(checked.status === 409 ? "control_unavailable" : /isn't a requirements stage/.test(checked.reason) ? "target_not_found" : "invalid_input", checked.reason, checked.status === 409 ? 3 : 2);
           } else if (choice) {
