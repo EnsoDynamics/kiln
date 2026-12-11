@@ -36,7 +36,7 @@
 **Assumption**: **Yes: the branch has to add or change one of the PRD's phase documents.** A branch that adds no phase but edits or cancels one is offered too, under the heading "This PRD's phase plan changed after Kiln finished it". A branch that only amends the PRD's criteria, marks one as superseded or records an audit is **not offered**, and the finished page stays as it is.
 
 **Why we think so**:
-- The home screen already uses this rule: a finished PRD **leaves Finished only when an unmerged branch changes a phase document**. With one rule, the page never offers work the home screen doesn't show, or denies work it does.
+- The home screen already works almost this way, and will use the same rule: a finished PRD **leaves Finished only when an unmerged branch changes a phase document**. With one rule, the page never offers work the home screen doesn't show, or denies work it does.
 - Later PRDs routinely amend an earlier PRD's text without giving it new work to build.
 - Against: an edit to a finished phase's document is often only a note, so some offers will have little behind them.
 
