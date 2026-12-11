@@ -197,8 +197,10 @@ function snake(value: unknown): unknown {
  */
 export function projectList(list: HomeList, home: { running: boolean; address?: string; reason?: string }): Record<string, unknown> {
   const problem = list.setAsideProblem;
-  const line = (one: HomeItem) => ({
+  // A folder Kiln can't start from gives its summary and next step, and a null track; its panel's files and prompt stay on the page (Kiln Home Unrecognized Source Folders AC-CLI-01).
+  const line = ({ unstartable, ...one }: HomeItem) => ({
     ...(snake(one) as Record<string, unknown>),
+    ...(unstartable ? { track: null } : {}),
     group: toSnake(one.group),
     run_path: runPath(one),
     started_here: home.running ? !!one.startedHere : null,

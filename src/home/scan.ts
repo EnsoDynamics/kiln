@@ -29,6 +29,7 @@ import type { SavedWork } from "../control/private-state.js";
 import { startedBranches } from "../engine/start-from.js";
 import type { RunProbe } from "../control/client.js";
 import { checkFoldersSync } from "../engine/folder-check.js";
+import { sessionCommand } from "./session-command.js";
 import { activityKeyKind, isAfterDeliveryKey } from "../state/activity-keys.js";
 import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE, phaseName } from "../engine/run-words.js";
 import { PREFLIGHT_TITLE } from "../engine/preflight.js";
@@ -92,11 +93,26 @@ export interface HomeItem {
    * walk that finds them is still running on a home screen, so neither is known yet (Kiln Home Next Step AC-NEXT-08).
    */
   finished?: { build: "whole" | "phased"; phases: number; cancelled?: number; sharedBranch: string; landedAt?: string; landing?: Landing; landingChecking?: true };
+  /** A folder under `source-material/` Kiln can't start from (Kiln Home Unrecognized Source Folders AC-FOLDER-01 to 05). */
+  unstartable?: Unstartable;
   /** Which whole-PRD audits still cover the work, on an unfinished line with a PRD (AC-PATH-09). */
   audits?: AuditSteps;
   alsoChanges: string[];
   buildWaitsFor?: string[];
 }
+
+/**
+ * A folder Kiln can't start from (Kiln Home Unrecognized Source Folders AC-FOLDER-01 to 05, AC-FIX-01 to 06): the brief's name
+ * Kiln looks for, the folder's files by their paths within it, and, where the line asks the person to finish the folder, what
+ * its See what to fix panel gives: the command that opens an agent session where the folder is, when the path can be quoted,
+ * and the complete prompt.
+ *
+ *   { brief: "store-hours-brief.md", files: ["notes.md"], fix: { command: "cd /work/shop && claude", prompt: "Use the Enso Method's …" } }
+ */
+export interface Unstartable { brief: string; files: string[]; fix?: { command?: string; prompt: string } }
+
+/** A folder name that marks a stakeholder's feedback, as the Enso Method's requirements-intake skill reads it (AC-FOLDER-02, first two rows). */
+const FEEDBACK_NAME = /-feedback-\d{4}-\d{2}-\d{2}$|^discovery-findings-\d{4}-\d{2}-\d{2}$/;
 
 export interface RepositoryScan {
   name: string;
@@ -309,10 +325,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const marks = draft.marks ?? [];
     // The branch the material was found on: the shared branch, or, where Kiln can't tell it, the branch that holds it (AC-BRANCH-02).
     const branchName = draft.branchName ?? shared;
-    const nextStep = sourceNext(where, draft.sentence);
+    // A folder Kiln can't start from leads with Needs you where its panel says what to fix, has no track, and shows its summary (AC-FOLDER-03, AC-FOLDER-05).
+    const unstartable = draft.unstartable;
+    const nextStep = unstartable ? known(unstartable.fix ? "Needs you" : "Next step", draft.sentence) : sourceNext(where, draft.sentence);
     const lastChanged = await sourceChanged(draft.where.replace(/\/$/, ""), branchName, draft.changedOn);
     scan.items.push({ id: draft.id, repository: name, checkout: cwd, title: draft.title, path: draft.path, where: draft.where, ...(draft.kind ? { kind: draft.kind } : {}), group,
-      nextStep, track: sourceTrack(where, !!draft.intakeRecord, nextStep),
+      ...(draft.summary ? { summary: draft.summary } : {}),
+      nextStep, ...(unstartable ? { unstartable } : { track: sourceTrack(where, !!draft.intakeRecord, nextStep) }),
       ...(branchName ? { branch: { name: branchName, marks } } : {}),
       ...(group === "ready" ? { button: "review_and_start" as const } : {}),
       canSetAside: !!asideFile && (group === "ready" || group === "notReady"), canPutBack: !!asideFile && group === "setAside",
@@ -380,16 +399,42 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   const onDisk = new Set<string>();
   // The first worktree holding each folder on disk, the main checkout first: where Kiln can't tell the shared branch, its branch names the line (AC-BRANCH-02).
   const diskBranch = new Map<string, string | undefined>();
+  // The worktree holding each folder on disk, the same first one.
+  const diskWorktree = new Map<string, string>();
   for (const worktree of listedWorktrees.ok ? listedWorktrees.worktrees : [{ path: cwd, branch: undefined }]) {
     const sourceRoot = join(worktree.path, "source-material");
     if (existsSync(sourceRoot)) for (const folder of readdirSync(sourceRoot)) {
       const path = join(sourceRoot, folder);
       try { if (!statSync(path).isDirectory()) continue; } catch { continue; }
       for (const file of readdirSync(path)) add(folder, "checkout", file);
-      if (!onDisk.has(folder)) diskBranch.set(folder, resolve(worktree.path) === resolve(cwd) ? undefined : worktree.branch);
+      if (!onDisk.has(folder)) { diskBranch.set(folder, resolve(worktree.path) === resolve(cwd) ? undefined : worktree.branch); diskWorktree.set(folder, worktree.path); }
       onDisk.add(folder);
     }
   }
+  // The folders a document under docs/ names, on any branch: each is feedback (AC-FOLDER-02, third row). Read once, when a folder needs it.
+  let mentioned: Set<string> | undefined;
+  const namedInDocs = async () => {
+    if (mentioned) return mentioned;
+    mentioned = new Set();
+    for (const tip of tips) {
+      const names = await cached(`mentions\0${cwd}\0${tip}`, async () => ((await text(git, cwd, ["grep", "-I", "-h", "-o", "-E", "-e", "source-material/[^]/[:space:]`'\"()<>|*]+", tip, "--", "docs/"])) ?? "").split("\n").filter(Boolean).map(match => match.slice("source-material/".length).replace(/[.,;:!?]+$/, "")));
+      for (const one of names) mentioned.add(one);
+    }
+    return mentioned;
+  };
+  // A folder's files by their paths within it: those Git tracks or would track, from the copy on disk where there is one, else
+  // from the first branch holding it, the local shared branch first (AC-FOLDER-01).
+  const folderFiles = async (folder: string, found: { local: string[]; remote: string[] }): Promise<string[]> => {
+    const prefix = `source-material/${folder}/`;
+    const worktree = diskWorktree.get(folder);
+    if (worktree) {
+      const listed = ((await text(git, worktree, ["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", prefix])) ?? "").split("\0").filter(Boolean);
+      return [...new Set(listed)].filter(file => file.startsWith(prefix) && existsSync(join(worktree, file))).map(file => file.slice(prefix.length)).sort();
+    }
+    const on = elsewhere.get(folder);
+    const tip = found.local.length ? sharedLocal : found.remote.length ? sharedRemote : on ? refOf(on)?.tip : undefined;
+    return tip ? (await filesAt(git, cwd, tip, `source-material/${folder}`)).map(file => file.slice(prefix.length)).sort() : [];
+  };
   const elsewhere = new Map<string, string>();
   // Folders whose first branch found holding them is only origin's: no local branch holds them (AC-BRANCH-02).
   const elsewhereOnOrigin = new Set<string>();
@@ -414,9 +459,33 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const local = named(found.local);
     const remote = named(found.remote);
     const checkout = named(found.checkout);
-    // Any other folder under source-material/ is not listed (AC-HOME-13).
-    if (!local && !remote && !checkout && !received) continue;
     const words = featureNameFor(folder);
+    // A folder holding none of the names Kiln starts from is listed for the person to finish, unless it is feedback (Kiln Home Unrecognized Source Folders AC-FOLDER-01, AC-FOLDER-02).
+    if (!local && !remote && !checkout && !received) {
+      if (FEEDBACK_NAME.test(folder) || (await namedInDocs()).has(folder)) continue;
+      const files = await folderFiles(folder, found);
+      if (!files.length) continue;
+      const summary = `In source-material/, ${files.length} ${files.length === 1 ? "file" : "files"}, none named as a brief.`;
+      const base = { title: words, where: `${path}/`, summary };
+      if (!shared) {
+        const on = elsewhere.get(folder);
+        const branchName = on ?? diskBranch.get(folder) ?? await checkoutBranch();
+        await addSource("notReady", item(path, { ...base, ...(branchName ? { branchName } : {}), marks: [...(!on || onDisk.has(folder) && elsewhereOnOrigin.has(folder) ? ["not_committed" as const] : []), ...(on && elsewhereOnOrigin.has(folder) ? ["origin_only" as const] : [])], sentence: "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed.", unstartable: { brief, files } }));
+        continue;
+      }
+      // The first place that fits decides what the line asks (AC-FOLDER-05): the local shared branch, origin's copy of it, the checkout, another worktree, another branch.
+      const worktree = diskWorktree.get(folder);
+      const otherWorktree = !found.local.length && !found.remote.length && !!worktree && resolve(worktree) !== resolve(cwd);
+      const onBranch = !found.local.length && !found.remote.length && !worktree ? elsewhere.get(folder) : undefined;
+      const fix = (where: string, session: string) => ({ ...(sessionCommand(session) ? { command: sessionCommand(session)! } : {}),
+        prompt: `Use the Enso Method's requirements-intake skill. source-material/${folder}/ ${where}, but it was brought in without that skill, so Kiln can't find its brief. Finish bringing it in, commit it on ${shared}, and stop there.` });
+      const sentence = `One file here is probably the brief, but it isn't named ${brief}, so Kiln won't start from it.`;
+      if (found.local.length) await addSource("notReady", item(path, { ...base, marks: await uncommitted(path) ? ["not_committed"] : [], sentence, unstartable: { brief, files, fix: fix("is already in this repository", cwd) } }));
+      else if (found.remote.length) await addSource("notReady", item(path, { ...base, marks: ["origin_only"], sentence: `Committed on origin's ${shared} only. Bring your local ${shared} up to date, and Kiln shows what to fix.`, unstartable: { brief, files } }));
+      else if (onBranch) await addSource("notReady", item(path, { ...base, marks: ["not_committed", ...(elsewhereOnOrigin.has(folder) ? ["origin_only" as const] : [])], sentence, unstartable: { brief, files, fix: fix(`is on the branch ${onBranch} of this repository`, cwd) } }));
+      else await addSource("notReady", item(path, { ...base, marks: ["not_committed"], sentence, unstartable: { brief, files, fix: fix("is already in this repository", otherWorktree ? worktree! : cwd) } }));
+      continue;
+    }
     if (!shared) {
       // Named by the branch it was found on, else the branch of the worktree holding it, where it isn't committed.
       const on = elsewhere.get(folder);
@@ -1475,7 +1544,7 @@ function buildReached(input: { record: PrdRecord | undefined; leaves: PlannedPha
 }
 
 /** A line found for source material, before it is placed. */
-interface SourceDraft { id: string; path: string; title: string; where: string; /** The folder holds an intake record, beside a brief or alone (AC-PATH-08). */ intakeRecord?: true; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[] }
+interface SourceDraft { id: string; path: string; title: string; where: string; summary?: string; unstartable?: Unstartable;/** The folder holds an intake record, beside a brief or alone (AC-PATH-08). */ intakeRecord?: true; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[] }
 
 const worktreePathsOf = (listed: Awaited<ReturnType<typeof listWorktrees>>, cwd: string) => listed.ok ? listed.worktrees.map(one => one.path) : [cwd];
 

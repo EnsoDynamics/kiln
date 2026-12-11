@@ -66,6 +66,17 @@
   let busy = $state<string | undefined>();
   // The panel for bringing source material in, opened from its button when anything is listed (AC-NAV-06).
   let bringOpen = $state(false);
+  // The lines whose See what to fix panel is open, by id: kept across the list's updates, and dropped once a line no longer
+  // offers the panel under Not ready yet (Kiln Home Unrecognized Source Folders AC-FIX-01, AC-FIX-06).
+  let fixOpen = $state<Record<string, true>>({});
+  $effect(() => {
+    const open = Object.keys(fixOpen);
+    if (!open.length || !list) return;
+    const offered = new Set(list.notReady.filter(one => one.unstartable?.fix).map(one => one.id));
+    const kept = open.filter(id => offered.has(id));
+    if (kept.length !== open.length) fixOpen = Object.fromEntries(kept.map(id => [id, true as const]));
+  });
+  const toggleFix = (id: string) => { const { [id]: was, ...rest } = fixOpen; fixOpen = was ? rest : { ...rest, [id]: true }; };
 
   /** Asks the home to fetch each origin, or join the fetch running (AC-FETCH-01, AC-FETCH-02); the list shows the result. */
   function fetchOrigin() {
@@ -163,6 +174,9 @@
   {@const atIt = atItFor(item, new Date(now))}
   {@const needs = group === "needsYou"}
   {@const working = item.state?.kind === "working" || item.state?.kind === "usage_limit"}
+  <!-- A folder Kiln can't start from offers See what to fix under Not ready yet only (Kiln Home Unrecognized Source Folders AC-FOLDER-04, AC-FIX-06). -->
+  {@const fix = group === "notReady" ? item.unstartable?.fix : undefined}
+  {@const fixShown = !!fix && !!fixOpen[item.id]}
   <!-- Title and buttons, the summary with More, then what runs next and the track (Kiln Home Next Step AC-LINE-01 to 04). -->
   <li class="item" class:needs-panel={needs} data-item={item.id} data-group={group}>
     <div class="top">
@@ -175,6 +189,7 @@
           {:else if item.state && group !== "setAside" && item.state.kind !== "not_running"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
           {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
           {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
+          {#if fix}<button type="button" class="button" class:amber={!fixShown} class:quiet={fixShown} data-fix aria-expanded={fixShown} aria-controls={fixShown ? `fix-${item.id}` : undefined} onclick={() => toggleFix(item.id)}>{fixShown ? "Close" : "See what to fix"}</button>{/if}
           {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || needs} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
         </div>
       </div>
@@ -187,10 +202,37 @@
       {#if failed?.id === item.id}<p class="problem" role="alert">{failed.reason}</p>{/if}
     </div>
     <div class="where-next">
-      {#if item.nextStep}<NextStepLine step={item.nextStep} />{/if}
+      {#if item.nextStep}<NextStepLine step={item.nextStep} amber={!!item.unstartable?.fix} code={item.unstartable?.brief} />{/if}
       {#if item.track}<HomeTrack track={item.track} {working} lead={item.nextStep?.lead} />{/if}
     </div>
+    {#if fixShown && fix && item.unstartable}{@render fixPanel(item.id, item.unstartable.brief, item.unstartable.files, fix)}{/if}
   </li>
+{/snippet}
+
+<!-- What See what to fix opens under its line: why Kiln won't start from the folder, its files, and three steps that hand the
+     fix to the person's own agent session (Kiln Home Unrecognized Source Folders AC-FIX-01 to 05). -->
+{#snippet fixPanel(id: string, brief: string, files: string[], fix: { command?: string; prompt: string })}
+  <section class="fix-panel" id={`fix-${id}`} aria-label="What to fix" data-fix-panel>
+    <div class="intro">
+      <p class="eyebrow">Why it isn't ready</p>
+      <p class="help">Kiln starts a folder from a brief named <code>{brief}</code>, or from an intake record. None of the files in this folder has either name, so Kiln can't tell which one says what to build. Nothing new needs bringing in; the folder just needs finishing.</p>
+      <ul class="files mono" data-files>{#each files as file (file)}<li>{file}</li>{/each}</ul>
+    </div>
+    <ol class="steps">
+      {#if fix.command}
+        <li><span>Open Claude Code or Codex in this repository. From a terminal, this does it.</span>
+          <div class="paste command"><pre class="prompt">{fix.command}</pre>
+            <CopyButton text={fix.command} label="Copy command" /></div>
+          <span class="aside">For Codex, type <code>codex</code> in place of <code>claude</code>.</span>
+        </li>
+      {:else}<li>Open Claude Code or Codex in this repository.</li>{/if}
+      <li><span>Paste this. It's complete; there's nothing to add.</span>
+        <div class="paste"><pre class="prompt">{fix.prompt}</pre>
+          <CopyButton text={fix.prompt} label="Copy prompt" /></div>
+      </li>
+      <li>The session names the brief, or asks you which file it is, and commits. This line then moves up to Ready to start by itself.</li>
+    </ol>
+  </section>
 {/snippet}
 
 {#snippet group(key: Group, items: HomeItem[])}
@@ -214,9 +256,9 @@
       {:else}<div class="panel-head"><div class="intro"><p class="eyebrow">Not listed?</p><h2>Bring your source material in</h2></div><button type="button" class="button quiet" onclick={() => (bringOpen = false)}>Close</button></div>{/if}
       {#if lead}
         <p class="help">Source material is whatever says what you want built. Getting it into the repository is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln.</p>
-        <p class="help">Kiln starts from a brief, an intake record or a planned PRD. Other folders in <code>source-material/</code>, such as a stakeholder's feedback, are not listed.</p>
+        <p class="help">Kiln starts from a brief, an intake record or a planned PRD. Feedback folders in <code>source-material/</code> are not listed.</p>
       {:else}
-        <p class="help">Kiln starts from source material committed in {folder ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository"}. That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Other folders in <code>source-material/</code>, such as a stakeholder's feedback, are not listed.</p>
+        <p class="help">Kiln starts from source material committed in {folder ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository"}. That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Feedback folders in <code>source-material/</code> are not listed.</p>
         <p class="help">Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln.</p>
       {/if}
     </div>
@@ -353,6 +395,10 @@
   .turn { display: inline-block; transition: transform 0.15s; }
   .turn.open { transform: rotate(90deg); }
   .button.quiet { border-color: transparent; }
+  .button.amber { background: var(--amber); border-color: var(--amber); color: var(--bg); }
+  .button.amber:hover { color: var(--bg); }
+  .fix-panel { display: flex; flex-direction: column; gap: 20px; padding: 24px 26px 26px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-strong); }
+  .files { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .exiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 8px 10px 8px 18px; border-radius: 14px; border: 1px solid var(--amber-border); color: var(--amber); font-size: 14.5px; font-weight: 500; }
   .exiting .button { min-height: 36px; padding: 0 14px; font-size: 13px; }
   .exiting .problem { flex-basis: 100%; }

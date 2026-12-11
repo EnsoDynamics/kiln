@@ -28,6 +28,12 @@ section to the new version.
   without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
   you can be set aside too; set aside is remembered on this
   machine and can be put back.
+- Home lists a folder under `source-material/` that Kiln can't start from, because nothing in
+  it is named as a brief or intake record, under Not ready yet instead of skipping it. Its line
+  says in amber what's wrong, and **See what to fix** opens a panel under it with the folder's
+  files, a command to open Claude Code or Codex there and a complete prompt that has your own
+  session finish bringing the folder in. Feedback folders stay off the home screen, and
+  **Bring in something new** now says so.
 - Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
   read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
   list back.

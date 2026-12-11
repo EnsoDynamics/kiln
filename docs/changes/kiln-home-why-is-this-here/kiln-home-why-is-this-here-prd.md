@@ -28,6 +28,7 @@ Terms used below:
 The button appears where a line's place is Kiln's own reading of the repository, so it can be wrong. Where the line reports something Kiln is doing, something a run stopped to ask, or the user's own choice, there is nothing to question.
 
 - [ ] **AC-WHY-01 — Lines Kiln placed from the repository carry the button.** Every line under Idle, Ready to start and Not ready yet has a **Why is this here?** button, first among its buttons. Lines under Needs you, Working now, Finished and Set aside have none.
+  - Superseded in part by: AC-FOLDER-04 in `docs/changes/kiln-home-unrecognized-source-folders/kiln-home-unrecognized-source-folders-prd.md` (a line for a folder Kiln can't start from has no Why is this here? button; the rest remains).
 - [ ] **AC-WHY-02 — The button opens and closes the panel.** Pressing it opens the panel directly under the line's track; pressing it again, or the panel's close button, closes it. While the panel is open the button looks pressed and says so to assistive technology.
 - [ ] **AC-WHY-03 — The panel survives the home screen's updates.** An open panel stays open, with the prompt shown or hidden and the copy confirmation as the user left them, while the home screen updates itself. Its sentence, facts and prompt follow the line's latest state. When the line moves to a group without the button, the panel closes. Closing the panel resets it: opened again, its prompt is hidden and nothing reads **Copied**.
 

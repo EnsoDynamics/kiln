@@ -18,51 +18,12 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-11-23
+**Last Updated**: 2026-12-11
 **Status**: DRAFT - Pending business validation
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Requirements Stages. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
 **Technical details** are documented in the [technical design](kiln-requirements-stages-technical-design.md).
-
----
-
-## Home Screen Assumptions
-
-### HOME-004. Should the home screen's Not ready yet list show only material one step from ready, and leave other folders off?
-
-**Assumption**: Yes. **Not ready yet** is the home screen's list of material Kiln can't start from yet, each line saying why. It shows only **two things**, each cleared by one step:
-
-- **Source material not committed** on the shared branch: commit it, or bring the local shared branch up to date when only the remote's copy holds it.
-- **An intake started and not finished**: material was brought in, and its intake record isn't written yet.
-
-Every other folder under `source-material/` that holds neither a brief nor an intake record, as the method names those files, such as a stakeholder's reply or a handoff package, **is not listed**. Instead, the home screen's **Not listed?** panel, which explains how to bring material in, says what Kiln starts from and that **other folders are not listed**.
-
-**If they choose otherwise**: Of the **15** `source-material/` folders in the **6** repositories checked, all committed, **2** hold a brief or an intake record. The other **13**:
-
-| Answer | What Not ready yet shows |
-|---|---|
-| This one | **1 line**: an intake not finished, which goes once its record is written |
-| List every folder holding neither, with the reason, as the brief says | **13 lines**, of which only the unfinished intake's line ever goes. Most are stakeholder replies, where the reason given, add a brief, would start a new PRD from a reply |
-| One closed line for the other folders | The 1 line above, plus one closed line per repository counting its other folders, with nothing to do about them |
-
-**Evidence**: The brief, agreed 2026-11-23, puts under Not ready yet "a folder under `source-material/` holding neither a brief nor an intake record". This **departs from it**. He approved that wording through screens that never showed what real repositories hold.
-
-Doug, 2026-11-23, on the kinds of source material: "I just want to make sure that these different versions of things that we're labeling (a brief, an intake record, or a planned PRD) are distinct formal things ... Otherwise, I'm not sure how we would support that kind of UI." An unfinished intake is one such formal thing: the method commits the material under `received/` before it writes the record. A folder's name can't tell a reply from a handoff: the method fixes a feedback folder's name but only suggests a handoff's.
-
-Against: a handoff package dropped in **without a brief** is not shown, and the panel's line is the only sign of why.
-
-**Example**: none named; the folders found belong to other projects. An intake not finished is `source-material/{name}/received/` with no `{name}-requirements-intake.md` beside it.
-
-**Researched**: 2026-11-23; the method's rules for `source-material/` in every skill that writes there and in the intake's decision record, every `source-material/` folder in the repositories checked, across checkouts, worktrees and branches, and how each was created, the stakeholder's messages, the brief; not tried: how other products show inputs they don't recognise.
-
-**Confirm or Correct**:
-- [ ] Correct — list only uncommitted material and unfinished intakes; leave other folders off
-- [ ] Wrong — list every folder holding neither, with the reason, as the brief says
-- [ ] Wrong — show the other folders as one closed line with their count
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
 
 ---
 
@@ -105,3 +66,4 @@ Doug, 2026-11-23: "reviewing it is a real tax for humans", which argues against 
 | HOME-002 (part) | Opening the other Kiln, and keeping its line current | Moved to design 2026-11-23 | A build choice: Technical Design §Design Decisions (how the home screen opens a PRD, keeping the home list current) and §The Home Screen. Opening a line makes sure its Kiln is running, then opens its address in a new tab, which beat sending the person to an address that no longer answers; the list is checked every 5 seconds |
 | MODEL-002 | The two new Model defaults rows ship with the choices of the Demanding and Audits rows in Kiln Phase Model Tiers: Fable at high, fallback GPT Astra at high; Opus at high, fallback GPT Sol at extra high | Written up 2026-11-23 | One sensible answer, from the stakeholder's own rulings: Fable at high for demanding work and Opus at high for the audits (2026-11-22), the model down for design refinement (2026-11-23), and the screens he approved on 2026-11-23 drawing Fable · high and Opus · high. Extra high cuts against the reason for one model down, and medium falls below the method's refinement floor of high. The fallbacks are the Tiers rows' own, which that PRD's register asks him about, so they are asked once, there. PRD AC-MODEL-02 |
 | HOME-003 | A folder under `source-material/`, whatever it holds, or a planned PRD leaves the home screen's lists once Kiln has started a PRD from it or a PRD or initiative folder of its name exists on any branch, a planned PRD's name being the directory its row gives; material whose PRD or initiative has another name stays listed | Moved to design 2026-11-23 | A build choice: Technical Design §Design Decisions (what source material counts as "written from") and §Run identity, which settle the edges below: a planned PRD's list is read from the shared branch, remote-tracking branches of `origin` count as last fetched, and a run on another computer counts only through the branches it pushed. Not a business question: what can be detected, then a build choice. Both real briefs or intake records found have a PRD of exactly their name, and the method names an intake folder after its PRD or initiative when that name is known, keeping it if the PRD is later named differently. It beat keeping every hand-written PRD's material listed (a stale line per PRD that invites writing it twice) and a Hide remembered on each computer (a click per PRD, per computer). An initiative under the method's older names (`docs/roadmaps/`) is not read. Material sharing a name with an unrelated older PRD or initiative is hidden as a match is, and renaming its folder lists it again. PRD AC-HOME-13, first row |
+| HOME-004 | Not ready yet lists a folder under `source-material/` holding neither a brief nor an intake record, with what to fix, unless it is feedback, rather than leaving such folders off | 2026-12-11 | Corrected by the product owner, 2026-12-11, after a folder of source material didn't show on the home screen: the friction should go for every user. Now AC-FOLDER-01 and AC-FOLDER-02 in the Kiln Home Unrecognized Source Folders PRD |

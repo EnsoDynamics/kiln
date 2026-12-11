@@ -1,5 +1,7 @@
 # PRD: Kiln Home Unrecognized Source Folders
 
+**Closed:** 2026-12-11
+
 **Source:** The product owner's report on 2026-12-11 that a folder of source material did not show on the home screen, and the prototype the owner approved that day.
 
 **Review alongside:** [the home screen](mockups/kiln-home-unrecognized-source-folders-home-screen.html), one page to click through. Add `#fix-open` or `#bring-open` to its address to open on that state.

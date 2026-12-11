@@ -152,6 +152,22 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   }
 });
 
+// Catches the line missing from the list, given the plan's next step or a track, or carrying the panel's files and prompt.
+it("lists a folder Kiln can't start from under not_ready with its summary, a Needs you next step and a null track (Kiln Home Unrecognized Source Folders AC-CLI-01)", async () => {
+  sandbox = createSandbox();
+  const { repo } = shop();
+  commitFiles(sandbox, repo, "source-material/store-hours-export", { "store-hours-export-notes.md": "Notes\n", "email.md": "Email\n" });
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  const listed = await kiln(repo, ["home", "list", "--json"], env());
+  expect(listed.code, listed.stdout + listed.stderr).toBe(0);
+  const folder = line(listed.json(), "Store hours export") as unknown as Record<string, unknown>;
+  expect(folder).toMatchObject({ group: "not_ready", summary: "In source-material/, 2 files, none named as a brief.",
+    next_step: { state: "known", lead: "Needs you", title: "One file here is probably the brief, but it isn't named store-hours-export-brief.md, so Kiln won't start from it." },
+    track: null, controls: [{ name: "set-aside", available: true }, { name: "put-back", available: false }] });
+  expect(folder).not.toHaveProperty("unstartable");
+  expect(folder).not.toHaveProperty("button");
+});
+
 it("answers kiln home --help and each subcommand's help, and refuses kiln home with no subcommand", async () => {
   sandbox = createSandbox();
   const help = await kiln(sandbox.root, ["home", "--help"]);

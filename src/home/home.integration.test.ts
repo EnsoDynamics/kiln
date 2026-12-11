@@ -151,7 +151,7 @@ async function openedRun(address: string) {
  */
 function bringInPanel(scope: "repository" | "folder", repo?: string): string {
   const where = scope === "folder" ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository";
-  return "NOT LISTED? Bring your source material in Close Kiln starts from source material committed in " + where + ". That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Other folders in source-material/, such as a stakeholder's feedback, are not listed. " +
+  return "NOT LISTED? Bring your source material in Close Kiln starts from source material committed in " + where + ". That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Feedback folders in source-material/ are not listed. " +
     "Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln. Open Claude Code or Codex in " + (repo ? "this repository. From a terminal, this does it. " + sessionCommand(repo) + " Copy command For Codex, type codex in place of claude" : "the repository this work belongs to") + ". Paste this, and finish its last line with what you have and where it is. Use the Enso Method's requirements-intake skill. I have something new to build in this repository. Help me bring what I have into source-material/, commit it on " + (scope === "folder" ? "the shared branch" : "develop") + ", and stop there. Kiln will take it from the PRD on. What I have and where it is: Copy prompt When the session commits it, it appears under Ready to start. This page updates by itself, and Kiln takes it from the PRD on. HOW MUCH IS ENOUGH Several paragraphs on what you want and why, and screens wherever there is something to look at. Everything Kiln writes afterwards is only as good as this. Already know the folder? kiln run source-material/<name> opens it directly.";
 }
 const panelWords = (page: { evaluate<T>(expression: string): Promise<T> }) => page.evaluate<string>(`document.querySelector("section.panel").innerText`).then(text => text.replace(/\s+/g, " ").trim());
@@ -200,9 +200,9 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     "loyalty-program-initiative-prds.md": "# Loyalty program Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Points earning](loyalty-program-prd-contracts.md#points-earning) | None | planned |\n| 2 | [Redemption](loyalty-program-prd-contracts.md#redemption) | Points earning | planned |\n",
     "loyalty-program-prd-contracts.md": "## Points earning\n\n**PRD directory, when written:** `docs/prds/points-earning`\n\n## Redemption\n\n**PRD directory, when written:** `docs/prds/redemption`\n",
   });
-  // Not listed: material a PRD was written from, and a folder with neither a brief nor an intake record (HOME-004).
+  // Not listed: material a PRD was written from, and a stakeholder's feedback (Kiln Home Unrecognized Source Folders AC-FOLDER-02).
   commitFiles(sandbox, repo, "source-material/saved-addresses", { "saved-addresses-brief.md": "# Brief: Saved addresses\n" });
-  commitFiles(sandbox, repo, "source-material/stakeholder-feedback", { "notes.md": "Notes\n" });
+  commitFiles(sandbox, repo, "source-material/acme-feedback-2026-11-03", { "notes.md": "Notes\n" });
   // Folded: a PRD with requirements but no phase plan. Not listed: a PRD with every phase built.
   commitFiles(sandbox, repo, "docs/changes/saved-addresses", { "saved-addresses-prd.md": "# PRD: Saved addresses\n" });
   commitFiles(sandbox, repo, "docs/prds/customer-returns", { "customer-returns-prd.md": PRD, "technical-design.md": DESIGN, ...Object.fromEntries(Object.entries(PHASES).map(([file, text]) => [file, closed(text)])) });
@@ -267,6 +267,22 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     await waitFor(() => pushed().split("event: home").some(event => event.includes("\"title\":\"Store locator\"") && event.split("\"notReady\"")[0]!.includes("\"title\":\"Store locator\"")), 20_000);
     expect((await page.list()).ready.some(item => item.title === "Store locator")).toBe(true);
     expect((await page.list()).notReady.map(item => item.title).sort()).toEqual(["Email digest", "Promo codes"]);
+
+    // A folder Kiln can't start from that is only on disk in another worktree: a file added there reaches the open list,
+    // with nothing else changing (Kiln Home Unrecognized Source Folders AC-FIX-06).
+    {
+      const linked = join(sandbox!.root, "acme-shop-notes");
+      git(sandbox!, repo, "worktree", "add", "-q", "--detach", linked, "develop");
+      mkdirSync(join(linked, "source-material/supplier-notes"), { recursive: true });
+      writeFileSync(join(linked, "source-material/supplier-notes/call.md"), "Call\n");
+      const files = async () => (await page.list()).notReady.find(item => item.path === "source-material/supplier-notes")?.unstartable?.files;
+      await waitFor(async () => (await files())?.length === 1, 20_000);
+      writeFileSync(join(linked, "source-material/supplier-notes/email.md"), "Email\n");
+      await waitFor(async () => (await files())?.length === 2, 20_000);
+      expect(await files()).toEqual(["call.md", "email.md"]);
+      git(sandbox!, repo, "worktree", "remove", "--force", linked);
+      await waitFor(async () => (await files()) === undefined, 20_000);
+    }
 
     // kiln run's refusal comes back for the line, in kiln run's words: for source material, its own folder line, once
     // (Kiln Start Uncommitted Files AC-DIRTY-01, AC-DIRTY-04). The other material uncommitted in the checkout isn't named (AC-DIRTY-02).
@@ -488,7 +504,7 @@ it("covers each repository directly inside a folder in one list, naming its repo
   const docs = make("acme-docs");
   const admin = make("acme-admin");
   const ops = make("acme-ops");
-  commitFiles(sandbox, docs, "source-material/feedback", { "notes.md": "Loose feedback only." });
+  commitFiles(sandbox, docs, "source-material/acme-feedback-2026-11-03", { "notes.md": "Loose feedback only." });
   sandbox.env.GIT_COMMITTER_DATE = "2026-11-22T12:00:00Z";
   commitFiles(sandbox, ops, "docs/prds/restock", { "restock-prd.md": "# PRD: Restock", "phase-1-stock.md": "# Phase 1: Restock\n\n## Acceptance criteria covered\nAC-1" });
   commitFiles(sandbox, ops, "source-material/stock", { "stock-brief.md": "# Brief: Stock counts" });

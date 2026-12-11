@@ -136,8 +136,8 @@ it("places what only origin or another branch holds, uncommitted material, rows 
   commitFiles(sandbox, repo, "docs/initiatives/shifts", { "shifts-initiative-prds.md": "# Shifts Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Rotas](c.md#rotas) | None | planned |\n", "c.md": "## Rotas\n\n**PRD directory, when written:** `docs/prds/rotas`\n" });
   // A brief committed on develop with changes not yet committed.
   commitFiles(sandbox, repo, "source-material/dirty", { "dirty-brief.md": "# Brief: Dirty\n" });
-  // A folder with nothing Kiln starts from is not listed.
-  commitFiles(sandbox, repo, "source-material/feedback", { "notes.md": "Notes\n" });
+  // A stakeholder's feedback is not listed (Kiln Home Unrecognized Source Folders AC-FOLDER-02).
+  commitFiles(sandbox, repo, "source-material/acme-feedback-2026-11-03", { "notes.md": "Notes\n" });
   const closedPhase = "# Phase 1: One\n\n**Closed:** 2026-11-01\n\n## Acceptance criteria covered\nAC-1\n";
   const openPhase = (repositories: string) => `# Phase 1: One\n\n**Repositories:** ${repositories}\n\n## Acceptance criteria covered\nAC-1\n`;
   commitFiles(sandbox, repo, "docs/prds/built", { "built-prd.md": "# PRD: Built\n", "phase-1-one.md": closedPhase });
@@ -250,7 +250,7 @@ it("with no shared branch known, says why each item with something to start from
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
   commitFiles(sandbox, repo, "docs/prds/lonely", { "lonely-prd.md": "# PRD: Lonely\n" });
   commitFiles(sandbox, repo, "source-material/boxes", { "boxes-brief.md": "# Brief: Boxes\n" });
-  commitFiles(sandbox, repo, "source-material/feedback", { "notes.md": "Notes\n" });
+  commitFiles(sandbox, repo, "source-material/acme-feedback-2026-11-03", { "notes.md": "Notes\n" });
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
   expect(scan.sharedBranch).toBeUndefined();
   // Source material can't be placed as ready; a PRD with no run is Idle, says the command, and names the first branch holding it with no not_merged (technical design, "Placing", "Branches").
