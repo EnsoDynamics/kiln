@@ -75,6 +75,14 @@ section to the new version.
 
 ### Changed
 
+- Running `kiln` where an older Kiln's home screen is already open now replaces it with the
+  newer one, at the same address, instead of opening the old one. Every run keeps going,
+  including the runs the older home screen started; an open page moves to the new one by itself.
+  A home screen waiting to exit after the current step is left alone. When `kiln` opens a home
+  screen that is already running, it now says which Kiln that is, when it started, and which
+  terminal, tmux session and process it runs in. Home screens from before this version, and
+  home screens on Windows, can't be replaced this way: exit them once nothing they started is
+  working.
 - Bringing source material in takes less typing. On Home, the panel's first step now gives a
   command to copy that changes to the repository and starts Claude Code there, when Kiln was run
   in one repository. The prompt in its second step names the Enso Method's `requirements-intake`

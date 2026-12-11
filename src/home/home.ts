@@ -33,7 +33,8 @@ import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-a
 import { OriginFetcher, type FetchState } from "./fetch.js";
 import { HOME_EXIT_WAITING_ENV, HOME_PID_ENV, HOME_START_TIME_ENV, type HomeMessage } from "./home-link.js";
 import type { ExitMode, ExitNotice } from "../engine/engine.js";
-import { processStartTime } from "../platform/process-start-time.js";
+import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
+import { askToHandOver, buildLine, handsOver, holderLine, isNewerBuild, keepsRunningText, processPlace, waitForEnd, type KilnBuild } from "./hand-over.js";
 import type { CommandContext } from "../kiln-command.js";
 
 /** The home list the page shows (Kiln Home Status and Navigation, technical design "The home list"): every line in one group, in the groups' order. */
@@ -74,6 +75,8 @@ const HEARTBEAT_MS = 5_000;
 const CHILD_READY_MS = 60_000;
 /** How long the home's exit answer and the pages' `exited` event have to go out before the home ends. */
 const HOME_EXIT_DELAY_MS = 250;
+/** The longest a newer `kiln` waits for an older home that agreed to hand over to end (Kiln One Home Screen AC-ONE-06). */
+const HAND_OVER_WAIT_MS = 30_000;
 
 /** The repository the folder is in, found from any folder inside it, else the folder with the repositories directly inside it (AC-HOME-08, AC-HOME-09). */
 export async function homeScope(cwd: string, git: string, env: NodeJS.ProcessEnv): Promise<HomeScope> {
@@ -320,7 +323,7 @@ export function startingRuns(children: Iterable<{ process: Pick<ChildProcess, "e
  *
  *   await runHome(context)  // 130 after Ctrl+C
  */
-export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string } = {}): Promise<number> {
+export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string; build?: KilnBuild; handOverWaitMs?: number; handOverAskMs?: number } = {}): Promise<number> {
   const git = findExecutable("git", context.env);
   if (!git) { context.stderr.write("kiln: git isn't on the PATH.\n"); return 1; }
   const scope = await homeScope(context.cwd, git, context.env);
@@ -331,14 +334,48 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, newToken(), { mode: 0o600 });
   const token = readFileSync(tokenFile, "utf8").trim();
   const range = context.env.KILN_PORT_RANGE ? (() => { const [first, last] = context.env.KILN_PORT_RANGE!.split("-").map(Number); return { first: first!, last: last! }; })() : PORT_RANGE;
-  const lock = await takeInstanceLock(root, directory, { range });
+  // The build this home records in its lock, so a newer Kiln knows it is older and that it hands over (Kiln One Home Screen).
+  // On Windows a run shares its home's console, so closing that window after a hand-over would end it: a home there never hands over.
+  const record = options.build ? { home: { version: options.build.version, ...(options.build.build ? { build: options.build.build } : {}), handsOver: process.platform === "win32" ? 0 as const : 1 as const } } : {};
+  let lock = await takeInstanceLock(root, directory, { range, ...record });
   const open = context.openBrowser ?? ((address: string): Promise<BrowserOpening> => context.env.KILN_NO_BROWSER === "1" ? Promise.resolve({ kind: "opened" }) : openBrowser(address, context.env));
+  // A newer build takes over from an older home that can hand over (AC-ONE-02); one that can't, or won't, opens (AC-ONE-04, AC-ONE-05).
+  let tookOver: { from: string; keepsRunning: string[] } | undefined;
+  let refusal: string | undefined;
+  const theirs = !lock.taken && lock.reason === "already_running" ? handsOver(lock.holder) : undefined;
+  if (!lock.taken && lock.reason === "already_running" && options.build && theirs && isNewerBuild(options.build, theirs)) {
+    const holder = lock.holder;
+    const from = buildLine(theirs);
+    const answer = await askToHandOver(lock.port, token, { by: buildLine(options.build), pid: process.pid, from: { pid: holder.pid, processStartTime: holder.processStartTime } }, options.handOverAskMs);
+    // Released once its process has ended or its lock no longer names it: it releases the lock only after closing its server.
+    const holds = async () => await isProcessLive(holder.pid, holder.processStartTime) && readLockHolder(directory)?.pid === holder.pid;
+    // A home that went while it was asked, as when another `kiln` took over first, is no failure: take the lock again (AC-ONE-07).
+    if (answer.kind === "failed" && await holds()) {
+      context.stderr.write(`kiln: Kiln's home screen for ${scope.name}, from Kiln ${from} (process ${holder.pid}), didn't hand over to this Kiln: ${answer.reason.replace(/\.$/, "")}. It and its runs carry on as they were.\n`);
+      return 1;
+    }
+    if (answer.kind === "refused") refusal = answer.code === "exit_waiting" ? "It is waiting to exit after the current step, so it doesn't hand over to this Kiln. Run kiln again once it has exited." : "It is exiting, so it doesn't hand over to this Kiln. Run kiln again once it has exited.";
+    else {
+      if (answer.kind === "accepted") context.stdout.write(`Taking over ${scope.name}'s home screen from Kiln ${from}…\n`);
+      if (!await waitForEnd(holds, options.handOverWaitMs ?? HAND_OVER_WAIT_MS)) {
+        context.stderr.write(`kiln: Kiln's home screen for ${scope.name}, from Kiln ${from}, agreed to hand over but still holds its place after ${(options.handOverWaitMs ?? HAND_OVER_WAIT_MS) / 1000} seconds (process ${holder.pid}). This Kiln started nothing.\n`);
+        return 1;
+      }
+      // Another `kiln` asked first: it takes the place, and this one opens it, without asking it to hand over (AC-ONE-07).
+      if (answer.kind === "handing_over" && answer.to !== undefined) {
+        const to = answer.to;
+        await waitForEnd(async () => isRunning(to) && readLockHolder(directory)?.pid !== to, options.handOverWaitMs ?? HAND_OVER_WAIT_MS);
+      }
+      lock = await takeInstanceLock(root, directory, { range, ...record });
+      if (lock.taken && answer.kind === "accepted") tookOver = { from, keepsRunning: answer.keepsRunning };
+    }
+  }
   if (!lock.taken) {
     if (lock.reason === "already_running") {
-      // A second `kiln` for the same scope opens the first one's address and exits.
+      // A `kiln` for the same scope that doesn't take over opens the running one's address, and says which Kiln it is and where (AC-ONE-05).
       const address = viewAddress(lock.port, "home");
       await open(address);
-      context.stdout.write(`Kiln's home screen for ${scope.name} is already running at ${address}\n`);
+      context.stdout.write(`Kiln's home screen for ${scope.name} is already running at ${address}\n${holderLine(lock.holder, await processPlace(lock.holder.pid, context.env))}\n${refusal ? `${refusal}\n` : ""}`);
       return 0;
     }
     context.stderr.write(lock.reason === "port_in_use" ? `kiln: port ${lock.port}, kept for this home screen, is in use by another program.\n` : `kiln: every port from ${range.first} to ${range.last} is in use.\n`);
@@ -373,6 +410,14 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   let exitState: HomeExit["state"] = "open";
   let exitVia: ExitNotice["via"] = "browser";
   let exitNotice: ExitNotice | undefined;
+  // Handing over to a newer Kiln (Kiln One Home Screen): its version line and process, once this home has agreed.
+  let handOver: { by: string; pid: number } | undefined;
+  // Set once Ctrl+C or a signal began stopping the home: it then hands over to no one.
+  let stopping = false;
+  // Ends the home with its exit code; set before the server listens, so an exit or hand-over accepted at once can call it.
+  let finishHome: ((code: number) => void) | undefined;
+  // The runs it started that were still running when it handed over, for its last terminal line.
+  let handedOver: string[] | undefined;
   /** Whether this home started the line's run: a run it started and that is still running (One Tab). */
   const startedHere = () => {
     const runs = [...children].filter(child => child.process.exitCode === null && child.process.signalCode === null).map(child => {
@@ -464,7 +509,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
    * name and identity, and the two counts, so every page of the run shows All work and the counts.
    */
   const tellRuns = async () => {
-    if (!homeAddress || !homeStart || exitNotice) return;
+    if (!homeAddress || !homeStart || exitNotice || handOver) return;
     const message: HomeMessage = { home: { directory: scope.path, address: homeAddress, name: scope.name, pid: process.pid, process_start_time: homeStart }, needs_you: list.counts.needsYou, working: list.counts.working, exit: exitState };
     // Each answer is waited for up to five seconds, so a change of exit state reaches every run before the list is read again.
     await Promise.all([...probed().values()].filter(({ probe }) => probe.takesHome && probe.controller && probe.state !== "not_running" && probe.state !== "unreadable").map(({ work, probe }) => tellRun(work, probe.controller!, message)));
@@ -476,7 +521,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // differs from it, and the list is read again. No scan waits for the whole fingerprint (AC-NEXT-08): each repository's scan waits
   // only for its own part, read just before it, and the scans and the fingerprint read each run's state from the same probe.
   const rescan = async (taken?: string) => {
-    if (exitNotice) return;
+    if (exitNotice || handOver) return;
     if (taken !== undefined) { print = taken; await rebuild(); }
     else {
       const probe = probeOnce();
@@ -544,6 +589,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   app.use("*", async (c, next) => {
     const host = (c.req.header("host") ?? "").toLowerCase();
     if (!allowedHosts.has(host)) return refuse(c, 403, "Kiln answers only at its own address.");
+    // Handing over: nothing more is served, so neither a page nor the newer kiln mistakes this server for the new one.
+    if (handOver && c.req.path !== "/api/home/hand-over") return c.json({ ok: false, reason: "This home screen is handing over to a newer Kiln." }, 503);
     if (c.req.path.startsWith("/api/")) {
       const given = c.req.header(TOKEN_HEADER) ?? (c.req.path === "/api/home/events" ? c.req.query("token") : undefined);
       if (!given || given.length !== token.length || !timingSafeEqual(Buffer.from(given), Buffer.from(token))) return refuse(c, 403, "This request doesn't carry Kiln's token.");
@@ -602,6 +649,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     if (exitNotice) return c.json({ ok: false, code: "exit_unavailable", reason: "The home screen is exiting." }, 409);
     // Read afresh: a run can start or stop working between the page being shown and the press.
     await rebuild(); publish();
+    // A hand-over accepted while the list was read wins: its runs are let go, never stopped (Kiln One Home Screen).
+    if (handOver) return c.json({ ok: false, code: "exit_unavailable", reason: "The home screen is handing over to a newer Kiln." }, 409);
     if (body.stops !== list.exit.token) return c.json({ ok: false, code: "stale_status_token", reason: "The runs exiting would stop have changed. Review them and choose again.", list }, 409);
     const working = list.exit.stops.length > 0;
     if (mode === "nothing_working" && working) return c.json({ ok: false, code: "exit_unavailable", reason: "A run this home screen started is working. Choose Exit after the current step or Exit now." }, 409);
@@ -613,6 +662,20 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     }
     void exitHome(via, mode === "now");
     return c.json({ ok: true, outcome: "exited" });
+  });
+  // A newer Kiln asks this home to hand over (Kiln One Home Screen AC-ONE-02, AC-ONE-04): it ends without stopping any run.
+  app.post("/api/home/hand-over", async (c) => {
+    const body = await c.req.json().catch(() => undefined) as { by?: unknown; pid?: unknown; from?: { pid?: unknown; processStartTime?: unknown } } | undefined;
+    if (typeof body?.by !== "string" || !Number.isInteger(body.pid) || !Number.isInteger(body.from?.pid) || typeof body.from?.processStartTime !== "string") return c.json({ ok: false, code: "invalid_input", reason: "Send { by: <version line>, pid: <process>, from: { pid, processStartTime } }." }, 400);
+    // Only the home the asker found in the lock hands over: one that started since, at the same address, is not it (AC-ONE-07).
+    if (body.from.pid !== process.pid || body.from.processStartTime !== homeStart) return c.json({ ok: false, code: "not_this_home", reason: "This is not the home screen that was asked to hand over." }, 409);
+    if (handOver) return c.json({ ok: false, code: "handing_over", to: handOver.pid, reason: "The home screen is already handing over to a newer Kiln." }, 409);
+    if (exitNotice || stopping) return c.json({ ok: false, code: "exiting", reason: "The home screen is exiting." }, 409);
+    if (exitState === "waiting") return c.json({ ok: false, code: "exit_waiting", reason: "The home screen is waiting to exit after the current step." }, 409);
+    handOver = { by: body.by, pid: body.pid as number };
+    const keepsRunning = [...children].filter(child => child.process.exitCode === null && child.process.signalCode === null).map(child => child.item.title);
+    void handOverHome(keepsRunning);
+    return c.json({ ok: true, keepsRunning }, 202);
   });
   // Keep Kiln open (AC-EXIT-05): cancels a wait; succeeds when the home isn't waiting.
   app.post("/api/home/keep-open", async (c) => {
@@ -660,6 +723,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     const folder = basename(work?.record.origin?.path ?? item.path);
     const live = liveLock(stateDirectory);
     if (live) return viewAddress(live.port, folder);
+    // A home handing over starts nothing more: a run it started now would be let go before it opened (Kiln One Home Screen).
+    if (handOver) throw new Error("The home screen is handing over to a newer Kiln.");
     const command = options.kilnCommand ?? [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))];
     const args = [...command.slice(1), "run", item.path, ...(item.startBranch ? ["--branch", item.startBranch] : []), "--no-open"];
     // The home's identity in the run's environment, and a standard input the home holds open and never writes to:
@@ -686,6 +751,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     child.once("exit", (code) => { exited = code; children.delete(entry); void rescan(); });
     const deadline = Date.now() + CHILD_READY_MS;
     while (Date.now() < deadline) {
+      if (handOver) throw new Error("The home screen handed over to a newer Kiln.");
       const held = liveLock(findWork(context.env, item)?.directory ?? stateDirectory);
       if (held && held.pid === child.pid) {
         // The lock names the port before the view is served; wait for it to answer.
@@ -701,11 +767,11 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   }
 
   context.stdout.write(`● Kiln's home screen for ${scope.name} is at ${address}\n`);
+  if (tookOver) context.stdout.write(`It took the place of the home screen from Kiln ${tookOver.from}.${tookOver.keepsRunning.length ? ` ${keepsRunningText(tookOver.keepsRunning)}.` : ""}\n`);
   await open(address);
 
   /** The command that opens this home screen again (AC-EXIT-07). */
   const reopenCommand = `cd ${/^[\w./~-]+$/.test(scope.path) ? scope.path : `'${scope.path.replace(/'/g, "'\\''")}'`} && kiln`;
-  let finishHome: ((code: number) => void) | undefined;
   /**
    * Exit Kiln from the home screen (technical design, "Exit now, and exit with nothing working",
    * "Stopping a run"): every page is told, the plan read is aborted, each run this home started is
@@ -713,7 +779,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
    * with code 0 once they have ended. `interrupting`: Exit now, which lists the runs it interrupts.
    */
   async function exitHome(via: ExitNotice["via"], interrupting: boolean): Promise<void> {
-    if (exitNotice) return;
+    if (exitNotice || handOver) return;
     const { stops, keepsRunning } = list.exit;
     const notice: ExitNotice = { at: new Date().toISOString(), via, command: reopenCommand, what: "home", name: scope.name,
       ...(interrupting && stops.length ? { interrupted: stops.map(one => ({ title: one.title, ...(one.doing ? { doing: one.doing.text } : {}), ...(one.unreadable ? { unreadable: true as const } : {}) })) } : {}),
@@ -740,10 +806,31 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     });
   }
 
+  /**
+   * Hands over to a newer Kiln (Kiln One Home Screen technical design, "The Hand-Over Request"): every page is told to
+   * move, the plan read and fetch are aborted as an exit aborts them, and each run this home started is let go without
+   * being stopped. Its pipes are read until that moment and then closed, so a run's write never blocks on this home;
+   * the run sees its home gone and carries on as one no live home started. Then the home exits with code 0.
+   */
+  async function handOverHome(keepsRunning: string[]): Promise<void> {
+    for (const stream of streams) void stream.writeSSE({ event: "replaced", data: JSON.stringify({ by: handOver!.by }) });
+    abort.abort(); clearTimeout(checksSettled); pendingChecks.clear();
+    clearInterval(timer);
+    handedOver = keepsRunning;
+    for (const child of children) {
+      child.process.removeAllListeners("exit");
+      for (const pipe of [child.process.stdin, child.process.stdout, child.process.stderr]) pipe?.destroy();
+      child.process.unref();
+    }
+    children.clear();
+    setTimeout(() => finishHome?.(0), HOME_EXIT_DELAY_MS);
+  }
+
   // Ctrl+C stops the home screen and every Kiln it started, each as its own Ctrl+C would.
   const stopped = new Promise<number>((done) => {
     finishHome = done;
     const stop = (signal: NodeJS.Signals) => {
+      stopping = true;
       abort.abort(); clearTimeout(checksSettled); pendingChecks.clear();
       clearInterval(timer);
       const waits = [...children].map(child => new Promise<void>(ended => { child.process.once("exit", () => ended()); child.process.kill(signal); }));
@@ -757,7 +844,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     await new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); });
     lock.release();
     // Where it was exited from, and the command that opens it again (AC-EXIT-04).
-    context.stdout.write(exitNotice ? `Kiln's home screen exited from ${exitNotice.via === "browser" ? "the page" : "the command line"}. Run ${exitNotice.command} to open it again.\n` : "Kiln's home screen stopped.\n");
+    if (handOver && handedOver) context.stdout.write(`Kiln's home screen handed over to Kiln ${handOver.by} (process ${handOver.pid}).${handedOver.length ? ` ${keepsRunningText(handedOver)}; ${handedOver.length === 1 ? "its lines now show" : "their lines now show"} only on ${handedOver.length === 1 ? "its page" : "their pages"}.` : ""}\n`);
+    else context.stdout.write(exitNotice ? `Kiln's home screen exited from ${exitNotice.via === "browser" ? "the page" : "the command line"}. Run ${exitNotice.command} to open it again.\n` : "Kiln's home screen stopped.\n");
   }
 }
 
@@ -771,6 +859,16 @@ async function askToStop(work: SavedWork, controller: string, body: unknown): Pr
 
 function findWork(env: NodeJS.ProcessEnv, item: HomeItem): SavedWork | undefined {
   return enumerateWork(env).work.find(work => resolve(work.record.repository.mainCheckoutPath) === item.checkout && (work.record.origin?.path === item.path || work.record.prdDirectory === item.path));
+}
+
+/** Whether a process is still running, by signal 0. */
+function isRunning(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/** Who the scope's lock names, alive or not. */
+function readLockHolder(stateDirectory: string): InstanceLockContent | undefined {
+  try { return JSON.parse(readFileSync(join(stateDirectory, "instance.lock"), "utf8")) as InstanceLockContent; } catch { return undefined; }
 }
 
 /** The instance lock's holder when it is alive. */
