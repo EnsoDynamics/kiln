@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-pick-up-work-built-by-hand
 
-Started: 2026-12-11   Current pass: 2   Status: In progress
+Started: 2026-12-11   Current pass: 3   Status: In progress
 Branch: develop (shared checkout; documents-only; commit locally, never push)
 Existing code posture: Preserve (source: TD §Existing Code)
 PRD words: at start 1810 · growth baseline 2316, blob 19ac1df2560f263d92a2e88b9af669b00c150030 (growth check after pass 1, read by the orchestrator: no new obligation, no history, no code-level decision)
@@ -18,6 +18,7 @@ Last updated: 2026-12-11T22:03Z
 | Pass | Surfaced (new) | Taken | Resolved | Assumptions | Deferred | Blocked | Dropped |
 |---|---|---|---|---|---|---|---|
 | 1 | 23 | 13 | 12 | 1 | 10 | 0 | 0 |
+| 2 | 6 | 16 | 16 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -34,55 +35,25 @@ Last updated: 2026-12-11T22:03Z
 | Q10 | 1 | How is a press found again when a fresher offer is accepted, or the CLI sent no id (409s, replay)? | Technical | HIGH | 88 → 95 | Resolved | TD §Continue on a Branch, §Data Models |
 | Q11 | 1 | Which preview fields does the offer store and hash (scopeDigest, id, early-merge grants)? | Technical | HIGH | 80 → 95 | Resolved | TD §The Plan Check, §Data Models |
 | Q12 | 1 | Is an automatic Start from selection on Documents found recomputed at each open until Start? | Technical | HIGH | 70 → 92 | Resolved | TD §Choosing the Branch |
-| Q13 | 1 | Where exactly does Start record counted audits so a crash can't lose them? Proposed: inside finishSetup, in the save that sets setupCompletedAt; failed capture fails setup. (engine.ts:12003-12038, 3809, 6936) | Technical | HIGH | 88 → 95 | Answered, not folded | |
-| Q14 | 1 | Do counted audits owe development-delivery evidence? Proposed: skip them in ownerDeliveryCheck routing and acceptAuditDocuments, as phases closed before the run (AC-DEV-03). (engine.ts:8671-8678; development-delivery.ts:760-779) | Technical | HIGH | 90 → 90 | Deferred | |
-| Q15 | 1 | Which record is the Continue snapshot captured against? Proposed: a provisional record built from the acceptance; delivery then test, round 1, usual report path, no file. (snapshots.ts captureSnapshot; engine.ts:8806-8832) | Technical | MEDIUM | 88 → 96 | Answered, not folded | |
-| Q16 | 1 | Adopted folders when a worktree isn't <folder>/<repo> or only some repos have one. Proposed: adopted keep their path; new entries beside them get checkWorktreePath only; whole-folder check only when nothing adopted. (engine.ts:3741-3764, 12130-12150; continuation-setup.ts:43) | Technical | MEDIUM | 88 → 95 | Answered, not folded | |
-| Q17 | 1 | Which tip is used when origin moved or dropped the branch since the last fetch? Proposed: after selection the preview's tip everywhere; absent in the PRD's repo makes the choice unavailable. (start-from.ts:46, 107-120) | Technical | MEDIUM | 85 → 92 | Answered, not folded | |
-| Q18 | 1 | Prerequisite status of a closed_on_branch phase; does the earlier-delivery check run with no phase left? Proposed: ready, evidence <branch>@<tip>; carried check for every branch offer; a repo without the branch checked at its base. (continuation-readiness.ts) | Technical | MEDIUM | 90 → 90 | Deferred | |
+| Q13 | 1 | Where exactly does Start record counted audits so a crash can't lose them? Proposed: inside finishSetup, in the save that sets setupCompletedAt; failed capture fails setup. (engine.ts:12003-12038, 3809, 6936) | Technical | HIGH | 88 → 95 | Resolved | TD §Counting Audits |
+| Q14 | 1 | Do counted audits owe development-delivery evidence? Proposed: skip them in ownerDeliveryCheck routing and acceptAuditDocuments, as phases closed before the run (AC-DEV-03). (engine.ts:8671-8678; development-delivery.ts:760-779) | Technical | HIGH | 90 → 90 | Resolved | TD §Counting Audits, Routing |
+| Q15 | 1 | Which record is the Continue snapshot captured against? Proposed: a provisional record built from the acceptance; delivery then test, round 1, usual report path, no file. (snapshots.ts captureSnapshot; engine.ts:8806-8832) | Technical | MEDIUM | 88 → 96 | Resolved | TD §Counting Audits |
+| Q16 | 1 | Adopted folders when a worktree isn't <folder>/<repo> or only some repos have one. Proposed: adopted keep their path; new entries beside them get checkWorktreePath only; whole-folder check only when nothing adopted. (engine.ts:3741-3764, 12130-12150; continuation-setup.ts:43) | Technical | MEDIUM | 88 → 95 | Resolved | TD §Continue on a Branch, Setup |
+| Q17 | 1 | Which tip is used when origin moved or dropped the branch since the last fetch? Proposed: after selection the preview's tip everywhere; absent in the PRD's repo makes the choice unavailable. (start-from.ts:46, 107-120) | Technical | MEDIUM | 85 → 92 | Resolved | TD §Choosing the Branch |
+| Q18 | 1 | Prerequisite status of a closed_on_branch phase; does the earlier-delivery check run with no phase left? Proposed: ready, evidence <branch>@<tip>; carried check for every branch offer; a repo without the branch checked at its base. (continuation-readiness.ts) | Technical | MEDIUM | 90 → 90 | Resolved | TD §The Plan Check |
 | Q19 | 1 | Uncommitted edit to a linked document outside the PRD folder blocks activation (digest reads worktree files). Proposed: compare the plan read from Git at runStartCommit. (engine.ts:5706-5708; plan-reconciliation.ts:296) | Technical | MEDIUM | 90 → 90 | Resolved | TD §Continue on a Branch |
-| Q20 | 1 | Start from changed while a check runs. Proposed: save the choice, wait for that reading, check again; refuse while preparing. (engine.ts:6380, 5793-5805) | Technical | MEDIUM | 90 → 90 | Deferred | |
-| Q21 | 1 | Which checkouts does the other-repositories audit check read; alsoRepositories undefined. Proposed: pass repository names; move checkoutBeside and the shared-branch lookup into handRunStanding. (home/scan.ts:826-833, 1171, 197) | Technical | MEDIUM | 90 → 90 | Deferred | |
-| Q22 | 1 | PR text and the finished page's Closing audits line for a counted audit (loop count 0 reads as never ran). Proposed: "Delivery audit: run by hand" in both. (audit-names.ts:105; AC-HAND-02) | Business | LOW | 75 → 95 | Answered, not folded | |
-| Q23 | 1 | A phase the run completed whose document has no Closed line (waived, or line removed): home names it next, Continue treats it as finished; should completed leaves count as closed in both, including the design's 'every eligible leaf is Closed' test? (found by Q6; completed-plan-accounting.ts carried_completed; AC-BACK-01) | Technical | MEDIUM | 75 → 93 | Answered, not folded | |
-| Q24 | 2 | A finished run's own branch gains only non-phase commits after its merge (such as an audit record) while another branch holds later work: the home reads the run's branch (scan.ts:752-755), the page selects the other; AC-PICKUP-06's table has no row, and the Later work paragraph and RULE-001 imply the home reads the base. Should the home skip that branch? (pass 1 conformance) | Technical | MEDIUM | 70 → 70 | Pending | |
+| Q20 | 1 | Start from changed while a check runs. Proposed: save the choice, wait for that reading, check again; refuse while preparing. (engine.ts:6380, 5793-5805) | Technical | MEDIUM | 90 → 90 | Resolved | TD §Interfaces |
+| Q21 | 1 | Which checkouts does the other-repositories audit check read; alsoRepositories undefined. Proposed: pass repository names; move checkoutBeside and the shared-branch lookup into handRunStanding. (home/scan.ts:826-833, 1171, 197) | Technical | MEDIUM | 90 → 90 | Resolved | TD §Counting Audits |
+| Q22 | 1 | PR text and the finished page's Closing audits line for a counted audit (loop count 0 reads as never ran). Proposed: "Delivery audit: run by hand" in both. (audit-names.ts:105; AC-HAND-02) | Business | LOW | 75 → 95 | Resolved | AC-HAND-02; TD §Interfaces |
+| Q23 | 1 | A phase the run completed whose document has no Closed line (waived, or line removed): home names it next, Continue treats it as finished; should completed leaves count as closed in both, including the design's 'every eligible leaf is Closed' test? (found by Q6; completed-plan-accounting.ts carried_completed; AC-BACK-01) | Technical | MEDIUM | 75 → 93 | Resolved | AC-HAND-03; TD §Counting Audits |
+| Q24 | 2 | A finished run's own branch gains only non-phase commits after its merge (such as an audit record) while another branch holds later work: the home reads the run's branch (scan.ts:752-755), the page selects the other; AC-PICKUP-06's table has no row, and the Later work paragraph and RULE-001 imply the home reads the base. Should the home skip that branch? (pass 1 conformance) | Technical | MEDIUM | 70 → 93 | Resolved | TD §Choosing the Branch; AC-PICKUP-06 |
+| Q25 | 2 | Branch offer: a repository named by a phase closed on the branch can't be found on this machine. Proposed: a readiness problem in readinessProblem's words, Continue unavailable; one only unfinished phases name is left to the stop as today. (continuation-readiness.ts repository loop; stop-questions.ts; engine.ts ~13143) | Technical | HIGH | 85 → 96 | Resolved | TD §The Plan Check |
+| Q26 | 2 | Re-checks of an accepted or pushed offer read that offer's own source, the base included; pressing Continue on a base offer and its Retry save { newFromBase: true }. (engine.ts ~5696-5704, ~6349-6371) | Technical | MEDIUM | 90 → 90 | Resolved | TD §Continue on a Branch |
+| Q27 | 2 | The one extra read of a merged reading without mergedHead fails: keep the merged reading, no readError, never fail the check, use pushedSha, try again next check; archived executions never re-read. (delivery-reading.ts; engine.ts ~5815-5840) | Technical | MEDIUM | 90 → 90 | Resolved | TD §Data Models |
+| Q28 | 2 | Which base does lineCopy compare against for a run whose base isn't the repository's shared branch? Proposed: every caller passes the started run's settings.baseBranch; with no run, the shared branch. (scan.ts:197-202, 729, 1005-1008; worktree-setup.ts:49) | Technical | MEDIUM | 65 → 90 | Resolved | TD §Choosing the Branch, "The base" |
+| Q29 | 2 | addedSentence's origin words for a branch source: leave origin unset, end with "on <branch>". (new-phases-wording.ts; completed-plan-discovery.ts:234-240) | Technical | LOW | 90 → 90 | Resolved | TD §The Plan Check |
 
 ## Question notes
-
-### Q16
-Replace the first two sentences after "`prepareWorkspaces` runs…": "**Folders match Start's.** One repository: its adopted worktree stays where it is, unchecked. Several: existing worktrees must each be `<W>/<repository>` in one folder W; otherwise the branch is unavailable, naming the folders. W is then the workspace folder, and neither the empty-folder nor the placement check runs on it. Each repository without a worktree gets `<W>/<repository>`, after `checkWorktreePath` alone. The plan check runs this, so an occupied path makes Continue unavailable, naming it, before anything is accepted. With nothing adopted, today's whole-folder checks run at setup, whether entries are cut new or only lack a worktree."
-Likely collision: the finished run's old worktree still holds <W>/<repo>: the reason says to check the branch out there or move the folder.
-Evidence: start-from.ts:396-403; engine.ts:3742-3747,3759,12139-12149; continuation-setup.ts:47,50-54; AC-FROM-05.
-
-### Q17
-"**When origin has moved.** Documents found and the finished page ask origin before calling `lineCopy`. They leave out remote-tracking branches origin no longer has, and add the base tip just read to the shared tips. That is what the home reads after its next fetch. A branch gone from origin with no local copy is therefore never offered or selected; one with a local copy is read there, and Kiln's push restores it on origin.
-After selection, the preview's tip is the only one used: plan, later-work test, audits, acceptance, and each other repository's audit check. An origin-only branch that moved is fetched and read at its new tip; if it no longer holds later work, it leaves the finished page's list and the default is worked out again. A local copy behind or diverged stays listed, unavailable with Run Restart's reason. A branch that goes after the page was drawn pauses the press. If origin can't be read, nothing is left out, and Start or Continue stays unavailable with that reason.
-Home and run can differ only by what origin gained since the home's last fetch."
-Correct: remoteBase fetches the base commit by SHA and updates no tracking ref, so "calls lineCopy after the base fetch" needs the base tip passed in (completed-plan-sources.ts:11-18). unchangedElsewhere also reads stale refs (audits.ts:211-212): fold with Q21.
-Evidence: start-from.ts:46-60,107-120,143-152,483; branches.ts:54-63; home/fetch.ts:55; engine.ts:12188-12206.
-
-### Q23
-Out of scope as behaviour. Keep the "every eligible leaf is Closed" test.
-PRD, append to AC-HAND-03: "Nor does a line naming a phase the finished run completed whose document has no Closed line: Continue never rebuilds it (AC-BACK-01), and the line moves on once the document is closed."
-Design, §Agreement with the home: "Such a phase leaves the audits uncounted, so Kiln runs them."
-Evidence: audits.ts:165; waivers.ts:251-266; completed-plan-accounting.ts:101-106; AC-DONE-02; Home Status design line 117.
-
-### Q13
-Replaces the Start sentences in the snapshot row: "On Start, `finishSetup` counts the audits after every repository is set up. It reads each worktree's HEAD once. `handRunStanding` and the snapshots both use those commits, and nothing counts unless every eligible leaf is Closed there. Every snapshot is stored before the record changes. One save then adds the activities, their `doneAt` facts and `setupCompletedAt`. It sets neither `nextActivityKey` nor a loop.
-An interruption before that save repeats the step; after it, the step never runs again. Unreferenced snapshot files are harmless. The due mark is saved earlier, with Start, but no preflight launches until `finishSetup` succeeds. Counted rows therefore precede Preflight.
-If Kiln is stopping, the record is kept. Any other failure clears Start as a failed setup does, but undoes no repository. Existing-branch entries are previewed again; a new branch already set up is reused. Runs starting from requirements skip this step."
-Evidence: engine.ts:3793,3800-3815,6935-6943,12006-12038,12182-12190,12201; storage.ts:54-60.
-
-### Q15
-"Capture runs after the last workspace check and before the acceptance is written `active`. It uses a provisional record: the finished record with the acceptance's `newExecutionId`, settings and repositories, and empty phases, activities and audit state. It reads each repository at `runStartCommit`, or `baseCommit` where the branch was cut new.
-Delivery then test are allocated there, sequences 1 and 2, each round 1, continuation 1. `activateExecution` writes them, their history and `doneAt` facts in its one save. A crash before that save leaves the record's row `preparing`, so preparation repeats with new activity ids. A failure blocks the acceptance.
-`reportPath` takes its usual form, though no file exists. `submitAudit` refuses a report for a counted audit, as for a waived one." (Today it tests accepted and waived results directly: add to the direct readers.)
-Evidence: admission.ts:120-139,195-198; snapshots.ts:103-176,238; engine.ts:1733,1764,5684-5688,5734-5741,5761.
-
-### Q22
-Wording: PR text, finished page, finished kiln status: "Delivery audit: run by hand." With later loops: "run by hand, then 1 loop (max 4)". kiln status during a run: "Audit loops: delivery run by hand · test 1 (max 4)"; later loops "run by hand, then 1 (max 4)". Status JSON: `used` unchanged, add `byHand: true`. Audit's detail page: replace "See the saved session output…" with the row's run-by-hand line. auditDoneCheck: "Counted from work done by hand: “<subject>” (<short sha>)." No path. Limit 0 still reads "skipped (max 0)". No change to terminal events, notifications, position line, For you, audit prompts.
-PRD, AC-HAND-02: "The pull request's description, the finished page and `kiln status` say it was run by hand where they give its loops." Replaces in part: AC-LEFT-01, AC-LEFT-02 (kiln-deliver-when-audit-loops-run-out) and AC-MAX-01 (kiln-planned-test-fix-batches).
-Evidence: audit-names.ts:102-111; audit-loops.ts:102-107; for-you.ts:79; ClosingAudits.svelte:16-17; delivered-facts.ts:114; loop-view.ts:79; projection.ts:455; PhaseDetail.svelte:148; engine.ts:8885.
 
 ## Exploration scripts
 | Script | Question | Finding |
@@ -90,7 +61,7 @@ Evidence: audit-names.ts:102-111; audit-loops.ts:102-107; for-you.ts:79; Closing
 
 ## Conflict check
 Pass 1: 2026-12-11 · 7 Replaces lines written (AC-AUDIT-01/AC-TEST-01, AC-CONTINUE-01, AC-OFFER-03, AC-PATH-09, AC-FIND-03, AC-NEUTRAL-07, AC-NEUTRAL-02) · 2 existing lines fixed (AC-FROM-01 removed, AC-BEGIN-08 reworded) · 2 raised as questions (Q4, Q5); a third merged into Q1
-Changed after pass 1 (recheck at completion): AC-PICKUP-01, AC-PICKUP-06 (new AC-DONE-02 Replaces line), AC-HAND-01, AC-HAND-02, AC-HAND-03, "Later work" definition (AC-PICKUP-06, 07)
+Changed after pass 1 (recheck at completion): AC-PICKUP-01, AC-PICKUP-06 (new AC-GROUP-01 and AC-DONE-02 Replaces line), AC-HAND-01, AC-HAND-02, AC-HAND-03, "Later work" definition (AC-PICKUP-06, 07)
 
 ## Register re-sort
 Not applicable: no assumptions document before this run.
@@ -104,4 +75,4 @@ Not applicable: no assumptions document before this run.
 |---|---|---|
 
 ## Next action
-Pass 2: a writer folds Q13, Q15, Q16, Q17, Q22, Q23 (Question notes) and Q14, Q18, Q20, Q21 (proposed answers in the table, 90%). Q24 investigating. Then pass 2 discovery, conformance, checkpoint.
+Pass 2 committed. Pass 3 discovery running (small; yield stop is fewer than 3 new questions).
