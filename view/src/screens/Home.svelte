@@ -39,6 +39,10 @@
   let exited = $state<ExitNotice | undefined>(heard);
   let pressing = $state<ExitMode | "keep_open">();
   let exitProblem = $state<string>();
+  // The newer Kiln this home screen is handing over to (Kiln One Home Screen AC-ONE-02): the page moves to it once it answers.
+  let movingTo = $state<string | undefined>();
+  let movingLost = $state(false);
+  let moving: ReturnType<typeof setInterval> | undefined;
   // svelte-ignore state_referenced_locally
   let list = $state<HomeList | undefined>(initial);
   // svelte-ignore state_referenced_locally
@@ -79,9 +83,21 @@
     source = new EventSource(`/api/home/events?token=${encodeURIComponent(config.token)}`);
     source.addEventListener("home", (event) => { list = JSON.parse((event as MessageEvent<string>).data) as HomeList; connected = true; lastEventAt = Date.now(); });
     source.addEventListener("heartbeat", () => { connected = true; lastEventAt = Date.now(); });
-    source.onerror = () => { if (!exited) connected = false; };
+    source.onerror = () => { if (!exited && !movingTo) connected = false; };
     // The home screen has exited (AC-EXIT-07): the page says what exited and stops listening.
     source.addEventListener("exited", (event) => { exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice; source?.close(); });
+    // A newer Kiln is taking this home screen's place at the same address: the old server answers 503 until it closes, so the
+    // first list that answers is the new home's, and the page reloads into the new build's view.
+    source.addEventListener("replaced", (event) => {
+      movingTo = (JSON.parse((event as MessageEvent<string>).data) as { by: string }).by;
+      source?.close();
+      // A newer home that never comes up, as when its kiln was stopped, leaves the page saying so after a minute.
+      const until = Date.now() + 60_000;
+      moving = setInterval(() => {
+        if (Date.now() > until) { clearInterval(moving); movingLost = true; return; }
+        void fetch("/api/home/list", { headers: { "X-Kiln-Token": config.token } }).then(response => { if (response.ok) { clearInterval(moving); window.location.reload(); } }, () => undefined);
+      }, 1000);
+    });
     stopRouting = router.start(window.location);
     ticker = setInterval(() => (now = Date.now()), 1000);
     fetchOrigin();
@@ -89,7 +105,7 @@
     // Back from a run restores this page from the browser's cache with its stream closed and the line still "Opening…": load it afresh (AC-NAV-01).
     window.addEventListener("pageshow", onPageShow);
   });
-  onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
+  onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
@@ -252,6 +268,12 @@
 <TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} />
 {#if exited}
   <Exited exit={exited} {now} />
+{:else if movingTo}
+  <!-- Handing over to a newer Kiln (Kiln One Home Screen AC-ONE-02), on the list and the exit page alike. -->
+  <main class="page-main home narrow">
+    {#if movingLost}<p class="status" role="status" data-moving>The newer Kiln's home screen didn't open here. Run <code>kiln</code> in its folder to open it.</p>
+    {:else}<p class="status" role="status" data-moving><span class="spin small" aria-hidden="true"></span>Moving to Kiln {movingTo}…</p>{/if}
+  </main>
 {:else if router.route.screen === "exit" && list}
   <ExitPage stops={list.exit.stops.map(stop => ({ key: stop.id, title: stop.title, line: stopLine(stop, new Date(now)), ...(stop.unreadable ? { unreadable: true as const } : {}) }))} noneText="Nothing it started is working, so nothing is interrupted." keepsText={keepsRunningText(list.exit.keepsRunning)} waitingText={list.exit.state === "waiting" ? homeWaitingText(list.exit) : undefined} {connected} {pressing} problem={exitProblem} onChoose={chooseExit} onKeepOpen={keepOpen} />
 {:else}

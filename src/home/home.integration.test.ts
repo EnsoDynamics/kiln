@@ -37,6 +37,7 @@ beforeEach(async () => { ports = await reservePortRange(); });
 afterEach(async () => { await chrome?.close(); chrome = undefined; await sandbox?.cleanup(); sandbox = undefined; });
 
 const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const closed = (markdown: string) => markdown.replace(/^(# .+)$/m, "$1\n\n**Closed:** 2026-11-01");
 
 function repository(name: string) {
@@ -75,7 +76,8 @@ async function home(cwd: string, whileRunning: (page: { address: string; list():
   const signals = new EventEmitter();
   const context = { cwd, env: env(), signals, stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) }, openBrowser: async (url: string) => { address = url; return { kind: "opened" as const }; } };
   const childPorts = await reservePortRange();
-  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts, ...childEnv } });
+  // This Kiln's own version, so a second `kiln` run here is the same build and opens it (Kiln One Home Screen AC-ONE-05).
+  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts, ...childEnv }, build: { version: VERSION } });
   let code: number | undefined;
   void done.then(c => (code = c));
   try {
@@ -507,12 +509,12 @@ it("covers each repository directly inside a folder in one list, naming its repo
   // A linked worktree inside the folder counts as its main checkout's repository, never as a second one.
   git(sandbox, shop, "worktree", "add", "-q", "-b", "feature/side", join(folder, "acme-shop-side"));
   await home(folder, async (page) => {
-    // A second kiln for the same scope opens the first one's address and exits (AC-HOME-01).
+    // A second kiln for the same scope, of the same build, opens the first one's address, says which Kiln it is and where, and exits (AC-HOME-01; Kiln One Home Screen AC-ONE-05).
     let second = "";
     let opened = "";
     const code = await runKilnCommand([], { cwd: folder, env: env(), stdout: { write: (text: string) => (second += text) }, stderr: { write: (text: string) => (second += text) }, openBrowser: async (url: string) => { opened = url; return { kind: "opened" as const }; } });
     expect(code).toBe(0);
-    expect(second).toMatch(/^Kiln's home screen for acme is already running at http:\/\/127\.0\.0\.1:\d+\/home\n$/);
+    expect(second).toMatch(new RegExp(`^Kiln's home screen for acme is already running at http://127\\.0\\.0\\.1:\\d+/home\nIt runs Kiln ${VERSION.replaceAll(".", "\\.")} · dev, and started .*as process ${process.pid}\\.\n$`));
     expect(second).toContain(opened);
     let refused = "";
     expect(await runKilnCommand(["new", "docs/prds/x"], { cwd: folder, env: env(), stdout: { write: () => undefined }, stderr: { write: (text: string) => (refused += text) } })).toBe(2);
