@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln home, prompt shown</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#12110e}
+a{color:#e2694f}a:hover{color:#f0866e}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
+.why:hover{background:rgba(237,232,221,0.06)}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #12110e; color: #ede8dd; font-family: Inter, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased">
+
+<header style="border-bottom: 1px solid rgba(237,232,221,0.12)">
+<div style="max-width: 1120px; margin: 0 auto; padding: 22px clamp(16px, 4vw, 32px); box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px">
+<span style="font-family: 'Instrument Serif', Georgia, serif; font-size: 34px; line-height: 1">kiln</span>
+<span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; color: #8c8577">v1.5.1 · built Dec 10 at 10:33 PM EST</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; font-size: 14.5px">
+<span>Nothing needs you or is working</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 50%; background: #9cc49a"></span>Connected to Kiln <span style="color: #8c8577">· updated 1s ago</span></span>
+<span style="color: #bdb6a8">The Enso Method</span>
+<button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 999px; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.24); font-size: 14px; font-weight: 600">Exit Kiln</button>
+</div>
+</div>
+</header>
+
+<main style="max-width: 1120px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 40px">
+
+<section style="display: flex; flex-direction: column; gap: 18px">
+<p style="margin: 0; display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13.5px; color: #8c8577">
+<span>Repository <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; color: #ede8dd">kiln</span></span>
+<span>Shared branch <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; color: #ede8dd">develop</span></span>
+<span>Every branch, on this machine and on origin</span>
+<span>Origin fetched 1 min ago</span>
+</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px">
+<h1 style="margin: 0; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: clamp(40px, 6vw, 60px); line-height: 1.05">What are we building?</h1>
+<button type="button" style="min-height: 48px; padding: 0 22px; border-radius: 999px; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.24); font-size: 14.5px; font-weight: 600">Bring in something new</button>
+</div>
+</section>
+
+<sc-for list="{{ groups }}" as="group" hint-placeholder-count="2">
+<section style="display: flex; flex-direction: column">
+<h2 style="margin: 0 0 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #8c8577">{{ group.heading }} <span style="margin-left: 6px">{{ group.count }}</span></h2>
+<sc-for list="{{ group.lines }}" as="line" hint-placeholder-count="2">
+<article style="padding: 28px 0 30px; border-top: 1px solid rgba(237,232,221,0.12); display: flex; flex-direction: column; gap: 22px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px">
+<h3 style="flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3">{{ line.title }} <span style="margin-left: 8px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; font-weight: 400; color: #8c8577">kiln</span></h3>
+<div style="flex: 0 0 auto; display: flex; align-items: center; gap: 6px">
+<button type="button" class="why" onClick="{{ line.toggleLook }}" aria-expanded="{{ line.lookOpen }}" style="min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid {{ line.whyBorder }}; background: {{ line.whyBg }}; color: #ede8dd; font-size: 14.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.5"></circle><path d="M6.2 6.1a1.9 1.9 0 0 1 3.7.6c0 1.3-1.9 1.6-1.9 2.8"></path><circle cx="8" cy="11.6" r="0.4" fill="currentColor"></circle></svg>Why is this here?</button>
+<button type="button" onClick="{{ line.setAside }}" style="min-height: 44px; padding: 0 14px; border: 0; background: none; color: #ede8dd; font-size: 14.5px; font-weight: 600">Set aside</button>
+<button type="button" style="min-height: 44px; padding: 0 24px; border-radius: 999px; background: {{ line.openBg }}; color: {{ line.openColor }}; border: 1px solid {{ line.openBorder }}; font-size: 14.5px; font-weight: 600">{{ line.openLabel }}</button>
+</div>
+</div>
+<p style="margin: 0; max-width: 860px; font-size: 14px; line-height: 1.5; color: #bdb6a8">{{ line.summary }}</p>
+<sc-if value="{{ line.hasDetails }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; font-size: 13px; color: #8c8577">
+<span>Branch <span style="margin-left: 6px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; color: #bdb6a8">{{ line.branch }}</span><sc-if value="{{ line.hasMark }}" hint-placeholder-val="{{ false }}"><span style="margin-left: 10px; padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(237,232,221,0.24); color: #bdb6a8; font-size: 12px; white-space: nowrap">{{ line.mark }}</span></sc-if></span>
+<span>Documents <span style="margin-left: 6px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; color: #bdb6a8">{{ line.path }}</span></span>
+<span>Last changed <span style="margin-left: 6px; color: #bdb6a8">{{ line.changed }}</span></span>
+</div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px">
+<span style="font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #e2694f">Next session runs</span>
+<span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14.5px; font-weight: 500; padding: 4px 11px; border-radius: 8px; background: #1b1a16; border: 1px solid rgba(237,232,221,0.18)">{{ line.skill }}</span>
+<span style="font-size: 14px; color: #bdb6a8">{{ line.gloss }}</span>
+<span style="font-size: 14px; color: #8c8577">{{ line.fact }}</span>
+
+</div>
+
+<div style="display: flex; align-items: flex-start; gap: 18px">
+<div style="flex: none; display: flex; flex-direction: column; align-items: flex-start">
+<span style="font-size: 12.5px; line-height: 1.4; white-space: nowrap; color: #bdb6a8">Source material</span>
+<span style="height: 24px; display: flex; align-items: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ line.sourceBg }}"></span></span>
+</div>
+<div style="flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; gap: 12px">
+<sc-for list="{{ line.stages }}" as="stage" hint-placeholder-count="5">
+<div style="flex: {{ stage.flex }}; min-width: 0; display: flex; flex-direction: column">
+<span style="font-size: 12.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: {{ stage.weight }}; color: {{ stage.color }}">{{ stage.label }}</span>
+<div style="height: 24px; display: flex; align-items: center; gap: 3px">
+<sc-for list="{{ stage.segs }}" as="seg" hint-placeholder-count="2">
+<span style="flex: 1 1 0; min-width: 0; height: 8px; border-radius: 4px; background: {{ seg.bg }}; box-shadow: {{ seg.ring }}"></span>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="flex: none; display: flex; flex-direction: column; align-items: flex-end">
+<span style="font-size: 12.5px; line-height: 1.4; color: #8c8577">Merge</span>
+<span style="height: 24px; display: flex; align-items: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: rgba(237,232,221,0.14)"></span></span>
+</div>
+</div>
+</div>
+
+<sc-if value="{{ line.lookOpen }}" hint-placeholder-val="{{ false }}">
+<div style="border-radius: 14px; background: #1b1a16; border: 1px solid rgba(237,232,221,0.16); display: flex; flex-direction: column">
+<div style="padding: 22px 24px 22px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #8c8577">Why it’s under {{ line.group }}</span>
+<h4 style="margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35">{{ line.because }}</h4>
+</div>
+<button type="button" onClick="{{ line.toggleLook }}" aria-label="Close" style="flex: none; width: 44px; height: 44px; margin: -10px -10px 0 0; border: 0; background: none; color: #bdb6a8; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"></path></svg></button>
+</div>
+<ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; color: #bdb6a8">
+<sc-for list="{{ line.found }}" as="f" hint-placeholder-count="3">
+<li>{{ f.text }}</li>
+</sc-for>
+</ul>
+</div>
+
+<div style="padding: 20px 24px 24px; border-top: 1px solid rgba(237,232,221,0.12); display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h5 style="margin: 0; font-size: 16px; font-weight: 600">Already done, or further along than this?</h5>
+<p style="margin: 0; max-width: 760px; font-size: 14px; line-height: 1.5; color: #bdb6a8">An agent can check the documents, the git history and every branch, tell you where this work really stands, and, once you agree, fix what makes Kiln show it wrong.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px">
+<button type="button" onClick="{{ line.copy }}" style="min-height: 44px; padding: 0 22px; border-radius: 999px; background: #ede8dd; color: #12110e; border: 1px solid #ede8dd; font-size: 14.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px"><sc-if value="{{ line.copied }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if>{{ line.copyLabel }}</button>
+<sc-if value="{{ line.copied }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; color: #ede8dd">Paste it into a new Claude Code, Codex or Cursor session in <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px">~/code/kiln</span>.</span>
+</sc-if>
+<button type="button" onClick="{{ line.toggleShow }}" aria-expanded="{{ line.showPrompt }}" style="min-height: 44px; padding: 0 4px; border: 0; background: none; color: #e2694f; font-size: 14px">{{ line.showLabel }}</button>
+</div>
+<sc-if value="{{ line.showPrompt }}" hint-placeholder-val="{{ false }}">
+<div style="border-radius: 10px; background: #12110e; border: 1px solid rgba(237,232,221,0.16); display: flex; flex-direction: column">
+<div style="padding: 6px 8px 6px 18px; border-bottom: 1px solid rgba(237,232,221,0.1); display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<span style="font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8c8577">Prompt</span>
+<button type="button" onClick="{{ line.copy }}" style="min-height: 36px; padding: 0 14px; border-radius: 999px; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.24); font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px"><sc-if value="{{ line.copied }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ line.notCopied }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"></path></svg></sc-if>{{ line.copyShort }}</button>
+</div>
+<pre style="margin: 0; padding: 16px 18px 18px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; line-height: 1.6; color: #bdb6a8; white-space: pre-wrap">{{ line.prompt }}</pre>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-if>
+
+</article>
+</sc-for>
+</section>
+</sc-for>
+
+<section style="display: flex; flex-direction: column">
+<h2 style="margin: 0; padding-top: 12px; border-top: 1px solid rgba(237,232,221,0.12); font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #8c8577">Finished <span style="margin-left: 6px">{{ finishedCount }}</span></h2>
+<sc-for list="{{ finished }}" as="done" hint-placeholder-count="3">
+<article style="padding: 16px 0 12px; border-bottom: 1px solid rgba(237,232,221,0.08); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 32px">
+<h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #bdb6a8">{{ done.title }}</h3>
+<p style="margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #9cc49a; white-space: nowrap"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"></path></svg>{{ done.merged }}</p>
+</article>
+</sc-for>
+</section>
+
+<sc-if value="{{ hasAside }}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column">
+<h2 style="margin: 0 0 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #8c8577">Set aside <span style="margin-left: 6px">{{ asideCount }}</span></h2>
+<sc-for list="{{ aside }}" as="line" hint-placeholder-count="1">
+<article style="padding: 12px 0; border-top: 1px solid rgba(237,232,221,0.12); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px">
+<h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #bdb6a8">{{ line.title }}</h3>
+<button type="button" onClick="{{ line.setAside }}" style="min-height: 44px; padding: 0 14px; border: 0; background: none; color: #ede8dd; font-size: 14.5px; font-weight: 600">Put back</button>
+</article>
+</sc-for>
+</section>
+</sc-if>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2800}}'>
+class Component extends DCLogic {
+  state = { look: { optional: true }, show: { optional: true }, copied: {}, aside: {} };
+
+  steps() {
+    return [
+      { stage: 0, name: 'Bring in the source material', skill: 'requirements-intake' },
+      { stage: 1, name: 'Draft PRD', skill: 'prd-writing-standards' },
+      { stage: 1, name: 'Refine the PRD', skill: 'autonomous-prd-refinement' },
+      { stage: 2, name: 'Write the technical design', skill: 'technical-design-writing-standards' },
+      { stage: 2, name: 'Review the technical design', skill: 'review-technical-design' },
+      { stage: 2, name: 'Write the design overview', skill: 'technical-design-overview' },
+      { stage: 2, name: 'Refine the technical design', skill: 'autonomous-design-refinement' },
+      { stage: 3, name: 'Stakeholder review package', skill: 'stakeholder-review-package' },
+      { stage: 3, name: 'Plan the phases', skill: 'phase-split' }
+    ];
+  }
+
+  lines() {
+    return [
+      { id: 'cursor', group: 'Idle', title: 'Kiln Cursor CLI and Ordered Fallbacks', done: 9, phases: 15, closed: 14,
+        summary: 'A Kiln user can run an Enso Method build with Cursor CLI, Claude Code, Codex, or a different agent for each activity.',
+        gloss: 'Phase 15: Save, read and refresh Cursor stage and skill choices on every surface (15 of 15)', fact: '14 of 15 phases built',
+        path: 'docs/changes/kiln-cursor-cli-and-ordered-fallbacks/', branch: 'develop', changed: '9h ago',
+        because: 'Phase 15 is the only phase not marked built.',
+        found: [
+          'Its documents are in docs/changes/kiln-cursor-cli-and-ordered-fallbacks/ on develop, with 15 phase documents.',
+          'Phases 1 to 14 each have a Closed line. Phase 15 doesn’t, so it’s next.',
+          'No session is running for it. The last one stopped at the end of phase 14.'
+        ] },
+      { id: 'recovery', group: 'Idle', title: 'Kiln delivery check recovery', done: 3, nextAt: 7, mark: 'Not merged', details: true,
+        summary: 'Let the implementing agent correct a mistaken deployment or verification check and continue through the existing delivery workflow.',
+        fact: 'PRD refinement finished',
+        path: 'docs/changes/kiln-delivery-check-recovery/', branch: 'feature/delivery-matcher-correction', changed: '4 weeks ago',
+        because: 'Its PRD is refined, but nothing is marked built and its branch isn’t merged.',
+        found: [
+          'Its PRD is only on feature/delivery-matcher-correction, which isn’t merged into develop.',
+          'The PRD is refined and has no technical design. It follows on from an earlier PRD, so the Enso Method’s next step is a stakeholder review.',
+          'The PRD has no Closed line and no phase documents, so Kiln counts nothing on the branch as built.',
+          'The branch hasn’t changed in 4 weeks.'
+        ] },
+      { id: 'optional', group: 'Ready to start', title: 'Kiln Optional Implementation Steps: Business Intent', done: 1, ready: true, details: true,
+        summary: 'Brief', fact: '',
+        path: 'source-material/kiln-optional-steps/', branch: 'develop', changed: '7 days ago',
+        because: 'Kiln found a brief, and no PRD written from it.',
+        found: [
+          'A brief is in source-material/kiln-optional-steps/ on develop.',
+          'Kiln links a brief to its PRD by folder name, or by the Kiln session started from the brief.',
+          'No PRD or change under docs/ is named kiln-optional-steps, on any branch, and no Kiln session started from this brief.'
+        ] }
+    ];
+  }
+
+  prompt(line, next) {
+    const facts = line.found.map((f) => '- ' + f).join('\n');
+    return 'Kiln’s home screen shows this line under ' + line.group + ', and I think the work may already be done or further along. Find out where it really stands. Change nothing until I say so.\n\n'
+      + 'Line: ' + line.title + '\n'
+      + 'Repository: kiln, at ~/code/kiln (shared branch develop)\n'
+      + 'Kiln shows it under: ' + line.group + '\n'
+      + 'Kiln’s next step for it: ' + next.skill + ' (' + next.name + ')\n'
+      + 'Documents: ' + line.path + '\n'
+      + 'Branch: ' + line.branch + (line.mark ? ' (' + line.mark.toLowerCase() + ' into develop)' : '') + '\n\n'
+      + 'Why Kiln shows it there (Kiln 1.5.1): ' + line.because + '\n' + facts + '\n\n'
+      + 'What I need:\n'
+      + '1. Read only, first. Check the documents, the git history and every branch, here and on origin, to see whether this work was already written, built or merged, under this name or another.\n'
+      + '2. Tell me in a few lines where it really stands and whether Kiln has it right.\n'
+      + '3. If Kiln has it wrong, say what in the repository would make Kiln show it correctly, following the Enso Method’s own conventions. Wait for my go-ahead before you change, commit, merge or delete anything.';
+  }
+
+  view(line) {
+    const flat = this.steps().map((s, i) => ({ stage: s.stage, name: s.name, skill: s.skill, status: i < line.done ? 'done' : 'todo' }));
+    if (line.phases) for (let i = 0; i < line.phases; i++) flat.push({ stage: 4, name: 'Phase ' + (i + 1), skill: 'implement-from-requirements', status: i < line.closed ? 'done' : 'todo' });
+    else flat.push({ stage: 4, name: 'Build each phase', skill: 'implement-from-requirements', status: 'todo' });
+    flat.push({ stage: 5, name: 'Delivery audit', skill: 'delivery-audit', status: 'todo' });
+    flat.push({ stage: 5, name: 'Test audit', skill: 'test-audit', status: 'todo' });
+    const at = line.nextAt != null ? line.nextAt : flat.findIndex((s) => s.status === 'todo');
+    flat[at].status = 'next';
+    const next = flat[at];
+    const names = ['PRD', 'Technical design', 'Review & plan', 'Build', 'Audits'];
+    const widths = [4, 5, 2.4, 8, 3];
+    const stages = names.map((name, k) => {
+      const own = flat.filter((s) => s.stage === k + 1);
+      const current = own.some((s) => s.status === 'next');
+      const count = k === 3 && line.phases && current ? ' · ' + line.closed + ' of ' + line.phases + ' phases' : '';
+      return {
+        label: name + count, flex: widths[k] + ' 1 0',
+        weight: current ? 600 : 400,
+        color: current ? '#ede8dd' : own.every((s) => s.status === 'done') ? '#bdb6a8' : '#8c8577',
+        segs: own.map((s) => ({ bg: s.status === 'done' ? '#bdb6a8' : s.status === 'next' ? 'transparent' : 'rgba(237,232,221,0.14)', ring: s.status === 'next' ? 'inset 0 0 0 1.5px #e2694f' : 'none' }))
+      };
+    });
+    const flip = (key) => () => this.setState((st) => ({ [key]: { ...st[key], [line.id]: !st[key][line.id] } }));
+    const text = this.prompt(line, next);
+    const copied = !!this.state.copied[line.id];
+    const show = !!this.state.show[line.id];
+    return {
+      id: line.id, title: line.title, group: line.group, because: line.because, summary: line.summary, path: line.path, branch: line.branch, changed: line.changed,
+      hasDetails: !!line.details, hasMark: !!line.mark, mark: line.mark || '',
+      skill: next.skill, gloss: line.gloss || next.name, fact: line.fact,
+      sourceBg: '#bdb6a8', stages: stages,
+      openLabel: line.ready ? 'Review and start' : 'Open',
+      openBg: line.ready ? '#ede8dd' : 'transparent', openColor: line.ready ? '#12110e' : '#ede8dd', openBorder: line.ready ? '#ede8dd' : 'rgba(237,232,221,0.24)',
+      lookOpen: !!this.state.look[line.id], toggleLook: flip('look'),
+      whyBg: this.state.look[line.id] ? 'rgba(237,232,221,0.08)' : 'transparent', whyBorder: this.state.look[line.id] ? 'rgba(237,232,221,0.4)' : 'rgba(237,232,221,0.24)',
+      found: line.found.map((f) => ({ text: f })),
+      prompt: text, showPrompt: show, showLabel: show ? 'Hide the prompt' : 'Show the prompt', toggleShow: flip('show'),
+      copied: copied, notCopied: !copied, copyShort: copied ? 'Copied' : 'Copy', copyLabel: copied ? 'Copied' : 'Copy a prompt for an agent',
+      copy: () => {
+        try { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
+        this.setState((st) => ({ copied: { ...st.copied, [line.id]: true } }));
+      },
+      setAside: flip('aside')
+    };
+  }
+
+  renderVals() {
+    const all = this.lines();
+    const shown = all.filter((l) => !this.state.aside[l.id]);
+    const groups = ['Idle', 'Ready to start'].map((g) => {
+      const lines = shown.filter((l) => l.group === g).map((l) => this.view(l));
+      return { heading: g, lines: lines, count: lines.length };
+    }).filter((g) => g.lines.length);
+    const aside = all.filter((l) => this.state.aside[l.id]).map((l) => this.view(l));
+    const finished = [
+      { title: 'Kiln Home Next Step', merged: 'Merged into develop Dec 10, 2026' },
+      { title: 'Kiln Optional Implementation Steps', merged: 'Merged into develop Dec 8, 2026' },
+      { title: 'Kiln Accounts and Usage', merged: 'Merged into develop Dec 7, 2026' }
+    ];
+    return { groups: groups, aside: aside, hasAside: aside.length > 0, asideCount: aside.length, finished: finished, finishedCount: finished.length };
+  }
+}
+</script>
+</body>
+</html>
