@@ -251,6 +251,15 @@ describe("each activity's choices on its own row (AC-BILL-05, AC-BILL-06)", () =
     expect(text(unlisted).split(modelReason)).toHaveLength(2);
   });
 
+  it("names a Cursor configuration's distinguishing settings on the row and in its choices (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-01)", () => {
+    const composer = { agentId: "cursor" as const, agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5 · fast=false", parameters: { fast: false }, launchSpec: "composer-2.5[fast=false]" };
+    const opus = { agentId: "cursor" as const, agent: "Cursor CLI", model: "claude-opus-4-8", modelName: "Opus 4.8 · context=1m, fast=false", parameters: { context: "1m", fast: false }, launchSpec: "claude-opus-4-8[context=1m,fast=false]" };
+    const alone = withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }] });
+    expect(text(alone)).toContain("Cursor CLI · Composer 2.5 · fast=false");
+    const listed = withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }, { slot: 1, choice: opus, standing: "alternative", why: "used if Cursor CLI reaches 95% of its limit" }] });
+    expect(text(rowOf(listed))).toBe("First choice Cursor CLI · Composer 2.5 · fast=false · Used. Fallback 1 Cursor CLI · Opus 4.8 · context=1m, fast=false · Alternative, used if Cursor CLI reaches 95% of its limit.");
+  });
+
   it("lists nothing more for a row whose one choice is simply used, and lists a single choice that isn't", () => {
     expect(withRow({ state: "will_run_on", choice: claude, choices: [{ slot: 0, choice: claude, standing: "used" }] })).not.toContain("data-choices");
     const skipped = withRow({ state: "will_run_on", choice: cursor, choices: [{ slot: 0, choice: cursor, standing: "skipped", why: modelReason }] });

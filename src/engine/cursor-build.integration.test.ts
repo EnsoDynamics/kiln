@@ -563,6 +563,10 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
     line: "Billing follows your Cursor account settings.", usage: [{ label: "Cursor models", percent: 10 }] });
   for (const absent of ["separate", "unusable", "lastLaunch", "held"]) expect(card()).not.toHaveProperty(absent);
   expect(firstChoice()).toMatchObject({ slot: 0, standing: "used", choice: { agentId: "cursor" } });
+  // AC-MODEL-01: the plan row the page shows before Start names the exact configuration, parameters included.
+  const configuration = { agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5 · fast=false", parameters: { fast: false }, launchSpec: spec };
+  expect(firstChoice().choice).toMatchObject(configuration);
+  expect(buildSnapshot(engine).phases.find(one => one.id === "1")!.model).toMatchObject({ state: "will_run_on", choice: configuration });
   expect(buildSnapshot(engine).settings.models.spendingHold).toBeUndefined();
 
   // A usage reading Kiln couldn't get is unknown with the reason, never 0%.

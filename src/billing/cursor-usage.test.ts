@@ -29,6 +29,18 @@ describe("the usage report", () => {
     }
   });
 
+  // AC-USAGE-01: breakdowns are never added together and spend is never turned into a percent.
+  it("takes the report's own percent, never a sum of the breakdowns beside it", () => {
+    const breakdowns = { pools: [{ name: "composer", usedPercent: 40 }, { name: "auto", usedPercent: 60 }], breakdown: { included: 30, bonus: 20 } };
+    expect(parseCursorUsage(report({ usedPercent: 7.5, ...breakdowns }), at)?.limit).toEqual({ percent: 7.5, resetsAt: "2026-12-24T16:44:36.000Z" });
+    expect(parseCursorUsage(report({ usedPercent: null, ...breakdowns }), at)).toEqual({ onDemand: { state: "off" }, observedAt: at });
+  });
+
+  it("gives no percent when the report has spend figures but no percent", () => {
+    const spend = { spend: { usedCents: 1200, limitCents: 2000 }, includedSpendCents: 1200, spendLimitCents: 2000 };
+    expect(parseCursorUsage(report({ usedPercent: null, ...spend }), at)).toEqual({ onDemand: { state: "off" }, observedAt: at });
+  });
+
   it("keeps the percent without a reset time when the time can't be read", () => {
     expect(parseCursorUsage(report({ resetsAt: "next month" }), at)?.limit).toEqual({ percent: 7.488305 });
     expect(parseCursorUsage(report({ resetsAt: undefined }), at)?.limit).toEqual({ percent: 7.488305 });

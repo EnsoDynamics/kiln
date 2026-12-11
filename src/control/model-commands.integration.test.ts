@@ -161,7 +161,7 @@ it("changes a phase that hasn't started and the Audits choice from a terminal, r
   const selected = h.engine.record.settings.modelChoices.phases["2b"];
   expect(selected).toMatchObject({ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } });
   expect((await pick("default[]", await token(), "refuse-router")).code).toBe(2);
-  const listedRouter = await pick("claude-opus-4-8-router[context=300k]", await token(), "refuse-listed-router");
+  const listedRouter = await pick("claude-opus-4-8-router[context=300k,fast=false]", await token(), "refuse-listed-router");
   expect(listedRouter.code, listedRouter.stdout).toBe(2);
   expect(h.engine.record.settings.modelChoices.phases["2b"]).toEqual(selected);
   expect(h.engine.activityModel("1", { finished: false })).toMatchObject({ state: "running_on", choice: { agentId: "claude_code" } });
@@ -330,7 +330,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // The catalog lists the router and its preset, so only the router rule refuses it.
   h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
   const beforeRouters = readFileSync(path, "utf8");
-  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=300k]"]) {
+  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=300k,fast=false]"]) {
     for (const flags of [["--row", "standard", "--first-agent", "cursor", "--first-model", router], ["--row", "standard", "--fallback-2-agent", "cursor", "--fallback-2-model", router]]) {
       const refused = await cli(["model-defaults", "set", ...flags, "--json"]);
       expect(refused.code, `${flags.join(" ")}: ${refused.stdout}`).toBe(2);

@@ -20,6 +20,7 @@ import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
 import { methodOf, updatePlanFile } from "../requirements/plan.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
+import { writeSettings } from "../test-support/model-choices.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { writePrdRecord, type PrdRecord } from "../state/records.js";
 import { defaultSettings } from "../engine/worktree-setup.js";
@@ -57,7 +58,8 @@ function env(): NodeJS.ProcessEnv {
   const bin = join(sandbox!.root, "bin");
   installStandIns(bin);
   const scenario = join(sandbox!.root, "home-sessions.json");
-  writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ result: "Need a person to continue this PRD." }, { exit: 0 }] }] }));
+  // A test may write its own scenario first, such as a plan read's reply.
+  if (!existsSync(scenario)) writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ result: "Need a person to continue this PRD." }, { exit: 0 }] }] }));
   // Home scans during this test's commits. Keep its background Git reads from refreshing the fixture index.
   return { ...sandbox!.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, PATH: [bin, sandbox!.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: ports };
 }
@@ -616,6 +618,25 @@ it("shows the reason the plan read it just made failed, never an older method's 
   await home(repo.path, async (page) => {
     await waitFor(async () => (await page.list()).plan.status === "failed", 20_000);
     expect((await page.list()).plan).toEqual({ status: "failed", failure: "This method's read failed." });
+  });
+});
+
+it("tells the page the plan read stayed on Claude Code at its limit because its fallback can't run, with the limit and threshold (AC-MODEL-06)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  writeFileSync(join(sandbox.root, "home-sessions.json"), JSON.stringify({ sessions: [], planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }] }));
+  // Claude Code's weekly limit at 97%, past the 95% threshold; its Codex fallback isn't installed.
+  const usage = join(sandbox.root, "usage-report.jsonl");
+  writeFileSync(usage, readFileSync(new URL("../../test/fixtures/proof-gate-1/usage-report-idle.jsonl", import.meta.url), "utf8").replaceAll('"kind": "weekly_all", "group": "weekly", "percent": 42', '"kind": "weekly_all", "group": "weekly", "percent": 97'));
+  sandbox.env.KILN_STANDIN_USAGE = usage;
+  writeSettings(env(), { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "threshold", threshold: 95 } });
+  await home(repo.path, async (page) => {
+    await waitFor(async () => (await page.list()).plan.status === "read", 30_000);
+    expect((await page.list()).plan).toMatchObject({ status: "read", agent: "Claude Code", fallback: { used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, reason: expect.stringContaining("Codex") } });
   });
 });
 
