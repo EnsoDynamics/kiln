@@ -5,7 +5,7 @@
 import { expect, it } from "vitest";
 import { runningSnapshot } from "../test-support/sample-snapshots.js";
 import type { RequirementsRow, RequirementsView, Snapshot } from "./snapshot.js";
-import { nextWords, runWords, wordsAreWorking } from "./run-words.js";
+import { nextWords, runSteps, runWords, wordsAreWorking } from "./run-words.js";
 
 const requirementsAt = (rows: RequirementsRow[], waitAtEarlyReview = true): Snapshot => {
   const base = runningSnapshot();
@@ -54,4 +54,44 @@ it("counts carrying out a step, pausing, waiting for usage and setting up as wor
   const opened = runningSnapshot();
   expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" } })).toEqual({ kind: "not_started", label: "Not started" });
   expect(runWords({ ...opened, feature: { ...opened.feature, state: "not_started" }, documents: { starting: true } as NonNullable<Snapshot["documents"]> }).kind).toBe("setting_up");
+});
+
+// Catches a home line naming the row after an interrupted phase, the page's loop words lost, or Kiln's merge with no current step (Kiln Home Next Step AC-NEXT-02, AC-NEXT-04, AC-PATH-08).
+it("names the step a run is on as its page does, and the interrupted phase as what a run stopped by Pause now takes up again", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  expect(runSteps(running)).toEqual({ current: { title: "Phase 2b", skill: build }, following: { title: "Phase 3", skill: build } });
+  // Stopped by Pause now in phase 2b: phase 2b is what the run takes up again.
+  const paused = { ...running, liveControl: { pauseNow: { phase: "paused", activityKey: "2b", label: "phase 2b", requestedAt: "2026-10-17T15:50:00Z", releasedAt: "2026-10-17T15:51:00Z", stopped: true, running: [], cancel: { available: false } } } } as unknown as Snapshot;
+  expect(runWords(paused).kind).toBe("paused");
+  expect(runSteps(paused)).toEqual({ following: { title: "Phase 2b", skill: build } });
+  // An audit loop under way: the step is named as its page counts the loop.
+  const auditing = { ...running, auditLoops: { position: { audit: "delivery", loop: 2, limit: 4 } } } as unknown as Snapshot;
+  expect(runSteps(auditing).current?.title).toBe("Delivery audit loop 2 · max 4");
+  const fixing = { ...running, auditLoops: { position: { audit: "test", loop: 1, limit: 4, fixing: true, batch: { number: 1, of: 3 } } } } as unknown as Snapshot;
+  expect(runSteps(fixing).current?.title).toBe("Fixing tests · batch 1 of 3 from test audit loop 1");
+  // Kiln's own merge after delivery is the step the run is on.
+  const merging = { ...running, feature: { ...running.feature, state: "complete" }, afterDelivery: { merge: { state: "running" }, pullRequests: [] } } as unknown as Snapshot;
+  expect(runWords(merging)).toEqual({ kind: "implementing", label: "Merging" });
+  expect(runSteps(merging)).toEqual({ current: { title: "Merging" } });
+});
+
+// Catches a home line naming an audit turned off as what follows, or the build after a working stage when no plan says what runs before it (Kiln Home Next Step AC-PATH-05, AC-NEXT-07).
+it("never names an audit turned off, or an uncertain build after a working stage, as the step that follows", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  const onLast = { ...running, feature: { ...running.feature, currentPhaseId: "4" } };
+  const offAudit = { id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, skippedByLimit: true } as unknown as Snapshot["phases"][number];
+  const testAudit = { id: "planned-test-audit", kind: "test_audit", title: "Test audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false } as unknown as Snapshot["phases"][number];
+  expect(runSteps({ ...onLast, phases: [...onLast.phases, offAudit, testAudit] }).following?.skill).toBe("test-audit");
+  expect(runSteps({ ...onLast, phases: [...onLast.phases, offAudit] }).following).toBeUndefined();
+  expect(runSteps({ ...onLast, phases: [...onLast.phases, offAudit] }).current).toEqual({ title: "Phase 4", skill: build });
+
+  const write: RequirementsRow = { key: "s1", title: "Write the PRD", skill: "prd-writing-standards", state: "running" };
+  const buildRow: RequirementsRow = { key: "build", title: "Build", state: "planned" };
+  const withPlan = (rows: RequirementsRow[], readAt?: string): Snapshot => { const at = requirementsAt(rows); return { ...at, requirements: { ...at.requirements!, plan: { status: readAt ? "read" : "none", ...(readAt ? { readAt } : {}) } } as RequirementsView }; };
+  // No plan shown: the page lists nothing after the working stage, so the build is not named as what follows.
+  expect(runSteps(withPlan([write, buildRow]))).toEqual({ current: { title: "Write the PRD", skill: "prd-writing-standards" } });
+  // With the plan shown and the working stage its last, the build does follow.
+  expect(runSteps(withPlan([write, buildRow], "2026-12-01T00:00:00Z")).following).toEqual({ title: "Build", skill: build });
 });

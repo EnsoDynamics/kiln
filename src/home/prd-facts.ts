@@ -18,6 +18,21 @@ export function prdClosed(markdown: string): boolean {
 }
 
 /**
+ * The commit a PRD's `**Closed:**` line links, as a commit address's SHA: a closure written after the
+ * build, as when a missing line is restored, names the commit its build landed with, so the date the
+ * line was written is not taken for the delivery's (Kiln Home Next Step AC-READ-03, technical design
+ * "Finding the build's landing commit"). Undefined when the line links no commit.
+ *
+ *   prdClosedReference("# PRD: Returns\n\n**Closed:** 2026-12-06 · [landed in 361d5412](https://github.com/o/r/commit/361d5412)\n")  // "361d5412"
+ */
+export function prdClosedReference(markdown: string): string | undefined {
+  const lines = markdownLines(markdown);
+  const first = lines.findIndex(line => !line.inCodeFence && /^##\s/.test(line.text));
+  const closed = (first === -1 ? lines : lines.slice(0, first)).find(line => !line.inCodeFence && line.text.startsWith("**Closed:**"));
+  return closed ? /\]\([^)\s]*\/commit\/([0-9a-f]{7,40})\)/i.exec(closed.text)?.[1] : undefined;
+}
+
+/**
  * The first paragraph under the PRD's `## Summary` heading as plain text, or undefined with no
  * Summary or nothing under it before the next heading (AC-TRACK-05). A link keeps its text;
  * emphasis and code marks are dropped; the paragraph's lines are joined with spaces.

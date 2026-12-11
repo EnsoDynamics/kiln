@@ -65,6 +65,8 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 | What an account's card says about a route Kiln can't use (AC-BILL-06, BILL-002) | Only a reason about the account. A reason about one model shows on the rows of the activities that chose it, and on no card. The reading says which kind its reason is, where the reason is written | The owner found a card naming a model and a phase out of place. Each activity's row already says why a choice is skipped (AC-BILL-05), and a copy in each account's card is what the spending card did. Working the kind out from the reason's words would be a guess |
 | Where the home commands run (AC-CLI-02) | When a home screen is running for the folder, the command asks it. Otherwise the command builds the list, or does the work, itself with the same functions | Only a running home screen knows which runs it started and whether it is waiting to exit. The list, Set aside, Put back and Fetch must work with none running |
 
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Finding the build's landing commit (the date on a Finished line is the commit that brought its build, or its final cancellation, to the shared branch).
+
 ## The Home List
 
 ### Placing (AC-GROUP-01, AC-GROUP-05, AC-DONE-02)
@@ -93,6 +95,8 @@ The folder check covers only a run that has started, finished setting up and not
 **A run paused by Pause now** is never placed under Needs you. A Pause now hold is a takeover hold of any kind except delivery recovery, read as the run's own header reads it. From Pause now until the release the run is working and its line carries the header's words, "Pausing {activity}", even after Claude's process has exited and the stop is recorded. Once the hold has released, the line is Idle with the state `paused`, worded as the header words it, "Paused in {activity}", until the activity runs again or advances. A live run gives both facts in its status `line` (§Interfaces), from the same reading its header uses. For a run that isn't running they come from the hold saved in its record: a released hold is `paused`, and nothing else in the record is, not even a Pause after it had reached; one not yet released is `not_running`. Only a running Kiln finishes the pause, when `kiln run` starts again, and the release can wait on a process Claude started or a terminal holding the conversation, so the record alone can't say the run is paused. A delivery-recovery hold, for an uncertain message, stays a Needs you stop.
 
 The list is `needsYou`, `workingNow`, `idle`, `ready`, `notReady`, `finished`, `setAside`, in that order. Within a group, lines are ordered by when their documents last changed, latest first (§What a line says), except Finished (AC-DONE-01). The folded group of PRDs with nothing showing live work goes (AC-GROUP-01).
+
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §Phase membership and audit decisions (only the merge is left once no whole-PRD audit is left to run either; for work built by hand that is read from the repository).
 
 ### Steps (AC-TRACK-01, AC-TRACK-02, TRACK-001)
 
@@ -125,6 +129,8 @@ A current step is drawn part-filled at one fixed share, the same for every step,
 - **When its documents last changed** is the date of the newest commit that changes the PRD's directory on the branch the line reads (§Branches): for a run, the run's branch. Changes not committed don't count. A line whose branch has no commit changing the directory yet, such as a started run whose setup hasn't made its branch, shows no date.
 - **A held line.** A run that the waiting home started, has finished its current step and holds (§Exit Kiln, Exit after the current step) is not working. It is listed under Idle with the state `held`, worded "Step finished · ends when the home screen exits", and shows how long ago its documents last changed, as any Idle line does. It carries no time of its own: the hold lasts only while the home waits for its other runs, and the status `line` gives `held` and no time for it. Only a run that is underway and would start its next activity holds this way. A run that is paused, or open with Start not yet pressed, keeps that state, and only its Start control carries the hold reason. It is placed by `line.working` (§Interfaces, What working means), never by the run's feature state, which still reads `implementing` while it holds. Keep Kiln open returns it to Working now as it starts its next step.
 - **The button** is **Open** on any line with a PRD or a run and **Review and start** on source material under Ready to start. Finished lines have none, and Set aside lines have only **Put back**.
+
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §The home list contract (each unfinished line leads with its `nextStep` in place of the sentence; a working line names the step it is on and what follows from the status `line`'s `current` and `following`).
 
 ### Branches (AC-BRANCH-01, AC-BRANCH-02)
 
@@ -408,6 +414,8 @@ needsYou[], workingNow[], idle[], ready[], notReady[], finished[], setAside[]:
     finished?: { phases, mergedInto, mergedAt },            phases is 0 for a closed PRD with no phase document
     alsoChanges[], buildWaitsFor? }
 ```
+
+Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §The home list contract (a Finished line's `finished` gives how it was built, the shared branch, and the landing commit and its date).
 
 `state.kind` is one of `folder_missing`, `review`, `needs_you`, `ready_to_merge`, `working`, `usage_limit`, `paused`, `not_started`, `held`, `not_running`, `unreadable`.
 

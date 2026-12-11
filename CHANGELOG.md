@@ -16,11 +16,15 @@ section to the new version.
   opening in a new tab: one page for what will be built, one for how. Feedback on either page
   goes in the same box, and Kiln refreshes the overview as well as the review whenever the
   technical design changes, before it shows you the final review.
-- Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
-  Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
-  documents are on. A line with a PRD opens with its Summary cut to two lines, with More to
-  read the rest. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
-  start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
+- Home shows where every piece of work stands. Each unfinished line leads with its next step,
+  and under it a track runs from Source material to Merge, with PRD, Technical design, Review &
+  plan, Build and Audits between, each cut into its steps. A done step is filled and the next
+  one outlined, in green while Kiln works on it. Point at any piece, or move to it with the
+  keyboard, to see its step, the skill it runs and whether it is done, next, to come or skipped.
+  While a phase is next, Build says how many are built, as in "Build · 4 of 7 phases". Under
+  each line's title its Summary is cut to one line, with More to read the rest and see the
+  line's branch, documents folder and last change. Lines are grouped by who acts next: Needs
+  you, drawn as panels that stand out, Working now, Idle, Ready to start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
   without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
   you can be set aside too; set aside is remembered on this
   machine and can be put back.
@@ -57,6 +61,17 @@ section to the new version.
   Skipped steps show on the phase's card, on the plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
   `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
   or later in each agent.
+- Every unfinished line on Home leads with its next step: the skill the next session would run and, beside it, the step in plain words, such as
+  `autonomous-prd-refinement` "Refine the PRD". For work done by hand, Kiln reads the step from the
+  files and commits the installed method says each stage leaves. A build names its next phase and
+  its place in the plan, or the audit left; a line waiting for you says what to do, such as the
+  merge. A working line says **Running now** or **Waiting for usage**, the step it is on and the
+  skill that follows. Where Kiln can't settle the step, the line says **Next step unknown**, the
+  last thing it could establish and why. A slow check shows **Checking next step…** on its own line
+  while the rest of Home stays usable, and settles without a reload. Home opens before every
+  repository is read: in a folder of repositories, each one's lines show as soon as that
+  repository is read, on the first visit and each time the list refreshes, and the page names the
+  repositories still being read.
 
 ### Changed
 
@@ -129,6 +144,38 @@ section to the new version.
 
 ### Fixed
 
+- A phase document with a `**Cancelled:**` line before its first section is out of the plan.
+  Kiln never starts it, leaves it out of a run's phase count and of added work after delivery,
+  and Home counts it apart: a plan whose other phases are built reads as built, and its Finished
+  line says, for example, "11 phases built, 1 cancelled", or "0 phases built, 2 cancelled" when
+  every phase was cancelled. A phase cancelled after it stopped, waited for usage or was
+  interrupted is never started again, resumed or prepared: Start again, Resume and Resume now
+  move the run on to the next phase, and Documents found's count of phase docs leaves cancelled
+  ones out.
+- A Finished line on Home now says where its build reached the shared branch and when, and
+  links the pull request that brought it there. Work merged on the machine shows the merge, and
+  work committed straight to the shared branch shows its commit with "No pull request recorded".
+  The date is the build's own, not that of a later merge carrying it forward or of a later edit.
+  A plan cancelled in full shows where its cancellation landed. A Finished line has no track and
+  names its repository only on a Home over a folder of repositories.
+- Home no longer offers the merge for phased work built by hand before its audits have run. Such
+  a line says the delivery audit or the test audit is next, and moves to Ready to merge once a
+  clean delivery audit and a finished test audit cover the work as it stands. A PRD built whole in
+  one session skips both audits and goes straight to Ready to merge, and a run Kiln delivered
+  keeps its audits done after a later fix to its branch.
+- Home reads work done by hand more carefully. A follow-on PRD with no review package is sent to
+  the package first, a stale design overview or a package made before the design doesn't count
+  as done, and stakeholder feedback waiting to be applied comes first even once the build has
+  begun. A shallow clone, records that disagree, or a run's report older than the work now leave
+  the next step unknown instead of guessing, and a PRD folder that was renamed keeps its earlier
+  history. On the track, a step the work went past without running, such as a design overview
+  never made or a step a Kiln run passed, shows as skipped rather than done, while the phase plan
+  of a PRD built whole shows done. A step Home is still checking stays to come until the check
+  ends, every line's track lines up even when Source material or Merge is next, and the Source
+  material tip names `requirements-intake` whenever the material has an intake record. A hand-run
+  delivery audit stops counting as current after any later change to the build, including a new
+  file, an edit to a guide or skill file the build wrote, or a change in another repository the
+  plan names.
 - A requirements run no longer reaches the final review with the phase plan unwritten because
   a stage's session reported the requirements finished early. Kiln counts them finished only
   once the phase plan is written or the method puts the build next. Otherwise it runs the

@@ -1,6 +1,6 @@
 # PRD: Kiln PRD Time Totals
 
-**Closed:** 2026-11-13
+**Closed:** 2026-11-13 · [landed in 24547e9a](https://github.com/EnsoDynamics/kiln/commit/24547e9a)
 
 **Source:** Doug's request on 2026-11-13: a PRD split into many phases, with its delivery audits and test audits, runs for a long time. Each phase row shows its own running and waiting time, but nothing shows the whole PRD's until it is complete. He asked for both totals in the header, beside the state and the phase count, and chose the drawn treatment (D, a labelled line with no bar) on 2026-11-13.
 

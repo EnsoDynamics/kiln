@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d802ebb7-10a2-4227-91fb-86758065d8a6",
+  "activityId": "f8805142-22a8-4d7d-83f4-0c8e493008e8",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Delivery audit of Kiln Home Next Step (whole PRD): 13 of 28 criteria are not fully built (AC-NEXT-02, AC-NEXT-03, AC-NEXT-04, AC-NEXT-07, AC-NEXT-08, AC-PATH-03, AC-PATH-05, AC-PATH-08, AC-PATH-09, AC-READ-01, AC-LINE-02, AC-CLI-01, AC-GUIDE-01). Completion phases 6 to 9 were added to build them. Four rounds ran, and the fourth still confirmed new gaps. AC-PATH-08's Merge mark naming the pull request or delivery step on an undelivered run is a deliberate change that no document records.",
+  "completionPhases": ["6", "7", "8", "9"],
+  "needsYou": [
+    {
+      "kind": "other",
+      "problem": "On a Kiln run that is not running and not delivered, with every phase built and the audits done, the Merge mark names \"Final pull request\" or \"Finalize delivery\" instead of the merge as AC-NEXT-02 names it (src/home/scan.ts, the buildTrack merge value). A code comment says this is deliberate, but no PRD or technical design records it.",
+      "action": "Either record this behaviour in AC-PATH-08's Merge row in docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md, or say to revert it so the Merge mark always names the merge.",
+      "criterion": "AC-PATH-08"
+    }
+  ],
+  "settled": []
+}

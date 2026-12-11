@@ -1,5 +1,7 @@
 # PRD: Kiln Phase Progress Steps
 
+**Closed:** 2026-12-06 · [landed in 82fa8c4d](https://github.com/EnsoDynamics/kiln/commit/82fa8c4d)
+
 **Source:** Doug's report on 2026-12-05 about a run of Kiln Accounts and Usage. Phase 1's card had read **Commit** for hours. Build, Deliverable review and Test hardening were all ticked, and the only line under the steps was "test-hardening skill started · 1h 13m ago". In fact the session had finished test hardening and was 40 minutes into the full integration suite it runs before closing the phase. Nothing on the page said so, and a step called Commit taking that long looked like Kiln was stuck.
 
 **Follow-on to:** [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md)

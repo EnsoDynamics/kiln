@@ -2,12 +2,14 @@
   // The home screen (Kiln Home Status and Navigation AC-TRACK-01 to 05, AC-GROUP-01 to 05,
   // AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01 to 04; the prototype; Kiln Requirements Stages AC-HOME-01
   // to 13): what Kiln found where `kiln` was run, from one repository or every repository directly
-  // inside a folder, grouped by what the person does next. Each line shows the same five steps, a
-  // sentence naming its stage and what comes next, its state and its branch. Finished and Set aside
+  // inside a folder, grouped by what the person does next. Each line shows its title and buttons, its
+  // summary with More for its branch, documents and last change (LineDetails), its next step
+  // (NextStepLine) and its track (HomeTrack) (Kiln Home Next Step AC-NEXT-01, AC-PATH-01, AC-LINE-01 to 04). Finished and Set aside
   // fold shut at the end. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
   // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
   // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
   // to exit the list says so (AC-EXIT-05), and once it has exited the page says what exited (AC-EXIT-07).
+  // A Finished line is a record with no track or button (Kiln Home Next Step AC-FIN-01): FinishedLine.
   import { onDestroy, onMount } from "svelte";
   import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
   import ExitPage from "../components/ExitPage.svelte";
@@ -17,12 +19,15 @@
   import type { HomeList } from "../../../src/home/home.js";
   import type { HomeItem } from "../../../src/home/scan.js";
   import CopyButton from "../components/CopyButton.svelte";
-  import LineSummary from "../components/LineSummary.svelte";
+  import FinishedLine from "../components/FinishedLine.svelte";
+  import HomeTrack from "../components/HomeTrack.svelte";
+  import LineDetails from "../components/LineDetails.svelte";
+  import NextStepLine from "../components/NextStepLine.svelte";
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { PageConfig } from "../lib/api.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, fetchWords, finishedPhases, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, namesRepository, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, OPEN_GROUPS, repositoryFilters, unreachableWords } from "../lib/home.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
   // the address to render at before the router reads the browser's, and `exited` a notice already heard.
@@ -88,7 +93,8 @@
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
-  const empty = $derived(!!list && !allLines(list).length);
+  // Nothing found only once every repository has been read: until then the lines already read show, and the rest are named as being read (AC-NEXT-08).
+  const empty = $derived(!!list && !allLines(list).length && !list.scope.scanning?.length);
   const prompt = $derived(list ? bringInPrompt(list) : "");
   // The command that starts the person's agent in the repository, when the home process could build one (AC-HOME-06).
   const command = $derived(list?.scope.sessionCommand);
@@ -153,35 +159,36 @@
   }
 </script>
 
-{#snippet track(item: HomeItem)}
-  <span class="track" class:live={item.moving} role="img" aria-label={trackLabel(item)}>
-    {#each trackOf(item) as step (step.name)}<span class="st {step.state}" data-step={step.name} data-state={step.state}><span class="bar"><span class="fill" style:width={`${Math.round(step.fill * 100)}%`}></span></span><span class="lbl">{step.label}</span></span>{/each}
-  </span>
-{/snippet}
-
 {#snippet line(item: HomeItem, group: Group)}
-  {@const quiet = group === "idle" || group === "setAside" ? quietFor(item, new Date(now)) : undefined}
   {@const atIt = atItFor(item, new Date(now))}
-  <li class="item" data-item={item.id} data-group={group}>
-    <div class="names">
-      <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
-      {#if item.summary}<LineSummary text={item.summary} />{/if}
-      <span class="where mono">{#if namesRepository(item, folder)}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{finishedPhases(item.finished.phases)} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
-      {#if item.sentence && !item.finished}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
-      {#if item.waitedFor && item.state?.kind !== "working" && item.state?.kind !== "usage_limit"}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
+  {@const needs = group === "needsYou"}
+  {@const working = item.state?.kind === "working" || item.state?.kind === "usage_limit"}
+  <!-- Title and buttons, the summary with More, then what runs next and the track (Kiln Home Next Step AC-LINE-01 to 04). -->
+  <li class="item" class:needs-panel={needs} data-item={item.id} data-group={group}>
+    <div class="top">
+      <div class="head">
+        <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{item.repository}</span>{/if}</h3>
+        <div class="actions">
+          {#if working && item.state}
+            <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
+          <!-- An Idle line whose run isn't running carries no state: the Idle heading says it (AC-LINE-04). -->
+          {:else if item.state && group !== "setAside" && item.state.kind !== "not_running"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
+          {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
+          {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
+          {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || needs} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
+        </div>
+      </div>
+      <LineDetails {item} text={item.summary ?? (item.kind ? KIND_WORDS[item.kind] : "")} now={new Date(now)} />
+      {#if item.buildWaitsFor?.length}<span class="detail" data-build-waits>Its build waits for {item.buildWaitsFor.join(", ")}.</span>{/if}
+      {#if item.waitedFor && !working}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
       <!-- Why this line's button didn't open it, beside the button that was pressed. -->
       {#if failed?.id === item.id}<p class="problem" role="alert">{failed.reason}</p>{/if}
     </div>
-    {@render track(item)}
-    <div class="actions">
-      {#if item.state && (item.state.kind === "working" || item.state.kind === "usage_limit")}
-        <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
-      {:else if item.state && group !== "setAside"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
-      {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
-      {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
-      {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || group === "needsYou"} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
+    <div class="where-next">
+      {#if item.nextStep}<NextStepLine step={item.nextStep} />{/if}
+      {#if item.track}<HomeTrack track={item.track} {working} lead={item.nextStep?.lead} />{/if}
     </div>
   </li>
 {/snippet}
@@ -196,7 +203,7 @@
 {#snippet folded(key: "finished" | "setAside", items: HomeItem[], open: boolean, toggle: () => void)}
   <section class="group folded" data-group={key}>
     <button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>
-    {#if open}<ul class="items">{#each items as item (item.id)}{@render line(item, key)}{/each}</ul>{/if}
+    {#if open}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} {folder} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
   </section>
 {/snippet}
 
@@ -260,6 +267,8 @@
     <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
     {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
+    <!-- Each repository whose scan hasn't landed yet, while the lines of those that have show (Kiln Home Next Step AC-NEXT-08). -->
+    {#if list.scope.scanning?.length}<p class="status" role="status" data-scanning><span class="spin small" aria-hidden="true"></span>Reading {list.scope.scanning.join(", ")}…</p>{/if}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03). -->
     {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
     {:else if list.plan.status === "failed"}<p class="status">Kiln couldn't read the requirements plan{#if list.plan.failure}: {list.plan.failure}{/if}. Each PRD's stages still run. <button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button></p>
@@ -322,38 +331,23 @@
   .group { display: flex; flex-direction: column; gap: 6px; }
   .group-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
   .items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 18px 0; border-bottom: 1px solid var(--line); }
-  .names { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .title-line strong { font-size: 16px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-  .title-line .tag { color: var(--muted); }
-  .where { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
-  .where b { font-weight: 600; color: var(--muted); }
+  .item { display: flex; flex-direction: column; gap: 22px; padding: 28px 0 30px; border-bottom: 1px solid var(--line); }
+  .item.needs-panel { margin: 14px 0; padding: 24px 26px 26px; border: 0; border-radius: 14px; background: rgba(226, 105, 79, 0.09); box-shadow: inset 0 0 0 1.5px var(--red); }
+  .top { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+  .title { flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+  .repo { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--dim); }
+  .mono { font-family: var(--mono); }
+  .where-next { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .detail { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
   .eyebrow.accent { color: var(--red); }
   .count { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-left: 4px; }
-  .br { display: inline-flex; align-items: center; color: var(--muted); }
-  .br::before { content: "⎇"; margin-right: 5px; color: var(--dim); }
-  .mark { font-family: var(--sans, inherit); font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
-  .mark[data-mark="not_committed"] { border-color: var(--amber); color: var(--amber); }
-  .where { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .age { color: var(--dim); }
-  .track { flex: 0 1 300px; min-width: 250px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-  .st { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .bar { display: block; height: 4px; border-radius: 999px; background: rgba(237, 232, 221, 0.16); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 999px; background: var(--text); }
-  .st.done .fill { background: var(--dim); }
-  .lbl { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
-  .st.done .lbl { color: var(--muted); }
-  .st.current .lbl { color: var(--text); font-weight: 600; }
-  @keyframes livepulse { 50% { opacity: 0.4; } }
-  .track.live .st.current .fill { animation: livepulse 1.8s ease-in-out infinite; }
-  .doing { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
-  .doing .act { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text); }
-  .doing .since { font-size: 12.5px; color: var(--dim); }
+  .doing { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; margin-right: 14px; text-align: right; }
+  .doing .act { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--text); }
+  .doing .since { font-size: 13px; color: var(--dim); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .spin { width: 12px; height: 12px; border-radius: 999px; border: 2px solid var(--text); border-right-color: transparent; animation: spin 1s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { .track.live .st.current .fill, .spin { animation: none; } }
+  .spin { box-sizing: border-box; width: 16px; height: 16px; border-radius: 999px; border: 2px solid var(--text); border-right-color: transparent; animation: spin 1s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .fold { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
   .fold:hover { color: var(--text); }
   .turn { display: inline-block; transition: transform 0.15s; }
@@ -364,7 +358,7 @@
   .exiting .problem { flex-basis: 100%; }
   .toast { position: sticky; bottom: 20px; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 8px 6px 20px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; }
   .toast .button { color: var(--bg); border-color: rgba(18, 17, 14, 0.35); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin-left: auto; }
+  .actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
   .state { display: inline-flex; }
   .panel { flex: 1 1 340px; min-width: 0; gap: 20px; }
   .intro { display: flex; flex-direction: column; gap: 8px; }

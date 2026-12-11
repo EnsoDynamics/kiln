@@ -18,7 +18,30 @@ export const PLAN_READ_LIMIT_MS = 10 * 60_000;
 const UNUSED_MS = 30 * 24 * 60 * 60_000;
 
 export interface PlanStage extends Skill { reaches: MilestoneName[] }
-export interface RequirementsPlan { methodUpdatedAt: string; readAt: string; usedAt: string; stages: PlanStage[]; reviewSkill: Skill }
+/**
+ * What the repository shows of one stage, for the home screen (Kiln Home Next Step, technical design "Reading the method and the
+ * repository"): read from the method by the plan read, as data. A file is PRD-relative, `{name}` standing for the PRD folder's
+ * name and `*` for any run of characters within a name; a commit is a commit in the PRD's history, under the scope its commits
+ * use, whose subject holds the words given, after the commit that added the file `after` names when it names one; a marker is a
+ * header line beginning with the words given, such as `**Follow-on to:**`, in the file `in` names (the PRD when it names none); and
+ * a fresh artifact is a file whose recorded source hashes, such as an overview's or a review package's `source-manifest`, still
+ * match every source in the PRD's folder, and record the file `of` names when it names one.
+ */
+export type Observation = { file: string } | { noFile: string } | { commit: string; after?: string } | { marker: string; in?: string } | { fresh: string; of?: string };
+/** A stage's evidence: `done` holds when every observation does, and `underway` when a run of it is in progress. `fact` names it done, as in "PRD draft recorded". */
+export interface StageEvidence { done?: Observation[]; underway?: Observation[]; fact?: string }
+/** A case the method routes before its plan order: when every observation holds, the target is next, a stage by index or a skill outside the plan. */
+export interface PlanRoute { when: Observation[]; target: { stage: number } | Skill }
+/** The version of the display bindings Kiln reads; a plan saved with none, or an older version, is read again for the home screen. */
+export const BINDINGS_VERSION = 2;
+export interface PlanBindings { version: typeof BINDINGS_VERSION; stages: StageEvidence[]; routes: PlanRoute[] }
+export interface RequirementsPlan {
+  methodUpdatedAt: string; readAt: string; usedAt: string; stages: PlanStage[]; reviewSkill: Skill;
+  /** What the repository shows of each stage, saved with the rows that define it (absent on a plan read before it, or when it didn't read). */
+  bindings?: PlanBindings;
+  /** Why the bindings couldn't be read, so a scan doesn't read the plan again for them. */
+  bindingsFailure?: { reason: string; at: string };
+}
 export interface PlanFile {
   schemaVersion: 1;
   plans: Record<string, Record<string, RequirementsPlan>>;
@@ -100,7 +123,7 @@ const nonempty = (value: unknown): value is string => typeof value === "string" 
  * The plan read's answer: the last `kiln-plan` block of its final message (technical design,
  * "Interfaces"). A block that doesn't read is no plan, and the reason says why.
  */
-export function readPlanBlock(message: string): { stages: PlanStage[]; reviewSkill: Skill } | { problem: string } {
+export function readPlanBlock(message: string): { stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string } | { problem: string } {
   const block = [...message.matchAll(/^ {0,3}```kiln-plan[^\S\r\n]*\r?\n([\s\S]*?)^ {0,3}```[^\S\r\n]*\r?$/gm)].at(-1);
   if (!block) return { problem: "The session reading the plan ended without returning a plan." };
   let value: unknown;
@@ -116,8 +139,77 @@ export function readPlanBlock(message: string): { stages: PlanStage[]; reviewSki
   }
   const review = value.reviewSkill;
   if (!object(review) || !nonempty(review.skill) || !nonempty(review.title)) return { problem: "The plan the session returned doesn't name the stakeholder review's skill." };
-  return { stages, reviewSkill: { skill: review.skill, title: review.title } };
+  const read = readBindings(value, stages.length);
+  return { stages, reviewSkill: { skill: review.skill, title: review.title }, ...("problem" in read ? { bindingsProblem: read.problem } : read.bindings ? { bindings: read.bindings } : {}) };
 }
+
+/** A file pattern a binding may name: inside the PRD folder, a name of letters, digits, `.`, `_`, `-`, `{name}` and `*`. */
+const safePattern = (value: unknown): value is string => typeof value === "string" && /^(?:[\w.*-]|\{name\})+$/.test(value) && !value.startsWith(".") && value.length <= 120;
+const phrase = (value: unknown): value is string => nonempty(value) && value.length <= 120 && !/[\r\n]/.test(value);
+
+function readObservations(value: unknown): Observation[] | undefined {
+  if (!Array.isArray(value) || !value.length) return undefined;
+  const out: Observation[] = [];
+  for (const one of value) {
+    if (!object(one)) return undefined;
+    if (safePattern(one.file) && Object.keys(one).length === 1) out.push({ file: one.file });
+    else if (safePattern(one.noFile) && Object.keys(one).length === 1) out.push({ noFile: one.noFile });
+    else if (phrase(one.commit) && (one.after === undefined || safePattern(one.after)) && Object.keys(one).every(key => key === "commit" || key === "after")) out.push({ commit: one.commit, ...(one.after !== undefined ? { after: one.after as string } : {}) });
+    else if (phrase(one.marker) && (one.in === undefined || safePattern(one.in)) && Object.keys(one).every(key => key === "marker" || key === "in")) out.push({ marker: one.marker, ...(one.in !== undefined ? { in: one.in as string } : {}) });
+    else if (safePattern(one.fresh) && (one.of === undefined || safePattern(one.of)) && Object.keys(one).every(key => key === "fresh" || key === "of")) out.push({ fresh: one.fresh, ...(one.of !== undefined ? { of: one.of as string } : {}) });
+    else return undefined;
+  }
+  return out;
+}
+
+/**
+ * The display bindings of a `kiln-plan` block (`evidence: 2`): each stage's `done`, `underway` and `fact`, and the `routes` the
+ * method takes before its plan order. None when the block has no `evidence`; a problem when they don't read, the rows still kept.
+ */
+function readBindings(value: Record<string, unknown>, count: number): { bindings?: PlanBindings } | { problem: string } {
+  if (value.evidence === undefined) return {};
+  if (value.evidence !== BINDINGS_VERSION) return { problem: "The plan's evidence is a version Kiln doesn't read." };
+  const stages: StageEvidence[] = [];
+  for (const stage of value.stages as Record<string, unknown>[]) {
+    const evidence: StageEvidence = {};
+    for (const key of ["done", "underway"] as const) {
+      if (stage[key] === undefined) continue;
+      const read = readObservations(stage[key]);
+      if (!read) return { problem: `The plan's evidence for ${String(stage.title)} isn't evidence Kiln reads.` };
+      evidence[key] = read;
+    }
+    if (stage.fact !== undefined) { if (!phrase(stage.fact)) return { problem: `The plan's evidence for ${String(stage.title)} isn't evidence Kiln reads.` }; evidence.fact = stage.fact; }
+    stages.push(evidence);
+  }
+  const routes: PlanRoute[] = [];
+  if (value.routes !== undefined && !Array.isArray(value.routes)) return { problem: "The plan's routes aren't a list." };
+  for (const route of (value.routes as unknown[] | undefined) ?? []) {
+    const when = object(route) ? readObservations(route.when) : undefined;
+    const target = object(route) ? route.target : undefined;
+    if (!when || !object(target)) return { problem: "The plan has a route Kiln can't read." };
+    if (typeof target.stage === "number") {
+      if (!Number.isInteger(target.stage) || target.stage < 0 || target.stage >= count) return { problem: "The plan has a route to a stage it doesn't list." };
+      routes.push({ when, target: { stage: target.stage } });
+    } else if (skill(target)) routes.push({ when, target: { skill: target.skill, title: target.title } });
+    else return { problem: "The plan has a route Kiln can't read." };
+  }
+  return { bindings: { version: BINDINGS_VERSION, stages, routes } };
+}
+
+const skill = (value: unknown): value is Skill => object(value) && nonempty(value.skill) && nonempty(value.title);
+
+/**
+ * The plan file's entry for a read, saved by every plan reader alike: the rows and, when they read, the bindings with them.
+ *
+ *   planEntry({ updatedAt }, { stages, reviewSkill, bindings }, at)  // { methodUpdatedAt, readAt: at, usedAt: at, stages, reviewSkill, bindings }
+ */
+export function planEntry(method: { updatedAt: string }, read: { stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string }, at: string): RequirementsPlan {
+  return { methodUpdatedAt: method.updatedAt, readAt: at, usedAt: at, stages: read.stages, reviewSkill: read.reviewSkill,
+    ...(read.bindings ? { bindings: read.bindings } : { bindingsFailure: { reason: read.bindingsProblem ?? "The plan read gave no evidence for its stages.", at } }) };
+}
+
+/** Whether a saved plan has the bindings the home screen reads, or a saved reason they couldn't be read. */
+export const bindingsSettled = (plan: RequirementsPlan): boolean => plan.bindings?.version === BINDINGS_VERSION || !!plan.bindingsFailure;
 
 /** Each entry's stage key, `<skill>#<occurrence>`, counting that skill's earlier entries in the plan only (technical design, "Data Models"). */
 export function planKeys(stages: Pick<PlanStage, "skill">[]): string[] {

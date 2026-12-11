@@ -1,5 +1,5 @@
 import { writtenDirectory } from "../requirements/run-path.js";
-import type { PlannedPhase } from "../plan/phase-plan.js";
+import { structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { readFileSync, realpathSync, lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { runGit, type GitContext } from "../engine/git-reads.js";
@@ -114,6 +114,8 @@ export async function captureSnapshot(context: SnapshotContext, testPaths: TestP
   const plan = !read.ok && !read.unavailable && context.planPhases ? { ok: true as const, plan: { phases: context.planPhases, problems: [] } } : read;
   requireAudit(plan.ok, plan.ok ? "" : plan.problem, "inconsistent_plan");
   const normalizedPlan = plan.plan.phases.map(p => ({ id: p.id, file: `${writtenDirectory(record)}/${p.fileName}`, closed: p.closed, content: phaseScope(readFileSync(assignedPath(prdRepo, `${writtenDirectory(record)}/${p.fileName}`, context.label?.(prdRepo.name)), "utf8")), ...(p.splitInto ? { splitInto: p.splitInto } : {}) }));
+  // Cancelled phases are out of the plan; their ids let a comparison tell a cancellation from a removed phase (Kiln Home Next Step AC-READ-01).
+  const cancelled = structureOf(plan.plan).filter(p => p.cancelled).map(p => p.id);
   const repositories: WorkSnapshot["repositories"] = [];
   for (const repo of record.repositories) {
     const label = context.label?.(repo.name) ?? repo.name;
@@ -147,7 +149,7 @@ export async function captureSnapshot(context: SnapshotContext, testPaths: TestP
   const source = repositories.find(r => r.repository === prdRepo.name)!.files[prdPath];
   requireAudit(source, `Governing PRD is missing: ${prdPath}`);
   const requirements = requirementManifest(prdRepo.name, prdPath, source.blob, readFileSync(assignedPath(prdRepo, prdPath, context.label?.(prdRepo.name)), "utf8"));
-  const snapshot: WorkSnapshot = { id: "", executionId: record.executionId, activityId: activity.activityId, createdAt: context.now, requirements, documents: [], plan: normalizedPlan, repositories, testPaths, evidencePaths: [], deliveryFingerprint: "", testFingerprint: "" };
+  const snapshot: WorkSnapshot = { id: "", executionId: record.executionId, activityId: activity.activityId, createdAt: context.now, requirements, documents: [], plan: normalizedPlan, ...(cancelled.length ? { cancelled } : {}), repositories, testPaths, evidencePaths: [], deliveryFingerprint: "", testFingerprint: "" };
   // The governing documents Kiln itself reads; method documents are neither required nor traversed (AC-NEUTRAL-02).
   const required = new Set([prdPath, ...normalizedPlan.map(p => p.file)]);
   for (const name of readdirSync(folder)) if (/assumptions|technical-design/.test(name) && name.endsWith(".md")) required.add(`${writtenDirectory(record)}/${name}`);
@@ -217,7 +219,9 @@ export function snapshotChanges(record: PrdRecord, checked: WorkSnapshot, curren
   }
   if (checked.requirements.id !== current.requirements.id) delivery("Changed governing acceptance criteria");
   // Appended phases are admitted against the activity's first snapshot; existing phases must keep their scope.
-  checked.plan.forEach((phase, index) => {
+  // A phase cancelled since the check is out of the plan, not removed: a cancellation alone leaves the audit current (AC-READ-01).
+  const cancelledNow = new Set(current.cancelled ?? []);
+  checked.plan.filter(phase => !cancelledNow.has(phase.id)).forEach((phase, index) => {
     const now = current.plan[index];
     if (!now || now.id !== phase.id || now.file !== phase.file) delivery(`Removed or reordered phase ${phase.id}: ${label(record.repository.name)}/${phase.file}`);
     else if (now.content !== phase.content || hashValue(now.splitInto ?? []) !== hashValue(phase.splitInto ?? [])) delivery(`Changed phase scope: ${label(record.repository.name)}/${phase.file}`);

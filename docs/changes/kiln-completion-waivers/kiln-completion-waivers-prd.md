@@ -1,6 +1,6 @@
 # PRD: Kiln completion waivers
 
-**Closed:** 2026-11-02
+**Closed:** 2026-11-02 · [landed in 0a9d2399](https://github.com/EnsoDynamics/kiln/commit/0a9d2399)
 
 **Follow-on to:** [Kiln development deployments](../kiln-development-deployments/kiln-development-deployments-prd.md).
 **Source:** Doug's request, 2026-11-01, raised while Kiln refused a correct phase of another project.

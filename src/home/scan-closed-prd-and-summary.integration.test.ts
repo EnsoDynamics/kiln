@@ -63,16 +63,16 @@ it("files a closed PRD with no phase document under Finished once merged, and gi
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
   const line = (title: string) => scan.items.find(item => item.title === title)!;
 
-  expect(line("Returns")).toMatchObject({ group: "finished", finished: { phases: 0, mergedInto: "develop" }, steps: { source: "done", prd: "done", design: "done", plan: "done", build: "done" } });
-  expect(Date.parse(line("Returns").finished!.mergedAt!)).toBe(Date.parse("2026-11-02T10:00:00Z"));
+  expect(line("Returns")).toMatchObject({ group: "finished", finished: { phases: 0, sharedBranch: "develop" } });
+  expect(Date.parse(line("Returns").finished!.landedAt!)).toBe(Date.parse("2026-11-02T10:00:00Z"));
   expect(line("Coupons")).toMatchObject({ group: "finished", finished: { phases: 0 } });
-  expect(Date.parse(line("Coupons").finished!.mergedAt!)).toBe(Date.parse("2026-11-07T10:00:00Z"));
-  expect(line("Designed")).toMatchObject({ group: "idle", sentence: "Technical design written, no phase plan. Kiln continues from there." });
-  expect(line("Quoted")).toMatchObject({ group: "idle", sentence: "Technical design written, no phase plan. Kiln continues from there." });
-  expect(line("Reopened")).toMatchObject({ group: "idle", steps: { plan: "current", build: "empty" }, sentence: "Phase plan of 1 written. Kiln continues from there." });
+  expect(Date.parse(line("Coupons").finished!.landedAt!)).toBe(Date.parse("2026-11-07T10:00:00Z"));
+  expect(line("Designed")).toMatchObject({ group: "idle", nextStep: { title: "Technical design written, no phase plan" } });
+  expect(line("Quoted")).toMatchObject({ group: "idle", nextStep: { title: "Technical design written, no phase plan" } });
+  expect(line("Reopened")).toMatchObject({ group: "idle", nextStep: { title: "Phase 1: Fix (the only phase)" } });
   expect(line("Labels")).toMatchObject({
     group: "needsYou", state: { kind: "ready_to_merge" }, branch: { name: "feature/labels", marks: ["not_merged"] },
-    sentence: "It is built whole, not split into phases. feature/labels isn't merged into develop yet.",
+    nextStep: { title: "Merge feature/labels into develop" },
   });
   expect(line("Carts").summary).toBe("Customers save a cart and come back to it from any device, with saved_carts kept for 30 days. See the mockup.");
   expect(line("Designed")).not.toHaveProperty("summary");

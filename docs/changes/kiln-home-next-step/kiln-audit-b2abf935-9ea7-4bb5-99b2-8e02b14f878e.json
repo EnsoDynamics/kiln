@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d802ebb7-10a2-4227-91fb-86758065d8a6",
+  "activityId": "b2abf935-9ea7-4bb5-99b2-8e02b14f878e",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test audit of Kiln Home Next Step (whole PRD), after all 12 phases closed: 8 of 28 criteria are Adequate, 19 are Weak and 1 is Missing (AC-GUIDE-01, the guides, which read correctly but no test checks them). Red checks on all 8 Adequate rows each failed as they should. AC-READ-01, the one high-risk criterion, is Weak: several of a run's relaunch paths (a wait clearing by itself, sleep, preflight, preparation, Codex, the run page after a mid-run cancellation) have no test with a cancelled phase. The fixing is planned in three batches in test-audit.md. No code was changed.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "On a Kiln run that is not running and not delivered, with every phase built and the audits done, the Merge mark names \"Final pull request\" or \"Finalize delivery\" instead of the merge as AC-NEXT-02 names it (src/home/scan.ts, the merge value). A code comment says this is deliberate, but no PRD or technical design records it, and no test pins it.",
+      "action": "Either record this behaviour in AC-PATH-08's Merge row in docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md, or say to revert it so the Merge mark always names the merge."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-GUIDE-01",
+      "problem": "No test checks that the README, the command-line guide and the changelog describe the line as built (Missing); the guides read correctly today.",
+      "action": "None yet: the first batch of test fixes adds a guide-content test. Review it if it is still open at delivery."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-READ-01",
+      "problem": "High-risk criterion still Weak: a run relaunching a phase cancelled during a self-clearing usage wait, after sleep, behind a preflight, during preparation or in a Codex run, and the run page after a mid-run cancellation, have no test.",
+      "action": "None yet: the first batch of test fixes adds these tests. Review it if it is still open at delivery."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-GUIDE-01", "AC-READ-01", "AC-PATH-04", "AC-PATH-09"] },
+    { "criteria": ["AC-READ-03", "AC-NEXT-03", "AC-NEXT-05", "AC-NEXT-07", "AC-PATH-08", "AC-LINE-02"] },
+    { "criteria": ["AC-NEXT-08", "AC-LINE-03", "AC-NEXT-01", "AC-NEXT-04", "AC-PATH-05", "AC-LINE-01", "AC-LINE-04", "AC-NEXT-02", "AC-PATH-01", "AC-PATH-03"] }
+  ]
+}

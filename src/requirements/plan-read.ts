@@ -11,7 +11,7 @@ import { ensurePrivateDirectory } from "../state/state-files.js";
 import { launchArguments, runSessionProcess, type SessionControl } from "../session/claude-session.js";
 import { runCodexSession } from "../session/codex-session.js";
 import { planReadPrompt } from "../session/prompts.js";
-import { PLAN_READ_LIMIT_MS, readPlanBlock, type PlanStage } from "./plan.js";
+import { PLAN_READ_LIMIT_MS, readPlanBlock, type PlanBindings, type PlanStage } from "./plan.js";
 import type { Skill } from "./stages.js";
 
 /** The state root's folder that holds every plan-read session; its name is the sessions' storage key. */
@@ -30,7 +30,7 @@ export interface PlanReadOptions {
   limitMs?: number;
 }
 
-export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; sessionId: string } | { ok: false; reason: string; sessionId?: string; /** Kiln stopped it: no failure is saved. */ stopped?: true };
+export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string; sessionId: string } | { ok: false; reason: string; sessionId?: string; /** Kiln stopped it: no failure is saved. */ stopped?: true };
 
 /**
  *   await runPlanRead({ agentId: "claude_code", choice: { model: "claude-fable-5-2", modelName: "Fable 5.2", effort: "high" }, … })

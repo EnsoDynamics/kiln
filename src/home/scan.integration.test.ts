@@ -20,6 +20,7 @@ import { scanRepository, type RepositoryScan } from "./scan.js";
 import type { Group } from "./place.js";
 import { inspectSource } from "../requirements/source.js";
 import type { PrdRecord } from "../state/records.js";
+import { stageNames, statuses } from "../test-support/home-track.js";
 
 const of = (scan: RepositoryScan, ...groups: Group[]) => scan.items.filter(item => groups.includes(item.group));
 let sandbox: Sandbox | undefined;
@@ -86,25 +87,26 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   expect(of(scan, "ready").map(item => item.title)).toEqual(["Loyalty: Redeem"]);
   // Its dependency is marked in production, so its build waits for nothing (AC-HOME-02).
   expect(of(scan, "ready")[0]!.buildWaitsFor).toBeUndefined();
-  // Ready material has Source finished; material not ready yet is on Source (AC-TRACK-02). Each names the shared branch it was read from (AC-BRANCH-02).
-  expect(of(scan, "ready")[0]).toMatchObject({ steps: { source: "done", prd: "current", design: "empty", plan: "empty", build: "empty" }, branch: { name: "develop", marks: [] }, button: "review_and_start" });
-  expect(of(scan, "notReady")[0]).toMatchObject({ steps: { source: "current", prd: "empty", design: "empty", plan: "empty", build: "empty" } });
+  // Ready material has its Source material mark done; material not ready yet has it next (AC-PATH-03). Each names the shared branch it was read from (AC-BRANCH-02).
+  expect(of(scan, "ready")[0]).toMatchObject({ branch: { name: "develop", marks: [] }, button: "review_and_start" });
+  expect(statuses(of(scan, "ready")[0]!)).toMatchObject({ source: "done", "requirement:prd": "to_come", build: "to_come", merge: "to_come" });
+  expect(statuses(of(scan, "notReady")[0]!)).toMatchObject({ source: "next", "requirement:prd": "to_come" });
   // Lines under Ready to start and Not ready yet can be set aside (AC-ASIDE-01).
   expect([...of(scan, "ready"), ...of(scan, "notReady")].map(item => item.canSetAside)).toEqual([true, true]);
-  expect(of(scan, "notReady").map(item => [item.title, item.sentence])).toEqual([["Origin only", "Committed on origin's develop only. Bring your local develop up to date and it moves up."]]);
+  expect(of(scan, "notReady").map(item => [item.title, item.nextStep?.title])).toEqual([["Origin only", "Committed on origin's develop only. Bring your local develop up to date and it moves up."]]);
   // A review waiting is Needs you; an unreadable Kiln is Idle and keeps its address; everything else here is quiet (AC-GROUP-01, AC-GROUP-02).
-  expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Boxes", "review", "The early stakeholder review is ready."]]);
+  expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.nextStep?.title])).toEqual([["Boxes", "review", "The early stakeholder review is ready."]]);
   // A run from source material has Open, like any line with a run (AC-TRACK-04).
   expect(of(scan, "needsYou")[0]).toMatchObject({ path: "source-material/boxes", branch: { name: "feature/boxes" }, button: "open" });
-  expect(of(scan, "workingNow").map(item => [item.title, item.sentence, item.button])).toEqual([["Crates", "No PRD written yet. Next: write the PRD.", "open"]]);
+  expect(of(scan, "workingNow").map(item => [item.title, item.nextStep?.title, item.button])).toEqual([["Crates", "Writing the PRD", "open"]]);
   expect(of(scan, "idle").map(item => [item.title, item.state?.kind]).sort()).toEqual([["Drafted", "not_running"], ["Labels", "not_running"], ["Newer", "not_running"], ["Older", "not_running"], ["returns", "unreadable"]]);
   // Labels' PRD is only on a branch that hasn't merged: the line names that branch, marked, and starts from it (AC-BRANCH-02).
   expect(of(scan, "idle").find(item => item.title === "Labels")).toMatchObject({ branch: { name: "elsewhere", marks: ["not_merged"] }, startBranch: "elsewhere", path: "docs/changes/labels" });
   // During the build: phases built out of how many, then the first leaf not closed (AC-TRACK-03).
-  expect(of(scan, "idle").find(item => item.title === "returns")).toMatchObject({ sentence: "1 of 2 phases built. Next: phase 2.", built: { done: 1, of: 2 }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4702/returns" }, canSetAside: false });
+  expect(of(scan, "idle").find(item => item.title === "returns")).toMatchObject({ nextStep: { title: "Phase 2: Two (2 of 2)" }, state: { kind: "unreadable", words: "Kiln can't read its state", address: "http://127.0.0.1:4702/returns" }, canSetAside: false });
   // An Idle PRD whose run answers can be set aside; one whose run's state can't be read can't (AC-ASIDE-01).
   expect(of(scan, "idle").find(item => item.title === "Newer")!.canSetAside).toBe(true);
-  expect(of(scan, "idle").find(item => item.title === "Drafted")!.sentence).toBe("PRD written, no technical design yet, with the design refinement part-way through. Kiln continues from there, with the early review once the PRD is refined.");
+  expect(of(scan, "idle").find(item => item.title === "Drafted")!.nextStep?.title).toBe("PRD written, no technical design yet");
   // Quiet lines, newest documents first.
   expect(of(scan, "idle").slice(-2).map(item => item.title)).toEqual(["Newer", "Older"]);
   expect(of(scan, "idle").find(item => item.title === "Newer")!.lastChanged).toBe("2026-11-18T12:00:00Z");
@@ -172,29 +174,33 @@ it("places what only origin or another branch holds, uncommitted material, rows 
   // Its own initiative's folder, of its directory's name, doesn't hide a row.
   expect(of(scan, "ready").map(item => item.title).sort()).toEqual(["Loyalty: Core", "Loyalty: Gifts"]);
   const behind = "Committed on origin's develop only. Bring your local develop up to date and it moves up.";
-  expect(of(scan, "notReady").map(item => [item.title, item.sentence]).sort()).toEqual([
+  expect(of(scan, "notReady").map(item => [item.title, item.nextStep?.title]).sort()).toEqual([
     // Material only origin's develop holds says to bring the local develop up to date (AC-FETCH-03).
     ["Calls", "Material brought in under received/ is committed on origin's develop only, and its intake record isn't written yet. Bring your local develop up to date, write the record, and this moves up."],
     ["Dirty", "Changes under source-material/dirty/ aren't committed on develop. Commit them there and it moves up."],
     ["Rewards: Tiers", behind],
     ["Shifts: Rotas", "Changes under docs/initiatives/shifts/ aren't committed on develop. Commit them there and it moves up."],
-    ["Visits", "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up."],
+    ["Visits", "Write the intake record"],
   ]);
+  // Writing the intake record is the session its line leads with; what is missing stays beside it (AC-NEXT-06).
+  expect(of(scan, "notReady").find(one => one.title === "Visits")?.nextStep).toMatchObject({ skill: "requirements-intake", detail: "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up." });
   // Each line's branch marks (AC-BRANCH-02).
   expect(of(scan, "notReady").find(item => item.title === "Dirty")).toMatchObject({ branch: { name: "develop", marks: ["not_committed"] } });
   expect(of(scan, "notReady").find(item => item.title === "Rewards: Tiers")).toMatchObject({ branch: { name: "develop", marks: ["origin_only"] } });
-  const line = (title: string) => scan.items.find(item => item.title === title);
+  const line = (title: string) => scan.items.find(item => item.title === title)!;
   // Every leaf closed on develop, with no branch carrying phase work: Finished, whatever the record says (AC-DONE-02).
   expect(of(scan, "finished").map(item => [item.title, item.finished?.phases])).toEqual([["Built", 1]]);
   expect(of(scan, "needsYou", "workingNow")).toEqual([]);
   expect(of(scan, "idle").map(item => item.title).sort()).toEqual(["Boxes", "Designing", "Finished", "Gifts by hand", "Split", "multi"]);
-  // A plan's size counts leaves, not the split parent (AC-TRACK-03).
-  expect(line("Split")).toMatchObject({ sentence: "Phase plan of 1 written. Kiln continues from there.", alsoChanges: ["billing", "payments"], steps: { design: "done", plan: "current" } });
-  expect(line("Finished")).toMatchObject({ sentence: "Phase plan of 1 written. Kiln continues from there." });
+  // A plan's size counts leaves, not the split parent: Build has one piece per leaf, the requirements done (AC-PATH-02, AC-PATH-03).
+  expect(line("Split")).toMatchObject({ alsoChanges: ["billing", "payments"], nextStep: { skill: "implement-from-requirements", title: expect.stringMatching(/\(the only phase\)$/) } });
+  expect(Object.entries(statuses(line("Split"))).filter(([key]) => key.startsWith("phase:")).map(([, status]) => status)).toEqual(["next"]);
+  expect(statuses(line("Split"))).toMatchObject({ "requirement:prd": "done", "requirement:review_plan": "done" });
+  expect(line("Finished").nextStep).toMatchObject({ title: expect.stringMatching(/\(the only phase\)$/) });
   // A started run names the repositories its phases name before they start (AC-HOME-10).
   expect(line("multi")!.alsoChanges).toEqual(["warehouse"]);
-  expect(line("Designing")).toMatchObject({ branch: { name: "prd/designing", marks: ["not_merged"] }, startBranch: "prd/designing", sentence: "Technical design written, no phase plan. Kiln continues from there." });
-  expect(line("Boxes")).toMatchObject({ sentence: "No PRD written yet. Kiln continues from there.", state: { kind: "unreadable", address: "http://127.0.0.1:4703/boxes" }, canSetAside: false });
+  expect(line("Designing")).toMatchObject({ branch: { name: "prd/designing", marks: ["not_merged"] }, startBranch: "prd/designing", nextStep: { title: "Technical design written, no phase plan" } });
+  expect(line("Boxes")).toMatchObject({ nextStep: { title: "No PRD written yet" }, state: { kind: "unreadable", address: "http://127.0.0.1:4703/boxes" }, canSetAside: false });
 });
 
 it("reads nothing from origin's shared branch when the local one is ahead of it (AC-HOME-03)", async () => {
@@ -225,7 +231,7 @@ it("puts material a checkout's copy differs from, and everything with no local s
   const scanOf = () => scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
   const differs = await scanOf();
   expect(of(differs, "ready")).toEqual([]);
-  expect(of(differs, "notReady").map(item => [item.title, item.sentence]).sort()).toEqual([
+  expect(of(differs, "notReady").map(item => [item.title, item.nextStep?.title]).sort()).toEqual([
     ["Rewards: Tiers", "The checkout's copy of docs/initiatives/rewards/ differs from develop's. Commit the source material on develop and it moves up."],
     ["Tags", "The checkout's copy of source-material/tags/ differs from develop's. Commit the source material on develop and it moves up."],
   ]);
@@ -236,7 +242,7 @@ it("puts material a checkout's copy differs from, and everything with no local s
   const behind = "Committed on origin's develop only. Bring your local develop up to date and it moves up.";
   const noLocal = await scanOf();
   expect(of(noLocal, "ready")).toEqual([]);
-  expect(of(noLocal, "notReady").map(item => [item.title, item.sentence]).sort()).toEqual([["Rewards: Tiers", behind], ["Tags", behind]]);
+  expect(of(noLocal, "notReady").map(item => [item.title, item.nextStep?.title]).sort()).toEqual([["Rewards: Tiers", behind], ["Tags", behind]]);
 });
 
 it("with no shared branch known, says why each item with something to start from isn't placed (AC-HOME-04, AC-HOME-13)", async () => {
@@ -248,8 +254,8 @@ it("with no shared branch known, says why each item with something to start from
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
   expect(scan.sharedBranch).toBeUndefined();
   // Source material can't be placed as ready; a PRD with no run is Idle, says the command, and names the first branch holding it with no not_merged (technical design, "Placing", "Branches").
-  expect(of(scan, "notReady").map(item => [item.title, item.sentence])).toEqual([["Boxes", "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed."]]);
-  expect(of(scan, "idle").map(item => [item.title, item.sentence, item.branch])).toEqual([["Lonely", "PRD written, no technical design yet. Kiln can't tell this repository's shared branch. Run git remote set-head origin --auto.", { name: "develop", marks: [] }]]);
+  expect(of(scan, "notReady").map(item => [item.title, item.nextStep?.title])).toEqual([["Boxes", "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed."]]);
+  expect(of(scan, "idle").map(item => [item.title, item.nextStep?.title, item.branch])).toEqual([["Lonely", "Run git remote set-head origin --auto, so Kiln can tell this repository's shared branch.", { name: "develop", marks: [] }]]);
   expect(of(scan, "needsYou", "workingNow", "ready", "finished")).toEqual([]);
 });
 
@@ -336,17 +342,17 @@ it("places origin-only PRDs, uncommitted initiative lists, written PRD-list rows
   expect(paths).not.toContain("docs/prds/earlier-stray");
   // Its dependency's row links the PRD file and reads in production, so its build waits for nothing (AC-HOME-02).
   const redeem = of(scan, "ready").find(one => one.title === "Loyalty: Redeem");
-  expect(redeem).toMatchObject({ path: "docs/initiatives/loyalty/redeem", sentence: "" });
+  expect(redeem).toMatchObject({ path: "docs/initiatives/loyalty/redeem" });
   expect(redeem).not.toHaveProperty("buildWaitsFor");
   // A dependency whose row links its PRD but isn't in production still holds the build back.
-  expect(of(scan, "ready").find(one => one.title === "Loyalty: Bonus")).toMatchObject({ buildWaitsFor: ["Tiers"], sentence: "Its build waits for Tiers." });
-  expect(of(scan, "notReady").find(one => one.path === "source-material/mixed")?.sentence).toContain("intake record isn't written yet");
-  expect(of(scan, "notReady").find(one => one.title === "Rota: Swaps")?.sentence).toBe("Its initiative's PRD list isn't committed on develop, only on plan/rota. Commit docs/initiatives/rota/rota-initiative-prds.md there and it moves up.");
+  expect(of(scan, "ready").find(one => one.title === "Loyalty: Bonus")).toMatchObject({ buildWaitsFor: ["Tiers"] });
+  expect(of(scan, "notReady").find(one => one.path === "source-material/mixed")?.nextStep).toMatchObject({ title: "Write the intake record", detail: expect.stringContaining("intake record isn't written yet") });
+  expect(of(scan, "notReady").find(one => one.title === "Rota: Swaps")?.nextStep?.title).toBe("Its initiative's PRD list isn't committed on develop, only on plan/rota. Commit docs/initiatives/rota/rota-initiative-prds.md there and it moves up.");
   // Its contracts file isn't committed either, so the list is one line.
-  expect(of(scan, "notReady").find(one => one.path === "docs/initiatives/draft")?.sentence).toBe("Its initiative's PRD list isn't committed on develop. Commit docs/initiatives/draft/draft-initiative-prds.md there and it moves up.");
+  expect(of(scan, "notReady").find(one => one.path === "docs/initiatives/draft")?.nextStep?.title).toBe("Its initiative's PRD list isn't committed on develop. Commit docs/initiatives/draft/draft-initiative-prds.md there and it moves up.");
   const merged = of(scan, "idle").find(one => one.path === "docs/prds/merged");
   // Only origin's copy holds it: the step kiln run needs, in place of what comes next (technical design, "What a line says").
-  expect(merged).toMatchObject({ sentence: "PRD written, no technical design yet. Bring your local develop up to date to open it.", branch: { name: "develop", marks: ["origin_only"] } });
+  expect(merged).toMatchObject({ nextStep: { title: "Bring your local develop up to date to open it." }, branch: { name: "develop", marks: ["origin_only"] } });
   // Open with Start not yet pressed is Idle, and says so (AC-GROUP-04).
   expect(of(scan, "idle").find(one => one.title === "Waiting")).toMatchObject({ state: { kind: "not_started", words: "Open, not started" }, branch: { name: "prd/waiting", marks: ["not_merged"] } });
   const idle = of(scan, "idle").map(one => one.title);
@@ -387,7 +393,9 @@ it("reads a live controller's state from Home and retains the stopped or unreada
       await waitFor(() => h.engine.current?.session?.firstResponseAt !== undefined);
       // The status answer carries the run's line over HTTP: its words and when its current session run began (AC-GROUP-03).
       const since = h.engine.current!.session!.runs.at(-1)!.startedAt;
-      expect(await probeRun(work())).toEqual({ state: "working", address, feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Next stage", since } },
+      expect(await probeRun(work())).toEqual({ state: "working", address, feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running Next stage", since },
+        // The plan wasn't read: the stage has no skill Kiln can name, and what follows it is left out (Kiln Home Next Step AC-NEXT-07).
+        current: { title: "Next stage" } },
         // Whether it follows a home, and where the home sends its message (Kiln Home Status and Navigation, "One Tab").
         followsHome: false, controller: new URL(address).origin, takesHome: true });
       h.engine.pause();
@@ -486,23 +494,28 @@ it("counts work merged only when a shared copy has every leaf closed and no bran
   const setAside = { schemaVersion: 1, repositories: { [repo]: { "docs/prds/quiet": { at: "2026-12-01T00:00:00Z" }, "source-material/labels": { at: "2026-12-01T00:00:00Z" }, "docs/prds/done": { at: "2026-12-01T00:00:00Z" } } } };
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }), setAside });
 
-  expect(of(scan, "finished").map(item => [item.title, item.finished])).toEqual([
-    ["done", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T15:00:00Z" }],
-    ["tidy", { phases: 2, mergedInto: "develop", mergedAt: "2026-11-20T15:00:00Z" }],
-  ].sort());
+  // Each was committed straight on develop: on it, with no pull request recorded (AC-FIN-02).
+  expect(of(scan, "finished").map(item => [item.title, item.finished]).sort()).toMatchObject([
+    ["done", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z", landing: { subject: "build", kind: "commit" } }],
+    ["tidy", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T15:00:00Z", landing: { subject: "build", kind: "commit" } }],
+  ]);
   // Finished lines carry no branch and no button, and a set-aside entry doesn't take them out of Finished.
-  expect(of(scan, "finished")[0]).toMatchObject({ steps: { build: "done" }, canSetAside: false, canPutBack: false });
+  // Finished lines carry no track and no next step (AC-PATH-01, AC-FIN-01).
+  expect(of(scan, "finished")[0]).toMatchObject({ canSetAside: false, canPutBack: false });
+  expect(of(scan, "finished")[0]).not.toHaveProperty("track");
+  expect(of(scan, "finished")[0]).not.toHaveProperty("nextStep");
   expect(of(scan, "finished")[0]).not.toHaveProperty("branch");
   expect(of(scan, "finished")[0]).not.toHaveProperty("button");
   expect(of(scan, "idle").map(item => item.title)).toEqual(["fixing"]);
-  expect(of(scan, "idle")[0]).toMatchObject({ branch: { name: "fix/fixing", marks: ["not_merged"] }, built: { done: 2, of: 3 }, sentence: "2 of 3 phases built. Next: phase 3." });
+  expect(of(scan, "idle")[0]).toMatchObject({ branch: { name: "fix/fixing", marks: ["not_merged"] }, nextStep: { lead: "Next session runs", skill: "implement-from-requirements", detail: "2 of 3 phases built" } });
+  expect(stageNames(of(scan, "idle")[0]!)).toContain("Build · 2 of 3 phases");
   // Set aside: a quiet PRD and source material, each with Put back and nothing else (AC-ASIDE-01).
   expect(of(scan, "setAside").map(item => [item.title, item.canPutBack, item.canSetAside, item.button]).sort()).toEqual([["Labels", true, false, undefined], ["Quiet", true, false, undefined]]);
   // Set aside lines still name their branch and say their stage and what comes next (AC-BRANCH-02, AC-TRACK-03).
-  expect(of(scan, "setAside").map(item => [item.title, item.branch, item.sentence]).sort()).toEqual([
-    // Source material ready to start keeps the line AC-HOME-02 gives it, with no sentence.
-    ["Labels", { name: "develop", marks: [] }, ""],
-    ["Quiet", { name: "develop", marks: [] }, "PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined."],
+  expect(of(scan, "setAside").map(item => [item.title, item.branch, item.nextStep?.title]).sort()).toEqual([
+    // With no method plan read, each says the last fact Kiln can establish (AC-NEXT-07).
+    ["Labels", { name: "develop", marks: [] }, "Source material ready"],
+    ["Quiet", { name: "develop", marks: [] }, "PRD written, no technical design yet"],
   ]);
   expect(of(scan, "ready")).toEqual([]);
 });
@@ -551,15 +564,17 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false]);
   expect(of(scan, "needsYou").map(item => item.canSetAside)).toEqual([true]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
-  expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true, sentence: "1 of 3 phases built. Next: phase 3.", built: { done: 1, of: 3 }, steps: { build: "current" } });
+  expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true });
+  // The step it is on is outlined as Running now, whether or not the run's line names it as a step (AC-NEXT-04, AC-PATH-08).
+  expect(Object.values(statuses(line("live")!)).filter(status => status !== "done" && status !== "to_come" && status !== "skipped")).toHaveLength(1);
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
   expect(line("limit")).not.toHaveProperty("moving");
   expect(line("pausing")).toMatchObject({ state: { kind: "working", words: "Pausing phase 2" } });
   // Paused runs are Idle, and a paused live run still says what comes next.
   expect(of(scan, "idle").map(item => item.title).sort()).toEqual(["paused", "released"]);
-  expect(line("paused")).toMatchObject({ state: { kind: "paused", words: "Paused" }, sentence: "1 of 3 phases built. Next: phase 2." });
+  expect(line("paused")).toMatchObject({ state: { kind: "paused", words: "Paused" }, nextStep: { title: "Phase 2" } });
   expect(line("released")).toMatchObject({ state: { kind: "paused", words: "Paused in phase 2" } });
-  expect(of(scan, "needsYou").map(item => [item.title, item.state, item.sentence])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again."]]);
+  expect(of(scan, "needsYou").map(item => [item.title, item.state, item.nextStep?.lead, item.nextStep?.title])).toEqual([["gone", { kind: "folder_missing", words: "Folder missing" }, "Needs you", "The folder Kiln set this run up in is gone. 1 of 3 phases built. Open it to set the run up again."]]);
 });
 
 // Whether every phase is built, and whether it merged, comes from the phase documents and Git, whatever
@@ -604,12 +619,15 @@ it("places built work by its phase documents and Git, whatever the record says a
   const line = (title: string) => scan.items.find(item => item.title === title)!;
 
   expect(of(scan, "finished").map(item => item.title).sort()).toEqual(["moved", "started"]);
-  expect(line("moved")).toMatchObject({ group: "finished", finished: { phases: 2, mergedInto: "develop" } });
-  expect(line("open")).toMatchObject({ group: "idle", sentence: "2 of 2 phases built. Every phase is built. Kiln continues from there.", steps: { build: "current" }, branch: { name: "feature/open", marks: ["not_merged"] } });
+  expect(line("moved")).toMatchObject({ group: "finished", finished: { phases: 2, sharedBranch: "develop" } });
+  expect(line("open")).toMatchObject({ group: "idle", branch: { name: "feature/open", marks: ["not_merged"] } });
+  expect(statuses(line("open"))).toMatchObject({ "phase:1": "done", "phase:2": "done" });
   expect(line("completed")).toMatchObject({ group: "needsYou", state: { kind: "ready_to_merge", words: "Ready to merge" }, branch: { name: "feature/completed", marks: ["not_merged"] } });
   expect(line("refining").group).toBe("idle");
   // The documents, not the record, say how much is built: neither Finished nor Ready to merge.
-  expect(line("claimed")).toMatchObject({ group: "idle", built: { done: 1, of: 2 }, steps: { build: "current" } });
+  expect(line("claimed")).toMatchObject({ group: "idle" });
+  expect(statuses(line("claimed"))).toMatchObject({ "phase:1": "done", "phase:2": "next" });
+  expect(stageNames(line("claimed"))).toContain("Build · 1 of 2 phases");
 });
 
 // A completed run's branch merged into develop, then a phase added on develop (as implement-from-discovery does): develop's copy is
@@ -629,7 +647,8 @@ it("reads develop, not a completed run's merged branch, once develop has added a
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [completed], probe: async () => ({ state: "not_running" }), setAside: { schemaVersion: 1, repositories: {} } });
   const line = scan.items.find(item => item.title === "grown")!;
 
-  expect(line).toMatchObject({ group: "idle", built: { done: 1, of: 2 }, steps: { build: "current" }, branch: { name: "develop", marks: [] } });
+  expect(line).toMatchObject({ group: "idle", branch: { name: "develop", marks: [] } });
+  expect(statuses(line)).toMatchObject({ "phase:1": "done", "phase:2": "next" });
   expect(line.state?.kind).not.toBe("ready_to_merge");
 });
 
@@ -656,13 +675,55 @@ it("counts a round part-way through in another worktree only when its file there
   const scanned = async () => { const items = (await scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }), setAside: { schemaVersion: 1, repositories: {} } })).items; return (title: string) => items.find(item => item.title === title)!; };
 
   const before = await scanned();
-  expect(before("Steps").sentence).toBe("Phase plan of 1 written. Kiln continues from there.");
   expect(before("Done").group).toBe("finished");
-  expect(before("Drafting").sentence).toBe("PRD written, no technical design yet, with the PRD refinement part-way through. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
   // Changed in that worktree, the round has work since its last checkpoint there.
   writeFileSync(join(side, directory, "steps-design-refinement-state.md"), "round 3\n");
   writeFileSync(join(side, "docs/changes/done/done-design-refinement-state.md"), "round 3\n");
   const after = await scanned();
-  expect(after("Steps").sentence).toBe("Phase plan of 1 written, with the design refinement part-way through. Its work isn't committed: finish that round or stop it, and Kiln continues from there.");
   expect(after("Done").group).not.toBe("finished");
+});
+
+// Catches a source line with no Last changed under More, or one naming a file where its folder belongs (Kiln Home Next Step AC-LINE-02).
+it("gives each source-material line its folder and when it last changed (Kiln Home Next Step AC-LINE-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-01T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/boxes", { "boxes-brief.md": "# Brief: Boxes\n" });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-05T12:00:00Z";
+  commitFiles(sandbox, repo, "docs/initiatives/rewards", { "rewards-initiative-prds.md": "# Rewards Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Tiers](c.md#tiers) | None | planned |\n", "c.md": "## Tiers\n\n**PRD directory, when written:** `docs/prds/tiers`\n" });
+  delete sandbox.env.GIT_COMMITTER_DATE;
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  // A brief written and not yet committed: one step from ready, dated by its file.
+  mkdirSync(join(repo, "source-material", "crates"), { recursive: true });
+  writeFileSync(join(repo, "source-material", "crates", "crates-brief.md"), "# Brief: Crates\n");
+
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }) });
+  const line = (path: string) => { const found = scan.items.find(item => item.path === path); expect(found, path).toBeDefined(); return found!; };
+  expect(line("source-material/boxes")).toMatchObject({ group: "ready", where: "source-material/boxes/", lastChanged: "2026-10-01T12:00:00.000Z" });
+  expect(line("docs/initiatives/rewards/tiers")).toMatchObject({ group: "ready", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00.000Z" });
+  expect(line("source-material/crates")).toMatchObject({ group: "notReady", where: "source-material/crates/" });
+  expect(Date.now() - Date.parse(line("source-material/crates").lastChanged!)).toBeLessThan(60_000);
+});
+
+// Catches runs probed one after another, so one slow run's Kiln holds up every line after it (Kiln Home Next Step AC-NEXT-08).
+it("asks every run's Kiln at once, so a slow answer holds up no other line (Kiln Home Next Step AC-NEXT-08)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  commitFiles(sandbox, repo, "docs/prds/slow", { "slow-prd.md": "# PRD: Slow\n" });
+  commitFiles(sandbox, repo, "docs/prds/quick", { "quick-prd.md": "# PRD: Quick\n" });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  const slow = record(repo, "docs/prds/slow", () => undefined);
+  const quick = record(repo, "docs/prds/quick", () => undefined);
+  // Each run's Kiln answers only once the other has been asked too; asked one at a time, the first would give up and say it can't be read.
+  const asked = new Set<SavedWork>();
+  let bothAsked!: () => void;
+  const both = new Promise<void>(resolve => { bothAsked = resolve; });
+  const probe = async (work: SavedWork) => {
+    asked.add(work);
+    if (asked.size === 2) bothAsked();
+    const answered = await Promise.race([both.then(() => true), new Promise<false>(resolve => setTimeout(() => resolve(false), 3_000))]);
+    return answered ? { state: "waiting_for_you" as const, feature: "not_started" } : { state: "unreadable" as const, address: "http://127.0.0.1:4701/slow" };
+  };
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [slow, quick], probe });
+  for (const path of ["docs/prds/slow", "docs/prds/quick"]) expect(scan.items.find(one => one.path === path), path).toMatchObject({ state: { kind: "not_started", words: "Open, not started" } });
 });

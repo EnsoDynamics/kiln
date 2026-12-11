@@ -17,6 +17,8 @@ export interface PhaseDocument {
   title: string;
   /** A line starting `**Closed:**` before the first `##` heading. */
   closed: boolean;
+  /** A line starting `**Cancelled:**` before the first `##` heading: the phase is out of the plan (Kiln Home Next Step AC-READ-01). */
+  cancelled: boolean;
   /**
    * The names on a `**Repositories:**` line before the first `##` heading, split at commas and
    * trimmed (multi-repo AC-REPO-01); empty when there is no such line.
@@ -75,6 +77,7 @@ export function readPhaseDocument(fileName: string, markdown: string): PhaseDocu
   const firstSectionIndex = lines.findIndex((line) => /^##\s/.test(line.text) && !line.inCodeFence);
   const preamble = firstSectionIndex === -1 ? lines : lines.slice(0, firstSectionIndex);
   const closed = preamble.some((line) => !line.inCodeFence && line.text.startsWith("**Closed:**"));
+  const cancelled = preamble.some((line) => !line.inCodeFence && line.text.startsWith("**Cancelled:**"));
   const repositoriesLine = preamble.find((line) => !line.inCodeFence && line.text.startsWith("**Repositories:**"));
   const { repositories, problem: repositoriesProblem } = readRepositoriesLine(fileName, repositoriesLine?.text);
   // Display facts only: neither line can make a plan fail to read (build preflight "Phase Document Lines").
@@ -94,7 +97,7 @@ export function readPhaseDocument(fileName: string, markdown: string): PhaseDocu
   const dependencyLines = sectionLines(markdown, "Phase dependencies");
   const dependenciesText = dependencyLines?.map((line) => line.text).join("\n");
 
-  return { fileName, idText, title, closed, repositories, repositoriesProblem, attended, earlyMerge, modelTier, splitInto, citedCriteria, dependenciesText };
+  return { fileName, idText, title, closed, cancelled, repositories, repositoriesProblem, attended, earlyMerge, modelTier, splitInto, citedCriteria, dependenciesText };
 }
 
 /**

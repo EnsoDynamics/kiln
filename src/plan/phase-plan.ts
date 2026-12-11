@@ -23,11 +23,25 @@ export interface PlannedPhase {
   splitInto: string[] | undefined;
   citedCriteria: string[];
   dependenciesText: string | undefined;
+  /**
+   * Only in {@link PhasePlan.structure}: the phase is out of the plan, by its own `**Cancelled:**`
+   * line, a cancelled ancestor's, or because every child of its split is out (AC-READ-01).
+   */
+  cancelled?: true;
 }
 
 export interface PhasePlan {
-  /** Every readable phase in plan order: a split record, then its children in its slot. */
+  /**
+   * The eligible phases in plan order: a split record, then its children in its slot. A cancelled
+   * phase (AC-READ-01) is left out, so every consumer of executable work sees only eligible leaves.
+   * A split record keeps its whole `splitInto` list, cancelled children included.
+   */
   phases: PlannedPhase[];
+  /**
+   * Every readable phase in plan order, cancelled ones marked: for counting cancellations and
+   * checking structure. Absent from a plan saved before Kiln read cancellations; see {@link structureOf}.
+   */
+  structure?: PlannedPhase[];
   /** Problems that stop the plan from reading (unparseable or duplicate ids, unlisted or missing children). */
   problems: string[];
 }
@@ -83,20 +97,64 @@ export function readPhasePlan(files: PhaseFile[]): PhasePlan {
     }
   }
 
-  const phases: PlannedPhase[] = [];
-  const visit = (document: PhaseDocument) => {
-    phases.push(toPlannedPhase(document));
+  const structure: PlannedPhase[] = [];
+  // Returns whether the phase stays in the plan: not cancelled itself or by an ancestor, and, for a split record, some child stays.
+  const visit = (document: PhaseDocument, ancestorCancelled: boolean): boolean => {
+    const phase = toPlannedPhase(document);
+    structure.push(phase);
+    let out = ancestorCancelled || document.cancelled;
+    let children = 0;
+    let anyChildStays = false;
     for (const row of document.splitInto ?? []) {
       const child = byId.get(row.id);
-      if (child && parentId(row.id) === document.idText && !phases.some((phase) => phase.id === row.id)) visit(child);
+      if (child && parentId(row.id) === document.idText && !structure.some((one) => one.id === row.id)) {
+        children++;
+        anyChildStays = visit(child, out) || anyChildStays;
+      }
     }
+    if (children > 0 && !anyChildStays) out = true;
+    if (out) phase.cancelled = true;
+    return !out;
   };
   const topLevel = [...byId.values()]
     .filter((document) => parentId(document.idText) === undefined)
     .sort((a, b) => Number.parseInt(a.idText, 10) - Number.parseInt(b.idText, 10));
-  topLevel.forEach(visit);
+  for (const document of topLevel) visit(document, false);
 
-  return { phases, problems };
+  const phases = structure.filter((phase) => !phase.cancelled);
+  return { phases, structure, problems };
+}
+
+/**
+ * Every readable phase in plan order, cancelled ones marked; for a plan saved before Kiln read
+ * cancellations, its phases.
+ *
+ *   structureOf(plan).filter((phase) => phase.cancelled)  // the phases out of the plan
+ */
+export function structureOf(plan: PhasePlan): PlannedPhase[] {
+  return plan.structure ?? plan.phases;
+}
+
+/**
+ * The cancelled leaves, in plan order: counted apart from the built ones, never built and never
+ * left to build (AC-READ-01).
+ *
+ *   cancelledLeavesOf(plan).length  // 1, as in "11 phases built, 1 cancelled"
+ */
+export function cancelledLeavesOf(plan: PhasePlan): PlannedPhase[] {
+  return structureOf(plan).filter((phase) => phase.cancelled && phase.splitInto === undefined);
+}
+
+/**
+ * The phase documents still in the plan: every phase file named, less the ones the plan read as
+ * cancelled, which a count of the plan's documents leaves out (AC-READ-01).
+ *
+ *   phaseDocumentCount(["phase-1-a.md", "phase-2-b.md"], plan)  // 1 when phase 2 is cancelled
+ */
+export function phaseDocumentCount(fileNames: string[], plan: PhasePlan | undefined): number {
+  const phaseFiles = fileNames.filter(isPhaseFileName);
+  const cancelled = plan ? new Set(structureOf(plan).filter((phase) => phase.cancelled).map((phase) => phase.fileName)) : new Set<string>();
+  return phaseFiles.filter((fileName) => !cancelled.has(fileName)).length;
 }
 
 function toPlannedPhase(document: PhaseDocument): PlannedPhase {
@@ -130,22 +188,23 @@ export function namedRepositories(phases: { repositories: string[] }[], prdRepos
   return names;
 }
 
-/** The leaves (phases with no `## Split into` table), in plan order. */
+/** The eligible leaves (phases with no `## Split into` table and not cancelled), in plan order. */
 export function leavesOf(plan: PhasePlan): PlannedPhase[] {
   return plan.phases.filter((phase) => phase.splitInto === undefined);
 }
 
 /**
- * The start checks that look at the plan's content: every leaf cites at least one acceptance
- * criterion, and every dependency names an earlier phase that has a document. Only run on a
- * plan with no structural problems, since plan order is undefined otherwise.
+ * The start checks that look at the plan's content: every eligible leaf cites at least one
+ * acceptance criterion, and every dependency names an earlier phase that has a document. A
+ * cancelled phase still counts as having a document; it contributes no work. Only run on a plan
+ * with no structural problems, since plan order is undefined otherwise.
  */
 export function planStartProblems(plan: PhasePlan, prdDirectoryFromRoot: string): string[] {
   const problems: string[] = [];
   for (const leaf of leavesOf(plan)) {
     if (leaf.citedCriteria.length === 0) problems.push(`${prdDirectoryFromRoot}/${leaf.fileName} cites no acceptance criteria.`);
   }
-  const position = new Map(plan.phases.map((phase, index) => [phase.id, index]));
+  const position = new Map(structureOf(plan).map((phase, index) => [phase.id, index]));
   for (const phase of plan.phases) {
     for (const dependency of dependencyIds(phase.dependenciesText)) {
       if (dependency === phase.id || isAncestorOf(dependency, phase.id) || isAncestorOf(phase.id, dependency)) continue;

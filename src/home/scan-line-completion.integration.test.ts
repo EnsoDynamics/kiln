@@ -69,7 +69,9 @@ it("gives the phase count on every Needs you line during the build, whatever sto
   // A live run stopped at Needs you with no stop recorded yet.
   const probes = new Map<SavedWork, RunProbe>([[works.find(work => work.canonical === "docs/prds/live")!, { state: "waiting_for_you", feature: "needs_you", line: { working: false, held: false, paused: false } }]]);
   const scan = await scanOf(repo, works, { probe: async work => probes.get(work) ?? { state: "not_running" } });
-  const sentence = (title: string) => of(scan, "needsYou").find(item => item.title === title)?.sentence;
+  const sentence = (title: string) => of(scan, "needsYou").find(item => item.title === title)?.nextStep?.title;
+  // Every one of them leads with Needs you, the sentence its action (Kiln Home Next Step AC-NEXT-05).
+  expect(of(scan, "needsYou").filter(item => item.nextStep?.lead !== "Needs you").map(item => item.title)).toEqual([]);
   expect(sentence("preflight")).toMatch(/^.+ stopped, with 1 of 3 phases built\. Kiln couldn't confirm: Report\.$/);
   expect(sentence("audit")).toMatch(/^.+ stopped, with 1 of 3 phases built\. Kiln couldn't confirm: Report\.$/);
   expect(sentence("billing")).toBe("Build stopped in phase 2, with 1 of 3 phases built.");
@@ -94,7 +96,7 @@ it("names the stage reached on a Folder missing line for a run from source mater
     one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, baseBranch: "develop", worktreePath: join(sandbox!.root, "no-such-worktree"), setupCompletedAt: at }] as unknown as PrdRecord["repositories"];
   });
   const scan = await scanOf(repo, [run]);
-  expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Boxes", "folder_missing", "The folder Kiln set this run up in is gone. Write the PRD. Open it to set the run up again."]]);
+  expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.nextStep?.lead, item.nextStep?.title])).toEqual([["Boxes", "folder_missing", "Needs you", "The folder Kiln set this run up in is gone. Write the PRD. Open it to set the run up again."]]);
 });
 
 // Catches an Idle line for a run from source material that never says how long ago its documents changed.
@@ -184,7 +186,7 @@ it("keeps a line's placing from its record while the run this home is starting c
   });
   const unreadable = async (): Promise<RunProbe> => ({ state: "unreadable", address: "http://127.0.0.1:4710/stopped" });
   const starting = await scanOf(repo, [stopped], { probe: unreadable, starting: work => work === stopped });
-  expect(of(starting, "needsYou").map(item => [item.title, item.state?.kind, item.sentence, item.starting])).toEqual([["stopped", "needs_you", "Build stopped in phase 2, with 1 of 3 phases built.", true]]);
+  expect(of(starting, "needsYou").map(item => [item.title, item.state?.kind, item.nextStep?.lead, item.nextStep?.title, item.starting])).toEqual([["stopped", "needs_you", "Needs you", "Build stopped in phase 2, with 1 of 3 phases built.", true]]);
   // Exit Kiln still stops it, as a run whose state can't be read (AC-EXIT-02).
   const lines = starting.items.map(item => ({ ...item, startedHere: true as const }));
   expect(homeExit(lines, "open").stops).toEqual([{ id: lines[0]!.id, title: "stopped", unreadable: true }]);

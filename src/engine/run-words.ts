@@ -7,6 +7,7 @@
 import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
+import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
 
 export const PR_ID = "pr";
 /** The pull request row's title, when development delivery is off. */
@@ -111,4 +112,66 @@ export function nextWords(snapshot: Snapshot): string | undefined {
   const beforeStart = feature.state === "not_started";
   const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
   return next ? phaseName(next.id, snapshot) : undefined;
+}
+
+/** An activity a home line names: its skill where it runs one, and its words as the run's page says them. */
+export interface NamedStep { title: string; skill?: string }
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+/** A row's skill: a requirements stage's own, the build's, an audit's, or none for Kiln's own steps. */
+function activitySkill(row: PhaseView | undefined): string | undefined {
+  switch (row?.kind) {
+    case undefined: case "implementation": return row ? BUILD_SKILL : undefined;
+    case "delivery_audit": return DELIVERY_AUDIT.skill;
+    case "test_audit": return TEST_AUDIT.skill;
+    case "preflight": return "build-preflight";
+    default: return undefined;
+  }
+}
+const requirementsStep = (row: RequirementsRow): NamedStep => row.key === "build" ? { title: "Build", skill: BUILD_SKILL } : { title: row.title, ...(row.skill && !row.addedByKiln && !row.noSession ? { skill: row.skill } : {}) };
+
+/**
+ * The step a working run is on and the step that follows it, structured for the home line (Kiln Home Next Step AC-NEXT-04;
+ * technical design, "Working and waiting"): from the same snapshot and row order the run page uses. While the run waits for a
+ * usage limit, the step is the one the wait interrupted. A Kiln-only step, such as a stakeholder review at a stop, has no skill.
+ *
+ *   runSteps(building)  // { current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } }
+ */
+export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?: NamedStep } {
+  const requirements = snapshot.requirements;
+  if (requirements && requirements.rows.some(row => row.key !== "build" && row.state !== "done")) {
+    const rows = requirements.rows;
+    const at = rows.findIndex(row => row.key !== "build" && row.state !== "done");
+    const here = rows[at]!;
+    const active = here.state === "running" || here.state === "waiting" || here.state === "needs_you";
+    const after = rows.slice(at + (active ? 1 : 0)).find(row => row.state !== "done");
+    const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
+    // A review Kiln stops at is its own step, never a stage of the method's.
+    const stop = active && here.stop && (here.stop === "final" || waits) ? { title: here.stop === "final" ? "Final stakeholder review" : "Early stakeholder review" } : undefined;
+    // Without the plan, a placeholder stands for stages Kiln can't name: what follows it is uncertain, and left out (AC-NEXT-07). So is
+    // the build after a working stage when no plan is shown: the page lists no stage after it, though the method may run more first.
+    const planShown = requirements.plan.readAt !== undefined;
+    const certain = here.key !== "kiln:next" && after?.key !== "kiln:next" && !(active && after?.key === "build" && !planShown);
+    return { ...(active ? { current: requirementsStep(here) } : {}), ...(stop ? { following: stop } : after && certain ? { following: requirementsStep(after) } : {}) };
+  }
+  const rows: PhaseView[] = snapshot.activities ?? snapshot.phases;
+  const words = runWords(snapshot);
+  // Kiln's own merge after delivery is the step the run is on, in the words of its page (AC-PATH-08).
+  if (snapshot.feature.state === "complete" && words.kind === "implementing" && words.label === "Merging") return { current: { title: words.label } };
+  const pauseNow = snapshot.liveControl?.pauseNow;
+  const current = pauseNow?.activityKey ?? snapshot.feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;
+  const at = current ? rows.findIndex(row => row.id === current) : -1;
+  const beforeStart = snapshot.feature.state === "not_started";
+  const named = (row: PhaseView): NamedStep => { const skill = activitySkill(row); return { title: capital(phaseName(row.id, snapshot)), ...(skill ? { skill } : {}) }; };
+  const row = at >= 0 ? rows[at] : undefined;
+  // Stopped by Pause now, the run takes the interrupted step up again: that step is what follows, not the row after it.
+  if (words.kind === "paused" && pauseNow && row && row.state !== "done") return { following: named(row) };
+  // An audit turned off is never what follows (AC-PATH-05): the run goes past it.
+  const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity) && !row.skippedByLimit);
+  // The page's own words for the step it is on: an audit's loop as its page counts it, or the activity it names.
+  const own = words.kind !== "implementing" ? undefined : snapshot.auditLoops?.position ? words.label : /^(?:Running|Implementing) /.test(words.label) ? capital(words.label.replace(/^(?:Running|Implementing) /, "")) : undefined;
+  return {
+    ...(row ? { current: { ...named(row), ...(own && !snapshot.waiting ? { title: own } : {}) } } : {}),
+    ...(next ? { following: named(next) } : {}),
+  };
 }

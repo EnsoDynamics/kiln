@@ -134,6 +134,31 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
   });
 });
 
+// Catches the preview read at the branch's tip counting a cancelled phase document, or listing it (Kiln Home Next Step AC-READ-01).
+describe("a phase cancelled on the branch the run starts from (Kiln Home Next Step AC-READ-01)", () => {
+  it("leaves the cancelled phase out of Documents found's count of phase docs and its phases", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    git(h.sandbox, h.repository, "switch", "-q", "-c", BRANCH);
+    close(h, h.repository, "phase-1-return-intake.md");
+    const path = join(h.repository, DIRECTORY, "phase-2b-store-credit.md");
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — store credit dropped\n"));
+    git(h.sandbox, h.repository, "add", "-A");
+    git(h.sandbox, h.repository, "commit", "-q", "-m", "feat: intake by hand; store credit cancelled");
+    git(h.sandbox, h.repository, "push", "-q", "-u", "origin", BRANCH);
+    git(h.sandbox, h.repository, "switch", "-q", "develop");
+    const documents = checkoutDocuments(h);
+    expect(documents.plan!.phases.map(phase => phase.id)).toContain("2b");
+
+    await h.engine.refreshStartPreview();
+    expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
+    const snapshot = buildSnapshot(h.engine, documents);
+    expect(snapshot.documents!.start).toMatchObject({ from: "existing", planSource: { kind: "branch", branch: BRANCH }, startAt: { id: "3" } });
+    expect(snapshot.documents!.plan).toMatchObject({ phaseDocCount: 4, leafCount: 3, closedCount: 2 });
+    expect(snapshot.documents!.plan!.phases.map(phase => phase.id)).toEqual(["1", "2", "2a", "3"]);
+  });
+});
+
 describe("an untouched branch behind its base (AC-CURRENT-01 at Start)", () => {
   it("offers to bring it up to date, reads the plan at the base's tip, fast-forwards and pushes it at Start, and tells the first session", async () => {
     harness = await createHarness({ sessions: [landingSession("src/a.txt"), landingSession("src/b.txt"), landingSession("src/c.txt"), landingSession("src/d.txt"), pullRequestSession()] });

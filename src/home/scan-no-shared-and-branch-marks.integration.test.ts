@@ -54,7 +54,7 @@ it("places a started run where Kiln can't tell the shared branch against its rec
   const scan = await scanOf(repo, [work]);
   expect(scan.sharedBranch).toBeUndefined();
   const done = line(scan, "Done");
-  expect([done.group, done.state?.kind, done.sentence, done.branch]).toEqual(["needsYou", "ready_to_merge", "All 2 phases are built and its audits are done. feature/done isn't merged into trunk yet.", { name: "feature/done", marks: ["not_merged"] }]);
+  expect([done.group, done.state?.kind, done.nextStep?.title, done.branch]).toEqual(["needsYou", "ready_to_merge", "Merge feature/done into trunk", { name: "feature/done", marks: ["not_merged"] }]);
   expect([line(scan, "Lone").group, line(scan, "Lone").branch]).toEqual(["idle", { name: "feature/lone", marks: [] }]);
   // Merged into the local base, while another branch carries phase work the base lacks: not merged yet.
   git(sandbox!, repo, "checkout", "-q", "trunk");
@@ -66,7 +66,7 @@ it("places a started run where Kiln can't tell the shared branch against its rec
   expect(more.group).not.toBe("finished");
   git(sandbox!, repo, "branch", "-qD", "feature/more");
   const local = line(await scanOf(repo, [work]), "Done");
-  expect([local.group, local.finished?.mergedInto]).toEqual(["finished", "trunk"]);
+  expect([local.group, local.finished?.sharedBranch]).toEqual(["finished", "trunk"]);
   git(sandbox!, repo, "reset", "-q", "--hard", "HEAD~1");
 
   // Merged into the base on origin only: Finished, read from origin's copy.
@@ -76,7 +76,7 @@ it("places a started run where Kiln can't tell the shared branch against its rec
   git(sandbox!, repo, "reset", "-q", "--hard", "HEAD~1");
   git(sandbox!, repo, "branch", "-qD", "feature/done");
   const merged = line(await scanOf(repo, [work]), "Done");
-  expect([merged.group, merged.finished?.mergedInto, merged.finished?.phases, merged.branch]).toEqual(["finished", "trunk", 2, undefined]);
+  expect([merged.group, merged.finished?.sharedBranch, merged.finished?.phases, merged.branch]).toEqual(["finished", "trunk", 2, undefined]);
 });
 
 // Catches the only line for a run from source material naming its unmerged branch with no Not merged when a Draft PRD session committed documents there.
@@ -131,7 +131,7 @@ it("marks Not committed an initiative list whose rows can't be read when it has 
   const changed = line(await scanOf(repo, []), "Growth");
   expect([changed.group, changed.branch]).toEqual(["notReady", { name: "develop", marks: ["not_committed"] }]);
   // The line is the list whose rows can't be read, not its readable sibling's.
-  expect(changed.sentence).toBe("Commit the planned PRD contracts file docs/initiatives/growth/c.md on the shared branch. Its planned PRDs appear once it is.");
+  expect(changed.nextStep?.title).toBe("Commit the planned PRD contracts file docs/initiatives/growth/c.md on the shared branch. Its planned PRDs appear once it is.");
 });
 
 // Catches source material only in a linked worktree named by the main checkout's branch where Kiln can't tell the shared branch.

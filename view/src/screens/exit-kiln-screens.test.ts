@@ -34,8 +34,7 @@ const buttons = (markup: string) => [...strip(markup).matchAll(/<button[^>]*>([^
 const bar = (props: Record<string, unknown>) => strip(render(TopBar, { props: { connected: true, lastEventAt: 10_000, now: 12_000, build: { kind: "release" }, ...props } }).body);
 const config = { token: "t", base: "/customer-returns" };
 
-const steps = { source: "done", prd: "done", design: "done", plan: "done", build: "current" } as const;
-const line = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "workingNow", steps, sentence: "", canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
+const line = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "workingNow", canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
 const SINCE = new Date(Date.now() - 42 * 60_000).toISOString();
 function homeList(exit: Partial<HomeExit> = {}, change: Partial<HomeList> = {}): HomeList {
   return {
