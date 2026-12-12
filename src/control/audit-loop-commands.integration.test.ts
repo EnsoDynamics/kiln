@@ -116,7 +116,7 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   expect(controls.map(c => c.name)).not.toContain("allow-more-loops");
   expect(controls.map(c => c.name)).not.toContain("accept-and-deliver");
   expect(controls.find(c => c.name === "check-for-new-phases")).toMatchObject({ available: false, reason: "The run isn't finished, so there is nothing to check for new phases.", invocation: ["kiln", "check-for-new-phases", target()], required_inputs: ["PRD-path"] });
-  expect(controls.find(c => c.name === "continue-with-phases")).toMatchObject({ available: false, reason: "The run isn't finished, so there is nothing to check for new phases.", required_inputs: ["PRD-path", "--proposal", "--only-if-status-matches", "--command-id"] });
+  expect(controls.find(c => c.name === "continue-with-phases")).toMatchObject({ available: false, reason: "The run isn't finished, so there is nothing to check for new phases.", required_inputs: ["PRD-path", "--proposal | --branch | --new-branch", "--only-if-status-matches", "--command-id"] });
   const check = await cli(["check-for-new-phases", target(), "--json"]);
   expect(check.code, check.stdout).toBe(3);
   expect(check.json().errors).toEqual([expect.objectContaining({ code: "wrong_activity" })]);

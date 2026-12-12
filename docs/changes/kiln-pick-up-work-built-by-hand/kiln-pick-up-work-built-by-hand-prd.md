@@ -1,5 +1,7 @@
 # PRD: Kiln Pick Up Work Built by Hand
 
+**Closed:** 2026-12-12
+
 **Follow-on to:** [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md)
 
 **Assumptions:** [Kiln Pick Up Work Built by Hand assumptions](kiln-pick-up-work-built-by-hand-assumptions.md)

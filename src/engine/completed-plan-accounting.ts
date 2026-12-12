@@ -20,7 +20,7 @@ import { findRepository, repositoriesParent } from "./repositories.js";
 import { reachedName, reachRecordNames, type NamedRepositoryRow, type PlanReach } from "./plan-repositories.js";
 import type { ContinuationInputObservation } from "./continuation-authority.js";
 
-export type LeafClassification = "carried_completed" | "new_unfinished" | "externally_verified" | "externally_unverified";
+export type LeafClassification = "carried_completed" | "new_unfinished" | "externally_verified" | "externally_unverified" | "closed_on_branch";
 export interface CompletionRepositoryEvidence {
   repository: string; identity: string; revision: string; baseBranch: string; baseRevision: string;
   integration: "integrated_verified" | "blocked";
@@ -73,7 +73,7 @@ async function ancestor(git: GitContext, path: string, from: string, to: string)
 }
 
 /** A finished phase is the completion record's; a phase Closed outside the run is bound to its immutable scope, never to today's Closed line alone. */
-export async function accountCompletedLeaves(input: { record: PrdRecord; baseline: PlanBaseline; candidate: PlanSource; git: GitContext; shared: string; verifiedAt: string; observeInput?: (observation: ContinuationInputObservation) => void; /** What a repository is shown by (find repositories anywhere AC-FOLDER-02). */ label?: (name: string) => string }): Promise<Omit<CompletionAccounting, "id">> {
+export async function accountCompletedLeaves(input: { record: PrdRecord; baseline: PlanBaseline; candidate: PlanSource; git: GitContext; shared: string; verifiedAt: string; observeInput?: (observation: ContinuationInputObservation) => void; /** What a repository is shown by (find repositories anywhere AC-FOLDER-02). */ label?: (name: string) => string; /** The plan is a branch's: a leaf Closed there needs no other evidence (Kiln Pick Up Work Built by Hand AC-PICKUP-03). */ onBranch?: boolean }): Promise<Omit<CompletionAccounting, "id">> {
   const { record, baseline, candidate, git, shared, verifiedAt } = input;
   const label = input.label ?? ((name: string) => name);
   const extracted = externalCompletionReferences(candidate, writtenDirectory(record));
@@ -103,6 +103,7 @@ export async function accountCompletedLeaves(input: { record: PrdRecord; baselin
       continue;
     }
     if (!phase.closed) continue;
+    if (input.onBranch) { row.classification = "closed_on_branch"; continue; }
     row.classification = "externally_unverified";
     const owners = Object.entries(record.phases).filter(([id, facts]) => facts.sessionIds.length && judgedPhase(candidate.plan.phases, id)?.id === phase.id);
     const owner = owners[0];

@@ -198,6 +198,14 @@ export async function checkForNewPhases(config: PageConfig, press: boolean): Pro
   return answer;
 }
 
+/** A choice under Start from: saved, and answered with the check made for it (Kiln Pick Up Work Built by Hand AC-PICKUP-06). */
+export async function chooseStartFrom(config: PageConfig, choice: import("../../../src/engine/finished-start-from.js").StartFromChoice): Promise<{ check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string }> {
+  const response = await fetch("/api/continuation/start-from", { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": config.token }, body: JSON.stringify(choice) });
+  const answer = await response.json() as { check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string; controlToken?: string };
+  if (typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+  return answer;
+}
+
 export async function continueFeature(config: PageConfig, executionId: string, key: { proposalId: string } | { acceptanceId: string }): Promise<CommandAnswer> {
   if (!config.controlToken) return { ok: false, reason: "Wait for a current status before continuing." };
   let commands = continuationCommands.get(config);

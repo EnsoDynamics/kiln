@@ -2,6 +2,7 @@
   // The header of every progress screen: the feature name, and under it where the PRD stands,
   // with how many phases are done, or the stopped phase and when it stopped (PRD AC-WATCH-02),
   // and under that, once the PRD has started, its PRD total line (time totals AC-TOTAL-01).
+  import { phasesAdded } from "../../../src/engine/new-phases-wording.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { headerState, type HeaderKind } from "../lib/progress.js";
   import FeatureHeader from "./FeatureHeader.svelte";
@@ -32,10 +33,10 @@
   const planCheckLabel = $derived.by(() => {
     const check = snapshot.continuation?.check;
     if (snapshot.feature.state !== "complete" || !check || snapshot.afterDelivery?.waiting || check.status === "awaiting_merge" || snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done") return undefined;
-    if (snapshot.afterDelivery?.pullRequests.some(pull => pull.state === "closed")) return check.result?.added.length && check.status !== "checking" && check.status !== "failed" ? "New phases found" : undefined;
+    if (snapshot.afterDelivery?.pullRequests.some(pull => pull.state === "closed")) return phasesAdded(check.result) && check.status !== "checking" && check.status !== "failed" ? "New phases found" : undefined;
     if (check.status === "checking") return "Checking for new phases";
     if (check.status === "failed") return "Could not check for new phases";
-    return check.result?.added.length ? "New phases found" : undefined;
+    return phasesAdded(check.result) ? "New phases found" : undefined;
   });
 </script>
 

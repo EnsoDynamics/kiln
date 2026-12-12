@@ -110,6 +110,6 @@ export function orderedRecoveryOwners(record: import("../state/records.js").PrdR
     previousAt = at; previousTie = tie;
     return { owner: { kind: "phase" as const, phaseId }, at, tie };
   });
-  const auditRows = activities.filter(one => (stopAudit ? one.sequence <= stopAudit.sequence : one.createdAt <= stopAt) && (one === stopAudit || one.acceptedResult || one.waivedResult || one.sessionIds.length || record.developmentDelivery?.checkpoints.some(checkpoint => checkpoint.owner?.kind === "audit" && checkpoint.owner.activityId === one.activityId))).map(one => ({ owner: { kind: "audit" as const, activityId: one.activityId }, at: one.createdAt, tie: one.sequence * 2 }));
+  const auditRows = activities.filter(one => (stopAudit ? one.sequence <= stopAudit.sequence : one.createdAt <= stopAt) && (one === stopAudit || one.acceptedResult || one.waivedResult || one.countedResult || one.sessionIds.length || record.developmentDelivery?.checkpoints.some(checkpoint => checkpoint.owner?.kind === "audit" && checkpoint.owner.activityId === one.activityId))).map(one => ({ owner: { kind: "audit" as const, activityId: one.activityId }, at: one.createdAt, tie: one.sequence * 2 }));
   return [...phaseRows, ...auditRows].sort((left, right) => left.at.localeCompare(right.at) || left.tie - right.tie).map(one => one.owner);
 }

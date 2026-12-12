@@ -137,6 +137,7 @@ export async function submitAudit(context: AdmissionContext, body: Record<string
   if (identical) return identical;
   if (activity.acceptedResult) throw new AuditRefusal("result_conflict", "A different result is already accepted for this activity.", 409);
   if (activity.waivedResult) throw new AuditRefusal("result_conflict", "This audit was marked complete; Kiln no longer accepts a report for it.", 409);
+  if (activity.countedResult) throw new AuditRefusal("result_conflict", "This audit was counted from work done by hand; Kiln accepts no report for it.", 409);
   revision(context, body);
   const checks: CheckResult[] = []; let refusal: AuditResult["refusal"]; let nextAction: AuditResult["nextAction"] = "needs_you"; let snapshotId: string | undefined;
   let validReport: AuditReportV2 | undefined;
@@ -187,6 +188,7 @@ export function acceptedSnapshot(stateDirectory: string, activity: AuditActivity
  * The scheduler calls this for the latest gate only. Measured from the effective result's snapshot:
  * the accepted snapshot, or for an audit marked complete its waiver snapshot (AC-WAIVE-12), so a
  * waived audit stays current while the work is unchanged. A report it rests on must be unchanged too.
+ * One counted from work done by hand covers committed work, so the work now is read at each HEAD.
  */
 export async function auditCurrentness(context: AdmissionContext, activity: AuditActivity) {
   const effective = effectiveAudit(context.stateDirectory, activity);
@@ -196,6 +198,7 @@ export async function auditCurrentness(context: AdmissionContext, activity: Audi
     const portable = readFileSync(assignedPath(repositoryFor(context.record, context.record.repository.name), activity.reportPath, context.label?.(context.record.repository.name)), "utf8");
     requireAudit(hashBytes(portable) === effective.reportDigest, "Latest portable audit report changed.", "stale_snapshot");
   }
-  const current = await captureSnapshot({ ...context, activity, now: new Date().toISOString(), retainedClassification: true }, checked.testPaths);
+  const current = await captureSnapshot({ ...context, activity, now: new Date().toISOString(), retainedClassification: true,
+    ...(effective.source === "by_hand" ? { commitOf: async repo => (await gitText(context.git, repo, ["rev-parse", "HEAD"], context.label?.(repo.name))).trim() } : {}) }, checked.testPaths);
   return compareSnapshots(context.record, checked, current);
 }

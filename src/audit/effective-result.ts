@@ -8,7 +8,7 @@
  *   // { source: "waiver", report: "none", outcome: "passed", countedOutcome: "passed", changedImplementation: false, … }
  */
 import type { AuditCountedOutcome, AuditWaiverResult } from "../engine/waivers.js";
-import { AuditRefusal, completionPhaseIds, requireAudit, type AuditActivity, type AuditReport, type AuditResult, type WorkSnapshot } from "./contracts.js";
+import { AuditRefusal, completionPhaseIds, requireAudit, type AuditActivity, type AuditReport, type AuditResult, type CountedAuditResult, type WorkSnapshot } from "./contracts.js";
 import { AuditStore } from "./storage.js";
 
 export function acceptedAudit(stateDirectory: string, activity: AuditActivity, store: Pick<AuditStore, "read"> = new AuditStore(stateDirectory)): { result: AuditResult; report: AuditReport } | undefined {
@@ -18,11 +18,19 @@ export function acceptedAudit(stateDirectory: string, activity: AuditActivity, s
   return { result, report: JSON.parse(result.reportBytes) as AuditReport };
 }
 
-/** Whether an audit has a result to route on, accepted or waived, without reading the store. */
-export const hasEffectiveResult = (activity: Pick<AuditActivity, "acceptedResult" | "waivedResult">): boolean => !!(activity.acceptedResult || activity.waivedResult);
+/** Whether an audit has a result to route on, accepted, waived or counted from work done by hand, without reading the store. */
+export const hasEffectiveResult = (activity: Partial<Pick<AuditActivity, "acceptedResult" | "waivedResult" | "countedResult">>): boolean => !!(activity.acceptedResult || activity.waivedResult || activity.countedResult);
+
+/** The result of an audit counted from work done by hand (Kiln Pick Up Work Built by Hand AC-HAND-01). */
+export function countedAudit(stateDirectory: string, activity: AuditActivity, store: Pick<AuditStore, "read"> = new AuditStore(stateDirectory)): CountedAuditResult | undefined {
+  if (!activity.countedResult) return undefined;
+  const counted = store.read<CountedAuditResult>(activity.countedResult);
+  if (counted.kind !== "counted_by_hand" || counted.activityId !== activity.activityId) throw new AuditRefusal("missing_evidence", "Invalid result of an audit counted from work done by hand.");
+  return counted;
+}
 
 export interface EffectiveAudit {
-  source: "accepted" | "waiver";
+  source: "accepted" | "waiver" | "by_hand";
   /** Which report the result rests on: an accepted one, a valid one that was not accepted, or none usable. */
   report: "accepted" | "valid" | "none";
   /**
@@ -39,6 +47,7 @@ export interface EffectiveAudit {
   parsed?: AuditReport;
   result?: AuditResult;
   waiver?: AuditWaiverResult;
+  counted?: CountedAuditResult;
   /** The snapshot currentness is measured from: the accepted snapshot, or the waiver's `snapshotRef`. */
   snapshot(): WorkSnapshot;
   /** The completion phases the audit appended: its report's, or with no usable report, those its waiver snapshot's plan holds beyond its initial snapshot. */
@@ -69,6 +78,12 @@ export function effectiveAudit(stateDirectory: string, activity: AuditActivity, 
       completionPhases: () => parsed ? completionPhaseIds(parsed) : phasesBeyondInitial(stateDirectory, activity, store.read<WorkSnapshot>(waiver.snapshotRef).plan, store),
     };
   }
+  const counted = countedAudit(stateDirectory, activity, store);
+  if (counted) return {
+    source: "by_hand", report: "none", outcome: "passed", countedOutcome: "passed", changedImplementation: false, counted,
+    snapshot: () => store.read<WorkSnapshot>(counted.snapshotRef),
+    completionPhases: () => [],
+  };
   const accepted = acceptedAudit(stateDirectory, activity, store);
   if (!accepted) return undefined;
   const { result, report } = accepted;

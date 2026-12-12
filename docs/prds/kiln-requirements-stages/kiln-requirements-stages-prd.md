@@ -63,6 +63,7 @@ A person points Kiln at what they have, and Kiln works out what comes next. Ther
   - Superseded in part by: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the screen before Start also shows Each implementation phase runs and the Audit loops settings; the rest remains)
 - [ ] **AC-BEGIN-08 — A PRD started on a branch of its own continues on it.** For a PRD whose documents are on a branch that hasn't merged, such as the branch the method makes for a PRD started by hand, the screen before Start has that branch selected under **Start from**, and every stage and phase lands on it.
   - Replaces in part: AC-FROM-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (which branch is selected first; the rest remains).
+  - Superseded in part by: AC-PICKUP-06 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (the branch the home screen's line reads is selected, not the newest holding the PRD's documents; when that line reads the base branch, AC-FROM-01 decides, even with an unmerged branch holding them).
 
   Added in refinement.
 

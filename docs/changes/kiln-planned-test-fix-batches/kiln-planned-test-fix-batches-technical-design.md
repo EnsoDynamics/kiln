@@ -91,6 +91,8 @@ A **chain** is a test audit and the sessions of test fixes that follow it withou
 
 ## Names (AC-BATCH-03, AC-MAX-01)
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Interfaces (the loops a run used, and `kiln status`'s count line, say when an audit was run by hand).
+
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the loops a run used say skipped at 0).
 
 Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Closing-Audit Names (the line beneath an audit, the name of a batch, and the status-line and loops-used text joining the module).

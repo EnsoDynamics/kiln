@@ -56,6 +56,7 @@
   import { addedLabel, countWord, repositoryLabel } from "../lib/progress.js";
   import AuditLoopSettings from "../components/AuditLoopSettings.svelte";
   import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
+  import { byHandText } from "../../../src/audit/audit-names.js";
   import { auditsCanRun } from "../lib/optional-steps.js";
   import { shownLoopSettings } from "../lib/audit-loops.js";
   import { rowSkipsLine, type RowSkips } from "../../../src/state/optional-steps.js";
@@ -249,8 +250,8 @@
                   {@render phase(row)}
                 {/if}
               {/each}
-              {#each auditRows as row (row.id)}{@render audit(row)}{/each}
-              {#if preflightBefore && !planHas(rows, preflightBefore)}{@render preflight()}{/if}
+              {#each auditRows as row (row.id)}{#if preflightBefore === row.id}{@render preflight()}{/if}{@render audit(row)}{/each}
+              {#if preflightBefore && !planHas(rows, preflightBefore) && !auditRows.some((row) => row.id === preflightBefore)}{@render preflight()}{/if}
             </ol>
           </div>
         </li>{/if}
@@ -492,7 +493,7 @@
 
 {#snippet audit(row: PhaseView)}
   <!-- Before Start an audit's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
-  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">{row.title}</span></span></span>{#if row.skippedByLimit}<span class="phase-model skipped-model">{SKIPPED_FOR_PRD}</span>{:else}{@render model(row.model, undefined, row.title)}{/if}</span></li>
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : "TA"}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">{row.title}</span>{#if row.byHand}{" "}<span class="closed">done</span>{/if}</span></span>{#if row.byHand}<span class="phase-model by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="phase-model skipped-model">{SKIPPED_FOR_PRD}</span>{:else}{@render model(row.model, undefined, row.title)}{/if}</span></li>
 {/snippet}
 
 {#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined; skips?: RowSkips | undefined })}
@@ -532,6 +533,7 @@
 <style>
   .phase-model { min-width: 0; }
   .skipped-model { font-size: 13.5px; color: var(--muted); }
+  .by-hand { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
   .skips { font-size: 12.5px; color: var(--dim); }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }

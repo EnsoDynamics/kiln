@@ -367,7 +367,9 @@ it("a run from source material reset after its draft continues as its PRD, on th
     await waitFor(() => / Reset {2}· {2}back to Documents found\n/.test(log) || log.includes("couldn't open Documents found"), 30_000);
     // The reset run starts as the PRD it wrote, with the branch holding it selected under Start from, and its start checks pass.
     const after = readPrdRecord(h.stateDirectory)!;
-    expect(after).toMatchObject({ prdDirectory: dir, origin: { kind: "brief", path: source }, start: { from: "existing" }, settings: { featureBranch: branch }, requirements: { holdingBranch: branch } });
+    expect(after).toMatchObject({ prdDirectory: dir, origin: { kind: "brief", path: source }, settings: { featureBranch: branch }, requirements: { holdingBranch: branch } });
+    // Selected by default, never saved as a person's choice (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
+    expect(after).not.toHaveProperty("start");
     expect(log).not.toContain("couldn't open Documents found");
     // The page the reset built holds no failed start check: the written PRD's checks ran, not the source material's.
     const page = await (await fetch(new URL("/api/snapshot", address!), { headers: { "X-Kiln-Token": after.token } })).json() as Record<string, unknown>;

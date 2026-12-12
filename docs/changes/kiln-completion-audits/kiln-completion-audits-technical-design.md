@@ -27,6 +27,8 @@ This is an extension of the local TypeScript application; no new service, databa
 
 ### One completion decision
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Counting Audits Run by Hand (a counted audit stands as a passed audit with no report, measured from its own snapshot, and both sides of that comparison read commits, not the worktree's files).
+
 Superseded in part by: [Kiln method-neutral completion audits](../kiln-method-neutral-audits/kiln-method-neutral-audits-technical-design.md) (the test-audit baseline rule).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented integrated-prerequisite continuation (Phase 3a), for explicitly accepted fresh executions, immutable prior history and restart recovery. Existing evidence and authority protections remain.

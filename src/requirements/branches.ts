@@ -37,19 +37,21 @@ async function treeOf(git: GitContext, cwd: string, commit: string, directory: s
  * The branches that hold `directory` (technical design, "A branch holds a PRD directory"): at its
  * tip the directory exists, the branch has a commit changing it that neither copy of the shared
  * branch has, and its content differs from both copies, so a branch merged by squash doesn't hold
- * it. Newest tip first. `exclude` names the branches another Kiln run started.
+ * it. Newest tip first. `exclude` names the branches another Kiln run started. `only` limits the
+ * branches read. `delivered` are the heads a confirmed merge brought in, whose commits count as the
+ * shared branch's: a squash merge leaves them out of its history (Kiln Pick Up Work Built by Hand).
  *
  *   await branchesHolding(git, repo, "docs/changes/return-labels", "develop", new Set())
  *   // [{ name: "prd/return-labels", ref: "refs/heads/prd/return-labels", tip: "b83d…", date: 1795… }]
  */
-export async function branchesHolding(git: GitContext, cwd: string, directory: string, shared: string, exclude: ReadonlySet<string> = new Set(), refs?: Awaited<ReturnType<typeof readBranchRefs>>): Promise<HoldingBranch[]> {
+export async function branchesHolding(git: GitContext, cwd: string, directory: string, shared: string, exclude: ReadonlySet<string> = new Set(), refs?: Awaited<ReturnType<typeof readBranchRefs>>, options: { only?: ReadonlySet<string>; delivered?: readonly string[] } = {}): Promise<HoldingBranch[]> {
   const { local, remote } = refs ?? await readBranchRefs(git, cwd);
   const sharedTips = [local.get(shared)?.tip, remote.get(shared)?.tip].filter((tip): tip is string => !!tip);
   const sharedTrees = await Promise.all(sharedTips.map(tip => treeOf(git, cwd, tip, directory)));
   const own = posix.basename(directory);
   const held: HoldingBranch[] = [];
   for (const name of new Set([...local.keys(), ...remote.keys()])) {
-    if (name === shared || exclude.has(name)) continue;
+    if (name === shared || exclude.has(name) || options.only && !options.only.has(name)) continue;
     if (name.startsWith("prd/") && name.slice(4) !== own) continue;
     const copies = [local.get(name), remote.get(name)].filter((copy): copy is Ref => !!copy);
     // The copy read is the one that holds it: the local one when it does, otherwise origin's.
@@ -57,7 +59,7 @@ export async function branchesHolding(git: GitContext, cwd: string, directory: s
     for (const copy of copies) {
       const tree = await treeOf(git, cwd, copy.tip, directory);
       if (!tree || sharedTrees.some(shared => shared === tree)) continue;
-      const own = await runGit(git, cwd, ["rev-list", "-1", copy.tip, ...sharedTips.map(tip => `^${tip}`), "--", directory]);
+      const own = await runGit(git, cwd, ["rev-list", "-1", copy.tip, ...[...sharedTips, ...options.delivered ?? []].map(tip => `^${tip}`), "--", directory]);
       if (own.exitCode === 0 && own.stdout.trim()) { read = copy; break; }
     }
     if (!read) continue;

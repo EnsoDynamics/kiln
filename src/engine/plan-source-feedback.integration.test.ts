@@ -249,6 +249,8 @@ it("checks external completed children's original split order before accepting t
   const { COMET_PRD } = await import("../test-support/comet-continuation-fixture.js");
   f.write("library-catalog-prd.md", COMET_PRD + `\n## External completion evidence\nPhase 8a: repository \`comet-library\` at commit \`${revision}\`.\n\nPhase 8b: repository \`comet-library\` at commit \`${revision}\`.\n`);
   git(h.sandbox, h.repository, "add", COMET_DIRECTORY); git(h.sandbox, h.repository, "commit", "-qm", "test: reordered external split"); f.publish();
+  // The branch that built the split holds its own copy of it, so it is offered first; this is the offer from the base.
+  h.engine.record.continuationStartFrom = { newFromBase: true };
   const blocked = await h.engine.checkCompletedPlan();
   const external = blocked.result!.leaves!.filter(row => ["8a", "8b"].includes(row.id));
   expect(external.map(row => row.classification)).toEqual(["externally_unverified", "externally_unverified"]);

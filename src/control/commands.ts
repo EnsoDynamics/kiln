@@ -226,10 +226,20 @@ function validateInternalInstruction(raw: unknown): Instruction {
     validateInstruction({ ...value, action: "continue", inputs: {} });
     return value;
   }
-  const key = value.action === "continuation-accept" ? "proposal_id" : "acceptance_id";
-  // A continuation acceptance may say it came from the command line, or that Kiln accepts after its push of the plan (Kiln After Delivery AC-BACK-05).
-  const optional = value.action === "continuation-accept" && value.inputs ? Object.keys(value.inputs).filter(name => name === "via" && value.inputs.via === "command_line" || name === "plan_push" && typeof value.inputs.plan_push === "string" && /^plan-push-[\w.-]{1,128}$/.test(value.inputs.plan_push)) : [];
-  if (!INTERNAL_ACTIONS.includes(value.action as typeof INTERNAL_ACTIONS[number]) || !value.inputs || Object.keys(value.inputs).filter(name => !optional.includes(name)).join() !== key || typeof value.inputs[key] !== "string" || !(key === "proposal_id" ? /^[a-f0-9]{64}$/ : /^[\w.-]{1,128}$/).test(value.inputs[key] as string)) throw new ControlFailure("invalid_input", "Invalid internal continuation instruction.", 2);
+  if (value.action === "continuation-accept") {
+    // An acceptance may say it came from the command line, or that Kiln accepts after its push of the plan (Kiln After Delivery AC-BACK-05).
+    // The command line may name where to start, and then the offer it was shown is optional (Kiln Pick Up Work Built by Hand AC-PICKUP-07).
+    const input = value.inputs;
+    const valid: Record<string, (one: unknown) => boolean> = {
+      proposal_id: one => typeof one === "string" && /^[a-f0-9]{64}$/.test(one), via: one => one === "command_line", plan_push: one => typeof one === "string" && /^plan-push-[\w.-]{1,128}$/.test(one),
+      branch: one => typeof one === "string" && one.length > 0 && one.length <= 1024 && !/[ \p{Cc}]/u.test(one), new_from_base: one => one === true,
+    };
+    const chosen = !!input && (input.branch !== undefined || input.new_from_base !== undefined);
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.entries(input).some(([name, one]) => !Object.hasOwn(valid, name) || !valid[name]!(one)) || input.proposal_id === undefined && !chosen || input.branch !== undefined && input.new_from_base !== undefined || chosen && input.plan_push !== undefined) throw new ControlFailure("invalid_input", "Invalid internal continuation instruction.", 2);
+    validateInstruction({ ...value, action: "continue", inputs: {} });
+    return value;
+  }
+  if (!INTERNAL_ACTIONS.includes(value.action as typeof INTERNAL_ACTIONS[number]) || !value.inputs || Object.keys(value.inputs).join() !== "acceptance_id" || typeof value.inputs.acceptance_id !== "string" || !/^[\w.-]{1,128}$/.test(value.inputs.acceptance_id)) throw new ControlFailure("invalid_input", "Invalid internal continuation instruction.", 2);
   validateInstruction({ ...value, action: "continue", inputs: {} });
   return value;
 }

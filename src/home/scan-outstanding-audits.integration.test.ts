@@ -20,6 +20,7 @@ import { auditKey, waiveAudit } from "../audit/workflow.js";
 import type { AuditActivity, AuditKind } from "../audit/contracts.js";
 import { statuses } from "../test-support/home-track.js";
 import { scanRepository, type HomeItem } from "./scan.js";
+import { handRunStanding } from "./hand-run-standing.js";
 
 let sandbox: Sandbox | undefined;
 afterEach(async () => { await sandbox?.cleanup(); sandbox = undefined; });
@@ -336,10 +337,21 @@ it("keeps a hand-run delivery audit current only while nothing it covered change
   expect(await line("guided")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
   expect(await line("skilled")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
   expect(await line("spanning")).toMatchObject({ group: "needsYou", audits: { delivery: done, test: done } });
+  // Start and Continue pass the commits they read in the other repository; one they couldn't read covers nothing (Kiln Pick Up Work Built by Hand AC-HAND-01).
+  const tipOf = (checkout: string, ref: string) => git(sandbox!, checkout, "rev-parse", ref).trim();
+  const counted = async (labelsTip?: string) => {
+    const read = await handRunStanding({ git: { git: "git", env: sandbox!.env }, cwd: repo, tip: tipOf(repo, "feature/spanning"), directory: "docs/changes/spanning", sharedTips: [tipOf(repo, "develop")], alsoRepositories: ["labels"], branch: "feature/spanning",
+      alsoTips: labelsTip ? [{ checkout: labels, tip: labelsTip, baseTips: [tipOf(labels, "develop")] }] : [] });
+    return [read.delivery.status, read.test.status];
+  };
+  const audited = tipOf(labels, "feature/spanning");
+  expect(await counted(audited)).toEqual(["done", "done"]);
+  expect(await counted()).toEqual(["to_come", "to_come"]);
   // A fix in the labels repository after the audit: it no longer covers the work.
   at("2026-11-04T10:00:00Z");
   commitFile(labels, "src/print.ts", "export const print = 2;\n", "fix(spanning): print the right labels");
   expect(await line("spanning")).toMatchObject({ audits: { delivery: toCome, test: toCome }, nextStep: { title: "Delivery audit" } });
+  expect(await counted(tipOf(labels, "feature/spanning"))).toEqual(["to_come", "to_come"]);
   // A repository Kiln can't find beside this one can't show its baseline: the audit stays outstanding.
   git(sandbox, labels, "reset", "-q", "--hard", "HEAD~1");
   expect(await line("spanning")).toMatchObject({ audits: { delivery: done } });

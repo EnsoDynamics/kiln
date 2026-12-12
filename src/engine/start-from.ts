@@ -10,6 +10,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { AuditRefusal } from "../audit/contracts.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { leavesOf, planStartProblems, readPhasePlan, type PhasePlan } from "../plan/phase-plan.js";
+import type { CountedByHand } from "./counted-audits.js";
 import type { NamedRepositoryRow } from "./plan-repositories.js";
 import { runHelper } from "../platform/helper-process.js";
 import type { RepositoryEntry, RepositoryKind } from "../state/records.js";
@@ -194,6 +195,8 @@ export interface PreviewRepository extends StartRepository {
   originTip?: string;
   mergeBase?: string;
   ownCommits?: number;
+  /** The local tip's commits that origin's copy lacks, or the branch's own when origin has none (Kiln Pick Up Work Built by Hand AC-PICKUP-06). */
+  aheadOfOrigin?: number;
   behind?: number;
   worktree?: { path: string; adopted: boolean; uncommittedFiles?: number; prdFiles?: string[] };
   pullRequest?: { number: number; url: string } | { unknown: string };
@@ -220,6 +223,8 @@ export interface StartPreview {
   asking?: NamedRepositoryRow[];
   /** Every repository the start commit's plan names, found or asked about, with how each was found. */
   named?: NamedRepositoryRow[];
+  /** The audits run by hand that cover the work at the start commit, whatever the loop limits (Kiln Pick Up Work Built by Hand AC-HAND-01). */
+  handRun?: CountedByHand[];
   previewId: string;
 }
 
@@ -249,6 +254,14 @@ const count = async (git: GitContext, cwd: string, range: string): Promise<numbe
   return result.exitCode === 0 ? Number.parseInt(result.stdout.trim(), 10) : undefined;
 };
 
+/** A local branch's commits that origin's copy lacks, or its own beyond the base when origin has no copy; undefined when Git can't count them. */
+export async function commitsNotOnOrigin(git: GitContext, cwd: string, local: string, origin: string | undefined, baseTip: string | undefined): Promise<number | undefined> {
+  const from = origin ?? baseTip;
+  return from === undefined ? undefined : from === local ? 0 : count(git, cwd, `${from}..${local}`);
+}
+
+/** Why a branch can't be started from while its worktree holds uncommitted files of the PRD's (AC-FROM-03 row 6). */
+export const uncommittedPrdProblem = (worktree: string, files: string[]): string => `${displayPath(worktree)} has uncommitted changes in the PRD's directory: ${joinNames(files)}. Commit or discard them in that worktree first.`;
 /** Files in a worktree with uncommitted or untracked changes. */
 export async function uncommittedFiles(git: GitContext, worktree: string): Promise<string[] | undefined> {
   // A read never takes the index lock, so it can't make a catch-up's fast-forward fail (run restart AC-CURRENT-01).
@@ -297,6 +310,8 @@ async function readRepository(input: PreviewInput, repository: StartRepository, 
   const originBehind = origin && origin !== tip ? await count(git, main, `${origin}..${baseTip}`) : undefined;
   if (own === undefined || behind === undefined) return { repository: out, problem: "Kiln couldn't count the branch's commits." };
   out.ownCommits = own;
+  const ahead = !local ? 0 : await commitsNotOnOrigin(git, main, local, origin, baseTip);
+  if (ahead) out.aheadOfOrigin = ahead;
   out.behind = Math.max(behind, originBehind ?? 0);
   let clean = true;
   if (classified.kind === "worktree") {
@@ -413,7 +428,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     else problems.push({ message: `The branch's worktrees aren't in one workspace folder: ${joinNames(worktrees.map(repository => displayPath(repository.worktree!.path)))}. Each must be <folder>/<repository name> for one folder.` });
   }
   const prdFiles = prdRead.worktree?.prdFiles;
-  if (prdFiles?.length) problems.push({ message: `${displayPath(prdRead.worktree!.path)} has uncommitted changes in the PRD's directory: ${joinNames(prdFiles)}. Commit or discard them in that worktree first.` });
+  if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles) });
   const qualifying = repositories.filter(repository => repository.qualifies);
   const catchUp: CatchUpOffer | undefined = qualifying.length ? { repositories: qualifying.map(repository => ({ name: repository.name, branch, base: repository.baseBranch, behind: repository.behind! })) } : undefined;
   const leaves = plan ? leavesOf(plan) : [];
