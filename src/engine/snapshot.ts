@@ -16,7 +16,9 @@ import type { AccountsView } from "./accounts-view.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
+import { countedAudit } from "../audit/effective-result.js";
 import { waitingBatches, waitingBatchKey } from "../audit/fix-plan.js";
+import type { CountedByHand } from "./counted-audits.js";
 import { stepsAfter } from "./next-steps.js";
 import { AuditStore } from "../audit/storage.js";
 import { personItems, settledLines } from "../audit/person-items.js";
@@ -197,7 +199,9 @@ export interface StartView {
   branches: { name: string; available: boolean }[];
   /** Where the plan is read: the start commit. */
   planSource?: { kind: "base" | "branch" | "base_after_catch_up"; branch: string; sha: string };
-  repositories: { name: string; hasBranch: boolean; pullRequest?: { number: number; url: string } | { unknown: string }; worktree?: { path: string; adopted: boolean; uncommittedFiles?: number } }[];
+  repositories: { name: string; hasBranch: boolean; aheadOfOrigin?: number; pullRequest?: { number: number; url: string } | { unknown: string }; worktree?: { path: string; adopted: boolean; uncommittedFiles?: number } }[];
+  /** The audits run by hand that Start will count as done (Kiln Pick Up Work Built by Hand AC-HAND-01). */
+  countedByHand?: CountedByHand[];
   /** Several repositories with existing worktrees: the one folder holding them, fixed. */
   workspaceFolder?: string;
   closedCount: number;
@@ -262,6 +266,8 @@ export interface PhaseView {
   waivers?: WaiverView[];
   /** Warning markers beside its status (AC-WAIVE-04, AC-WAIVE-12). */
   warnings?: { kind: WaiverWarningKind; text: string }[];
+  /** An audit counted from work done by hand: the commit that recorded it. Its row has no model, loop or session (Kiln Pick Up Work Built by Hand AC-HAND-02). */
+  byHand?: { commit: string; committedAt: string; subject: string };
   /** The loop this audit activity is, with the limit in force (Kiln Deliver When Audit Loops Run Out AC-STOP-05). */
   loops?: import("./loop-view.js").ActivityLoopView[];
   /** Skipped under a waived plan problem (AC-WAIVE-04): not built, counted as closed. */
@@ -460,7 +466,9 @@ export interface Snapshot {
   exit?: { available: boolean; reason?: string; command: string; modes: import("./engine.js").ExitMode[]; waiting?: true; working: boolean; doing?: { text: string; since?: string };
     /** While an exit hold is in place: its reason, given to every control whose own effect is launching a session or setting the run going (technical design, "Exit after the current step", Controls). */
     holds?: string };
-  continuation?: { preparation?: ReturnType<Engine["preparationStatus"]>; acceptance?: ReturnType<Engine["continuationAcceptance"]>; executions?: Omit<import("./continuation-state.js").ExecutionSummary, "archiveId">[]; check?: import("./completed-plan-discovery.js").CompletedPlanCheck; handback?: import("./plan-reconciliation.js").HandbackNotice; planCheck?: { status: "failed"; attemptedAt: string; problem: string } };
+  continuation?: { preparation?: ReturnType<Engine["preparationStatus"]>; acceptance?: ReturnType<Engine["continuationAcceptance"]>; executions?: Omit<import("./continuation-state.js").ExecutionSummary, "archiveId">[]; check?: import("./completed-plan-discovery.js").CompletedPlanCheck;
+    /** Why the last press of Continue paused, while the offer that took its place shows (Kiln Pick Up Work Built by Hand AC-PICKUP-06). */
+    paused?: import("./start-from.js").StartPause; handback?: import("./plan-reconciliation.js").HandbackNotice; planCheck?: { status: "failed"; attemptedAt: string; problem: string } };
   controlToken?: string;
   unsentReplies?: { id: string; text: string }[];
   /**
@@ -932,6 +940,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...(record.preparation ? { preparation: engine.preparationStatus(record.executionId, record.preparation.phaseId) } : {}),
       ...(record.continuation ? { acceptance: engine.continuationAcceptance(), executions: record.continuation.executions.slice(-100).reverse().map(({ archiveId: _archiveId, ...row }) => { void _archiveId; return labelledExecution(engine, row); }) } : {}),
       ...(record.completedPlanCheck ? { check: labelledPlanCheck(engine, record.completedPlanCheck) } : {}),
+      ...(record.completedAt ? optional("paused", engine.continuationPause) : {}),
       ...(record.planReconciliation?.handback ? { handback: record.planReconciliation.handback } : {}),
       // An in-progress plan's "Plan needs reconciliation" notice is never rendered on a finished run (Kiln After Delivery AC-BACK-01).
       ...(record.planReconciliation?.check?.status === "failed" && !record.completedAt ? { planCheck: { status: "failed" as const, attemptedAt: record.planReconciliation.check.attemptedAt, problem: record.planReconciliation.check.problem! } } : {}),
@@ -2047,7 +2056,8 @@ function startView(engine: Engine, preview: StartPreview, readAtStart: boolean):
     previewId: preview.previewId,
     branches: (engine.branchChoices ?? []).map(({ name, available }) => ({ name, available })),
     ...optional("planSource", readAtStart ? preview.planSource : undefined),
-    repositories: preview.repositories.map(repository => ({ name: repository.name, hasBranch: repository.hasBranch, ...optional("pullRequest", repository.pullRequest), ...(repository.worktree ? { worktree: { path: displayPath(repository.worktree.path), adopted: repository.worktree.adopted, ...optional("uncommittedFiles", repository.worktree.uncommittedFiles) } } : {}) })),
+    ...(engine.countedAtStart.length ? { countedByHand: engine.countedAtStart } : {}),
+    repositories: preview.repositories.map(repository => ({ name: repository.name, hasBranch: repository.hasBranch, ...optional("aheadOfOrigin", repository.aheadOfOrigin), ...optional("pullRequest", repository.pullRequest), ...(repository.worktree ? { worktree: { path: displayPath(repository.worktree.path), adopted: repository.worktree.adopted, ...optional("uncommittedFiles", repository.worktree.uncommittedFiles) } } : {}) })),
     ...optional("workspaceFolder", preview.workspaceFolder === undefined ? undefined : displayPath(preview.workspaceFolder)),
     closedCount: preview.closedCount,
     // The closed marks belong to the plan read at the start commit, so Start at Phase N waits for it too.
@@ -2271,6 +2281,8 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
     let waivedResult: AuditWaiverResult | undefined;
     try {
       const store = inspectionStore ?? new AuditStore(engine.stateDirectory);
+      const byHand = countedAudit(engine.stateDirectory, audit, store);
+      if (byHand) row.byHand = { commit: byHand.commit, committedAt: byHand.committedAt, subject: byHand.subject };
       waivedResult = audit.waivedResult ? store.read<AuditWaiverResult>(audit.waivedResult) : undefined;
       const accepted = acceptedAudit(engine.stateDirectory, audit, store);
       const attempt = accepted?.result ?? (audit.attempts.at(-1) ? store.read<import("../audit/contracts.js").AuditResult>(audit.attempts.at(-1)!) : undefined);
@@ -2295,9 +2307,12 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
     } catch (error) { if (inspectionStore) throw error; row.audit = { checks: [{ name: "Audit evidence", passed: false, facts: [(error as Error).message] }], criteria: [], repositories: [], blockers: [(error as Error).message], pendingActions: [] }; }
     Object.assign(row, waivedFacts(engine, activity.key, row.state === "done", waivedResult));
     Object.assign(row, loopFacts(engine, activity.key));
-    row.model = rowModel(engine, activity.key, row.state === "done");
-    // A Delivery audit or Test audit row that hasn't started changes this PRD's Audits choice (AC-OTHER-01).
-    Object.assign(row.model, engine.modelControls(activity.key, name.title, row.model));
+    // An audit counted from work done by hand ran on no model of Kiln's: its row says it was run by hand instead.
+    if (!audit.countedResult) {
+      row.model = rowModel(engine, activity.key, row.state === "done");
+      // A Delivery audit or Test audit row that hasn't started changes this PRD's Audits choice (AC-OTHER-01).
+      Object.assign(row.model, engine.modelControls(activity.key, name.title, row.model));
+    }
     // A waived audit's checks are its waived completion's, never the refused attempt's (AC-WAIVE-10).
     if (row.audit && row.waivedCompletion) row.audit.checks = row.waivedCompletion.checks;
     rows.push(row); started.add(row.id);
@@ -2404,13 +2419,20 @@ function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): Ph
   return [...skippedRows, ...plannedAuditRows(engine, state, rows)];
 }
 
+const plannedAuditId = (kind: "delivery_audit" | "test_audit") => kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit";
+
 function plannedAuditRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
   const expected = engine.expectedAuditKinds();
   // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
   const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });
   if (state === "not_started") {
-    return expected.map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: auditModel(kind) }));
+    const base = (kind: "delivery_audit" | "test_audit") => ({ id: plannedAuditId(kind), kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", plannedActivity: true as const, finishedByPerson: false });
+    return [
+      // Those Start will count from work done by hand come first, done (Kiln Pick Up Work Built by Hand AC-HAND-02).
+      ...engine.countedAtStart.map(({ kind, ...byHand }) => ({ ...base(kind), state: "done" as const, byHand })),
+      ...expected.map(kind => ({ ...base(kind), state: "planned" as const, model: auditModel(kind) })),
+    ];
   }
   const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
   const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
@@ -2445,12 +2467,21 @@ function preflightPlanned(engine: Engine, state: FeatureState, documents?: Docum
   const planned = engine.activityModel(PLANNED_PREFLIGHT_KEY, { finished: false });
   const model = { ...planned, ...engine.preflightOrPullRequestControls(PLANNED_PREFLIGHT_KEY, PREFLIGHT_TITLE, planned) };
   if (state === "not_started") {
-    const leaf = documents?.start?.startAt?.id ?? documents?.plan?.phases.find(phase => !phase.splitInto && !phase.closed)?.id;
-    return { preflight: { planned: { before: leaf ?? "end", model } } };
+    // An existing branch's own plan says which phases are closed there, not the checkout's.
+    const branch = engine.startPreview?.from === "existing" && engine.startPreview.planSource?.kind === "branch" ? engine.startPreview : undefined;
+    const phases = branch?.plan ? leavesOf(branch.plan) : documents?.plan?.phases.filter(phase => !phase.splitInto);
+    if (!phases) return { preflight: { planned: { before: "end", model } } };
+    const leaf = phases.find(phase => !phase.closed)?.id;
+    // With every phase closed it sits above the first audit not counted from work done by hand, or last, before the pull request, when both are (Kiln Pick Up Work Built by Hand, its change to AC-PREFLIGHT-08).
+    const audit = engine.expectedAuditKinds()[0];
+    return { preflight: { planned: { before: leaf ?? (audit ? plannedAuditId(audit) : "end"), model } } };
   }
   if (state === "complete") return { preflight: { planned: { before: "end", model: engine.continuationPreflightModel() } } };
   const next = engine.preflightNextActivity(undefined);
-  return { preflight: { planned: { before: next.key ?? "end", model } } };
+  // An audit Kiln hasn't allocated has no key yet: its planned row's, unless batches of test fixes stand in its place.
+  const planRow = next.key === PR_PHASE_KEY && !record.phases[PR_PHASE_KEY]?.sessionIds.length ? "planned-pull-request"
+    : next.key ?? (next.title === "Delivery audit" ? plannedAuditId("delivery_audit") : waitingBatches(record) ? "end" : plannedAuditId("test_audit"));
+  return { preflight: { planned: { before: planRow, model } } };
 }
 
 /**
@@ -2666,10 +2697,11 @@ export function labelledExecution<T extends { deliveries: { repository: string; 
 }
 
 /** A completed-plan check with each repository's label beside Kiln's name for it, for the page (find repositories anywhere AC-FOLDER-02). */
-function labelledPlanCheck(engine: Engine, check: NonNullable<PrdRecord["completedPlanCheck"]>): NonNullable<PrdRecord["completedPlanCheck"]> {
+export function labelledPlanCheck(engine: Engine, check: NonNullable<PrdRecord["completedPlanCheck"]>): NonNullable<PrdRecord["completedPlanCheck"]> {
   const labelled = (result: typeof check.result) => result && {
     ...result,
     ...(result.leaves ? { leaves: result.leaves.map((leaf) => ({ ...leaf, repositories: leaf.repositories.map((repository) => ({ ...repository, label: engine.labelOf(repository.repository) })) })) } : {}),
+    ...(result.startFrom ? { startFrom: { ...result.startFrom, choices: result.startFrom.choices.map(choice => "branch" in choice && choice.worktree ? { ...choice, worktree: displayPath(choice.worktree) } : choice) } } : {}),
     ...(result.proposal ? { proposal: { ...result.proposal, preparation: result.proposal.preparation.map((binding) => ({ ...binding, label: engine.labelOf(binding.repository) })) } } : {}),
   };
   return { ...check, ...(check.result ? { result: labelled(check.result)! } : {}), ...(check.earlierResult ? { earlierResult: labelled(check.earlierResult)! } : {}) };

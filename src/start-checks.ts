@@ -1,9 +1,9 @@
 import { inspectSource, inspectStartedPrd, sourcePath, type StartedPrd } from "./requirements/source.js";
-import { branchesHolding, type HoldingBranch } from "./requirements/branches.js";
+import type { HoldingBranch } from "./requirements/branches.js";
+import { lineAtOrigin } from "./requirements/line-at-origin.js";
+import type { RecordedDelivery } from "./requirements/line-copy.js";
 import { readGitPlan } from "./engine/completed-plan-sources.js";
 import { directoryNames } from "./engine/start-from.js";
-import { originBranches } from "./engine/git-reads.js";
-import { defaultBaseBranch } from "./engine/worktree-setup.js";
 import { existsSync } from "node:fs";
 import type { RequirementsOrigin } from "./requirements/stages.js";
 // The start checks `kiln run` runs for a feature not started (PRD AC-START-02): the documents
@@ -145,11 +145,11 @@ export function startChecksPassed(report: StartCheckReport): boolean {
  * Runs every start check, in the checkout the path is in, and reports all failures together
  * so the person can fix them in one pass.
  */
-export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; exclude?: ReadonlySet<string>; branch?: string; uncommittedScope?: UncommittedScope } = {}): Promise<StartCheckReport> {
+export async function runStartChecks(location: PrdLocation, tools: Tools, env: NodeJS.ProcessEnv, nodeVersion = process.versions.node, repositoryContext: { entries?: RepositoryEntry[]; said?: Set<string>; changing?: string[]; exclude?: ReadonlySet<string>; branch?: string; /** The PRD's deliveries by an earlier execution of Kiln's. */ deliveries?: readonly RecordedDelivery[]; uncommittedScope?: UncommittedScope } = {}): Promise<StartCheckReport> {
   const scope = repositoryContext.uncommittedScope ?? "prd-folder";
   const fromSource = sourcePath(location.prdDirectoryFromRoot);
   const gitContext = { git: tools.git, env };
-  const holdingOptions = { ...(repositoryContext.exclude ? { exclude: repositoryContext.exclude } : {}), ...(repositoryContext.branch !== undefined ? { branch: repositoryContext.branch } : {}) };
+  const holdingOptions = { ...(repositoryContext.exclude ? { exclude: repositoryContext.exclude } : {}), ...(repositoryContext.branch !== undefined ? { branch: repositoryContext.branch } : {}), ...(repositoryContext.deliveries ? { deliveries: repositoryContext.deliveries } : {}) };
   let fileNames = fromSource || !existsSync(location.prdDirectory) ? [] : readdirSync(location.prdDirectory);
   let phaseFileNames = fileNames.filter(isPhaseFileName);
   // A PRD directory with no phase documents, in the checkout or only on a branch, takes the requirements start checks (AC-BEGIN-04).
@@ -184,9 +184,9 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     fileNames = directoryNames(branchDocuments, location.prdDirectoryFromRoot);
     phaseFileNames = fileNames.filter(isPhaseFileName);
   } else if (!fromSource && !byHand) {
-    // Phase documents in the checkout: the newest unmerged branch that holds the PRD is selected under Start from (AC-BEGIN-08).
-    const shared = await originBranches(gitContext, location.checkoutRoot);
-    if (shared.ok) holdingBranch = (await branchesHolding(gitContext, location.checkoutRoot, location.prdDirectoryFromRoot, defaultBaseBranch(shared.value), repositoryContext.exclude))[0];
+    // Phase documents in the checkout: the branch the home's line reads is selected under Start from (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
+    const { copy } = await lineAtOrigin({ git: gitContext, cwd: location.checkoutRoot, directory: location.prdDirectoryFromRoot, otherRunBranches: repositoryContext.exclude ?? new Set(), ...(repositoryContext.deliveries ? { deliveries: repositoryContext.deliveries } : {}) });
+    if (copy.kind === "holding") holdingBranch = copy.holding[0];
   }
   const source = fromSource || byHand;
   const input = fromSource ? await inspectSource(gitContext, location.checkoutRoot, location.prdDirectoryFromRoot) : startedRead;

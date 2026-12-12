@@ -96,6 +96,7 @@ One track runs from source material to merge on every unfinished line. A person 
   | Merge | The merge, as AC-NEXT-02 names it | None |
 
 - [ ] **AC-PATH-09 — The Audits steps show which audits still cover the work.** After the last phase of a phase plan come the delivery audit, then the test audit. Each is done only while the table says so. An audit turned off in a started run shows Skipped (AC-PATH-05). If the method builds the PRD in one session without splitting it into phases, it schedules neither the delivery audit nor the test audit. Both tips say Skipped. Once that build finishes, the next action is for someone to merge it into the shared branch.
+  - Superseded in part by: AC-HAND-03 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (in a run Kiln holds, an audit the run counted from work done by hand is also done, while it still covers the work; on a finished run's own branch, once every phase is built and one was added since the run, the audits are read as for work Kiln holds no run of, and one turned off stays Skipped).
 
   | The work | An audit is done when |
   |---|---|

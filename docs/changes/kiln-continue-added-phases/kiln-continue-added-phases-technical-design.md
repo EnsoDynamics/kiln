@@ -61,6 +61,8 @@ Classify every observed leaf as carried completed, new unfinished, externally co
 
 ### Completion evidence from outside Kiln
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §The Plan Check on a Finished Run (a leaf Closed at the chosen branch's tip is accepted on its Closed line).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §The Setup Panel and §Start (a base-branch start here counts every phase closed in the base branch as done on its Closed line alone).
 
 Superseded in part by: [Kiln Run Restart technical design](../kiln-run-restart/kiln-run-restart-technical-design.md), §After Start (a leaf Closed at an existing branch's start commit, where the first session starts, is accepted on its Closed line).
@@ -159,6 +161,8 @@ Retain the preparation's required authorization kind (`phase_preparation` or `de
 
 ### Target grants before acceptance
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §The Plan Check on a Finished Run (`scopeDigest`'s repository and base vector also covers the branch's tip and merge base).
+
 When a fully read proposal's planned preparation needs an uncovered delivery-base target, expose the existing explicit human target-grant action under AC-CONTINUE-09. Discovery allocates no execution, workspace or provider activity. On the first accepted grant, the same engine/journal owner reserves a fresh execution UUID and retains `PendingContinuationAuthority` privately, without replacing the completed execution. The action records permission only; it never accepts the work, starts setup or resumes a session.
 
 Bind pending authority to an authority-neutral `scopeDigest`: completed execution/baseline, exact candidate documents, ordered leaves, repository/base vector, preparation/source tuples, required targets and applicable instruction/permission inputs. Exclude pending target-grant revisions and observation times from this digest; `proposalId` still includes the effective authorization revision. Grant-only offer refreshes keep the scope, reserved UUID and grants. Any other bound-input change supersedes them; a changed plan or target needs a fresh applicable grant, never a transfer from the older proposal. Not now only dismisses the offer. A newly applicable denial makes retained authority ineffective and holds dispatch; retain its original receipt. No separate revoke control or preference mutation is introduced.
@@ -205,6 +209,8 @@ Preparation under the assigned-feature destination is presented as authorized by
 
 ### Durable proposal and one acceptance
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Continue on a Branch (a branch source adopts the chosen branch in place of `feature/<prd-folder>-continue-<uuid>`, and its press is decided by `startPause`, not by an unchanged proposal id; the acceptance is found again by the pressed offer's id too).
+
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Interfaces (`continuation-accept` is public as `continue-with-phases`; the grant action stays browser-only).
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Continue and the Push Session (accepting an offer read from the main checkout pushes first, then accepts the matching refreshed offer itself).
 
@@ -217,6 +223,8 @@ Extend the durable command journal with distinct internal continuation-accept/re
 Use deterministic names derived from the new execution UUID, such as `feature/<prd-folder>-continue-<uuid>` and a matching sibling workspace folder, checked against the existing path and branch protections. Never reset or reuse the old delivered branch/worktree. Persist intended names before creation, recognize only exact owned setup artifacts on retry, and report collisions rather than remove anything. Prepare every required repository before any phase starts. Partial setup is a visible `preparing` or `blocked` acceptance, with a **Retry preparation** action; it is not a second offer and never loses the acceptance.
 
 ### Start, interruption and completion
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Continue on a Branch (the fresh execution may start with audits counted by hand in place of empty required audits; with a branch source, new commits on the base don't hold preparation unless an early-merge grant binds them, and a blocked acceptance is superseded without verifying its workspace has no user work, since the new one adopts what is there).
 
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §When the Preflight Is Due (an accepted continuation's fresh execution starts with a preflight).
 Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-technical-design.md`, §The Loop Gate (completion phases audits add after a continuation pass through the loop gate).
@@ -234,6 +242,8 @@ Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Where a Feature Sta
 Replaces in part: `docs/changes/kiln-completion-audits/kiln-completion-audits-technical-design.md`, §One completion decision and §Recovery and Upgrade (reconciliation before finalization, required audit policy for a fresh continuation; historical legacy-complete executions remain historical).
 
 ### Implemented integrated-prerequisite continuation (Phase 3a)
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Continue on a Branch (on a branch source, only a phase the base itself holds is stamped as integrated).
 
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §Start (the activation core is shared with a base-branch start from an unfinished execution, which brings panel names and carried state and no acceptance).
 

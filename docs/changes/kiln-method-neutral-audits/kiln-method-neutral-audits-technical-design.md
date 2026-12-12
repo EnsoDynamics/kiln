@@ -62,6 +62,8 @@ Removed: the evidence catalog and `refreshAuditEvidence`, `provider-evidence.ts`
 
 ## Snapshots and currentness
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Counting Audits Run by Hand (a counted audit stands as a passed audit with no report, measured from its own snapshot, and both sides of that comparison read commits, not the worktree's files).
+
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Audits Marked Complete (a waived audit's baseline is its waiver snapshot).
 
 Snapshots remain Kiln-captured per-file digests with the requirement manifest and normalized plan. Capture stops requiring a technical design and stops traversing document links; the required documents are the governing PRD, plan files and any design or assumptions in the PRD folder. Test-path declarations are always empty for new snapshots; old snapshots keep theirs for comparison.

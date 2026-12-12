@@ -9,6 +9,7 @@
   // Each implementation row says what it skipped, is skipping or will skip, and any step it ran
   // though asked to skip (Kiln Optional Implementation Steps AC-SHOW-03, mockups 3 to 5); an audit
   // at a limit of 0 says it is skipped for this PRD in place of its model, with no Change (AC-ZERO-03).
+  // An audit counted from work done by hand says so in place of its model (Kiln Pick Up Work Built by Hand AC-HAND-02, mockup state 2).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { detailRows, openedLabel, preflightPill, rowFacts, rowPill, rowState, withPlannedPreflight, type RowState } from "../lib/progress.js";
   import { rowModelTarget } from "../lib/models.js";
@@ -23,6 +24,7 @@
   import TierTag from "./TierTag.svelte";
   import RowModel from "./RowModel.svelte";
   import RequirementsPlan from "./RequirementsPlan.svelte";
+  import { byHandText } from "../../../src/audit/audit-names.js";
   import { rowSkipsLine } from "../../../src/state/optional-steps.js";
   import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
 
@@ -61,14 +63,14 @@
       {@const pill = preflightPill(row)}
       {@const look = pill?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const } : LOOKS[state]}
       {@const facts = rowFacts(row, state, now)}
-      {@const accessible = Boolean(row.details) || snapshot.current?.phaseId === row.id || ((snapshot.needsYou?.sessionId || snapshot.waiting?.sessionId) && (snapshot.needsYou?.phaseId === row.id || snapshot.waiting?.phaseId === row.id))}
+      {@const accessible = Boolean(row.details || row.byHand) || snapshot.current?.phaseId === row.id || ((snapshot.needsYou?.sessionId || snapshot.waiting?.sessionId) && (snapshot.needsYou?.phaseId === row.id || snapshot.waiting?.phaseId === row.id))}
       {@const link = phasePath(config.base, row.id)}
       {@const details = row.details ? detailRows(row.details, new Date(now)) : []}
       <li data-phase={row.id}>
         {#snippet title()}{#if accessible}<a class="title phase-link" href={link} onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={state === "planned"}>{row.title}</span>{/if}{/snippet}
         <div class="row">
           <PhaseCircle id={circleId(row)} tone={look.circle} />
-          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
+          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.byHand}<span class="by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
           <span class="state">
             {#if facts}<span class="facts">{facts}</span>{/if}
             <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened)}</Pill>
@@ -103,6 +105,7 @@
   .title-line { display: block; }
   .title-line > :global(*:not(:last-child)) { margin-right: 6px; }
   .file { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .by-hand { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .skipped-model { font-size: 13.5px; color: var(--muted); }
   .skips { font-size: 12.5px; color: var(--dim); }
   .state { flex: 0 0 auto; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }

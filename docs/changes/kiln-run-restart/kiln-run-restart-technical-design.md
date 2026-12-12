@@ -73,6 +73,8 @@ Three structural changes carry the rest.
 
 ### The starting point
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Choosing the Branch (with no `start` saved, each open sets the feature branch to the branch holding later work, otherwise to Kiln's own name, in place of keeping the saved name).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Branch and worktree, starting from committed source on the local shared branch).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (What `kiln run` accepts: an unmerged branch holding the PRD's documents is selected first).

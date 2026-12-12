@@ -5,7 +5,9 @@ import { gitText, prdFile } from "./git.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { branchesHolding, partWayProblems, type HoldingBranch } from "./branches.js";
+import { partWayProblems, type HoldingBranch } from "./branches.js";
+import { lineAtOrigin } from "./line-at-origin.js";
+import type { RecordedDelivery } from "./line-copy.js";
 import type { RequirementsOrigin } from "./stages.js";
 
 export const briefName = (name: string) => `${name}-brief.md`;
@@ -88,15 +90,16 @@ export interface PlanOnBranch { planOn: HoldingBranch; holding: HoldingBranch[] 
 
 /**
  * A PRD started by hand (technical design, "What `kiln run` accepts"): the branch that holds it,
- * the newest when several do, or for a directory not in the checkout the one branch that does
+ * the home line's when several do, or for a directory not in the checkout the one branch that does
  * (`--branch` picks among several); its documents at that start commit, or at the local shared
  * branch's tip; and any method run part-way through in a worktree.
  */
-export async function inspectStartedPrd(git: GitContext, cwd: string, mainCheckout: string, directory: string, options: { exclude?: ReadonlySet<string>; branch?: string } = {}): Promise<StartedPrd | PlanOnBranch | { problem: string }> {
+export async function inspectStartedPrd(git: GitContext, cwd: string, mainCheckout: string, directory: string, options: { exclude?: ReadonlySet<string>; branch?: string; deliveries?: readonly RecordedDelivery[] } = {}): Promise<StartedPrd | PlanOnBranch | { problem: string }> {
   const remote = await originBranches(git, cwd);
   if (!remote.ok) return { problem: remote.error };
   const base = defaultBaseBranch(remote.value);
-  const holding = await branchesHolding(git, cwd, directory, base, options.exclude);
+  const { copy } = await lineAtOrigin({ git, cwd, directory, origin: remote, otherRunBranches: options.exclude ?? new Set(), ...(options.deliveries ? { deliveries: options.deliveries } : {}) });
+  const { holding } = copy;
   const inCheckout = existsSync(join(cwd, directory));
   let branch: HoldingBranch | undefined;
   if (options.branch !== undefined) {
@@ -106,13 +109,13 @@ export async function inspectStartedPrd(git: GitContext, cwd: string, mainChecko
     if (!holding.length) {
       // Merged on origin and not yet pulled: the step left is the one the home screen names (AC-HOME-04).
       const behind = remote.value.branches.get(base);
-      const held = behind && (await gitText(git, cwd, ["--literal-pathspecs", "ls-tree", `refs/remotes/origin/${base}`, "--", prdFile(directory)]).catch(() => ""));
+      const held = behind && (await gitText(git, cwd, ["--literal-pathspecs", "ls-tree", behind, "--", prdFile(directory)]).catch(() => ""));
       if (held) return { problem: `${directory} is committed only on origin's ${base}. Bring the local shared branch ${base} up to date.` };
       return { problem: `${directory} isn't in this checkout or on any branch that hasn't merged.` };
     }
     if (holding.length > 1) return { problem: `${directory} is on several branches: ${holding.map(one => one.name).join(", ")}. Name one with --branch.` };
     branch = holding[0];
-  } else branch = holding[0];
+  } else branch = copy.kind === "holding" ? holding[0] : undefined;
   const commit = branch?.tip ?? await localBranchCommit(git, cwd, base);
   if (!commit) return { problem: `Bring the local shared branch ${base} up to date.` };
   const where = branch?.name ?? base;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditHeading, auditName, loopsUsedText, recordedAuditName } from "./audit-names.js";
+import { auditHeading, auditName, loopCountLine, loopsUsedText, recordedAuditName } from "./audit-names.js";
 import { appendLoop, startedLedger } from "../state/audit-loops.js";
 
 describe("closing-audit names (Kiln After Delivery AC-AUDIT-01)", () => {
@@ -56,5 +56,10 @@ describe("planned batches and loops named with their maximum (Kiln Planned Test 
 
   it("says the loops a delivered run used with their maximum, singular for one", () => {
     expect(loopsUsedText({ delivery: { used: 4, limit: 4 }, test: { used: 1, limit: 4 } })).toBe("Delivery audit: 4 loops (max 4). Test audit: 1 loop (max 4).");
+    // Counted from work done by hand, with any loops Kiln ran after it (Kiln Pick Up Work Built by Hand AC-HAND-02).
+    const byHand = { delivery: { used: 0, limit: 4, byHand: true as const }, test: { used: 1, limit: 4, byHand: true as const } };
+    expect(loopsUsedText(byHand)).toBe("Delivery audit: run by hand. Test audit: run by hand, then 1 loop (max 4).");
+    expect(loopCountLine(byHand)).toBe("Audit loops: delivery run by hand · test run by hand, then 1 (max 4)");
+    expect(loopCountLine({ ...byHand, delivery: { used: 0, limit: 0, byHand: true } })).toBe("Audit loops: delivery skipped (max 0) · test run by hand, then 1 (max 4)");
   });
 });

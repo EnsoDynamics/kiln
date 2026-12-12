@@ -251,6 +251,22 @@ describe("an audit skipped at a limit of 0 (AC-ZERO-03)", () => {
     expect(row).not.toContain("Change");
   });
 
+  it("says who ran an audit run by hand on both plans, when and in which commit, Done (Kiln Pick Up Work Built by Hand AC-HAND-02)", () => {
+    const planned: PhaseView = { id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false };
+    const counted: PhaseView = { ...planned, state: "done", byHand: { commit: "4c1e7a2", committedAt: "2026-12-11T15:00:00Z", subject: "docs(returns): delivery audit complete (whole PRD)" } };
+    const ran = "Run by hand · Dec 11 · “docs(returns): delivery audit complete (whole PRD)”";
+    const snapshot = runningSnapshot();
+    snapshot.phases = [...snapshot.phases, counted];
+    expect(text(planRow(running(snapshot), "planned-delivery-audit"))).toBe(`DA Delivery audit ${ran} Done`);
+    const before = documentsFoundSnapshot({ preflight: { planned: { before: "planned-test-audit" } } });
+    before.activities = [counted, { ...planned, id: "planned-test-audit", kind: "test_audit", title: "Test audit" }];
+    const page = documentsFound(before);
+    expect(text(planRow(page, "planned-delivery-audit"))).toBe(`DA Delivery audit done ${ran}`);
+    // The preflight comes before the first step Kiln runs, so after the audit it doesn't.
+    expect(page.indexOf("PF</span>")).toBeGreaterThan(page.indexOf('data-phase="planned-delivery-audit"'));
+    expect(page.indexOf("PF</span>")).toBeLessThan(page.indexOf('data-phase="planned-test-audit"'));
+  });
+
   it("says it on Documents found's audit row before Start", () => {
     const snapshot = documentsFoundSnapshot();
     snapshot.activities = [skippedAudit];

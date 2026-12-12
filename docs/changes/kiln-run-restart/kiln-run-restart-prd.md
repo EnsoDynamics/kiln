@@ -39,6 +39,7 @@ The first screen, Documents found, gains one choice: where Kiln starts from. A n
   - Superseded in part by: AC-PREFLIGHT-01 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (Start runs a preflight first, a Start with every phase closed included).
   - Superseded in part by: AC-BEGIN-07 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (for source material, the screen before Start shows what Kiln found in place of the phase plan).
   - Superseded in part by: AC-BEGIN-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (before Start, a PRD whose requirements are unfinished shows where it stands in place of the phase plan).
+  - Superseded in part by: AC-HAND-01 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (with every phase closed, Start goes on to the first audit not counted).
 
   | Start from | The plan is read from |
   |---|---|

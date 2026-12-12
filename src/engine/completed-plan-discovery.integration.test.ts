@@ -92,13 +92,12 @@ it("reads the remote base when the main checkout is on another branch, names unc
   expect(output).toContain("comet-technical-design.md and phase-10-other.md have edits in your main checkout that aren’t committed. Kiln didn’t read them.");
   expect(output).not.toContain("Plan needs reconciliation");
 });
-it("never reads another worktree of the repository, even one holding a committed added phase (AC-BACK-03)", async () => {
+it("never reads uncommitted work in another worktree of the repository (AC-BACK-03)", async () => {
   await fixture(); add(); publish();
-  // A linked worktree on another branch, holding a committed phase 11 that no named place has.
+  // A linked worktree on another branch, holding a phase 11 committed nowhere.
   const other = join(h.sandbox.root, "gift-cards-worktree");
   git(h.sandbox, h.repository, "worktree", "add", "-q", "-b", "feature/gift-cards", other);
   writeFileSync(join(other, directory, "phase-11-holds.md"), newPhase.replace("Phase 9: Lending", "Phase 11: Holds"));
-  git(h.sandbox, other, "add", directory); git(h.sandbox, other, "commit", "-qm", "docs(comet): add holds");
   const check = await h.engine.checkCompletedPlan();
   expect(check).toMatchObject({ status: "available", result: { source: { kind: "remote_base", branch: "develop" } } });
   // Read from the main checkout's own branch, never the linked worktree's.
@@ -633,7 +632,7 @@ it("shows on the page the checkout on another branch, uncommitted documents, an 
       await page.waitFor("[...document.querySelectorAll('button')].some(b => b.textContent.includes('Continue with 1 phase') && !b.disabled)");
       // On another branch: the remote base is read, and the page says why the checkout was not.
       git(h.sandbox, h.repository, "checkout", "-qb", "feature/gift-cards");
-      writeFileSync(join(h.repository, directory, "phase-10-other.md"), newPhase.replace("Phase 9: Lending", "Phase 10: Reservations")); git(h.sandbox, h.repository, "add", directory); git(h.sandbox, h.repository, "commit", "-qm", "docs: other feature's phase");
+      writeFileSync(join(h.repository, "gift-cards.md"), "# Gift cards\n"); git(h.sandbox, h.repository, "add", "gift-cards.md"); git(h.sandbox, h.repository, "commit", "-qm", "docs: another feature");
       await page.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Check for new phases')).click()");
       await page.waitFor(`${panel}.includes('The main checkout is on feature/gift-cards, so Kiln read the plan from origin/develop only.') && ${panel}.includes('No new phases found')`);
       expect(h.engine.record.completedPlanCheck?.result?.added).toEqual([]);
@@ -665,7 +664,7 @@ it("counts a leaf the execution finished after the plan's last read as finished 
   expect(check).toMatchObject({ status: "available", result: { added: [{ id: "9" }] } });
   expect(check.result?.leaves?.find(row => row.id === "2")?.classification).toBe("carried_completed");
 });
-it("keeps an earlier execution's phase whose work is not in the base blocking Continue, even after the delivery merged (AC-BACK-04)", async () => {
+it("counts an earlier execution's phase as the base's once the delivery that carried it merged, and never before (AC-BACK-04)", async () => {
   await fixture(); add(); publish();
   const revision = git(h.sandbox, h.repository, "rev-parse", "HEAD").trim();
   // Phase 1 comes from an earlier execution, recorded at a commit develop never received.
@@ -675,10 +674,13 @@ it("keeps an earlier execution's phase whose work is not in the base blocking Co
   const { id: _id, ...body } = baseline; void _id;
   h.engine.record.planReconciliation = { baselineId: retainBaseline(h.stateDirectory, { ...body, completions: { "1": { kind: "kiln", scopeRepositories: [], revision: elsewhere, repositories: { "acme-shop": { identity: "acme/acme-shop", revision: elsewhere } } } } }).id };
   delete h.engine.record.phases["1"];
+  pullRequest("closed");
+  const closed = await h.engine.checkCompletedPlan({ press: true });
+  expect(closed).toMatchObject({ status: "blocked", result: { added: [{ id: "9" }] } });
+  expect(closed.result?.problems.join(" ")).toContain("Pull request #12 in acme-shop was closed without merging, so its work is not in develop.");
+  // The run's branch held every phase in its completion record, so its confirmed merge brought this one too.
   pullRequest("merged", revision);
-  const check = await h.engine.checkCompletedPlan();
-  expect(check).toMatchObject({ status: "blocked", result: { added: [{ id: "9" }] } });
-  expect(check.result?.problems.join(" ")).toContain(`Phase 1: acme-shop completion ${elsewhere} is not integrated in origin/develop`);
+  expect(await h.engine.checkCompletedPlan()).toMatchObject({ status: "available", result: { added: [{ id: "9" }], problems: [] } });
 });
 it("never reads a pull request merged into another base, or one whose merge commit the base lacks, as merged (AC-WAIT-01)", async () => {
   await deliveredOnOpenBranch();

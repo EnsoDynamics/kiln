@@ -98,17 +98,33 @@ export function positionText(position: LoopPosition): string {
   return `${capital(from)} · max ${position.limit}`;
 }
 
-/** "4 loops (max 4)": one kind's loops used beside its limit in force; "skipped (max 0)" at a limit of 0, which skips that audit (Kiln Optional Implementation Steps AC-ZERO-03). */
-export const loopsUsed = (kind: { used: number; limit: number }): string => `${kind.limit === 0 ? "skipped" : counted(kind.used, "loop")} (max ${kind.limit})`;
+/**
+ * "4 loops (max 4)": one kind's loops used beside its limit in force; "skipped (max 0)" at a limit of 0, which skips that audit
+ * (Kiln Optional Implementation Steps AC-ZERO-03); "run by hand", or "run by hand, then 1 loop (max 4)", for an audit counted from
+ * work done by hand (Kiln Pick Up Work Built by Hand AC-HAND-02).
+ */
+export const loopsUsed = (kind: { used: number; limit: number; byHand?: true }): string => {
+  if (kind.byHand && kind.limit !== 0) return kind.used ? `run by hand, then ${counted(kind.used, "loop")} (max ${kind.limit})` : "run by hand";
+  return `${kind.limit === 0 ? "skipped" : counted(kind.used, "loop")} (max ${kind.limit})`;
+};
 
 /** "Delivery audit: 4 loops (max 4). Test audit: 1 loop (max 4).": the loops a delivered run used (AC-LEFT-01, AC-MAX-01). */
 export const loopsUsedText = (loops: ClosingAudits): string => `Delivery audit: ${loopsUsed(loops.delivery)}. Test audit: ${loopsUsed(loops.test)}.`;
 
-/** "Audit loops: delivery 2 (max 4) · test 0 (max 4)": `kiln status`'s count line while a run is under way. */
-export const loopCountLine = (counts: { delivery: { used: number; limit: number }; test: { used: number; limit: number } }): string => {
-  const one = (kind: { used: number; limit: number }) => `${kind.limit === 0 ? "skipped" : kind.used} (max ${kind.limit})`;
+/** "Audit loops: delivery 2 (max 4) · test 0 (max 4)": `kiln status`'s count line while a run is under way; "delivery run by hand · test 1 (max 4)" with one counted from work done by hand. */
+export const loopCountLine = (counts: { delivery: { used: number; limit: number; byHand?: true }; test: { used: number; limit: number; byHand?: true } }): string => {
+  const one = (kind: { used: number; limit: number; byHand?: true }) => kind.byHand && kind.limit !== 0 ? `run by hand${kind.used ? `, then ${kind.used} (max ${kind.limit})` : ""}` : `${kind.limit === 0 ? "skipped" : kind.used} (max ${kind.limit})`;
   return `Audit loops: delivery ${one(counts.delivery)} · test ${one(counts.test)}`;
 };
+
+/**
+ * An audit counted from work done by hand, as its row, the offer to continue and the terminal say it (Kiln Pick Up Work Built by
+ * Hand AC-HAND-02): the date of the commit that recorded it, in the reader's time zone, and its subject, quoted.
+ *
+ *   byHandText({ committedAt: "2026-12-11T15:00:00Z", subject: "docs(customer-returns): delivery audit complete (whole PRD)" })
+ *   // "Run by hand · Dec 11 · “docs(customer-returns): delivery audit complete (whole PRD)”"
+ */
+export const byHandText = (audit: { committedAt: string; subject: string }): string => `Run by hand · ${new Date(audit.committedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · “${audit.subject}”`;
 
 export type NamingRecord = { settings: { auditLoops?: AuditLoopSettings }; auditLoops?: AuditLoopLedger; completionAudits?: { activities: ChainActivity[] } };
 type NamedActivity = Pick<AuditActivity, "activityId" | "kind" | "round" | "continuationIndex"> & Partial<Pick<AuditActivity, "testWork">>;

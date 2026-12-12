@@ -59,7 +59,7 @@
         "optional_steps": "Each implementation phase runs: deliverable_review, test_hardening and refactor_pass, each on or off, as the PRD's settings have them now. A change applies to each implementation phase Kiln starts afterwards.",
         "steps": "The current activity's progress steps as its card shows them: [{name, state finished | current | unreached | observed | unobserved | skipped, started_at, asked_to_skip}]. skipped is a step the phase was asked to skip; asked_to_skip marks a step that started though the phase was asked to skip it. null with no current activity.",
         "delivered": "On a finished run, null otherwise: loops {delivery, test} each {used, limit, skipped}, the runs of each audit against its limit in force at delivery, skipped at a limit of 0; forYou {items, afterDelivery}, each item {id, kind, words, line, problem, action, waits_on, criterion, waived, waived_tag} in the order the finished page lists them, line word for word as each pull request's description has it, and the person actions the requirements place after delivery; pullRequests [{repository, number, url}].",
-        "continuation": "On a finished run whose finished page has checked for new phases, null otherwise: check {status, attemptedAt, lastSuccessfulAt, errors} and, when new phases were found, proposal {id, readiness, phases, problems}; proposal.id is what continue-with-phases takes.",
+        "continuation": "On a finished run whose finished page has checked for new phases, null otherwise: check {status, attemptedAt, lastSuccessfulAt, errors}; answer {source, notRead, uncommitted, origin, phases}, with, when a branch holds later work, startFrom {selected, choices}, each choice {branch, available, reason, aheadOfOrigin, worktree, uncommittedCount, prdUncommitted} or {newFromBase}, addedSinceRun [{id, title, file, closedOn}], changedPhases [{id, title, change}] where the branch added no phase, and countedByHand [{kind, commit, committedAt, subject}], the audits run by hand that Continue counts as done; and, when there is something to continue, proposal {id, readiness, phases, problems, continueLabel, baseBranch}; proposal.id is what continue-with-phases takes, and a branch in startFrom.choices is what its --branch takes.",
         "plan_models": "Every row of the plan as the browser shows it, rows Kiln hasn't allocated and planned audit and pull request rows included: id, title, kind, planned, tier (value and reason, phases only) and model (state will_run_on | running_on | ran_on | none_recorded, choice with agentId, model, modelName and effort, from model_defaults | changed, problem, and where Change is offered change { available, reason } and use_default as useDefault). null while no snapshot was saved. kiln model takes the phase id and the model values shown here. skips on an implementation phase's row: {when skipped | skipping | will_skip, steps, ran_anyway, line}, the optional steps it skipped, is skipping or will skip and any it ran though asked to skip, line as the page words it; null when there is nothing to name. skipped_by_limit true on an audit's row whose limit in force is 0."
       },
       "errors": [
@@ -3993,11 +3993,11 @@
         "continue-with-phases"
       ],
       "group": "answer",
-      "purpose": "On a finished run where new phases were found, continue with the phases the finished page offers, as Continue with N phases does.",
+      "purpose": "On a finished run whose page offers to continue, do what its Continue button does: build the phases left, or go on to the next audit or the pull request, on the branch selected under Start from or on one named here.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
-      "usage": "kiln continue-with-phases <PRD-path> --proposal <ID> [options]",
+      "usage": "kiln continue-with-phases <PRD-path> [--proposal <ID>] [--branch <name> | --new-branch] [options]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -4016,7 +4016,15 @@
         },
         "proposal": {
           "value": "ID",
-          "source": "The offer's proposal ID, copied unchanged from continuation.proposal.id of kiln status --json, or from data.proposal.id of a fresh kiln check-for-new-phases."
+          "source": "The offer's proposal ID, copied unchanged from continuation.proposal.id of kiln status --json, or from data.proposal.id of a fresh kiln check-for-new-phases. Required unless --branch or --new-branch is given."
+        },
+        "branch": {
+          "value": "name",
+          "source": "Continue on this branch instead of the selected one: a branch listed in continuation.answer.startFrom.choices of kiln status --json. The finished page then selects it too. With --proposal, the command is refused if the branch moved since that offer was read."
+        },
+        "new-branch": {
+          "value": null,
+          "source": "Continue on a new branch from the base branch, offered where the base branch holds unfinished phases. With --proposal, it must be the ID of that offer."
         },
         "only-if-status-matches": {
           "value": "status_token",
@@ -4029,8 +4037,9 @@
       },
       "required_exclusive_groups": [
         {
-          "required": [
-            "proposal"
+          "at_most_one": [
+            "branch",
+            "new-branch"
           ]
         }
       ],
@@ -4038,7 +4047,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Accepted only on a finished run whose latest check for new phases offers this proposal. Once accepted, its receipt fails with outcome proposal_changed when the offer changed since status was read, and prerequisite_blocked while a proposal still needs Authorize early merges or preparation, which stays in the browser.",
+        "Accepted only on a finished run whose latest check for new phases offers this proposal, or lists the branch named. Give --proposal, --branch or --new-branch. Once accepted, its receipt fails with outcome proposal_changed when the offer changed since status was read (on a branch, only when someone may be working there), and prerequisite_blocked when the branch isn't offered, isn't ready, or the proposal still needs Authorize early merges or preparation, which stays in the browser.",
         "Its receipt's action is continuation-accept and it completes with outcome completed; an identical retry replays the same acceptance (continuation_replayed). Kiln then prepares the continued run under its own receipt."
       ],
       "result_fields": {
@@ -4094,6 +4103,21 @@
             "/work/shop/docs/prds/orders",
             "--proposal",
             "proposal-id-from-status",
+            "--only-if-status-matches",
+            "opaque-status-from-kiln",
+            "--command-id",
+            "new-unique-id",
+            "--json"
+          ]
+        },
+        {
+          "request": "Continue a finished run on a branch that holds later work.",
+          "argv": [
+            "kiln",
+            "continue-with-phases",
+            "/work/shop/docs/prds/orders",
+            "--branch",
+            "feature/return-labels",
             "--only-if-status-matches",
             "opaque-status-from-kiln",
             "--command-id",
