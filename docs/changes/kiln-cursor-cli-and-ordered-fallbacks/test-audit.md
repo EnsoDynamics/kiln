@@ -1,6 +1,6 @@
 # Test audit: Kiln Cursor CLI and Ordered Fallbacks
 
-**Status:** stuck: AC-RUN-07 (high risk; waiting on Doug's direction)
+**Status:** Done 2026-12-12; accepted: AC-RUN-07 (Weak)
 **Last audit:** 2026-12-11, whole PRD (re-audit of every row after Phases 11–15 and the clean whole-PRD delivery audit), at `7dd34a9a`
 **PRD:** [kiln-cursor-cli-and-ordered-fallbacks-prd.md](./kiln-cursor-cli-and-ordered-fallbacks-prd.md)
 
@@ -39,10 +39,10 @@ Retired, not graded: AC-MODEL-03 (split into AC-MODEL-05 and AC-MODEL-06) and AC
 | AC-RUN-01 — Cursor can carry a build through delivery (high risk) | Adequate | 15 of 15 | `src/engine/cursor-build.integration.test.ts`, `src/engine/audit-workflow.integration.test.ts`, `src/engine/merge-with-agent.integration.test.ts`, `src/engine/plan-push.integration.test.ts`, `src/engine/preparation-agent-tests.integration.test.ts`, `src/live/cursor-live-control.integration.test.ts` | `src/engine/engine.ts`, `src/session/cursor-session.ts`, `src/agents/cursor-skills.ts` | 2026-12-11 `7dd34a9a` |
 | AC-RUN-02 — Progress and stops reflect the actual session (high risk) | Adequate | 8 of 8 | `src/engine/cursor-build.integration.test.ts`, `src/live/cursor-live-control.integration.test.ts`, `src/session/cursor-admission.test.ts` | `src/session/cursor-session.ts` (`cursorSettlement`), `src/session/cursor-admission.ts`, `src/session/cursor-transcript.ts` | 2026-12-11 `7dd34a9a` |
 | AC-RUN-03 — Support the existing Kiln controls for Cursor | Adequate | 9 of 9 | `src/live/cursor-live-control.integration.test.ts`, `src/server/cursor-live-control-browser.integration.test.ts`, `src/engine/audit-workflow.integration.test.ts`, `src/engine/plan-push.integration.test.ts` | `src/session/cursor-session.ts`, `src/live/gate.ts`, `src/control/commands.ts` | 2026-12-11 `7dd34a9a` |
-| AC-RUN-04 — Published support is backed by an actual run | Adequate | 8 of 8, plus the person-checked live run | `src/billing/cursor-validation-note.integration.test.ts`, `src/readme-requirements.test.ts`, `src/control/live-help.integration.test.ts` | `docs/release/kiln-cursor-macos-validation.md`, `README.md` | 2026-12-11 `7dd34a9a` |
+| AC-RUN-04 — Published support is backed by an actual run | Adequate | 13 of 13, plus the person-checked live run | `src/billing/cursor-validation-note.integration.test.ts`, `src/readme-requirements.test.ts`, `src/control/live-help.integration.test.ts` | `docs/release/kiln-cursor-macos-validation.md`, `README.md` | 2026-12-12 `9900791a` |
 | AC-RUN-05 — A message reaches the active phase or audit (high risk) | Adequate | 10 of 10 | `src/live/cursor-live-control.integration.test.ts::delivers one literal instruction to the running attempt…`, `src/engine/audit-workflow.integration.test.ts::steers and pauses a running Cursor audit…`, `src/session/cursor-live.test.ts` | `src/control/commands.ts`, `src/engine/engine.ts` (`acceptLiveMessage`), `src/session/cursor-transcript.ts` | 2026-12-11 `7dd34a9a` |
 | AC-RUN-06 — Pause now yields the existing conversation safely (high risk) | Adequate | 12 of 12 | `src/live/cursor-live-control.integration.test.ts`, `src/engine/audit-workflow.integration.test.ts::pauses a running Cursor audit…`, `src/live/pause-now.test.ts`, `src/session/cursor-live.test.ts` | `src/session/cursor-session.ts`, `src/live/checkpoint-hook.ts`, `src/engine/engine.ts` (`reconcileTakeover`) | 2026-12-11 `7dd34a9a` |
-| AC-RUN-07 — Published support identifies what was proven (high risk) | Weak, stuck | 9 of 12, plus person-checked live runs | `src/billing/cursor-validation-note.integration.test.ts`, `src/readme-requirements.test.ts` | `docs/release/kiln-cursor-macos-validation.md` | 2026-12-11 `7dd34a9a` |
+| AC-RUN-07 — Published support identifies what was proven (high risk) | Weak, accepted | 10 of 13, plus person-checked live runs | `src/billing/cursor-validation-note.integration.test.ts`, `src/readme-requirements.test.ts` | `docs/release/kiln-cursor-macos-validation.md` | 2026-12-12 `9900791a` |
 | AC-RUN-08 — Say that Cursor approves its own actions (high risk) | Adequate | 8 of 8 | `src/engine/cursor-build.integration.test.ts::keeps the requested model apart from confirmed evidence…`, `src/live/cursor-live-control.integration.test.ts`, `view/src/components/AccountsCard.test.ts`, `src/server/accounts-show-usage-browser.integration.test.ts` | `src/session/cursor-session.ts`, `view/src/components/AlwaysApproveTag.svelte`, `view/src/components/AccountEntry.svelte` | 2026-12-11 `7dd34a9a` |
 
 **Red checks, first audit (2026-11-30; all went red, all restored):** AC-CHOICE-04 (stopped `configuredFallbacks` omitting a same-CLI fallback), AC-RUN-05 (treated a repeated command ID as new in `submitValidated`), AC-MODEL-06 (dropped the reason from `fallbackStartLine`), AC-MODEL-08 (resolved the preflight row to Claude Code on a Cursor-only installation). AC-RUN-05's no-added-spending part: red check not possible, because the only break is the spending guard on whether a message is sent. All four Adequate rows have been seen to fail, on their riskiest part only; none is Strong.
@@ -102,17 +102,7 @@ The other Adequate rows have not been red-checked on this code. None of them is 
 
 ## To fix, in order
 
-No batches: the only row left is stuck.
-
-**Weak**
-- **AC-RUN-07** (high risk), **stuck**: no chat works it until Doug says how.
-  - Earlier gaps: the per-agent subscription-continuity rows, duplicate prevention, settlement and the browser, terminal and bot surfaces under control and ownership, and the packaged plan line.
-  - New gaps from this re-audit, found in text Phases 11–15 changed:
-    - Three Missing clauses in the "Every launch surface" row are unpinned: the exact-reset retry reusing the saved billing choice; live evidence for the plan read on Cursor and any check of requirements-stage sessions on Cursor; and a Codex plan read refusing a non-ChatGPT sign-in, with live evidence for the plan reader.
-    - The home-page plan read on Cursor under Threshold and Always is unpinned.
-    - The CLI 2.0.15 "Observed live" paragraph's own control sentences are unpinned: the message and its repeat receipt, Pause now and Pause after cancelled, the Pause now release, terminal takeover, and Resume on the same chat. The older CLI's run satisfies the patterns, and AC-RUN-04 shares this.
-  - tried 2026-12-01: pinned the missing test-plan cases, the packaged control record and the CLI version on every live claim. The re-grader found 12 Missing clauses unpinned, plus the real-CLI control line's content, the tools-and-skills record and the simulated labels on controlled responses.
-  - tried 2026-12-01: pinned every Missing clause, the real-CLI control line, the tools-and-skills record and the simulated labels. The re-grader found the per-agent continuity rows, duplicate prevention, settlement and surfaces, and the packaged plan unpinned.
+Nothing is left to fix.
 
 **Strong, if asked** (high-risk criteria)
 - **AC-USAGE-01, AC-MODEL-01, AC-MODEL-02:** Adequate as of 2026-12-11 (`baa2a0e3`); red-check each remaining stated part. AC-USAGE-01 has no test of a Cursor reading exactly at its threshold (that boundary now belongs to AC-THRESH-02).
@@ -130,3 +120,7 @@ No batches: the only row left is stuck.
 ## Waiting
 
 None.
+
+## Accepted
+
+- **AC-RUN-07** (Weak, high risk): no test fails if the release note loses a **Missing** disclosure, a **Documented** label or its coverage of a test-plan case. Two rounds of pinning its sentences (2026-12-01) each left more unpinned, so the wording-only tests were removed at `9900791a`. Accepted 2026-12-12 at `9900791a`. Asked in the test-audit chat "cursorC test fix" whether to accept AC-RUN-07 with its wording gaps left untested, Doug said: "Okay, well, I guess I'm fine to do that, but is this even a check that we need, looking for particular words in this? If it's of low value, then it's something that I would say possibly we can remove. Consider that, and I'll let you make the call."
