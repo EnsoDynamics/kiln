@@ -62,13 +62,22 @@ describe("takeInstanceLock", () => {
     expect(JSON.parse(readFileSync(join(prd("customer-returns"), "instance.lock"), "utf8"))).toEqual({ modelSettingsSchema: 3, pid: process.pid, processStartTime: await processStartTime(process.pid), port });
 
     // This process is the live holder, so a second take is refused with its address.
-    expect(await takeInstanceLock(root, prd("customer-returns"))).toEqual({ taken: false, reason: "already_running", port });
+    expect(await takeInstanceLock(root, prd("customer-returns"))).toEqual({ taken: false, reason: "already_running", port, holder: { modelSettingsSchema: 3, pid: process.pid, processStartTime: await processStartTime(process.pid), port } });
     expect(viewAddress(port, "customer-returns")).toBe(`http://127.0.0.1:${port}/customer-returns`);
 
     if (first.taken) first.release();
     const again = await takeInstanceLock(root, prd("customer-returns"));
     expect(again).toMatchObject({ taken: true, port });
     if (again.taken) again.release();
+  });
+
+  it("records a home's build in its lock, and gives it to the next Kiln with the holder (Kiln One Home Screen)", async () => {
+    const home = { version: "1.5.1", build: { kind: "development" as const, builtAt: "2026-12-08T21:59:00Z", commit: "70282d01" }, handsOver: 1 as const };
+    const first = await takeInstanceLock(root, prd("home"), { home });
+    expect(first).toMatchObject({ taken: true });
+    expect(JSON.parse(readFileSync(join(prd("home"), "instance.lock"), "utf8"))).toMatchObject({ pid: process.pid, home });
+    expect(await takeInstanceLock(root, prd("home"))).toMatchObject({ taken: false, reason: "already_running", holder: { pid: process.pid, home } });
+    if (first.taken) first.release();
   });
 
   it("replaces a lock whose process is gone, whose PID now belongs to another process, or that can't be read", async () => {

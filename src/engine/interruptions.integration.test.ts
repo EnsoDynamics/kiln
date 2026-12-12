@@ -45,7 +45,8 @@ describe("Ctrl+C while a session works", () => {
     const leftOver = [{ write: { path: "README.md", content: "# acme-shop, half edited\n" } }, { write: { path: "src/staged.txt", content: "staged\n" } }, { stage: "src/staged.txt" }];
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [...actions.slice(0, 3), ...leftOver, ...actions.slice(3)] }, landingSession("src/intake.txt")] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(working));
+    // The session writes its flag itself; Kiln saves the activity's start once it has read the session's first response, which the phase's record is checked for below.
+    await waitFor(() => existsSync(working) && onDisk(h).phases["1"]?.startedSessionId !== undefined);
     const worktree = h.engine.worktreePath;
     const workState = () => ({
       status: git(h.sandbox, worktree, "status", "--porcelain", "--untracked-files=all"),

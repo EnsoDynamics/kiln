@@ -310,3 +310,29 @@ darwin("Rejected tool: a call the auto-mode classifier rejects still lets the se
   expect(hookCalls().filter(call => call.input.tool_input && (call.input.tool_input as { command?: string }).command === "pkill -f vitest").map(call => call.event)).toEqual(["PreToolUse"]);
   expect(readGate(run("1").live!.gateDirectory).operations).toSatisfy((operations: Record<string, { name: string; settled?: boolean; hookSettled?: boolean }>) => Object.values(operations).some(o => o.name === "Bash" && o.settled === true && o.hookSettled !== true));
 });
+
+// Claude Code gives the checkpoint hook every result of a batch. Several MiB of tool output, as
+// three screenshots read together, passes the hook, and the gate keeps none of it.
+darwin("Large tool results: a batch whose results are several MiB passes the checkpoint hook and the phase completes", async () => {
+  await start("2.1.311", () => [landing("src/one.txt", [{ bash: "head -c 3000000 /dev/zero | tr '\\0' A" }])]);
+  await h!.engine.settled();
+  expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
+  const large = hookCalls().filter(call => call.event === "PostToolBatch" && JSON.stringify(call.input).length > 3_000_000);
+  expect(large.map(call => call.status)).toEqual([0]);
+  expect(run("1").result).not.toMatchObject({ terminalReason: "hook_stopped" });
+  expect(readFileSync(join(run("1").live!.gateDirectory, "gate.json"), "utf8").length).toBeLessThan(64 * 1024);
+});
+
+// When Kiln's checkpoint hook fails on PostToolBatch, Claude Code stops the session with no final
+// message and keeps the reason in its own transcript. Kiln's output and stop page give it.
+darwin("Hook stop: a failed PostToolBatch hook stops the session, and its output and stop page say why", async () => {
+  await start("2.1.311", () => [landing("src/one.txt", [{ text: "Now capturing the screens." }])], { KILN_STANDIN_HOOK_MUTATION: "batch-other-session" });
+  await h!.engine.settled();
+  expect(h!.engine.record.phases["1"]!.doneAt).toBeUndefined();
+  const reason = "Kiln's checkpoint hook failed on PostToolBatch, so Claude Code stopped the session: Kiln checkpoint unavailable: Hook conversation does not match its attempt.";
+  expect(run("1")).toMatchObject({ result: { terminalReason: "hook_stopped", text: "" }, hookStop: reason });
+  const stop = buildSnapshot(h!.engine).needsYou!;
+  expect(stop.stoppedByHook).toBe(true);
+  expect(stop.lastLines!.slice(-2).map(line => [line.source, line.text])).toEqual([["stderr", reason], ["exit", "Process exited with code 0"]]);
+  expect(stop.lastLines![0]).toMatchObject({ source: "claude", text: "Now capturing the screens." });
+});

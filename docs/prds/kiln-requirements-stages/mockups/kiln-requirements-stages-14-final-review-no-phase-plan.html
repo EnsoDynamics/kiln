@@ -52,30 +52,42 @@ a{color:#e2694f}a:hover{color:#f0866e}
 
 <section aria-labelledby="rev-h" style="border: 1px solid rgba(226,105,79,.55); border-radius: 18px; background: #0d0c0a; padding: 32px; display: flex; flex-direction: column; gap: 28px">
 
-<div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 20px 32px">
-<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-direction: column; gap: 8px">
 <h2 id="rev-h" class="eyebrow">At the end of the requirements · ready since 3:46 PM</h2>
-<span style="font-family: 'Instrument Serif', Georgia, serif; font-size: 40px; line-height: 1.1">The final stakeholder review is ready</span>
-<p style="margin: 0; color: #bdb6a8; max-width: 560px">The page from the early review, refreshed after the design. It shows only what is still open.</p>
+<span style="font-family: 'Instrument Serif', Georgia, serif; font-size: 40px; line-height: 1.1">Your final review is ready</span>
+<p style="margin: 0; color: #bdb6a8; max-width: 620px">Two pages, both made from the requirements as they now stand.</p>
 </div>
-<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
-<a href="#" class="btn primary" style="min-height: 52px; padding: 0 26px; font-size: 15px">Open the review</a>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
+<div class="choice" style="gap: 12px">
+<span class="eyebrow">What will be built</span>
+<span style="font-family: 'Instrument Serif', Georgia, serif; font-size: 28px; line-height: 1.1">Stakeholder review</span>
+<span class="what">The requirements in plain language, with every assumption still open. Only what is still open since the early review.</span>
+<div class="fact" style="flex-direction: row; align-items: baseline; gap: 10px"><b>1</b><span class="what">assumption not yet confirmed</span></div>
+<div style="display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 6px">
+<a href="#" class="btn primary" style="align-self: flex-start; min-height: 48px; padding: 0 22px; gap: 10px">Open the stakeholder review<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4"></path><path d="M13 3 7 9"></path><path d="M11 9.5V13H3V5h3.5"></path></svg></a>
 <span class="mono" style="font-size: 12px; color: #8c8577">order-notes-stakeholder-review.html</span>
 </div>
 </div>
-
-<div style="display: flex; flex-wrap: wrap; gap: 16px 40px; padding-top: 24px; border-top: 1px solid rgba(237,232,221,.12)">
-<div class="fact"><b>1</b><span class="what">assumption not yet confirmed</span></div>
+<div class="choice" style="gap: 12px">
+<span class="eyebrow">How it will be built</span>
+<span style="font-family: 'Instrument Serif', Georgia, serif; font-size: 28px; line-height: 1.1">Technical design overview</span>
+<span class="what">The technical design on one page: how the new work runs, where its data lives, its interfaces and the choices that are costly to change later.</span>
+<div style="display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 6px">
+<a href="#" class="btn primary" style="align-self: flex-start; min-height: 48px; padding: 0 22px; gap: 10px">Open the technical design overview<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4"></path><path d="M13 3 7 9"></path><path d="M11 9.5V13H3V5h3.5"></path></svg></a>
+<span class="mono" style="font-size: 12px; color: #8c8577">order-notes-technical-design-overview.html</span>
+</div>
+</div>
 </div>
 
 <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
 
 <div class="choice">
-<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 17px; font-weight: 600">Something to change</span><span class="what">Paste the reply the review gives you with <span style="color: #ede8dd">Copy reply to clipboard</span>, or write it in your own words.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 17px; font-weight: 600">Something to change</span><span class="what">About either page. Paste the reply the stakeholder review gives you with <span style="color: #ede8dd">Copy reply to clipboard</span>, or write it in your own words.</span></div>
 <label for="fb" class="lab" style="margin-bottom: -8px">Your feedback</label>
 <textarea id="fb" class="area"></textarea>
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px">
-<span class="small" style="flex: 1 1 220px">A fresh session works it into the PRD and the design, refreshes the review, and brings you back here.</span>
+<span class="small" style="flex: 1 1 220px">A fresh session works it into the PRD and the technical design, refreshes both pages, and brings you back here.</span>
 <button type="button" class="btn primary">Send feedback</button>
 </div>
 </div>

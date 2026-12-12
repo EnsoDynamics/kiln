@@ -51,6 +51,37 @@ async function recheckAndMarkComplete(engine: Engine, via: "browser" | "command_
 const status = (h: Harness) => statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as unknown as { progress: { key: string; waived_checks: number; warnings: { kind: string; text: string }[] }[] };
 
 describe("a waived broken plan: Kiln follows its normal order (AC-WAIVE-04)", () => {
+  // Catches the order a waived plan problem falls back to, the recorded plan, still listing phases cancelled since: with
+  // every readable phase cancelled, the run started one (Kiln Home Next Step AC-READ-01).
+  it("starts no phase cancelled since when every readable phase is cancelled and the plan's problem is waived through Start", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    const release = join(h.sandbox.root, "release");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession().actions] }, landingSession("src/dashboard.txt"), pullRequestSession()] }));
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.claudeCalls().length === 1);
+    h.engine.pause();
+    writeFileSync(release, "");
+    await h.engine.settled();
+    expect(h.engine.record.plan?.map(phase => phase.id)).toEqual(["1", "2", "2a", "2b", "3"]);
+
+    // While paused, 2b's document goes and every phase left is cancelled: the recorded plan still lists them all.
+    const directory = join(h.engine.worktreePath, "docs", "prds", "customer-returns");
+    rmSync(join(directory, "phase-2b-store-credit.md"));
+    for (const fileName of ["phase-1-return-intake.md", "phase-2-refunds.md", "phase-3-returns-dashboard.md"]) {
+      writeFileSync(join(directory, fileName), readFileSync(join(directory, fileName), "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — dropped\n"));
+    }
+    await h.engine.start();
+    await h.engine.settled();
+    const { receipt } = await recheckAndMarkComplete(h.engine);
+    expect(receipt.outcome).toBe("continued");
+    await h.engine.settled();
+
+    expect(h.engine.latestSession("3")).toBeUndefined();
+    expect(h.claudeCalls().some(call => call.prompt.includes("phase-3-returns-dashboard.md"))).toBe(false);
+    expect(h.engine.record.phases["3"]?.doneAt).toBeUndefined();
+  });
+
   it("skips the phase whose document is missing, completes the next with the plan warning, and never stops on the same problem again", async () => {
     harness = await createHarness({ sessions: [] });
     const h = harness;

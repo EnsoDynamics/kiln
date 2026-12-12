@@ -232,7 +232,7 @@ export function requirementsStatus(answer: Record<string, unknown>): string | un
   if (!requirements) return undefined;
   const heading = requirements.review ? `Waiting at the ${requirements.review.kind} stakeholder review.` : "Requirements stages";
   const feedback = (requirements.feedback ?? []).map(m => `Feedback ${m.id} · ${m.state}${m.appliedCommit ? ` in ${m.appliedCommit.slice(0, 7)}` : ""} · ${m.text.split("\n")[0]!.slice(0, 80)}`);
-  return [heading, ...requirements.rows.map(row => `${row.title} · ${row.state.replaceAll("_", " ")}`), ...feedback].join("\n");
+  return [heading, ...requirements.rows.map(row => `${row.title} · ${row.state.replaceAll("_", " ")}${row.waivedChecks ? ` · ${checksWord(row.waivedChecks)} waived` : ""}`), ...feedback].join("\n");
 }
 
 export function progressHeading(answer: Record<string, unknown>): string {

@@ -270,3 +270,93 @@ describe("the README's guide to the home screen (Kiln Home Status and Navigation
     expect(readme).not.toContain("in a Kiln of its own");
   });
 });
+
+describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const cli = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const between = (text: string, from: string, to: RegExp) => {
+    const start = text.indexOf(from);
+    expect(start, from).toBeGreaterThanOrEqual(0);
+    const rest = text.slice(start + from.length);
+    const end = rest.search(to);
+    return flat(end < 0 ? rest : rest.slice(0, end));
+  };
+  const guides = {
+    readme: flat(section("Quick start")),
+    cli: between(cli, "\n## The home screen from a terminal\n", /\n## /),
+    changelog: between(changelog, "\n## [Unreleased]\n", /\n## \[/),
+  };
+  const STAGES = ["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"];
+
+  it("the README leads each line with its next step, names the seven stages in order, says what More opens and links the pull request on a Finished line", () => {
+    const text = guides.readme;
+    expect(text).toContain("Each unfinished line leads with its next step: the skill the next session runs and the step in plain words");
+    expect(text).toContain("a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between");
+    expect(text).toContain("**More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed");
+    expect(text).toContain("A Finished line instead says how it was built and links the pull request");
+  });
+
+  it("the command-line guide gives each line's next_step, its track by the seven stages in order, what More shows, and a Finished line's pull request with its url", () => {
+    const text = guides.cli;
+    expect(text).toContain("`next_step` (its lead, the skill where it has one, the step in plain words");
+    expect(text).toContain(`\`track\` (the seven stages in order: ${STAGES.slice(0, -1).join(", ")} and Merge`);
+    expect(text).toContain("**More** shows the rest with the line's branch, its documents folder and when it last changed");
+    expect(text).toContain("`finished` on a Finished line (how it was built and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
+  });
+
+  it("the changelog's Unreleased entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
+    const text = guides.changelog;
+    expect(text).toContain("Each unfinished line leads with its next step");
+    expect(text).toContain("a track runs from Source material to Merge, with PRD, Technical design, Review & plan, Build and Audits between");
+    expect(text).toContain("with More to read the rest and see the line's branch, documents folder and last change");
+    expect(text).toContain("links the pull request that brought it there");
+  });
+
+  it("none still describes the line as it was: five steps, the old stage names, or a sentence", () => {
+    for (const [name, text] of Object.entries(guides)) {
+      expect(text, name).not.toMatch(/five[- ]step|\bsentence\b/i);
+      expect(text, name).not.toMatch(/\bSource, PRD, Design, Plan\b/);
+    }
+  });
+});
+
+describe("the guides to a source-material folder Kiln can't start from (Kiln Home Unrecognized Source Folders AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const unreleased = flat(changelog.slice(changelog.indexOf("\n## [Unreleased]\n"), changelog.indexOf("\n## [", changelog.indexOf("\n## [Unreleased]\n") + 1)));
+
+  it("the README lists such a folder under Not ready yet with See what to fix, leaves only feedback off, and no longer says other folders are not listed", () => {
+    const text = flat(section("Starting from source material"));
+    expect(text).toContain("A folder under `source-material/` holding neither a brief nor an intake record by those names, and not feedback, is listed under **Not ready yet** with **See what to fix**");
+    expect(text).toContain("Feedback folders, such as `source-material/acme-feedback-2026-11-03/`, `source-material/discovery-findings-2026-12-04/` or a folder a document under `docs/` names, are not listed.");
+    expect(flat(readme)).not.toMatch(/Other folders under `source-material\/`[^.]*are not listed/);
+  });
+
+  it("the command-line guide gives the line under not_ready with track null, and the changelog's Unreleased entry describes the line and its panel", () => {
+    expect(cli).toContain("is listed under `not_ready` with its `summary`");
+    expect(cli).toContain("and `track` set to `null`");
+    expect(unreleased).toContain("under Not ready yet instead of skipping it");
+    expect(unreleased).toContain("**See what to fix** opens a panel under it with the folder's files");
+    expect(unreleased).toContain("Feedback folders stay off the home screen, and **Bring in something new** now says so.");
+  });
+});
+
+describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const changelog = flat(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split("\n## [Unreleased]\n")[1]!.split(/\n## \[/)[0]!);
+  const guides = { readme: flat(section("Quick start")), changelog };
+
+  // Catches a guide that leaves out which groups have the button, what the panel says, or what the prompt asks of an agent.
+  it("each says which groups have the button, what the panel says, and what the prompt asks an agent to do", () => {
+    for (const [name, text] of Object.entries(guides)) {
+      expect(text, name).toContain("**Why is this here?**");
+      expect(text, name).toMatch(/under Idle, Ready to start and Not ready yet/);
+      expect(text, name).toMatch(/says why (?:the line is|Kiln put it) in that group, lists the facts Kiln read for it/);
+      expect(text, name).toMatch(/the documents, the git history and every branch/);
+      expect(text, name).toMatch(/where the work really stands/);
+      expect(text, name).toMatch(/changing nothing until you agree/);
+    }
+  });
+});

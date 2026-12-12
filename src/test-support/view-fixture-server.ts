@@ -18,7 +18,7 @@ const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8",
 export interface ViewFixtureServer {
   readonly address: string;
   /** Sends a new snapshot, or any other event, to every open page. */
-  send(event: "snapshot" | "output" | "partial", data: unknown): void;
+  send(event: "snapshot" | "output" | "partial" | "home", data: unknown): void;
   /** The commands pages sent, `POST /api/pause` and so on, with any JSON body after a space. */
   readonly commands: string[];
   close(): Promise<void>;

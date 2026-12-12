@@ -58,6 +58,8 @@ it("gives each row its state, skill line and facts, with the build after the pla
   expect(rowFacts(early!, now)).toBeUndefined();
   // A review Kiln took from a person's own session has no session time to show.
   expect(rowFacts({ ...done!, noSession: true }, now)).toBe("pushed 7c2e4f1");
+  // A stage marked complete never reads as passed (waivers AC-WAIVE-10).
+  expect(rowFacts({ ...done!, waivedChecks: 1 }, now)).toBe("38m · pushed 7c2e4f1 · 1 check waived");
 });
 
 it("marks the review a run waits at on its own row, and each stop where Kiln's review row or the stage before it stands", () => {

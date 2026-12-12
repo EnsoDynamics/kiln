@@ -35,6 +35,8 @@ A successful observation is not a completion check. A historical delivery is not
 
 ## Plan Identity and Comparison
 
+Superseded in part by: [Kiln Home Next Step — phase membership](../kiln-home-next-step/kiln-home-next-step-technical-design.md#phase-membership-and-audit-decisions) (structural ids for historical scope, eligible ids for scheduling; normalizer version 5 reparses retained version 4 plans).
+
 ### Retained baseline
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Coverage (a leaf closed or skipped by waiver counts as closed and carries its `waiverId` and `waivedHead`).

@@ -1,6 +1,6 @@
 # PRD: Kiln Linked Documents
 
-**Closed:** 2026-11-10
+**Closed:** 2026-11-10 · [landed in bf23f4b6](https://github.com/EnsoDynamics/kiln/commit/bf23f4b6)
 
 **Source:** Doug's review on 2026-11-10 of a run that would not start because a background link in its technical design pointed at a file in another repository, and his report on 2026-12-04 of a run that would not start because its PRD's links led through more documents than Kiln allows.
 

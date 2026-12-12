@@ -295,7 +295,7 @@ interface Options {
   checkSpending(): void;
   onSubmitted(): void;
   onSpawned(control: SessionControl): void;
-  output(source: "out" | "tool" | "stderr", text: string): void;
+  output(source: "cursor" | "tool" | "stderr", text: string): void;
   changed(): void;
   stopping(): boolean;
 }
@@ -830,7 +830,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         stamp = nextStamp; expected = digests.join();
         if (turn) {
           for (const block of turn.blocks.slice(shownBlocks)) {
-            if (block.type === "text" && block.text) o.output("out", clean(block.text));
+            if (block.type === "text" && block.text) o.output("cursor", clean(block.text));
             // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
             const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
             if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));

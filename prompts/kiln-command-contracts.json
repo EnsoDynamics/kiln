@@ -4555,7 +4555,7 @@
         "list"
       ],
       "group": "home",
-      "purpose": "List what the home screen of this folder lists, as the home screen shows it (AC-CLI-02): each line's group, state, sentence, steps and branch, and whether Set aside and Put back are available now with the reason when not; and the home's own controls for Fetch, the three exits and Keep Kiln open, with the exit token and the runs an exit would stop.",
+      "purpose": "List what the home screen of this folder lists, as the home screen shows it (AC-CLI-02): each line's group, state, next step, track from source material to merge and branch, a Finished line's pull request or commit, and whether Set aside and Put back are available now with the reason when not; and the home's own controls for Fetch, the three exits and Keep Kiln open, with the exit token and the runs an exit would stop.",
       "side_effect": "home",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. Acts on the home screen of the folder the command is run in, found as kiln finds it: the repository the folder is in, else the repositories directly inside the folder.",
@@ -4574,7 +4574,7 @@
       "required_exclusive_groups": [],
       "limits": [
         "Acts on the home screen of the folder the command is run in, found as kiln finds it: the repository the folder is in, else the repositories directly inside the folder.",
-        "With a home screen running, its list as it is now. Without one, the list is built in this command's own process with the same functions; home.running is false, fetch, exit and each line's started_here and waited_for are null, and the exit and keep-open controls are unavailable with home.reason.",
+        "With a home screen running, its list as it is now: a line whose slower check hasn't finished has next_step.state checking, and a repository not yet read is named in scope.scanning. Without one, every check finishes before the list is given, so each next step is known or unknown, and the list is built in this command's own process with the same functions; home.running is false, fetch, exit and each line's started_here and waited_for are null, and the exit and keep-open controls are unavailable with home.reason.",
         "Building the list asks each running Kiln for its state, as the home screen does."
       ],
       "result_fields": {
@@ -4582,10 +4582,10 @@
         "ok": "Whether the command did what it asked.",
         "observed_at": "Collection time in ISO 8601 UTC.",
         "errors": "Stable code, message, retryable, next_command and next_argv.",
-        "data": "The home list in snake_case: home, scope, plan, counts (needs_you, working), fetch (state, last_fetched_at, unreachable) or null, exit (state, token, stops, keeps_running) or null, set_aside_problem when the set-aside file can't be read, controls, and one array per group in the home screen's order: needs_you, working_now, idle, ready, not_ready, finished, set_aside.",
+        "data": "The home list in snake_case: home, scope (kind, name, shared_branch, repositories, nothing_found, and scanning while a running home screen is still reading a repository), plan, counts (needs_you, working), fetch (state, last_fetched_at, unreachable) or null, exit (state, token, stops, keeps_running) or null, set_aside_problem when the set-aside file can't be read, controls, and one array per group in the home screen's order: needs_you, working_now, idle, ready, not_ready, finished, set_aside.",
         "data.home": "running (whether a home screen is running for this folder), with its address when it is, or the reason when it isn't.",
         "data.controls": "The home's controls: fetch; exit once for each mode (after_current_step, now, nothing_working) with available, reason, stops (the runs it would stop) and invocation carrying the exit token; keep-open.",
-        "data.<group>[]": "Each line: id, group, title, repository, checkout, path, run_path (the path kiln run and kiln home take for it), where, kind, state (kind, words, since, resets_at, address), sentence, steps (source, prd, design, plan, build: done, current or empty), built, branch (name, marks), last_changed, started_here and waited_for (null with no home running), finished, also_changes, build_waits_for, and controls: set-aside and put-back with available, reason when not, and invocation."
+        "data.<group>[]": "Each line: id, group, title, repository, checkout, path, run_path (the path kiln run and kiln home take for it), where, kind, state (kind, words, since, resets_at, address), summary, next_step (state: known, checking or unknown; lead, such as Next session runs, Next step, Running now, Waiting for usage or Needs you, or Checking next step… or Next step unknown; title, the step in plain words or the last fact Kiln could establish; skill where a session runs it; detail, what is done or why it is unknown; then, the following step on a working line, with its title and skill) on every unfinished line, track (one entry per stage in order: source, prd, design, review_plan, build, audits, merge, each with key, name and steps, each step with key, title, skill, status: done, next, to_come, skipped, running_now, waiting_for_usage or needs_you, and reason when skipped) on every unfinished line, audits (delivery and test, each with status), branch (name, marks), last_changed, started_here and waited_for (null with no home running), finished on a Finished line in place of next_step and track (build: whole or phased, phases, cancelled, shared_branch, landed_at, landing_checking while a running home screen is still finding the landing, and landing: subject build or cancellation, kind pull_request, local_merge, merge or commit, commit, number for a pull request, and url when origin is on GitHub), also_changes, build_waits_for, and controls: set-aside and put-back with available, reason when not, and invocation."
       },
       "errors": [
         "invalid_input",

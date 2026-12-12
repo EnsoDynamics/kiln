@@ -16,7 +16,7 @@ import type { ParsedCommand } from "../control/help.js";
 import { ControlFailure, errorFact, result, type Result } from "../control/result.js";
 import type { InstanceLockContent } from "../state/instance-lock.js";
 import { stateRoot } from "../state/state-files.js";
-import { buildHomeList, homeScope, setAsideRefusal, type HomeList, type HomeScope } from "./home.js";
+import { buildHomeList, homeScope, knownMethods, setAsideRefusal, type HomeList, type HomeScope } from "./home.js";
 import { TOKEN_HEADER } from "../server/local-server.js";
 import { allLines, GROUPS } from "./place.js";
 import type { HomeItem } from "./scan.js";
@@ -46,7 +46,8 @@ export async function homeCommand(parsed: ParsedCommand, context: { cwd: string;
   const running = await runningHome(scope, context.env);
   const facts = running ? { running: true, address: running.address } : { running: false, reason: notRunning(scope) };
 
-  if (sub === "list") return result({ data: projectList(running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" }), facts) });
+  // With no home running, the list settles every line's checks before it answers, from the plan already saved (technical design, "Progressive display").
+  if (sub === "list") return result({ data: projectList(running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" }, { methods: await knownMethods(scope, context.env, join(stateRoot(context.env), "home")), evidence: "wait" }), facts) });
 
   if (sub === "set-aside" || sub === "put-back") {
     const list = running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" });
@@ -188,6 +189,13 @@ function snake(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [toSnake(key), snake(inner)]));
 }
 
+/** A line without the reason the page's panel gives. */
+function withoutWhy(one: HomeItem): Omit<HomeItem, "why"> {
+  const rest = { ...one };
+  delete rest.why;
+  return rest;
+}
+
 /**
  * `kiln home list`'s `data` (AC-CLI-02): the home list in snake_case, each line with its group,
  * whether this home started it, and its Set aside and Put back controls; the home's own controls
@@ -196,8 +204,11 @@ function snake(value: unknown): unknown {
  */
 export function projectList(list: HomeList, home: { running: boolean; address?: string; reason?: string }): Record<string, unknown> {
   const problem = list.setAsideProblem;
-  const line = (one: HomeItem) => ({
+  // A folder Kiln can't start from gives its summary and next step, and a null track; its panel's files and prompt stay on the page (Kiln Home Unrecognized Source Folders AC-CLI-01).
+  // The panel's reason and prompt are the page's alone: the command lists no reason (Kiln Home Why Is This Here, Out of Scope).
+  const line = ({ unstartable, ...one }: Omit<HomeItem, "why">) => ({
     ...(snake(one) as Record<string, unknown>),
+    ...(unstartable ? { track: null } : {}),
     group: toSnake(one.group),
     run_path: runPath(one),
     started_here: home.running ? !!one.startedHere : null,
@@ -208,7 +219,7 @@ export function projectList(list: HomeList, home: { running: boolean; address?: 
     ].map(control => ({ ...control, reason: control.available ? null : control.reason })),
   });
   const exit = home.running ? list.exit : undefined;
-  const groups = Object.fromEntries(GROUPS.map(group => [toSnake(group), list[group].map(line)]));
+  const groups = Object.fromEntries(GROUPS.map(group => [toSnake(group), list[group].map(one => line(withoutWhy(one)))]));
   return {
     home,
     scope: snake(list.scope), plan: snake(list.plan), counts: snake(list.counts),

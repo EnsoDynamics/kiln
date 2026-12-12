@@ -1,5 +1,5 @@
-// Where each piece of work goes on the home screen, and its five steps (Kiln Home Status and
-// Navigation AC-GROUP-01, AC-TRACK-01, AC-TRACK-02; technical design "Placing" and "Steps"). The scan
+// Where each piece of work goes on the home screen (Kiln Home Status and Navigation AC-GROUP-01;
+// technical design "Placing"; its track is track.ts, Kiln Home Next Step AC-PATH-01 to 09). The scan
 // gathers the facts; these functions decide, with no Git or network access of their own, so the
 // page and the command line read one answer.
 
@@ -51,26 +51,4 @@ export function needsYouRow(facts: PlaceFacts): "folder_missing" | "review" | "n
   if (facts.reviewReady) return "review";
   if (facts.stoppedAtNeedsYou) return "needs_you";
   return "ready_to_merge";
-}
-
-export const STEP_NAMES = ["source", "prd", "design", "plan", "build"] as const;
-export type StepName = (typeof STEP_NAMES)[number];
-export type StepState = "done" | "current" | "empty";
-export type Steps = Record<StepName, StepState>;
-
-/** Whether each step's own row holds (technical design, "Steps"). */
-export type StepFacts = Record<StepName, boolean>;
-
-/**
- * The five steps: a step is done when its own row holds or any later step is done, so the track
- * never runs backwards; the first not done is current, the rest empty.
- *
- *   stepsOf({ source: true, prd: false, design: true, plan: false, build: false })
- *   // { source: "done", prd: "done", design: "done", plan: "current", build: "empty" }
- */
-export function stepsOf(facts: StepFacts): Steps {
-  const done = STEP_NAMES.map(name => facts[name]);
-  for (let at = done.length - 2; at >= 0; at--) if (done[at + 1]) done[at] = true;
-  const current = done.indexOf(false);
-  return Object.fromEntries(STEP_NAMES.map((name, at) => [name, done[at] ? "done" : at === current ? "current" : "empty"])) as Steps;
 }

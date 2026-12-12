@@ -12,14 +12,36 @@ section to the new version.
 
 ### Added
 
-- Home shows where every piece of work stands. Each line has a five-step track (Source, PRD,
-  Design, Plan, Build), a sentence naming the stage and what comes next, and the branch its
-  documents are on. A line with a PRD opens with its Summary cut to two lines, with More to
-  read the rest. Lines are grouped by who acts next: Needs you, Working now, Idle, Ready to
-  start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
+- Home lines under Idle, Ready to start and Not ready yet have a **Why is this here?** button.
+  It opens a panel under the line that says why Kiln put it in that group, lists the facts
+  Kiln read for it, such as its branch, which phases have a Closed line and whether the branch
+  is merged, and says what would show it elsewhere. If you think the work is already done or
+  further along, the panel copies a prompt for a new Claude Code, Codex or Cursor session: the
+  agent checks the documents, the git history and every branch, says where the work really
+  stands, and proposes what to change in the repository, changing nothing until you agree.
+
+- The final review links the technical design overview beside the stakeholder review, each
+  opening in a new tab: one page for what will be built, one for how. Feedback on either page
+  goes in the same box, and Kiln refreshes the overview as well as the review whenever the
+  technical design changes, before it shows you the final review.
+- Home shows where every piece of work stands. Each unfinished line leads with its next step,
+  and under it a track runs from Source material to Merge, with PRD, Technical design, Review &
+  plan, Build and Audits between, each cut into its steps. A done step is filled and the next
+  one outlined, in green while Kiln works on it. Point at any piece, or move to it with the
+  keyboard, to see its step, the skill it runs and whether it is done, next, to come or skipped.
+  While a phase is next, Build says how many are built, as in "Build · 4 of 7 phases". Under
+  each line's title its Summary is cut to one line, with More to read the rest and see the
+  line's branch, documents folder and last change. Lines are grouped by who acts next: Needs
+  you, drawn as panels that stand out, Working now, Idle, Ready to start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
   without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
   you can be set aside too; set aside is remembered on this
   machine and can be put back.
+- Home lists a folder under `source-material/` that Kiln can't start from, because nothing in
+  it is named as a brief or intake record, under Not ready yet instead of skipping it. Its line
+  says in amber what's wrong, and **See what to fix** opens a panel under it with the folder's
+  files, a command to open Claude Code or Codex there and a complete prompt that has your own
+  session finish bringing the folder in. Feedback folders stay off the home screen, and
+  **Bring in something new** now says so.
 - Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
   read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
   list back.
@@ -48,13 +70,38 @@ section to the new version.
   its batch and its number of gaps.
 - A PRD's settings have a section, **Each implementation phase runs**, where you can turn off
   deliverable review, test hardening or the refactor pass for the PRD's phases. Every step is on
-  until you turn it off. A phase is asked to skip what is off when it starts; a change made
-  during a phase applies from the next phase. Skipped steps show on the phase's card, on the
-  plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
+  until you turn it off. A requirements run shows it, with the audit loop limits, before Start
+  and at the final review, so both can be set before the build begins. A phase is asked to skip
+  what is off when it starts; a change made during a phase applies from the next phase.
+  Skipped steps show on the phase's card, on the plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
   `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
   or later in each agent.
+- Every unfinished line on Home leads with its next step: the skill the next session would run and, beside it, the step in plain words, such as
+  `autonomous-prd-refinement` "Refine the PRD". For work done by hand, Kiln reads the step from the
+  files and commits the installed method says each stage leaves. A build names its next phase and
+  its place in the plan, or the audit left; a line waiting for you says what to do, such as the
+  merge. A working line says **Running now** or **Waiting for usage**, the step it is on and the
+  skill that follows. Where Kiln can't settle the step, the line says **Next step unknown**, the
+  last thing it could establish and why. A slow check shows **Checking next step…** on its own line
+  while the rest of Home stays usable, and settles without a reload. Home opens before every
+  repository is read: in a folder of repositories, each one's lines show as soon as that
+  repository is read, on the first visit and each time the list refreshes, and the page names the
+  repositories still being read.
 
 ### Changed
+
+- Running `kiln` where an older Kiln's home screen is already open now replaces it with the
+  newer one, at the same address, instead of opening the old one. Every run keeps going,
+  including the runs the older home screen started; an open page moves to the new one by itself.
+  A home screen waiting to exit after the current step is left alone. When `kiln` opens a home
+  screen that is already running, it now says which Kiln that is, when it started, and which
+  terminal, tmux session and process it runs in. Home screens from before this version, and
+  home screens on Windows, can't be replaced this way: exit them once nothing they started is
+  working.
+- Bringing source material in takes less typing. On Home, the panel's first step now gives a
+  command to copy that changes to the repository and starts Claude Code there, when Kiln was run
+  in one repository. The prompt in its second step names the Enso Method's `requirements-intake`
+  skill and ends with a line for you to finish, saying what you have and where it is.
 
 - One **Accounts** card on a run's pages replaces the separate account and billing cards. It
   lists every signed-in Claude Code, Codex and Cursor CLI account, tagged with its place in the
@@ -137,6 +184,62 @@ section to the new version.
   conversation still offers the command that reopens it in your own terminal, on the stopped and
   paused pages and from `kiln handoff`, as Kiln's own Resume already did. A sign-out still withholds it,
   and a separately billed route still needs its acceptance first.
+- A phase document with a `**Cancelled:**` line before its first section is out of the plan.
+  Kiln never starts it, leaves it out of a run's phase count and of added work after delivery,
+  and Home counts it apart: a plan whose other phases are built reads as built, and its Finished
+  line says, for example, "11 phases built, 1 cancelled", or "0 phases built, 2 cancelled" when
+  every phase was cancelled. A phase cancelled after it stopped, waited for usage or was
+  interrupted is never started again, resumed or prepared: Start again, Resume and Resume now
+  move the run on to the next phase, and Documents found's count of phase docs leaves cancelled
+  ones out.
+- A Finished line on Home now says where its build reached the shared branch and when, and
+  links the pull request that brought it there. Work merged on the machine shows the merge, and
+  work committed straight to the shared branch shows its commit with "No pull request recorded".
+  The date is the build's own, not that of a later merge carrying it forward or of a later edit.
+  A plan cancelled in full shows where its cancellation landed. A Finished line has no track and
+  names its repository only on a Home over a folder of repositories.
+- Home no longer offers the merge for phased work built by hand before its audits have run. Such
+  a line says the delivery audit or the test audit is next, and moves to Ready to merge once a
+  clean delivery audit and a finished test audit cover the work as it stands. A PRD built whole in
+  one session skips both audits and goes straight to Ready to merge, and a run Kiln delivered
+  keeps its audits done after a later fix to its branch.
+- Home reads work done by hand more carefully. A follow-on PRD with no review package is sent to
+  the package first, a stale design overview or a package made before the design doesn't count
+  as done, and stakeholder feedback waiting to be applied comes first even once the build has
+  begun. A shallow clone, records that disagree, or a run's report older than the work now leave
+  the next step unknown instead of guessing, and a PRD folder that was renamed keeps its earlier
+  history. On the track, a step the work went past without running, such as a design overview
+  never made or a step a Kiln run passed, shows as skipped rather than done, while the phase plan
+  of a PRD built whole shows done. A step Home is still checking stays to come until the check
+  ends, every line's track lines up even when Source material or Merge is next, and the Source
+  material tip names `requirements-intake` whenever the material has an intake record. A hand-run
+  delivery audit stops counting as current after any later change to the build, including a new
+  file, an edit to a guide or skill file the build wrote, or a change in another repository the
+  plan names.
+- A requirements run no longer reaches the final review with the phase plan unwritten because
+  a stage's session reported the requirements finished early. Kiln counts them finished only
+  once the phase plan is written or the method puts the build next. Otherwise it runs the
+  stage the method names next and says so on the requirements plan.
+- At a requirements stage's Needs you, **Mark complete** now becomes available once Check
+  again still finds a failing check, as it does for a phase. Marking it records the failing
+  checks as waived, pushes the feature branch and moves on to the next stage. Check again also
+  keeps the time Kiln stopped rather than replacing it with the time of the check.
+- Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
+  on the shared branch after the merge, the line shows that phase waiting to be built instead
+  of Ready to merge.
+- A Claude session that read several large tool results at once, such as three screenshots,
+  no longer stops partway with "Kiln checkpoint unavailable: Hook input too large." Kiln's
+  checkpoint hook now reads results of any ordinary size, and keeps only the little it needs
+  from each one.
+- When a hook stops a Claude session, the stop page says so, and the session's last lines end
+  with the hook's reason, which before was only in Claude Code's own transcript.
+- A stop page's last lines start with the session's last message and show each tool call on
+  one row, so a long tool output no longer fills the excerpt.
+- Opening a line from Home no longer moves it to Idle for a moment, reading "Kiln can't read its
+  state", when Home was refreshing its list as you opened it. The line stays where it was until
+  its Kiln answers.
+- Documents found for a branch that already exists now lists the "1 repository to locate" check
+  when Kiln has to ask about every repository the plan names. Only the question showed before.
 - Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
   Kiln checks whether the stage's work was committed. Kiln stops as it does at any other moment.
 - In the phase plan, a long phase name now wraps beside its number instead of dropping below

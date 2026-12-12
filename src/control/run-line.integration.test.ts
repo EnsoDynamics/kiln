@@ -24,12 +24,13 @@ it("gives a live run's words, since when, what comes next and its paused state, 
   await waitFor(() => h.claudeCalls().length === 1 && !!h.engine.current?.session?.runs.at(-1)?.startedAt);
   const since = h.engine.current!.session!.runs.at(-1)!.startedAt;
   // Phase 2 is split and 2a is already closed, so the first row after phase 1 that runs is 2b.
-  expect(line()).toEqual({ working: true, held: false, paused: false, doing: { text: "Implementing phase 1", since }, next: "phase 2b" });
+  const steps = { current: { title: "Phase 1", skill: "implement-from-requirements" }, following: { title: "Phase 2b", skill: "implement-from-requirements" } };
+  expect(line()).toEqual({ working: true, held: false, paused: false, doing: { text: "Implementing phase 1", since }, next: "phase 2b", ...steps });
   // Asked again later, the line is the same: the clock alone never changes it.
   await new Promise(done => setTimeout(done, 20));
-  expect(line()).toEqual({ working: true, held: false, paused: false, doing: { text: "Implementing phase 1", since }, next: "phase 2b" });
+  expect(line()).toEqual({ working: true, held: false, paused: false, doing: { text: "Implementing phase 1", since }, next: "phase 2b", ...steps });
   h.engine.pause();
   writeFileSync(release, "");
   await h.engine.settled();
-  expect(line()).toEqual({ working: false, held: false, paused: true, next: "phase 2b" });
+  expect(line()).toEqual({ working: false, held: false, paused: true, next: "phase 2b", following: steps.following });
 });

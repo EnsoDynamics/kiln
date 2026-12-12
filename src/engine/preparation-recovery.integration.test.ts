@@ -7,6 +7,7 @@ import { writePrdRecord } from "../state/records.js";
 import { preparationDigest } from "./preparation-state.js";
 import { git } from "../test-support/git-repositories.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
+import { COMET_DIRECTORY } from "../test-support/comet-continuation-fixture.js";
 import { cleanUpPreparation, fixture, h, nativeIt, restartCommand } from "../test-support/preparation-execution-fixture.js";
 afterEach(cleanUpPreparation);
 
@@ -89,4 +90,23 @@ nativeIt("carries on the preparation phase's implementation stage in a new sessi
   expect(h.claudeCalls()[2]!.prompt).toContain("Blocked partway through the implementation.");
   expect(h.engine.phaseSessions("9")).toHaveLength(2);
   expect(h.engine.record.phases["9"]?.doneAt).toBeDefined();
+}, 120_000);
+
+// Catches a prepared phase cancelled before its implementation turn still getting that turn (Kiln Home Next Step AC-READ-01).
+nativeIt("gives a prepared phase cancelled before its implementation turn no implementation turn, and moves on to the next eligible leaf", async () => {
+  const f = await fixture(); await f.accept(); expect(h.engine.pause()).toMatchObject({ ok: true }); await f.submit();
+  expect(h.engine.record.preparation!.stage).toBe("verification"); expect(h.engine.record.preparation!.verifiedCheckpoint).toBeDefined();
+  expect(h.claudeCalls()).toHaveLength(1);
+  const cwd = h.engine.worktreePath; const doc = join(COMET_DIRECTORY, "phase-9-catalog.md");
+  writeFileSync(join(cwd, doc), readFileSync(join(cwd, doc), "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — catalog dropped\n"));
+  git(h.sandbox, cwd, "commit", "-qm", "docs(comet-library): cancel phase 9", "--", doc);
+  h.engine.close(); h.engine = f.make(); await h.engine.prepare(); await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
+  await h.engine.decide();
+  await h.engine.start(); await h.engine.settled();
+  expect(h.engine.latestSession("9")!.runs).toHaveLength(1);
+  expect(h.claudeCalls().some(call => call.prompt.includes("Kiln verified Git integration"))).toBe(false);
+  expect(h.engine.record.phases["9"]?.doneAt).toBeUndefined();
+  // The run moves on to the next eligible leaf instead of holding phase 9's prepared source.
+  expect(h.engine.record.preparation?.reason).toBeUndefined();
+  expect(h.engine.latestSession("11")?.runs.length).toBeGreaterThan(0);
 }, 120_000);

@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { ensurePrivateDirectory, readJson, writeJsonAtomically } from "./state-files.js";
+import type { BuildInfo } from "../build-label.js";
 
 export const PORT_RANGE = { first: 4700, last: 4799 } as const;
 
@@ -17,16 +18,28 @@ interface PortEntry {
 }
 type PortRegistry = Record<string, PortEntry>;
 
+/**
+ * What a home process records about its build in its lock, so a newer Kiln can tell it is older and that it
+ * answers the hand-over request (Kiln One Home Screen). A home from before that change records none.
+ */
+export interface HomeLockRecord {
+  version: string;
+  build?: BuildInfo;
+  /** 1 when it answers the hand-over request; 0 on Windows, where a home doesn't hand over. */
+  handsOver: 0 | 1;
+}
+
 export interface InstanceLockContent {
   modelSettingsSchema?: number;
   pid: number;
   processStartTime: string;
   port: number;
+  home?: HomeLockRecord;
 }
 
 export type LockOutcome =
   | { taken: true; port: number; release(): void }
-  | { taken: false; reason: "already_running"; port: number }
+  | { taken: false; reason: "already_running"; port: number; holder: InstanceLockContent }
   | { taken: false; reason: "port_in_use"; port: number }
   | { taken: false; reason: "no_port" };
 
@@ -34,6 +47,8 @@ export interface LockOptions {
   /** Test hook: the port range to assign from. */
   range?: { first: number; last: number };
   now?: () => Date;
+  /** A home process's record of its build, written into its lock. */
+  home?: HomeLockRecord;
 }
 
 /**
@@ -55,7 +70,7 @@ export async function takeInstanceLock(root: string, prdStateDirectory: string, 
     const lockPath = join(prdStateDirectory, "instance.lock");
     const holder = readLock(lockPath);
     if (holder && (await isProcessLive(holder.pid, holder.processStartTime))) {
-      return { taken: false, reason: "already_running", port: holder.port } as const;
+      return { taken: false, reason: "already_running", port: holder.port, holder } as const;
     }
 
     const registryPath = join(root, "ports.json");
@@ -75,7 +90,7 @@ export async function takeInstanceLock(root: string, prdStateDirectory: string, 
 
     // Any lock still here is stale or unreadable; the registry lock keeps another kiln run from racing this.
     unlinkQuietly(lockPath);
-    const content: InstanceLockContent = { modelSettingsSchema: 3, pid: process.pid, processStartTime: ownStartTime, port };
+    const content: InstanceLockContent = { modelSettingsSchema: 3, pid: process.pid, processStartTime: ownStartTime, port, ...(options.home ? { home: options.home } : {}) };
     const temporary = `${lockPath}.${randomBytes(6).toString("hex")}.tmp`;
     writeFileSync(temporary, JSON.stringify(content), { mode: 0o600 });
     try {

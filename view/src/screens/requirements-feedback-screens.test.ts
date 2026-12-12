@@ -136,3 +136,33 @@ it("shows the planned Preflight row just above the Build row on the requirements
   const plan = text(render(PhasePlan, { props: { snapshot, connected: true, now: Date.parse("2026-11-27T16:00:00Z") } }).body);
   expect(plan).toMatch(/Write the PRD[^]*PF Preflight Runs at Start the build[^]*Claude Code · Opus 5\.5 · high[^]*B Build/);
 });
+
+it("links the technical design overview beside the stakeholder review at the final review, and takes feedback on either page (AC-FINAL-02, AC-FINAL-03)", () => {
+  const overviewFile = "docs/prds/count-boxes/count-boxes-technical-design-overview.html";
+  const page = (snapshot: Snapshot) => render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body;
+  const withOverview = page(withRequirements(requirements({ review: { ...review("final"), overviewFile }, build: { refinementConfirmation: "not_needed" } })));
+  // Each opens in a new tab.
+  expect(withOverview).toContain('href="/count-boxes/stakeholder-review" target="_blank"');
+  expect(withOverview).toContain('href="/count-boxes/technical-design-overview" target="_blank"');
+  expect(text(withOverview)).toContain("What will be built Stakeholder review");
+  expect(text(withOverview)).toContain("How it will be built Technical design overview");
+  expect(text(withOverview)).toContain("Open the technical design overview count-boxes-technical-design-overview.html");
+  expect(text(withOverview)).toContain("Technical design overview count-boxes-technical-design-overview.html The technical design on one page");
+  expect(text(withOverview)).toContain("About either page. Paste the reply the stakeholder review gives you");
+  expect(text(withOverview)).toContain("refreshes both pages, and brings you back here");
+  expect(text(withOverview)).toContain("Kiln brings both pages up to date, then shows this screen again");
+
+  // With no overview, as a PRD with no design or an older copy of the method leaves it, the review stands alone.
+  const without = page(withRequirements(requirements({ review: review("final"), build: { refinementConfirmation: "not_needed" } })));
+  expect(without).toContain('href="/count-boxes/stakeholder-review"');
+  expect(without).not.toContain("technical-design-overview");
+  expect(text(without)).toContain("Open the stakeholder review");
+  expect(text(without)).not.toContain("About either page");
+  expect(text(without)).toContain("Kiln brings the review up to date, then shows this screen again");
+
+  // The early review comes before any design, so it links the review alone.
+  const early = page(withRequirements(requirements({ review: review("early") })));
+  expect(text(early)).toContain("The early stakeholder review is ready");
+  expect(text(early)).toContain("Open the stakeholder review");
+  expect(early).not.toContain("technical-design-overview");
+});

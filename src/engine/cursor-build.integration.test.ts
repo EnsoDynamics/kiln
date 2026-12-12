@@ -289,7 +289,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(cursorTurns(root).at(-1)).toMatchObject({ chat, resume: true });
 });
 
-// AC-RUN-02: Cursor's own output reaches the phase output, its text as output and its tool steps as tool lines.
+// AC-RUN-02: Cursor's own output reaches the phase output, its text as its own messages and its tool steps as tool lines.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("shows a Cursor phase's text and tool steps in the phase output", async () => {
   h = await createHarness({ sessions: [] });
   writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", toolUse: "Shell", finalText: "Implemented the phase and ran its tests." }));
@@ -299,7 +299,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const session = engine.latestSession("1")!;
   expect(session.runs[0], JSON.stringify(session.runs[0]?.cursor?.failure)).toMatchObject({ exitCode: 0 });
   const lines = engine.outputLines(session).map(line => [line.source, line.text]);
-  expect(lines).toContainEqual(["out", "Implemented the phase and ran its tests."]);
+  expect(lines).toContainEqual(["cursor", "Implemented the phase and ran its tests."]);
   expect(lines).toContainEqual(["tool", "Shell"]);
 });
 

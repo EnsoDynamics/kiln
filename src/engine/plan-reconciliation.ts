@@ -10,14 +10,15 @@ import { writeDurableMetadata } from "../control/durable-file.js";
 import { markdownLines } from "../plan/markdown-sections.js";
 import { isAncestorOf, isPhaseFileName } from "../plan/phase-ids.js";
 import { readPhaseDocument } from "../plan/phase-document.js";
-import { dependencyIds, leavesOf, readPhasePlan, planStartProblems, type PhasePlan } from "../plan/phase-plan.js";
+import { dependencyIds, leavesOf, readPhasePlan, planStartProblems, structureOf, type PhasePlan } from "../plan/phase-plan.js";
 import type { RecordedPlanPhase } from "../state/records.js";
 
 export const PLAN_LIMIT = 8 * 1024 * 1024;
 /** A retained baseline carries the active document set plus the shared-checkout and delivery-base sets it was chosen from, each bounded by PLAN_LIMIT. */
 export const BASELINE_LIMIT = 3 * PLAN_LIMIT;
 export const PHASE_LIMIT = 10_000;
-export const PLAN_NORMALIZER_VERSION = 4;
+/** Version 5 reads `**Cancelled:**` lines: a cancelled phase is out of the eligible plan (Kiln Home Next Step AC-READ-01). */
+export const PLAN_NORMALIZER_VERSION = 5;
 export class PlanBaselineWriteFailure extends Error {}
 /** A capacity refusal happens before publication; it is not a durability fault. */
 export class PlanCapacityError extends Error {
@@ -39,7 +40,7 @@ export interface PlanSource {
 }
 export interface PlanBaseline {
   formatVersion: 1;
-  normalizerVersion: 1 | 2 | 3 | 4;
+  normalizerVersion: 1 | 2 | 3 | 4 | 5;
   id: string;
   prdDirectory: string;
   active: PlanSource;
@@ -280,9 +281,11 @@ export function planSourceFromDocuments(path: string, prdDirectory: string, docu
   const plan = readPhasePlan(phases.map(fileName => ({ fileName, markdown: documents[`${prdDirectory}/${fileName}`]! })));
   const problems = [...plan.problems, ...(plan.problems.length ? [] : planStartProblems(plan, prdDirectory))];
   if (problems.length) throw new Error(problems.join(" "));
-  const phasePaths = new Set(plan.phases.map(p => `${prdDirectory}/${p.fileName}`));
-  const links = new Map(plan.phases.map(phase => [`${prdDirectory}/${phase.fileName}`, phase.id]));
-  const scopes = Object.fromEntries(plan.phases.map(phase => {
+  // Cancelled phases keep their identity for links and scope, so a cancellation never looks like a missing document.
+  const structure = structureOf(plan);
+  const phasePaths = new Set(structure.map(p => `${prdDirectory}/${p.fileName}`));
+  const links = new Map(structure.map(phase => [`${prdDirectory}/${phase.fileName}`, phase.id]));
+  const scopes = Object.fromEntries(structure.map(phase => {
     const file = `${prdDirectory}/${phase.fileName}`;
     return [phase.id, phaseScopeDigest(documents[file]!, phase.fileName, links, file)];
   }));
@@ -340,6 +343,8 @@ export function completedLeafProblem(id: string, file: string, current: PhasePla
 
 export function completedScopeProblems(previous: PlanSource, current: PlanSource, completions: PlanBaseline["completions"] = {}): string[] {
   return leavesOf(previous.plan).filter(p => p.closed).flatMap(old => {
+    // A phase cancelled since it completed is out of the plan; the record of its work stays (AC-READ-01).
+    if (structureOf(current.plan).some(p => p.id === old.id && p.cancelled)) return [];
     const found = current.plan.phases.find(p => p.id === old.id);
     const structural = completedLeafProblem(old.id, old.fileName, found);
     if (structural) return [structural];
@@ -368,7 +373,7 @@ export function readBaseline(directory: string, id: string): PlanBaseline {
   if (statSync(path).size > BASELINE_LIMIT) throw new PlanCapacityError(BASELINE_LIMIT, "retained baseline bytes");
   const value = JSON.parse(readFileSync(path, "utf8")) as PlanBaseline;
   const { id: stored, ...body } = value;
-  if (value.formatVersion !== 1 || ![1, 2, 3, PLAN_NORMALIZER_VERSION].includes(value.normalizerVersion) || digest(body) !== stored || stored !== id) throw new Error("Retained plan is damaged or requires a newer Kiln.");
+  if (value.formatVersion !== 1 || ![1, 2, 3, 4, PLAN_NORMALIZER_VERSION].includes(value.normalizerVersion) || digest(body) !== stored || stored !== id) throw new Error("Retained plan is damaged or requires a newer Kiln.");
   return value;
 }
 
@@ -382,6 +387,8 @@ export async function comparisonBaseline(directory: string, id: string, history?
   const revisions = new Map<string, Promise<PlanSource>>();
   const completions = { ...body.completions };
   for (const [phaseId, receipt] of Object.entries(completions)) {
+    // A completed phase cancelled since keeps its receipt as it was; it is no longer scheduled or compared.
+    if (structureOf(active.plan).some(phase => phase.id === phaseId && phase.cancelled)) continue;
     const splitCompletion = active.plan.phases.some(phase => isAncestorOf(phase.id, phaseId) && phase.splitInto);
     if (receipt.scopeRepositories && !splitCompletion) continue;
     const revision = history && (receipt.repositories?.[history.repositoryName]?.revision ?? receipt.revision);

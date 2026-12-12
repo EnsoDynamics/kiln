@@ -1,0 +1,71 @@
+Kiln home screen: the next step - stakeholder feedback
+Review version: 965134201e32 | prepared 2026-12-08
+Reviewer: Not provided
+Exported: 2026-12-08T22:07:42.118Z
+
+REVIEWER'S FEEDBACK
+
+What we're building — Change
+When we say that, for work done by hand, Kiln reads the repository to draft awaiting refinement from refined requirements ready for design, I want to make sure:
+- If we're reading stuff in the repo, we believe it is a confident way to determine such a thing.
+- If things are going to have performance issues, the page needs to load relatively quickly.
+- If there are portions that might take longer, then we have to have some sort of progressive loading or progressive display with spinners or something like that.
+I don't want the page to take a long time to load because of any of this. In saying this, I'm not necessarily disagreeing with the requirement. I just want to make sure that looking at things in statuses in Git is a reliable method, and if they are slow, that we're handling it properly.  also, you might want to reword this slightly. It just seems a little confusing as written: "For work done by hand, Kiln reads the repository to tell a draft awaiting refinement from refined requirements ready for design”.
+
+------------------------------------------------------------
+
+What runs next
+
+NEXT-003 — Confirmed
+
+------------------------------------------------------------
+
+Acceptance criteria and mockup feedback:
+Is this really a reliable method? I would rather say "unknown" than make a guess if the guess is not pretty confident. If we are highly confident in it, then I guess, but it depends on how confident we think this method is at determining the next skill.
+
+If it can't have a good amount of confidence, it's probably better to maybe just say "unknown," which would at least then allow us to see how often that happens. Then we can figure out if there's a reason or a more confident way we can get at it. "When Kiln cannot read the requirements plan, it uses the next skill the run last named, even if its stage is unknown"
+
+------------------------------------------------------------
+
+Reading the track
+
+Acceptance criteria and mockup feedback:
+I'm not sure what this means exactly. Maybe it could just be worded better: "Work built whole skips both audits and goes straight to merge"
+
+------------------------------------------------------------
+
+No response given: LINE-001
+No response means no decision supplied; those assumptions and their confidence remain unchanged and unconfirmed.
+Entries in the optional "Also decided" section with no response stand as decided.
+A comment alone is feedback, not confirmation. A Change without an explanation is incomplete.
+This feedback does not approve omitted requirements.
+
+------------------------------------------------------------
+
+WORDING REVIEWED — REFERENCE ONLY
+The questions and proposals below are the snapshot shown to the reviewer, not additional feedback. Compare them with the current assumptions before applying a response; confirmation of older wording does not automatically confirm a materially changed proposal.
+
+What we're building
+Statements reviewed:
+1. Unfinished work leads with the next step in plain words and, when known, its skill or the action you take yourself.
+2. For work done by hand, Kiln reads the repository to tell a draft awaiting refinement from refined requirements ready for design.
+3. A working line names the step underway or waiting to resume and shows what follows when Kiln knows it.
+4. From source material to merge, point to a step or focus it with the keyboard to see its name and progress.
+5. Finished shows where a build or final cancellation reached the shared branch, including work built whole and plans with cancelled phases.
+Not included:
+- A separate board with a column for each stage.
+- Changes to the Enso Method or a new cancellation button. You still mark a phase cancelled in its document.
+- Changes to existing buttons or run pages beyond omitting cancelled phases from a run. Group membership changes only for cancellations and merge readiness.
+- Pull request status, reviews or checks on the home screen.
+- Per-run time and cost totals or counts of sessions on each line.
+
+------------------------------------------------------------
+
+NEXT-003
+Question: Does a run waiting for a usage limit lead with “Waiting for usage”?
+Proposal reviewed:
+Yes. Keep the line under Working now. Label the interrupted step and its tip “Waiting for usage”, show the next skill when known, and keep the limit and reset time beside the buttons.
+
+When the limit resets, Kiln resumes on its own. The approved mockup originally showed only runs that were working.
+
+Source: https://github.com/EnsoDynamics/kiln/blob/feature/kiln-home-next-step/docs/changes/kiln-home-next-step/kiln-home-next-step-assumptions.md#next-003-does-a-run-waiting-for-a-usage-limit-lead-with-waiting-for-usage (NEXT-003)

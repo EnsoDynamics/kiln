@@ -32,7 +32,7 @@ import { defaultBaseBranch, defaultSettings, prdTreeAtHead } from "./engine/work
 import { findExecutable, WINDOWS_CTRL_C_GRACE_MS } from "./platform/helper-process.js";
 import { KeepAwake } from "./platform/keep-awake.js";
 import { openBrowser, type BrowserOpening } from "./platform/open-browser.js";
-import type { PhasePlan } from "./plan/phase-plan.js";
+import { structureOf, type PhasePlan } from "./plan/phase-plan.js";
 import { runAddRepository } from "./add-repository-command.js";
 import type { FoundRepository } from "./engine/repositories.js";
 import type { NamedRepositoryRow } from "./engine/plan-repositories.js";
@@ -179,7 +179,10 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
     return 0;
   }
   // `kiln` with nothing named, or `kiln new`, opens the home screen (Kiln Requirements Stages AC-HOME-01).
-  if (args.length === 0 || args.length === 1 && args[0] === "new") return runHome(context, { version: versionLine(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url))) });
+  if (args.length === 0 || args.length === 1 && args[0] === "new") {
+    const build = readBuildInfo(new URL("./build-info.json", import.meta.url));
+    return runHome(context, { version: versionLine(KILN_VERSION, build), build: { version: KILN_VERSION, ...(build ? { build } : {}) } });
+  }
   // Help and unknown commands are answered here from the command contracts.
   const inspection = await runInspectionCommand(args, context);
   if (inspection !== undefined) return inspection;
@@ -334,7 +337,8 @@ function adoptStartedByHand(record: PrdRecord, report: Awaited<ReturnType<typeof
   const files = (report.origin?.files ?? []).map(file => basename(file));
   const folder = basename(record.prdDirectory!);
   // A committed round part-way through, which `kiln run` accepts, is named as the home screen names it (AC-BEGIN-04).
-  record.requirements.standsAt = standsWithRound(documentsStand(files, folder), file => files.includes(file), folder);
+  const cancelled = report.plan ? structureOf(report.plan).filter(phase => phase.cancelled).map(phase => phase.fileName) : [];
+  record.requirements.standsAt = standsWithRound(documentsStand(files, folder, cancelled), file => files.includes(file), folder);
   const branch = report.startedByHand.branch;
   if (branch) record.requirements.holdingBranch = branch.name;
   else delete record.requirements.holdingBranch;
@@ -350,7 +354,7 @@ function adoptStartedByHand(record: PrdRecord, report: Awaited<ReturnType<typeof
  * is not a run (AC-BEGIN-05); the unmerged branch that holds the PRD is selected under Start from (AC-BEGIN-08).
  */
 function adoptBuild(record: PrdRecord, report: Awaited<ReturnType<typeof runStartChecks>>): void {
-  if (report.origin || !report.found.phaseDocCount || record.startedAt !== undefined) return;
+  if (report.origin || !report.plan || record.startedAt !== undefined) return;
   delete record.requirements;
   if (record.origin?.kind === "prd") delete record.origin;
   if (report.holdingBranch && !record.start) {

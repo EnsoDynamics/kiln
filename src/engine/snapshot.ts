@@ -39,12 +39,13 @@ import type { FallbackView, ModelView, TierView } from "./activity-models.js";
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { overviewFile } from "../requirements/git.js";
 import { countAssumptions, countDesignCitations, countPrdCriteria } from "../plan/document-counts.js";
-import { leavesOf, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
+import { leavesOf, phaseDocumentCount, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullRequestSessionPrompt, resumePrompt } from "../session/prompts.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
-import { stepStates, type OutputLine } from "../session/session-output.js";
+import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow } from "../session/usage-limit.js";
 import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
@@ -67,7 +68,6 @@ import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
-import { isPhaseFileName } from "../plan/phase-ids.js";
 import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
 import { fallbackView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
@@ -402,6 +402,8 @@ export interface RequirementsRow {
   startedAt?: string; pushedSha?: string; model?: ModelView;
   /** A stopped or waiting stage's fallback decision when its row's model doesn't carry one, as when it stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   stoppedFallback?: FallbackView;
+  /** Checks a stage marked complete met only through its waiver (Kiln Requirements Stages AC-STAGE-04, waivers AC-WAIVE-10). */
+  waivedChecks?: number;
   /** When a done row's activity finished, for how long it took (AC-STAGE-03). */
   finishedAt?: string;
   addedByKiln?: "early" | "final"; noSession?: true; reaches?: string[];
@@ -434,7 +436,7 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
-  review?: { kind: "early" | "final"; file: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
+  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
   build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; refinementConfirmation: "needed" | "not_needed" };
 }
@@ -623,6 +625,8 @@ export interface Snapshot {
     spawnError?: { code: string; message: string };
     lastSkill?: { name: string; at: string };
     lastLines?: OutputLine[];
+    /** A hook, not Kiln's pause, ended the session; its last lines say which and why. */
+    stoppedByHook?: true;
     /** The latest check run's rows, marked by the coverage rule (AC-WAIVE-10, AC-WAIVE-11). */
     checks: CheckResult[];
     /** Their counts, waived checks separately (AC-WAIVE-10). */
@@ -790,6 +794,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
+      ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
       ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model,
       // A stage that stopped or waits tells, in its details, the fallback decision it launched or tried to launch on (AC-ROUTE-04).
       ...(!stage.pushedSha && !current && !model.fallback && (facts?.stop || facts?.wait) ? optional("stoppedFallback", engine.detailsLaunchRoute(key)?.fallback) : {}) };
@@ -871,12 +876,14 @@ export function requirementsView(engine: Engine): RequirementsView {
     const session = handBack?.session;
     const agent = session?.agentId ?? "claude_code";
     const cwd = session && session.workingDirectory || engine.worktreePath;
+    // The final review links the technical design overview beside the review, when one is there (AC-FINAL-02).
+    const overview = review.kind === "final" ? overviewFile(dir) : undefined;
     const model = session?.cursor?.launchSpec ?? session?.model ?? "";
     // A fresh session is judged as a new launch on the conversation's agent and model: when its billing can't launch, the page gives the reason, not a command that would bill a separate route (AC-SPEND-04).
     const freshBilling = engine.billing.forTarget(engine.billingTarget(agent, model));
     const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
     const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
-    view.review = { kind: review.kind, file: review.file, readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
+    view.review = { kind: review.kind, file: review.file, ...(overview && existsSync(join(engine.worktreePath, overview)) ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
       freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : claudeCommand(cwd),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
@@ -1426,7 +1433,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
       ...(pressedResume ? { pressedResume: true as const } : {}),
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
-      ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : { finalMessage }),
+      ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : { finalMessage }),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
@@ -1459,7 +1466,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("signal", run?.signal),
     ...optional("spawnError", run?.spawnError),
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
-    ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
+    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
+    ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
       resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
@@ -1565,7 +1573,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
     ...optional("launchFailure", failure),
-    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: engine.outputLines(earlier).slice(-10) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
+    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
     ...(known?.builtNothing && checkRun?.origin === "stop" ? { nothingToCheck: true as const } : {}),
     ...(began ? { reopen: engine.reopenCheck(phaseKey) } : {}),
     ...optional("carryOn", carryOn),
@@ -1596,7 +1604,7 @@ function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
     ...optional("exitCode", run?.exitCode),
     ...optional("signal", run?.signal),
     ...optional("lastSkill", session?.lastSkill),
-    ...(finalMessage === undefined ? { lastLines: lines.slice(-10) } : {}),
+    ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     outputLineCount: lines.length,
     ...(engine.checking ? { checking: true as const } : {}),
     model: session?.modelDisplayName ?? "",
@@ -2085,7 +2093,9 @@ function gitDocumentsFound(preview: StartPreview, engine: Engine): DocumentsFoun
   const assumptionsFile = pick("assumptions.md");
   const read = (name: string) => contents[`${directory}/${name}`] ?? "";
   const repositories = preview.repositories.filter(repository => repository.kind !== "prd").map(repository => ({ name: repository.name, mainCheckoutPath: repository.mainCheckoutPath, github: repository.github }));
-  return documentsFound("", folder, preview.plan!, { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: names.filter(isPhaseFileName).length, ...(unfollowed.length ? { unfollowedLinks: unfollowed.map(link => ({ ...link, href: link.target })) as unknown as NonNullable<StartCheckReport["found"]["unfollowedLinks"]> } : {}), repositories }, engine.labelOf(engine.paths.repositoryName), read);
+  return documentsFound("", folder, preview.plan!, { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseDocumentCount(names, preview.plan), ...(unfollowed.length ? { unfollowedLinks: unfollowed.map(link => ({ ...link, href: link.target })) as unknown as NonNullable<StartCheckReport["found"]["unfollowedLinks"]> } : {}), repositories,
+    // Every repository the start commit's plan names counts, found or asked about: with each one asked about, the checks still say how many there are to locate.
+    ...(preview.named?.length ? { namedCount: preview.named.length } : {}) }, engine.labelOf(engine.paths.repositoryName), read);
 }
 
 /** A catch-up offer with each repository's label beside its name (find repositories anywhere AC-FOLDER-02). */

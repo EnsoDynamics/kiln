@@ -1,4 +1,4 @@
-Use the installed using-the-enso-method skill at {{skillPath}} to find the method's stakeholder review skill. Make or refresh the stakeholder review from the requirements as they stand, and stop. Commit the review in your last commit, with or after every other change to the PRD directory.
+Use the installed using-the-enso-method skill at {{skillPath}} to find the method's stakeholder review skill and its technical design overview skill. When the PRD directory holds a technical design overview and the technical design's content differs from what it was at the overview's last commit, refresh the overview first and commit it with or after the technical design: Kiln judges the overview by that commit, whatever the overview's own freshness check says. Make or refresh the stakeholder review from the requirements as they stand, and stop. Commit the review in your last commit, with or after every other change to the PRD directory.
 
 Work: {{work}}
 Worktree: {{worktree}}

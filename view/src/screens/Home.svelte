@@ -2,13 +2,17 @@
   // The home screen (Kiln Home Status and Navigation AC-TRACK-01 to 05, AC-GROUP-01 to 05,
   // AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01 to 04; the prototype; Kiln Requirements Stages AC-HOME-01
   // to 13): what Kiln found where `kiln` was run, from one repository or every repository directly
-  // inside a folder, grouped by what the person does next. Each line shows the same five steps, a
-  // sentence naming its stage and what comes next, its state and its branch. Finished and Set aside
+  // inside a folder, grouped by what the person does next. Each line shows its title and buttons, its
+  // summary with More for its branch, documents and last change (LineDetails), its next step
+  // (NextStepLine) and its track (HomeTrack) (Kiln Home Next Step AC-NEXT-01, AC-PATH-01, AC-LINE-01 to 04). Finished and Set aside
   // fold shut at the end. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
   // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
   // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
   // to exit the list says so (AC-EXIT-05), and once it has exited the page says what exited (AC-EXIT-07).
-  import { onDestroy, onMount } from "svelte";
+  // A Finished line is a record with no track or button (Kiln Home Next Step AC-FIN-01): FinishedLine.
+  // Lines under Idle, Ready to start and Not ready yet carry Why is this here?, first among their buttons, which opens
+  // WhyPanel under the line's track (Kiln Home Why Is This Here AC-WHY-01 to 03).
+  import { onDestroy, onMount, tick } from "svelte";
   import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
   import ExitPage from "../components/ExitPage.svelte";
   import { exitedLabel, exitHome, HOME_EXIT_PATH, homeWaitingText, keepHomeOpen, keepsRunningText, stopLine } from "../lib/exit.js";
@@ -17,13 +21,19 @@
   import type { HomeList } from "../../../src/home/home.js";
   import type { HomeItem } from "../../../src/home/scan.js";
   import CopyButton from "../components/CopyButton.svelte";
-  import LineSummary from "../components/LineSummary.svelte";
+  import FinishedLine from "../components/FinishedLine.svelte";
+  import Icon from "../components/Icon.svelte";
+  import HomeTrack from "../components/HomeTrack.svelte";
+  import LineDetails from "../components/LineDetails.svelte";
+  import NextStepLine from "../components/NextStepLine.svelte";
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import WhyPanel, { type WhyPanelState } from "../components/WhyPanel.svelte";
+  import { hasWhy } from "../../../src/home/why.js";
   import type { PageConfig } from "../lib/api.js";
   import { planReadFallbackText } from "../lib/models.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, fetchWords, finishedPhases, GROUP_HEADINGS, KIND_WORDS, MARK_WORDS, mergedOn, namesRepository, OPEN_GROUPS, quietFor, repositoryFilters, trackLabel, trackOf, unreachableWords } from "../lib/home.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, OPEN_GROUPS, repositoryFilters, unreachableWords } from "../lib/home.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
   // the address to render at before the router reads the browser's, and `exited` a notice already heard.
@@ -35,6 +45,10 @@
   let exited = $state<ExitNotice | undefined>(heard);
   let pressing = $state<ExitMode | "keep_open">();
   let exitProblem = $state<string>();
+  // The newer Kiln this home screen is handing over to (Kiln One Home Screen AC-ONE-02): the page moves to it once it answers.
+  let movingTo = $state<string | undefined>();
+  let movingLost = $state(false);
+  let moving: ReturnType<typeof setInterval> | undefined;
   // svelte-ignore state_referenced_locally
   let list = $state<HomeList | undefined>(initial);
   // svelte-ignore state_referenced_locally
@@ -62,6 +76,36 @@
   let busy = $state<string | undefined>();
   // The panel for bringing source material in, opened from its button when anything is listed (AC-NAV-06).
   let bringOpen = $state(false);
+  // The lines whose See what to fix panel is open, by id: kept across the list's updates, and dropped once a line no longer
+  // offers the panel under Not ready yet (Kiln Home Unrecognized Source Folders AC-FIX-01, AC-FIX-06).
+  let fixOpen = $state<Record<string, true>>({});
+  $effect(() => {
+    const open = Object.keys(fixOpen);
+    if (!open.length || !list) return;
+    const offered = new Set(list.notReady.filter(one => one.unstartable?.fix).map(one => one.id));
+    const kept = open.filter(id => offered.has(id));
+    if (kept.length !== open.length) fixOpen = Object.fromEntries(kept.map(id => [id, true as const]));
+  });
+  const toggleFix = (id: string) => { const { [id]: was, ...rest } = fixOpen; fixOpen = was ? rest : { ...rest, [id]: true }; };
+  // Each open Why is this here? panel, by line, kept here so the list's updates leave it as the person left it (AC-WHY-03).
+  let whyPanels = $state<Record<string, WhyPanelState>>({});
+  /** Opens or closes a line's panel; closing forgets it, so it opens again with its prompt hidden and nothing Copied (AC-WHY-02, AC-WHY-03). */
+  function toggleWhy(id: string) {
+    if (whyPanels[id]) delete whyPanels[id];
+    else whyPanels[id] = { show: false, copied: false, failed: false };
+  }
+  /** The panel's close button takes itself away: focus goes back to the line's Why is this here?. */
+  async function closeWhy(id: string) {
+    toggleWhy(id);
+    await tick();
+    document.getElementById(`why-button-${id}`)?.focus();
+  }
+  // A line that leaves Idle, Ready to start and Not ready yet, or the list, has its panel closed (AC-WHY-03).
+  $effect(() => {
+    if (!list) return;
+    const kept = new Set([...list.idle, ...list.ready, ...list.notReady].filter(item => item.why).map(item => item.id));
+    for (const id of Object.keys(whyPanels)) if (!kept.has(id)) delete whyPanels[id];
+  });
 
   /** Asks the home to fetch each origin, or join the fetch running (AC-FETCH-01, AC-FETCH-02); the list shows the result. */
   function fetchOrigin() {
@@ -75,9 +119,21 @@
     source = new EventSource(`/api/home/events?token=${encodeURIComponent(config.token)}`);
     source.addEventListener("home", (event) => { list = JSON.parse((event as MessageEvent<string>).data) as HomeList; connected = true; lastEventAt = Date.now(); });
     source.addEventListener("heartbeat", () => { connected = true; lastEventAt = Date.now(); });
-    source.onerror = () => { if (!exited) connected = false; };
+    source.onerror = () => { if (!exited && !movingTo) connected = false; };
     // The home screen has exited (AC-EXIT-07): the page says what exited and stops listening.
     source.addEventListener("exited", (event) => { exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice; source?.close(); });
+    // A newer Kiln is taking this home screen's place at the same address: the old server answers 503 until it closes, so the
+    // first list that answers is the new home's, and the page reloads into the new build's view.
+    source.addEventListener("replaced", (event) => {
+      movingTo = (JSON.parse((event as MessageEvent<string>).data) as { by: string }).by;
+      source?.close();
+      // A newer home that never comes up, as when its kiln was stopped, leaves the page saying so after a minute.
+      const until = Date.now() + 60_000;
+      moving = setInterval(() => {
+        if (Date.now() > until) { clearInterval(moving); movingLost = true; return; }
+        void fetch("/api/home/list", { headers: { "X-Kiln-Token": config.token } }).then(response => { if (response.ok) { clearInterval(moving); window.location.reload(); } }, () => undefined);
+      }, 1000);
+    });
     stopRouting = router.start(window.location);
     ticker = setInterval(() => (now = Date.now()), 1000);
     fetchOrigin();
@@ -85,12 +141,15 @@
     // Back from a run restores this page from the browser's cache with its stream closed and the line still "Opening…": load it afresh (AC-NAV-01).
     window.addEventListener("pageshow", onPageShow);
   });
-  onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
+  onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
   const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
-  const empty = $derived(!!list && !allLines(list).length);
+  // Nothing found only once every repository has been read: until then the lines already read show, and the rest are named as being read (AC-NEXT-08).
+  const empty = $derived(!!list && !allLines(list).length && !list.scope.scanning?.length);
   const prompt = $derived(list ? bringInPrompt(list) : "");
+  // The command that starts the person's agent in the repository, when the home process could build one (AC-HOME-06).
+  const command = $derived(list?.scope.sessionCommand);
   // A line waiting for the person takes the accent; one working is outlined; one quiet is dashed.
   const STATE_TONES: Record<NonNullable<HomeItem["state"]>["kind"], PillTone> = { folder_missing: "red", review: "red", needs_you: "red", ready_to_merge: "red", working: "strong-outline", usage_limit: "outline", paused: "outline", not_started: "dashed", held: "outline", not_running: "dashed", unreadable: "dashed" };
   const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -152,37 +211,73 @@
   }
 </script>
 
-{#snippet track(item: HomeItem)}
-  <span class="track" class:live={item.moving} role="img" aria-label={trackLabel(item)}>
-    {#each trackOf(item) as step (step.name)}<span class="st {step.state}" data-step={step.name} data-state={step.state}><span class="bar"><span class="fill" style:width={`${Math.round(step.fill * 100)}%`}></span></span><span class="lbl">{step.label}</span></span>{/each}
-  </span>
-{/snippet}
-
 {#snippet line(item: HomeItem, group: Group)}
-  {@const quiet = group === "idle" || group === "setAside" ? quietFor(item, new Date(now)) : undefined}
   {@const atIt = atItFor(item, new Date(now))}
-  <li class="item" data-item={item.id} data-group={group}>
-    <div class="names">
-      <span class="title-line"><strong>{item.title}</strong>{#if item.kind}<span class="tag">{KIND_WORDS[item.kind]}</span>{/if}</span>
-      {#if item.summary}<LineSummary text={item.summary} />{/if}
-      <span class="where mono">{#if namesRepository(item, folder)}<b>{item.repository}</b> · {/if}{#if item.finished}<span>{finishedPhases(item.finished.phases)} · merged into {item.finished.mergedInto}{#if mergedOn(item.finished.mergedAt)}{` · ${mergedOn(item.finished.mergedAt)}`}{/if}</span>{:else}<span>{item.where}</span>{#if item.branch}<span class="br" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}{/if}{/if}</span>
-      {#if item.sentence && !item.finished}<span class="detail">{item.sentence}{#if quiet} <span class="age">{quiet}</span>{/if}</span>{:else if quiet}<span class="detail age">{quiet}</span>{/if}
-      {#if item.waitedFor && item.state?.kind !== "working" && item.state?.kind !== "usage_limit"}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
+  {@const needs = group === "needsYou"}
+  {@const working = item.state?.kind === "working" || item.state?.kind === "usage_limit"}
+  <!-- A folder Kiln can't start from offers See what to fix under Not ready yet only (Kiln Home Unrecognized Source Folders AC-FOLDER-04, AC-FIX-06). -->
+  {@const fix = group === "notReady" ? item.unstartable?.fix : undefined}
+  {@const fixShown = !!fix && !!fixOpen[item.id]}
+  {@const why = hasWhy(group) ? item.why : undefined}
+  {@const whyPanel = why ? whyPanels[item.id] : undefined}
+  <!-- Title and buttons, the summary with More, then what runs next and the track (Kiln Home Next Step AC-LINE-01 to 04). -->
+  <li class="item" class:needs-panel={needs} data-item={item.id} data-group={group}>
+    <div class="top">
+      <div class="head">
+        <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{item.repository}</span>{/if}</h3>
+        <div class="actions">
+          {#if working && item.state}
+            <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
+          <!-- An Idle line whose run isn't running carries no state: the Idle heading says it (AC-LINE-04). -->
+          {:else if item.state && group !== "setAside" && item.state.kind !== "not_running"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
+          {#if why}<button type="button" id={`why-button-${item.id}`} class="button why-button" class:pressed={!!whyPanel} aria-expanded={!!whyPanel} aria-controls={whyPanel ? `why-${item.id}` : undefined} data-why-button onclick={() => toggleWhy(item.id)}><Icon name="question" size={16} />Why is this here?</button>{/if}
+          {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
+          {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
+          {#if fix}<button type="button" class="button" class:amber={!fixShown} class:quiet={fixShown} data-fix aria-expanded={fixShown} aria-controls={fixShown ? `fix-${item.id}` : undefined} onclick={() => toggleFix(item.id)}>{fixShown ? "Close" : "See what to fix"}</button>{/if}
+          {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || needs} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
+        </div>
+      </div>
+      <LineDetails {item} text={item.summary ?? (item.kind ? KIND_WORDS[item.kind] : "")} now={new Date(now)} />
+      {#if item.buildWaitsFor?.length}<span class="detail" data-build-waits>Its build waits for {item.buildWaitsFor.join(", ")}.</span>{/if}
+      {#if item.waitedFor && !working}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
       {#if item.alsoChanges.length}<span class="detail">Also changes {item.alsoChanges.join(", ")}.</span>{/if}
       <!-- Why this line's button didn't open it, beside the button that was pressed. -->
       {#if failed?.id === item.id}<p class="problem" role="alert">{failed.reason}</p>{/if}
     </div>
-    {@render track(item)}
-    <div class="actions">
-      {#if item.state && (item.state.kind === "working" || item.state.kind === "usage_limit")}
-        <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
-      {:else if item.state && group !== "setAside"}<span class="state" data-state={item.state.kind}><Pill tone={STATE_TONES[item.state.kind]}>{item.state.words}</Pill></span>{/if}
-      {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
-      {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
-      {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || group === "needsYou"} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
+    <div class="where-next">
+      {#if item.nextStep}<NextStepLine step={item.nextStep} amber={!!item.unstartable?.fix} code={item.unstartable?.brief} />{/if}
+      {#if item.track}<HomeTrack track={item.track} {working} lead={item.nextStep?.lead} />{/if}
     </div>
+    {#if fixShown && fix && item.unstartable}{@render fixPanel(item.id, item.unstartable.brief, item.unstartable.files, fix)}{/if}
+    {#if why && whyPanel}<WhyPanel {item} {why} group={GROUP_HEADINGS[group]} now={new Date(now)} panel={whyPanel} onClose={() => closeWhy(item.id)} />{/if}
   </li>
+{/snippet}
+
+<!-- What See what to fix opens under its line: why Kiln won't start from the folder, its files, and three steps that hand the
+     fix to the person's own agent session (Kiln Home Unrecognized Source Folders AC-FIX-01 to 05). -->
+{#snippet fixPanel(id: string, brief: string, files: string[], fix: { command?: string; prompt: string })}
+  <section class="fix-panel" id={`fix-${id}`} aria-label="What to fix" data-fix-panel>
+    <div class="intro">
+      <p class="eyebrow">Why it isn't ready</p>
+      <p class="help">Kiln starts a folder from a brief named <code>{brief}</code>, or from an intake record. None of the files in this folder has either name, so Kiln can't tell which one says what to build. Nothing new needs bringing in; the folder just needs finishing.</p>
+      <ul class="files mono" data-files>{#each files as file (file)}<li>{file}</li>{/each}</ul>
+    </div>
+    <ol class="steps">
+      {#if fix.command}
+        <li><span>Open Claude Code or Codex in this repository. From a terminal, this does it.</span>
+          <div class="paste command"><pre class="prompt">{fix.command}</pre>
+            <CopyButton text={fix.command} label="Copy command" /></div>
+          <span class="aside">For Codex, type <code>codex</code> in place of <code>claude</code>.</span>
+        </li>
+      {:else}<li>Open Claude Code or Codex in this repository.</li>{/if}
+      <li><span>Paste this. It's complete; there's nothing to add.</span>
+        <div class="paste"><pre class="prompt">{fix.prompt}</pre>
+          <CopyButton text={fix.prompt} label="Copy prompt" /></div>
+      </li>
+      <li>The session names the brief, or asks you which file it is, and commits. This line then moves up to Ready to start by itself.</li>
+    </ol>
+  </section>
 {/snippet}
 
 {#snippet group(key: Group, items: HomeItem[])}
@@ -195,7 +290,7 @@
 {#snippet folded(key: "finished" | "setAside", items: HomeItem[], open: boolean, toggle: () => void)}
   <section class="group folded" data-group={key}>
     <button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>
-    {#if open}<ul class="items">{#each items as item (item.id)}{@render line(item, key)}{/each}</ul>{/if}
+    {#if open}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} {folder} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
   </section>
 {/snippet}
 
@@ -206,9 +301,9 @@
       {:else}<div class="panel-head"><div class="intro"><p class="eyebrow">Not listed?</p><h2>Bring your source material in</h2></div><button type="button" class="button quiet" onclick={() => (bringOpen = false)}>Close</button></div>{/if}
       {#if lead}
         <p class="help">Source material is whatever says what you want built. Getting it into the repository is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln.</p>
-        <p class="help">Kiln starts from a brief, an intake record or a planned PRD. Other folders in <code>source-material/</code>, such as a stakeholder's feedback, are not listed.</p>
+        <p class="help">Kiln starts from a brief, an intake record or a planned PRD. Feedback folders in <code>source-material/</code> are not listed.</p>
       {:else}
-        <p class="help">Kiln starts from source material committed in {folder ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository"}. That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Other folders in <code>source-material/</code>, such as a stakeholder's feedback, are not listed.</p>
+        <p class="help">Kiln starts from source material committed in {folder ? "the repository its PRD will live in, even when the build ends up changing several. Pick that repository first" : "this repository"}. That is a brief in your own words, with mockups or a prototype for anything that has a screen, an intake record made from transcripts and documents, or a planned PRD in an initiative. Feedback folders in <code>source-material/</code> are not listed.</p>
         <p class="help">Getting it there is a conversation about what you have and what you meant, so it happens in your own agent session and not in Kiln.</p>
       {/if}
     </div>
@@ -220,8 +315,14 @@
       </ul>
     {/if}
     <ol class="steps">
-      <li>Open Claude Code or Codex in {folder ? "the repository this work belongs to" : "this repository"}.</li>
-      <li><span>Paste this, and say what you have and where it is.</span>
+      {#if command}
+        <li><span>Open Claude Code or Codex in this repository. From a terminal, this does it.</span>
+          <div class="paste command"><pre class="prompt">{command}</pre>
+            <CopyButton text={command} label="Copy command" /></div>
+          <span class="aside">For Codex, type <code>codex</code> in place of <code>claude</code>.</span>
+        </li>
+      {:else}<li>Open Claude Code or Codex in {folder ? "the repository this work belongs to" : "this repository"}.</li>{/if}
+      <li><span>Paste this, and finish its last line with what you have and where it is.</span>
         <div class="paste"><pre class="prompt">{prompt}</pre>
           <CopyButton text={prompt} label="Copy prompt" /></div>
       </li>
@@ -238,6 +339,12 @@
 <TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} />
 {#if exited}
   <Exited exit={exited} {now} />
+{:else if movingTo}
+  <!-- Handing over to a newer Kiln (Kiln One Home Screen AC-ONE-02), on the list and the exit page alike. -->
+  <main class="page-main home narrow">
+    {#if movingLost}<p class="status" role="status" data-moving>The newer Kiln's home screen didn't open here. Run <code>kiln</code> in its folder to open it.</p>
+    {:else}<p class="status" role="status" data-moving><span class="spin small" aria-hidden="true"></span>Moving to Kiln {movingTo}…</p>{/if}
+  </main>
 {:else if router.route.screen === "exit" && list}
   <ExitPage stops={list.exit.stops.map(stop => ({ key: stop.id, title: stop.title, line: stopLine(stop, new Date(now)), ...(stop.unreadable ? { unreadable: true as const } : {}) }))} noneText="Nothing it started is working, so nothing is interrupted." keepsText={keepsRunningText(list.exit.keepsRunning)} waitingText={list.exit.state === "waiting" ? homeWaitingText(list.exit) : undefined} {connected} {pressing} problem={exitProblem} onChoose={chooseExit} onKeepOpen={keepOpen} />
 {:else}
@@ -253,6 +360,8 @@
     <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
     {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
+    <!-- Each repository whose scan hasn't landed yet, while the lines of those that have show (Kiln Home Next Step AC-NEXT-08). -->
+    {#if list.scope.scanning?.length}<p class="status" role="status" data-scanning><span class="spin small" aria-hidden="true"></span>Reading {list.scope.scanning.join(", ")}…</p>{/if}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03). -->
     {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
     {:else if list.plan.status === "failed"}<p class="status">Kiln couldn't read the requirements plan{#if list.plan.failure}: {list.plan.failure}{/if}. Each PRD's stages still run. <button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button></p>
@@ -317,49 +426,41 @@
   .group { display: flex; flex-direction: column; gap: 6px; }
   .group-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
   .items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 18px 0; border-bottom: 1px solid var(--line); }
-  .names { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .title-line strong { font-size: 16px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-  .title-line .tag { color: var(--muted); }
-  .where { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
-  .where b { font-weight: 600; color: var(--muted); }
+  .item { display: flex; flex-direction: column; gap: 22px; padding: 28px 0 30px; border-bottom: 1px solid var(--line); }
+  .item.needs-panel { margin: 14px 0; padding: 24px 26px 26px; border: 0; border-radius: 14px; background: rgba(226, 105, 79, 0.09); box-shadow: inset 0 0 0 1.5px var(--red); }
+  .top { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+  .title { flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+  .repo { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--dim); }
+  .mono { font-family: var(--mono); }
+  .where-next { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .detail { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
   .eyebrow.accent { color: var(--red); }
   .count { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-left: 4px; }
-  .br { display: inline-flex; align-items: center; color: var(--muted); }
-  .br::before { content: "⎇"; margin-right: 5px; color: var(--dim); }
-  .mark { font-family: var(--sans, inherit); font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
-  .mark[data-mark="not_committed"] { border-color: var(--amber); color: var(--amber); }
-  .where { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .age { color: var(--dim); }
-  .track { flex: 0 1 300px; min-width: 250px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-  .st { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .bar { display: block; height: 4px; border-radius: 999px; background: rgba(237, 232, 221, 0.16); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 999px; background: var(--text); }
-  .st.done .fill { background: var(--dim); }
-  .lbl { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
-  .st.done .lbl { color: var(--muted); }
-  .st.current .lbl { color: var(--text); font-weight: 600; }
-  @keyframes livepulse { 50% { opacity: 0.4; } }
-  .track.live .st.current .fill { animation: livepulse 1.8s ease-in-out infinite; }
-  .doing { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
-  .doing .act { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text); }
-  .doing .since { font-size: 12.5px; color: var(--dim); }
+  .doing { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; margin-right: 14px; text-align: right; }
+  .doing .act { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--text); }
+  .doing .since { font-size: 13px; color: var(--dim); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .spin { width: 12px; height: 12px; border-radius: 999px; border: 2px solid var(--text); border-right-color: transparent; animation: spin 1s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { .track.live .st.current .fill, .spin { animation: none; } }
+  .spin { box-sizing: border-box; width: 16px; height: 16px; border-radius: 999px; border: 2px solid var(--text); border-right-color: transparent; animation: spin 1s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .fold { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
   .fold:hover { color: var(--text); }
   .turn { display: inline-block; transition: transform 0.15s; }
   .turn.open { transform: rotate(90deg); }
   .button.quiet { border-color: transparent; }
+  .button.amber { background: var(--amber); border-color: var(--amber); color: var(--bg); }
+  .button.amber:hover { color: var(--bg); }
+  .fix-panel { display: flex; flex-direction: column; gap: 20px; padding: 24px 26px 26px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-strong); }
+  .files { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .button.why-button { padding: 0 16px; }
+  .button.why-button:hover { background: rgba(237, 232, 221, 0.06); }
+  .button.why-button.pressed { background: rgba(237, 232, 221, 0.08); border-color: rgba(237, 232, 221, 0.4); }
   .exiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 8px 10px 8px 18px; border-radius: 14px; border: 1px solid var(--amber-border); color: var(--amber); font-size: 14.5px; font-weight: 500; }
   .exiting .button { min-height: 36px; padding: 0 14px; font-size: 13px; }
   .exiting .problem { flex-basis: 100%; }
   .toast { position: sticky; bottom: 20px; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 8px 6px 20px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; }
   .toast .button { color: var(--bg); border-color: rgba(18, 17, 14, 0.35); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin-left: auto; }
+  .actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
   .state { display: inline-flex; }
   .panel { flex: 1 1 340px; min-width: 0; gap: 20px; }
   .intro { display: flex; flex-direction: column; gap: 8px; }
@@ -374,6 +475,7 @@
   .steps > li { position: relative; padding-left: 40px; min-height: 26px; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; color: var(--text); counter-increment: step; }
   .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 999px; border: 1px solid rgba(237, 232, 221, 0.4); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; box-sizing: border-box; }
   .paste { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong); }
+  .paste.command { align-items: center; }
   .prompt { flex: 1 1 260px; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--text); }
   .enough { display: flex; flex-direction: column; gap: 6px; padding-top: 20px; border-top: 1px solid var(--line); }
   .aside { margin: 6px 0 0; font-size: 12.5px; color: var(--dim); }

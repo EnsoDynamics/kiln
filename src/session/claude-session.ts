@@ -1,7 +1,7 @@
 import { consumedUuids } from "../live/target.js";
 import type { OptionalStep } from "../state/optional-steps.js";
 import { LiveOwnedProcesses } from "../live/owned-processes.js";
-import { observeGate, readGate, recordStop, withGate, unsettled } from "../live/gate.js";
+import { hookFailuresSince, observeGate, readGate, recordStop, withGate, unsettled } from "../live/gate.js";
 import type { BillingSummary } from "../billing/inspection.js";
 // Starts one headless Claude Code session and supervises it: the launch flags, the prompt on
 // stdin, every event saved as received, output lines and progress steps derived from them,
@@ -391,6 +391,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     if (event.type === "result") {
       run.result = { subtype: String(event.subtype ?? ""), isError: run.result?.isError === true || event.is_error === true };
       if (typeof event.result === "string") run.result.text = event.result;
+      if (typeof event.terminal_reason === "string") run.result.terminalReason = event.terminal_reason;
       changed = true;
     }
     if (changed) saveRecord();
@@ -513,9 +514,32 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   run.endedAt = endedAt;
   if (code !== null) run.exitCode = code;
   if (signal !== null) run.signal = signal;
+  const stoppedBy = hookStopLine(run);
+  if (stoppedBy) run.hookStop = stoppedBy;
   saveRecord();
-  saveLines([reader.exitLine(code, signal, endedAt)]);
+  saveLines([...(stoppedBy ? [reader.kilnLine("stderr", stoppedBy, endedAt)] : []), reader.exitLine(code, signal, endedAt)]);
   return run;
+}
+
+/**
+ * Why a hook ended the session, when one did and it wasn't Kiln pausing it. Claude Code's stream
+ * gives only `terminal_reason: hook_stopped`; the hook's own words are in Claude Code's
+ * transcript, and Kiln's checkpoint hook also records its failures beside its gate.
+ *
+ *   hookStopLine(run) // "Kiln's checkpoint hook failed on PostToolBatch, so Claude Code stopped the session: Kiln checkpoint unavailable: …"
+ */
+export function hookStopLine(run: SessionRun): string | undefined {
+  if (run.result?.terminalReason !== "hook_stopped" || run.result.text?.trim()) return undefined;
+  if (run.live) {
+    let gate;
+    try { gate = readGate(run.live.gateDirectory); } catch { gate = undefined; }
+    // Kiln's own pause ends the session through the same hook; its page says so.
+    if (gate?.checkpoint) return undefined;
+    // Only a PostToolBatch failure stops continuation; one Kiln couldn't parse may have been one.
+    const failure = hookFailuresSince(run.live.gateDirectory, run.startedAt).filter(f => f.event === undefined || f.event === "PostToolBatch").at(-1);
+    if (failure) return `Kiln's checkpoint hook failed${failure.event ? ` on ${failure.event}` : ""}, so Claude Code stopped the session: ${failure.reason}`;
+  }
+  return "A hook stopped Claude Code before the session finished. Claude Code keeps the hook's reason in the session's transcript, which resuming the session shows.";
 }
 
 /** A closed stdout alone cannot prove a detached child has stopped. */

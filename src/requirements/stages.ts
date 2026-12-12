@@ -149,6 +149,21 @@ export function readStageReport(message: string, task: RequirementsStage["task"]
   return report;
 }
 
+/**
+ * Takes `requirements_finished` out of a report that gives it while it isn't so by the milestone's
+ * own meaning (AC-PLAN-08): the phase plan is written, or the method puts the build next. A session
+ * can read the name as "the stage I ran finished"; taken at its word, Kiln would stop at the final
+ * review with the method's remaining stages unrun. Without the claim the driver goes on to the
+ * stage `next` names. Returns whether it took the claim out.
+ *
+ *   dropUnmetFinish(report, false)  // true when next is a requirements stage and no phase document is written
+ */
+export function dropUnmetFinish(report: StageReport, phasePlanWritten: boolean): boolean {
+  if (phasePlanWritten || report.next?.kind !== "requirements" || !report.milestones?.some(m => m.name === "requirements_finished")) return false;
+  report.milestones = report.milestones.filter(m => m.name !== "requirements_finished");
+  return true;
+}
+
 export function reviewDue(milestones: Milestone[], requirements: RequirementsState, hasDesign: boolean): "early" | "final" | undefined {
   if (milestones.some(m => m.name === "requirements_finished")) return "final";
   if (milestones.some(m => m.name === "prd_refined") && !hasDesign && (!requirements.earlyReviewHeld || requirements.refreshAsked || requirements.stopAgain)) return "early";

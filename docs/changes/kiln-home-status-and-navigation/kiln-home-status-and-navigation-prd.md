@@ -46,7 +46,9 @@ Terms used below:
 Every line shows the same five steps, so a person sees how far the work has got at a glance. A sentence beside the steps gives the detail.
 
 - [ ] **AC-TRACK-01 — Every line shows the same five steps.** Every line, in the folded groups too, shows Source, PRD, Design, Plan and Build, in that order (TRACK-001). Finished steps are filled, the step the work is on is marked and part-filled, and later steps are empty. During the build, the Build step is filled by the share of phases built.
+  - Superseded by: AC-PATH-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (every unfinished line carries a track of seven stages, Source material to Merge, in place of the five steps).
 - [ ] **AC-TRACK-02 — The step the work is on is the first one not finished.** A step is finished as the table says. Kiln reads this from the documents that exist, the milestones recorded for the work and the phases built, and holds no list of the method's stages (AC-PLAN-02 and AC-PLAN-08 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`). A milestone reached outside Kiln counts once a Kiln session has found it reached. Until then, a step the documents can't show finished, such as a PRD's refinement, stays the step the work is on, whoever did the work.
+  - Superseded by: AC-PATH-03 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a step is done on its own evidence, and the next step is highlighted only where the evidence establishes it).
 
   | Step | Finished when |
   |---|---|
@@ -57,11 +59,13 @@ Every line shows the same five steps, so a person sees how far the work has got 
   | Build | Every phase is built and merged, when the line moves to Finished |
 
 - [ ] **AC-TRACK-03 — One sentence says the stage and what comes next.** Outside Finished, the line of every PRD or run says the exact stage the work has reached, in the installed method's name for it, and what comes next. During the build it also says how many phases are built out of how many. Where Kiln can't tell which stage within a step the work has reached (AC-TRACK-02), the sentence names the documents that exist, as in "PRD written", and says Kiln continues from there. Source material nothing was written from keeps the sentence AC-HOME-02 and AC-HOME-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` give its line.
+  - Superseded by: AC-NEXT-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (each unfinished line leads with its next step, the skill its next session runs and the step in plain words, in place of the sentence).
   - Replaces in part: AC-HOME-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (on the home screen's lines, the sentence also says what comes next and, during the build, how many phases are built out of how many; the rest remains).
 - [ ] **AC-TRACK-04 — How the work was started doesn't show.** No line says whether the work was started by hand or by Kiln. A line with a PRD or a run has one button, **Open**. Source material under Ready to start keeps **Review and start**. **Review and continue** goes away.
   - Replaces in part: AC-HOME-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (no line says whether the PRD was started by hand).
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the button names).
 - [ ] **AC-TRACK-05 — A line with a PRD says what the work is.** Under its title, the line shows the first paragraph of the PRD's Summary as plain text, cut to two lines. **More** shows the whole paragraph and **Less** cuts it back to two lines. A paragraph that fits in two lines has neither. A PRD without a Summary shows nothing there, and source material keeps the line it has.
+  - Superseded in part by: AC-LINE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (one line in place of two throughout, with More at the cut, and outside Finished More shows even when the summary fits; the rest remains).
 
 ### Group the list by what the person does next
 
@@ -81,6 +85,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
 
   - Replaces in part: AC-HOME-04 and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Under way becomes Needs you, Working now and Idle; a PRD with every phase built is listed, under Finished once merged).
   - Replaces: AC-HOME-12 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the folded group of PRDs with nothing showing live work goes; those PRDs are under Idle).
+  - Superseded in part by: AC-READ-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (for work Kiln holds no run of, "only the merge is left" also needs no audit left to run; the rest remains).
 - [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it carries the state of the first row that fits, and its sentence says what that row says.
 
   | It waits for | State | Its sentence says |
@@ -93,10 +98,13 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   The run's own page keeps its header for the merge, **PR ready for review**, as AC-WAIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` has it (LIST-002).
 
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the state a Needs you line carries in place of "waiting for the person").
+  - Superseded in part by: AC-READ-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (for work Kiln holds no run of, "only the merge is left" also needs no audit left to run; the rest remains).
 - [ ] **AC-GROUP-03 — A working line shows what its run is doing, where the eye lands.** In the place where other lines carry a state, a working line says what its run is doing: the phase or stage its session is on, such as "Implementing phase 3", or the usage limit it waits for and when that resets, as the run's own page says. Under it is how long the run has been at it. While a session works, the moving mark Kiln's run pages show on a phase being implemented sits beside the words, and the step the work is on moves too. Nothing moves while the run waits, or for a person who has asked for reduced motion.
+  - Superseded in part by: AC-NEXT-04 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the line also says Running now or Waiting for usage, the skill of the step it is on and the skill that follows; the step the work is on is outlined instead of moving; the rest remains).
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a working line names what it is doing in place of the state "working").
 - [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused, open with Start not yet pressed, held until the home screen exits (AC-EXIT-04), or not running, and how long ago its documents last changed. A line whose run's state can't be read says so and gives the address.
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the states an Idle line carries).
+  - Superseded in part by: AC-LINE-02 and AC-LINE-04 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the time since the documents changed shows once More is opened, and a line whose run is not running no longer says so; the rest remains).
 - [ ] **AC-GROUP-05 — Opening a line moves nothing.** Opening a line never moves it to another group. A run whose Kiln, once started, carries on work it had left unfinished, such as a Pause now not yet released, is under Working now once its Kiln answers, while that work runs, as any working run is. The setup Start began, if left unfinished, is finished before the Kiln answers, so no answer comes while it runs.
   - Amended by the test audit, 2026-12-05, to match the technical design: `kiln run` finishes an unfinished setup before it serves, because a setup that fails is undone and Kiln then serves Documents found instead (Kiln v1 technical design, the startup order).
 
@@ -105,8 +113,10 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
 Work that is built and merged needs nothing, so it is out of the way without anyone tidying up.
 
 - [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had or that it wasn't split into phases, the branch it merged into and the date. These lines have every step filled and no buttons, apart from More and Less on a long summary (AC-TRACK-05).
+  - Superseded in part by: AC-FIN-01 and AC-FIN-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Finished line has no steps, names its repository only in a folder of repositories, and links the pull request or commit that brought its build to the shared branch; work committed straight to the shared branch is on it, with the date it reached it; the rest remains).
 - [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists. A PRD with no phase document counts as built when the PRD itself carries a `**Closed:**` line before its first section, the line the Enso Method writes when it builds a whole PRD in one session; once the PRD has a phase document, its phase documents decide.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed, under Finished once merged and as Ready to merge before that, instead of not listed).
+  - Superseded in part by: AC-READ-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a cancelled phase counts as neither built nor open).
 
 ### Show which branches Kiln read
 
@@ -114,6 +124,7 @@ A person should see where Kiln looked, and where each line's documents are, with
 
 - [ ] **AC-BRANCH-01 — The top of the page says what was read.** One quiet line above the heading names the repository or folder, says that Kiln reads every branch, on this machine and on origin, and says when origin was last fetched (AC-FETCH-02).
 - [ ] **AC-BRANCH-02 — Each line names its branch.** Every line outside Finished names the branch its documents are on, marked as the table says.
+  - Superseded in part by: AC-LINE-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the branch and its marks show once More is opened; the rest remains).
 
   | Mark | When |
   |---|---|
@@ -137,6 +148,7 @@ Kiln can't know that unfinished work was abandoned. The person can move it out o
 
 - [ ] **AC-ASIDE-01 — A line known not to be working can be set aside.** Each line under Needs you, Idle, Ready to start and Not ready yet has **Set aside**, so work the person has already dealt with outside Kiln can leave Needs you. Pressed, the line moves to a Set aside group, folded shut at the end of the page. Lines under Working now, Finished lines, and a line whose run's state can't be read have none.
 - [ ] **AC-ASIDE-02 — Setting aside can be undone at once, and later.** Right after a line is set aside the page offers **Undo**. Each line in the Set aside group has only **Put back**. Either returns the line to its group.
+  - Superseded in part by: AC-LINE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Set aside line also has More and Less to read its details).
 - [ ] **AC-ASIDE-03 — Set aside is remembered on this machine only.** It holds after Kiln restarts, on every home screen on the machine that lists the work. Kiln writes nothing into a repository for it and changes no run.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (Kiln also reads the set-aside record kept on this machine; the rest remains).
 - [ ] **AC-ASIDE-04 — Work that becomes active comes back.** A set-aside line whose run starts working, or has worked since it was set aside, is listed in the group its facts give and is no longer set aside; a run that comes to need the person again has worked since, so it is listed under Needs you. Otherwise it stays set aside, even while it waits for the person.
@@ -234,10 +246,12 @@ A script or chat bot can do what a person can click, so the home screen's new co
   - Added in refinement.
 - [ ] **AC-CLI-02 — A caller can see the home screen's list and what each line allows now.** A command lists what the home screen of the folder it is run in lists: each line's group, state and branch, and which of its controls are available now, with the reason one is not, as AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` has run detail do. The list, Set aside, Put back and Fetch work whether or not a home screen is running there. With none running, the exit commands stop nothing and say so.
   - Added in refinement.
+  - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (each line also gives its next step and track, which replace the sentence and five steps; the rest remains).
 
 ### Explain it where people install Kiln
 
 - [ ] **AC-GUIDE-01 — The public guide describes the home screen as built.** The README describes the groups, opening a run in the same tab with All work to return, Set aside, and Exit Kiln from the header. It no longer mentions **Review and continue** or the spending card.
+  - Superseded in part by: AC-GUIDE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the guide describes the next step and the track in place of the five steps; the rest remains).
 
 ## Out of Scope
 

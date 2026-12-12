@@ -11,7 +11,7 @@ import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
-import { readPlanFile } from "../requirements/plan.js";
+import { methodOf, readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { readPlanForHome } from "./home-plan.js";
 
 let h: Harness | undefined;
@@ -19,8 +19,12 @@ afterEach(async () => { await h?.cleanup(); h = undefined; });
 
 const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
 
-async function harness(): Promise<Harness> {
-  const one = await createHarness({ planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [] });
+/** The same plan with its display bindings, and one saved before Kiln read them. */
+const withEvidence = plan.replace('"kilnPlan":1', '"kilnPlan":1,"evidence":2').replace('"title":"Write the PRD"', '"done":[{"file":"{name}-prd.md"}],"title":"Write the PRD"');
+const savedWithoutBindings = (): RequirementsPlan => ({ methodUpdatedAt: "2026-11-01T00:00:00Z", readAt: "2026-11-01T00:00:00Z", usedAt: new Date().toISOString(), stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Split into phases", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } });
+
+async function harness(planSessions = [{ actions: [{ result: plan }, { exit: 0 }] }]): Promise<Harness> {
+  const one = await createHarness({ planSessions, sessions: [] });
   const skill = join(one.sandbox.root, "claude-config", "skills", "using-the-enso-method");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
@@ -53,7 +57,7 @@ it("runs on the one model in force, not the Requirements stages row's choice (AC
   // The row names a family the account doesn't offer, and Always names an uninstalled Codex fallback:
   // one model for everything takes precedence over both, with every fallback inactive.
   writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "claude_code", family: "fable", effort: "high" }, rows: { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" }, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "everything" } });
-  expect(await read(h)).toEqual({ outcome: "read" });
+  expect(await read(h)).toEqual({ outcome: "read", plan: expect.anything() });
   expect(h.planReadCalls()).toHaveLength(1);
   expect(h.planReadCalls()[0]!.args).toEqual(expect.arrayContaining(["--model", expect.stringContaining("fable")]));
 });
@@ -88,6 +92,11 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(h.planReadCalls()).toHaveLength(0);
   // The next scan finds the plan known and still says why it was read on the fallback.
   expect(await read(h, { claude: h.tools.claude, cursor })).toMatchObject({ outcome: "known", ...why });
+  // With no home running, the list can't read usage to pick the route, so it uses the plan the fallback's read saved.
+  const list = (extra: { fallbackPlans?: boolean }) => readPlanForHome({ repository: h!.repository, tools: { claude: h!.tools.claude, cursor }, env: h!.env, homeState: mkdtempSync(join(h!.sandbox.root, "home-")), signal: new AbortController().signal, knownOnly: true, ...extra });
+  expect(await list({ fallbackPlans: true })).toMatchObject({ outcome: "known", plan: { stages: [{ skill: "prd-writing-standards" }, { skill: "phase-split" }] }, ...why });
+  // The home's own first look leaves that plan to the read that checks the route.
+  expect(await list({})).toEqual({ outcome: "unavailable" });
 });
 
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("under Always, reads on Cursor CLI's Fallback 1 on its saved configuration, with Claude Code ready and below its limit (AC-ROUTE-01, AC-RUN-07)", async () => {
@@ -105,7 +114,7 @@ it("under Never, uses the first choice even with its limit reached and a fallbac
   h = await harness();
   claudeUsage(h, 97);
   writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "never" } });
-  expect(await read(h)).toEqual({ outcome: "read" });
+  expect(await read(h)).toEqual({ outcome: "read", plan: expect.anything() });
   expect(h.planReadCalls()).toHaveLength(1);
 });
 
@@ -134,7 +143,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const cursor = cursorBeside(h, 10);
   writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } });
   const result = await read(h, { claude: join(root, "missing-claude"), cursor });
-  expect(result, JSON.stringify(result)).toEqual({ outcome: "read" });
+  expect(result, JSON.stringify(result)).toEqual({ outcome: "read", plan: expect.anything() });
   const file = readPlanFile(dirname(modelDefaultsPath(h.env)));
   expect(Object.values(file.plans.cursor ?? {})[0]?.stages.map(stage => stage.skill)).toEqual(["prd-writing-standards", "phase-split"]);
   const turns = readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n").map(line => JSON.parse(line) as { model: string; prompt: string });
@@ -142,4 +151,59 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(turns[0]!.model).toBe("composer-2.5[fast=false]");
   expect(turns[0]!.prompt).toContain("using-the-enso-method");
   expect(h.planReadCalls()).toHaveLength(0);
+});
+
+// Catches the read for a saved plan's display bindings skipping the fallback rules, or dropping why it ran where it did (Kiln Home Next Step).
+it("reads a plan saved without display bindings again for them on the route the policy picks, keeps its rows and says why (AC-ROUTE-02, AC-MODEL-06)", async () => {
+  h = await harness([{ actions: [{ result: withEvidence }, { exit: 0 }] }]);
+  claudeUsage(h, 97);
+  writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "threshold", threshold: 95 } });
+  const root = dirname(modelDefaultsPath(h.env));
+  const { fingerprint } = methodOf(join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method", "SKILL.md"), h.env);
+  const saved = savedWithoutBindings();
+  updatePlanFile(root, file => { file.plans.claude_code = { [fingerprint]: saved }; });
+  const why = { agent: "Claude Code", fallback: { used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, reason: expect.stringContaining("Codex is not on PATH") } };
+  const upgraded = { stages: [{}, { title: "Split into phases" }], bindings: { version: 2, stages: [{ done: [{ file: "{name}-prd.md" }] }, {}] } };
+  expect(await read(h)).toMatchObject({ outcome: "read", plan: upgraded, ...why });
+  expect(await read(h)).toMatchObject({ outcome: "known", plan: upgraded, ...why });
+  expect(h.planReadCalls()).toHaveLength(1);
+
+  // A route that can't run keeps the rows, with the reason saved, rather than reporting no plan.
+  updatePlanFile(root, file => { file.plans.claude_code = { [fingerprint]: saved }; });
+  h.env.ANTHROPIC_API_KEY = "home-plan-canary";
+  expect(await read(h)).toMatchObject({ outcome: "known", plan: { stages: [{}, { title: "Split into phases" }] } });
+  delete h.env.ANTHROPIC_API_KEY;
+  writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } }, fallback: { use: "never" } });
+  expect(await read(h)).toMatchObject({ outcome: "known", plan: { stages: [{}, { title: "Split into phases" }], bindingsFailure: { reason: expect.stringContaining("doesn't offer") } } });
+  expect(h.planReadCalls()).toHaveLength(1);
+});
+
+// Catches a fallback's failed read marking the first choice's plan as settled, so its bindings are never read, or losing its rows.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("keeps the first choice's plan unmarked when the fallback reading for its display bindings fails, and lists the fallback's plan once it has them (AC-ROUTE-02, Kiln Home Next Step)", async () => {
+  h = await harness();
+  claudeUsage(h, 97);
+  const cursor = cursorBeside(h, 10);
+  const scenario = (finalText: string) => writeFileSync(join(h!.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", finalText }));
+  const turns = () => readFileSync(join(h!.sandbox.root, "cursor-turns.jsonl"), "utf8").trimEnd().split("\n");
+  writeSettings(h.env, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } }, fallback: { use: "threshold", threshold: 95 } });
+  const root = dirname(modelDefaultsPath(h.env));
+  const { fingerprint } = methodOf(join(h.sandbox.root, "claude-config", "skills", "using-the-enso-method", "SKILL.md"), h.env);
+  updatePlanFile(root, file => { file.plans.claude_code = { [fingerprint]: savedWithoutBindings() }; });
+  const tools = { claude: h.tools.claude, cursor };
+  const rows = { stages: [{}, { title: "Split into phases" }] };
+
+  scenario("No plan.");
+  expect(await read(h, tools)).toMatchObject({ outcome: "known", plan: rows });
+  // The failure is the fallback's own: it isn't paid for again, and the first choice's plan can still be read for its bindings.
+  expect(await read(h, tools)).toMatchObject({ outcome: "known", plan: rows });
+  expect(turns()).toHaveLength(1);
+  expect(Object.keys(readPlanFile(root).failures.cursor ?? {})).toHaveLength(1);
+  expect(readPlanFile(root).plans.claude_code?.[fingerprint]?.bindingsFailure).toBeUndefined();
+
+  updatePlanFile(root, file => { file.failures = {}; });
+  scenario(withEvidence);
+  const why = { agent: "Cursor CLI", fallback: { used: true, slot: 1 } };
+  expect(await read(h, tools)).toMatchObject({ outcome: "read", plan: { bindings: { version: 2 } }, ...why });
+  const listed = await readPlanForHome({ repository: h.repository, tools, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal, knownOnly: true, fallbackPlans: true });
+  expect(listed).toMatchObject({ outcome: "known", plan: { bindings: { version: 2 } }, ...why });
 });

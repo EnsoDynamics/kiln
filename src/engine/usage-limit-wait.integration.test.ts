@@ -818,3 +818,76 @@ describe("a pending pause through a wait (AC-LIMIT-04)", () => {
     expect(h.claudeCalls()).toHaveLength(2);
   });
 });
+
+describe("a phase cancelled during its wait (Kiln Home Next Step AC-READ-01)", () => {
+  it("resumes nothing of it at Resume now, clears the wait and starts the next eligible leaf", async () => {
+    const s = await setup((reset) => [refusedSession({ rateLimitType: "five_hour", resetsAt: reset }), landingSession("src/credit.txt")]);
+    const { h, claude } = s;
+    await startToWait(s);
+    // The person running the PRD cancels phase 1 on the run's branch while it waits.
+    const worktree = h.engine.worktreePath;
+    writeFileSync(join(worktree, PHASE_1), readFileSync(join(worktree, PHASE_1), "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — intake dropped\n"));
+    git(h.sandbox, worktree, "commit", "-qm", "docs(customer-returns): cancel phase 1", "--", PHASE_1);
+    git(h.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+    // The reading asked for at the refusal, still at the limit.
+    claude.deliver(signedIn([usageRow("session", 100)]));
+    claude.queue(signedIn([usageRow("session", 2)]), signedIn([usageRow("session", 2)]), signedIn([usageRow("session", 2)]));
+
+    // Resume now through the command: it reports the run moved on, never a resumed session.
+    const submitted = h.engine.commands.submit({ command_id: "resume-cancelled", execution_id: h.engine.record.executionId, status_token: h.engine.controlView().token, action: "resume", inputs: {} });
+    expect(submitted.ok, JSON.stringify(submitted)).toBe(true);
+    await h.engine.commands.settled();
+    expect(h.engine.record.controlApplied).toMatchObject({ outcome: "advanced" });
+    await waitFor(() => phaseEvents(h).includes("2b done"));
+    await h.engine.settled();
+
+    // Every later session is a fresh one for the next leaves; phase 1's conversation is never resumed.
+    expect(h.claudeCalls().slice(1).some(call => call.args.includes("--resume"))).toBe(false);
+    expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(h.engine.record.phases["1"]!.wait).toBeUndefined();
+    expect(h.engine.waitingPhaseKey()).toBeUndefined();
+    expect(phaseEvents(h).filter(event => event.startsWith("1 "))).toEqual(["1 started", "1 waiting"]);
+  });
+});
+
+/** Phase 1 cancelled on the run's branch during its wait, committing only its document, as the person running the PRD would. */
+function cancelPhaseOne(h: Harness): void {
+  const worktree = h.engine.worktreePath;
+  const doc = join(worktree, PHASE_1);
+  writeFileSync(doc, readFileSync(doc, "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — intake dropped\n"));
+  git(h.sandbox, worktree, "commit", "-q", "-m", "docs(customer-returns): cancel phase 1", "--", PHASE_1);
+  git(h.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+}
+
+// Catches a wait that resumes, or reports done, a phase cancelled while it waited (Kiln Home Next Step AC-READ-01).
+describe("a phase cancelled during its usage wait (Kiln Home Next Step AC-READ-01)", () => {
+  it("resumes nothing when the wait clears by itself, and starts the next eligible leaf", async () => {
+    const s = await setup((reset) => [refusedSession({ rateLimitType: "five_hour", resetsAt: reset }), landingSession("src/credit.txt")]);
+    const { h, claude } = s;
+    await startToWait(s);
+    cancelPhaseOne(h);
+
+    claude.deliver(signedIn([usageRow("session", 2)]));
+    claude.queue(signedIn([usageRow("session", 2)]));
+    await waitFor(() => h.claudeCalls().length === 2);
+    await h.engine.settled();
+    expect(h.claudeCalls()[1]!.args).not.toContain("--resume");
+    expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    expect(h.engine.record.phases["1"]!.wait).toBeUndefined();
+    expect(phaseEvents(h).filter(event => /^\d/.test(event)).slice(0, 3)).toEqual(["1 started", "1 waiting", "2b started"]);
+  });
+
+  it("resumes nothing when Kiln restarts to find the wait, and starts the next eligible leaf", async () => {
+    const s = await setup((reset) => [refusedSession({ rateLimitType: "five_hour", resetsAt: reset })]);
+    const { h } = s;
+    await startToWait(s);
+    await h.engine.stop("sigint");
+    cancelPhaseOne(h);
+
+    const engine = h.reopenFromDisk();
+    expect(await engine.decide()).toEqual({ kind: "start_phase", phaseId: "2b" });
+    expect(engine.record.phases["1"]!.doneAt).toBeUndefined();
+    expect(engine.waitingPhaseKey()).toBeUndefined();
+  });
+});

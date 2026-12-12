@@ -179,12 +179,16 @@ const keepRecord = (type, message) => {
 // Each hook call is logged to <scenario>.hooks.jsonl. KILN_STANDIN_HOOK_MUTATION changes what
 // Kiln reads: "no-tool-use-id" leaves tool_use_id out of every hook input, "no-post-tool-use-id"
 // out of PostToolUse only; "post-tool-use-fails" makes PostToolUse exit 2 without running Kiln's
-// hook, as a hook that crashed or timed out does.
+// hook, as a hook that crashed or timed out does; "batch-other-session" names another conversation
+// in PostToolBatch, which Kiln's hook refuses. PostToolBatch carries the batch's tool calls with
+// their results, and a PostToolBatch hook that fails (exit 2) stops the session, as Claude Code's
+// does: its result has no text and `terminal_reason: hook_stopped`.
 const hookSettings = (() => { const value = flag("--settings"); return value ? JSON.parse(value).hooks ?? {} : {}; })();
 const runHooks = (eventName, fields) => (hookSettings[eventName] ?? []).flatMap(group => (group.hooks ?? []).map(hook => {
   const mutation = process.env.KILN_STANDIN_HOOK_MUTATION;
   const input = { session_id: sessionId, hook_event_name: eventName, ...fields };
   if (mutation === "no-tool-use-id" || mutation === "no-post-tool-use-id" && eventName === "PostToolUse") delete input.tool_use_id;
+  if (mutation === "batch-other-session" && eventName === "PostToolBatch") input.session_id = "another-conversation";
   // Under the test runner Kiln names its hook beside its TypeScript source; the packaged hook is
   // the built one (npm run test:integration builds first), as the hook's own tests use.
   const hookArgs = (hook.args ?? []).map(arg => /[\\/]src[\\/]live[\\/]checkpoint-hook\.js$/.test(arg) && !existsSync(arg) ? arg.replace(/([\\/])src([\\/]live[\\/]checkpoint-hook\.js)$/, "$1dist$2") : arg);
@@ -197,14 +201,17 @@ const runHooks = (eventName, fields) => (hookSettings[eventName] ?? []).flatMap(
   return { status: run.status, output: run.status === 0 && run.stdout.trim() ? JSON.parse(run.stdout) : undefined };
 }));
 const toolNames = new Map();
+const toolInputs = new Map();
 const deniedTools = new Set();
-let turnStopped = false;
+/** `continue`: a PostToolBatch hook answered continue: false; `failed`: one exited 2. */
+let turnStopped;
 const toolCall = (name, input) => {
   const id = `toolu_stand_in_${process.pid}_${++toolId}`;
   const message = { model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input }] };
   keepRecord("assistant", message);
   emit({ type: "assistant", parent_tool_use_id: null, message });
   toolNames.set(id, name);
+  toolInputs.set(id, input);
   if (runHooks("PreToolUse", { tool_name: name, tool_use_id: id, tool_input: input }).some(answer => answer.status === 2 || answer.output?.hookSpecificOutput?.permissionDecision === "deny")) deniedTools.add(id);
   return id;
 };
@@ -217,7 +224,9 @@ const toolResult = (id, content, isError = false, rejection) => {
   if (!denied) runHooks(isError ? "PostToolUseFailure" : "PostToolUse", { tool_name: toolNames.get(id), tool_use_id: id, ...(isError ? { error: content } : { tool_response: content }) });
   keepRecord("user", message);
   emit({ type: "user", parent_tool_use_id: null, message, ...(rejection ? { tool_result_meta: [{ id, ...rejection }] } : {}) });
-  if (runHooks("PostToolBatch", {}).some(answer => answer.output?.continue === false)) turnStopped = true;
+  const batch = runHooks("PostToolBatch", { tool_calls: [{ tool_name: toolNames.get(id), tool_input: toolInputs.get(id), tool_use_id: id, tool_response: content }] });
+  if (batch.some(answer => answer.output?.continue === false)) turnStopped = "continue";
+  else if (batch.some(answer => answer.status === 2)) turnStopped = "failed";
 };
 
 let stdinText = "";
@@ -321,7 +330,7 @@ const endInterrupted = (toolUseId) => {
 for (const action of session.actions) {
   if (interruptBy !== undefined) await endInterrupted();
   // A PostToolBatch hook answered continue: false: the turn ends there, as Claude Code's does.
-  if (turnStopped) { emit({ type: "result", subtype: "success", is_error: false, result: "Stopped by a hook." }); resultSent = true; break; }
+  if (turnStopped) { emit({ type: "result", subtype: "success", is_error: false, terminal_reason: "hook_stopped", result: turnStopped === "failed" ? "" : "Stopped by a hook." }); resultSent = true; break; }
   if (action.work) {
     const id = toolCall("Bash", { command: action.work });
     // The running tool is a real child process, as Claude Code's Bash tool is; its PID is
@@ -436,7 +445,7 @@ for (const action of session.actions) {
     const folder = process.cwd();
     process.chdir(worktreeOf(action.repository));
     const id = toolCall("Bash", { command: action.bash });
-    const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8" });
+    const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
     process.chdir(folder);
   } else if (action.rejected) {
@@ -525,7 +534,7 @@ for (const action of session.actions) {
     exitCode = action.exit;
   }
 }
-if (turnStopped && !resultSent) { emit({ type: "result", subtype: "success", is_error: false, result: "Stopped by a hook." }); resultSent = true; }
+if (turnStopped && !resultSent) { emit({ type: "result", subtype: "success", is_error: false, terminal_reason: "hook_stopped", result: turnStopped === "failed" ? "" : "Stopped by a hook." }); resultSent = true; }
 // Claude Code keeps reading its input after a result; Kiln closes stdin and then it exits.
 if (resultSent && !stdinClosed) await stdinEnd;
 await exitAfterFlush(exitCode);

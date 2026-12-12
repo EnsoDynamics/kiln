@@ -90,6 +90,8 @@ Mark complete is offered, from one predicate used by the snapshot, the CLI and t
 
 ## The Waiver Record (AC-WAIVE-08)
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (Check again and Mark complete) (`activityKind` also takes `requirements`).
+
 ```
 PrdRecord.waivers: Waiver[]      — append-only; Kiln never edits or removes an entry
 
@@ -134,6 +136,8 @@ Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-pre
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §What a Delivered Run Says (at a pull request check stop whose only failing row is **Pull request description**, Mark final delivery complete's rerun keeps the stop rather than starting the session, and its waiver marks the row **Waived** only in the rows it completes the run with).
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Mark Complete (at a **Nothing holds the run** stop the offer is Continue anyway with effect `continued`, even after a pull request session ran, so waiving it never completes the run).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (Check again and Mark complete) (a requirements stage completes through its own judgement, pushing the feature branch unless the push was waived, not through `recordDone`).
 
 Under the exclusive checking boundary, held from admission until the record write or refusal:
 

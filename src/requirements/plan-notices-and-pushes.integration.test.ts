@@ -167,14 +167,14 @@ it.each(["unfinished report", "wrong branch", "rejected push"] as const)(
       expect((statusProjection(work, h.engine).stop as { own_step?: unknown }).own_step).toEqual(facts.stop!.ownStep);
       // The home's Needs you line says the work is committed and only Kiln's push failed (AC-GROUP-02).
       const scan = await scanRepository({ git: { git: "git", env: h.env }, repository: { name: h.engine.record.repository.name, path: h.engine.record.repository.mainCheckoutPath }, works: [work], probe: async () => ({ state: "not_running" }) });
-      expect(scan.items.find(item => item.group === "needsYou")?.sentence).toMatch(/ is committed\. Kiln couldn't push the feature branch\.$/);
+      expect(scan.items.find(item => item.group === "needsYou")?.nextStep?.title).toMatch(/ is committed\. Kiln couldn't push the feature branch\.$/);
       // kiln status for a run whose Kiln isn't answering reads the saved stop, and says the same.
       expect((statusProjection(work).stop as { own_step?: unknown }).own_step).toEqual(facts.stop!.ownStep);
       // At a billing hold the hold's page governs: no own step in status or on the home line (technical design, "Why Kiln Stopped").
       const held = { ...work, record: { ...work.record, billing: { ...work.record.billing, hold: { phaseKey: "req-" + stages[0]!.activityId, action: "resume", reason: "Approve spending first.", observed: {}, at: new Date().toISOString() } } as unknown as NonNullable<typeof work.record.billing> } };
       expect((statusProjection(held).stop as { own_step?: unknown } | undefined)?.own_step).toBeUndefined();
       const heldScan = await scanRepository({ git: { git: "git", env: h.env }, repository: { name: h.engine.record.repository.name, path: h.engine.record.repository.mainCheckoutPath }, works: [held], probe: async () => ({ state: "not_running" }) });
-      expect(heldScan.items.find(item => item.title === scan.items.find(one => one.group === "needsYou")!.title)?.sentence).not.toContain("Kiln couldn't push");
+      expect(heldScan.items.find(item => item.title === scan.items.find(one => one.group === "needsYou")!.title)?.nextStep?.title).not.toContain("Kiln couldn't push");
     } else {
       // Kiln's own step failed no more than any other check here: the stop names none.
       expect(facts.stop!.ownStep).toBeUndefined();

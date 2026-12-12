@@ -99,13 +99,17 @@ export async function roundsNotCommitted(git: GitContext, mainCheckout: string, 
 
 /**
  * Where a PRD's documents stand, from its file names alone (AC-HOME-04): the documents can't
- * tell a PRD drafted from one refined, so the line names what exists.
+ * tell a PRD drafted from one refined, so the line names what exists. `cancelled` names the phase
+ * documents the plan read as cancelled, which the plan's size leaves out and counts apart (AC-READ-01).
  *
  *   documentsStand(["return-labels-prd.md"], "return-labels")  // "PRD written, no technical design yet"
+ *   documentsStand(["phase-1-a.md", "phase-2-b.md"], "x", ["phase-1-a.md", "phase-2-b.md"])  // "Phase plan of 0 written, 2 cancelled"
  */
-export function documentsStand(files: string[], folder: string): string {
-  const phases = files.filter(isPhaseFileName).length;
-  if (phases) return `Phase plan of ${phases} written`;
+export function documentsStand(files: string[], folder: string, cancelled: string[] = []): string {
+  const phaseFiles = files.filter(isPhaseFileName);
+  const out = phaseFiles.filter(file => cancelled.includes(file)).length;
+  const phases = phaseFiles.length - out;
+  if (phaseFiles.length) return `Phase plan of ${phases} written${out ? `, ${out} cancelled` : ""}`;
   if (files.some(file => file === "technical-design.md" || file === `${folder}-technical-design.md`)) return "Technical design written, no phase plan";
   if (files.includes(`${folder}-prd.md`)) return "PRD written, no technical design yet";
   return "No PRD written yet";

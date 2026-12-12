@@ -1,5 +1,7 @@
 # PRD: Kiln Start Uncommitted Files
 
+**Closed:** 2026-12-06 · [landed in 361d5412](https://github.com/EnsoDynamics/kiln/commit/361d5412)
+
 **Source:** The product owner's report on 2026-12-05: Start on one PRD was refused because another PRD's documents were part-way through an edit in the same checkout.
 
 **Follow-on to:** [Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md)

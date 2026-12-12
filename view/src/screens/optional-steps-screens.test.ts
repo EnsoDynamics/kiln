@@ -208,6 +208,38 @@ describe("the requirements final review's phase plan says what each phase will s
   });
 });
 
+describe("a requirements run's screens before a Start show both sections (AC-STEPS-01, mockup 7)", () => {
+  const origin: NonNullable<Snapshot["requirements"]>["origin"] = { kind: "brief", path: "source-material/count-boxes", title: "Count boxes", files: ["source-material/count-boxes/count-boxes-brief.md"], commit: "a".repeat(40), committedAt: "2026-11-27T13:00:00Z" };
+  const plan: NonNullable<Snapshot["requirements"]>["plan"] = { status: "read", agent: "Claude Code", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true };
+  const screens = (connected: boolean) => {
+    const base = runningSnapshot();
+    const beforeStart = { ...base, phases: [], requirements: { origin, plan, rows: [], feedback: [] } };
+    const finalReview = { ...base, requirements: { origin, plan, rows: [], feedback: [], review: { kind: "final" as const, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 0, freshSessionCommand: "claude" }, build: { refinementConfirmation: "not_needed" as const } } };
+    return [beforeStart, finalReview].map(snapshot => strip(render(Requirements, { props: { snapshot, config, connected } }).body));
+  };
+
+  it("draws the steps directly above the Audit loops in the settings panel, ahead of the Accounts card and the Start button", () => {
+    for (const html of screens(true)) {
+      expect(text(section(html))).toMatch(/^Each implementation phase runs Build Always runs Deliverable review .* Push Always runs$/);
+      const end = html.indexOf("</fieldset>", html.indexOf('<fieldset class="steps-settings')) + "</fieldset>".length;
+      expect(html.slice(end, html.indexOf('<fieldset class="loops')).trim()).toBe("");
+      expect(html.match(/<fieldset class="loops[\s\S]*?<\/fieldset>/)?.[0]).toContain("Max test audit loops");
+      expect(html.indexOf("Accounts")).toBeGreaterThan(html.indexOf('<fieldset class="loops'));
+      expect(html.indexOf('class="start')).toBeGreaterThan(html.indexOf('<fieldset class="loops'));
+      expect(section(html).match(/<input id="step-\w+" type="checkbox"[^>]*disabled/g)).toBeNull();
+      expect(html).not.toMatch(/<input id="loops-\w+"[^>]*disabled/);
+    }
+  });
+
+  it("disables both sections while Kiln is away, as Start is", () => {
+    for (const html of screens(false)) {
+      expect(section(html).match(/<input id="step-\w+" type="checkbox"[^>]*disabled/g)).toHaveLength(3);
+      expect(html).toMatch(/<input id="loops-deliveryLimit"[^>]*disabled/);
+      expect(html).toMatch(/<input id="loops-testLimit"[^>]*disabled/);
+    }
+  });
+});
+
 describe("an audit skipped at a limit of 0 (AC-ZERO-03)", () => {
   const skippedAudit: PhaseView = { id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, skippedByLimit: true };
 

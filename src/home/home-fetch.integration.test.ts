@@ -97,7 +97,7 @@ it("places what the fetch brings in: a PRD only origin holds is listed On origin
 
   const items = (await scan()).items;
   expect(items.find(item => item.title === "Return labels")).toMatchObject({ group: "idle", branch: { name: "prd/return-labels", marks: expect.arrayContaining(["origin_only"]) } });
-  expect(items.find(item => item.title === "Boxes")).toMatchObject({ group: "notReady", sentence: "Committed on origin's develop only. Bring your local develop up to date and it moves up.", branch: { name: "develop", marks: ["origin_only"] } });
+  expect(items.find(item => item.title === "Boxes")).toMatchObject({ group: "notReady", nextStep: { title: "Committed on origin's develop only. Bring your local develop up to date and it moves up." }, branch: { name: "develop", marks: ["origin_only"] } });
   // Still nothing local: develop wasn't pulled.
   expect(git(sandbox!, repo, "rev-parse", "develop")).not.toBe(git(sandbox!, repo, "rev-parse", "origin/develop"));
 });

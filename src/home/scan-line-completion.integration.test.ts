@@ -19,7 +19,7 @@ import { scanRepository, type RepositoryScan } from "./scan.js";
 import { homeExit } from "./home.js";
 import type { RunProbe } from "../control/client.js";
 import { createServer } from "node:net";
-import { buildHomeList } from "./home.js";
+import { buildHomeList, startingRuns } from "./home.js";
 import { projectList } from "./home-commands.js";
 import { prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -69,7 +69,9 @@ it("gives the phase count on every Needs you line during the build, whatever sto
   // A live run stopped at Needs you with no stop recorded yet.
   const probes = new Map<SavedWork, RunProbe>([[works.find(work => work.canonical === "docs/prds/live")!, { state: "waiting_for_you", feature: "needs_you", line: { working: false, held: false, paused: false } }]]);
   const scan = await scanOf(repo, works, { probe: async work => probes.get(work) ?? { state: "not_running" } });
-  const sentence = (title: string) => of(scan, "needsYou").find(item => item.title === title)?.sentence;
+  const sentence = (title: string) => of(scan, "needsYou").find(item => item.title === title)?.nextStep?.title;
+  // Every one of them leads with Needs you, the sentence its action (Kiln Home Next Step AC-NEXT-05).
+  expect(of(scan, "needsYou").filter(item => item.nextStep?.lead !== "Needs you").map(item => item.title)).toEqual([]);
   expect(sentence("preflight")).toMatch(/^.+ stopped, with 1 of 3 phases built\. Kiln couldn't confirm: Report\.$/);
   expect(sentence("audit")).toMatch(/^.+ stopped, with 1 of 3 phases built\. Kiln couldn't confirm: Report\.$/);
   expect(sentence("billing")).toBe("Build stopped in phase 2, with 1 of 3 phases built.");
@@ -94,7 +96,7 @@ it("names the stage reached on a Folder missing line for a run from source mater
     one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, baseBranch: "develop", worktreePath: join(sandbox!.root, "no-such-worktree"), setupCompletedAt: at }] as unknown as PrdRecord["repositories"];
   });
   const scan = await scanOf(repo, [run]);
-  expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.sentence])).toEqual([["Boxes", "folder_missing", "The folder Kiln set this run up in is gone. Write the PRD. Open it to set the run up again."]]);
+  expect(of(scan, "needsYou").map(item => [item.title, item.state?.kind, item.nextStep?.lead, item.nextStep?.title])).toEqual([["Boxes", "folder_missing", "Needs you", "The folder Kiln set this run up in is gone. Write the PRD. Open it to set the run up again."]]);
 });
 
 // Catches an Idle line for a run from source material that never says how long ago its documents changed.
@@ -122,6 +124,10 @@ it("says how long ago a source-material run's documents last changed, on its bra
   const line = (title: string) => of(scan, "idle").find(item => item.title === title);
   expect(Date.parse(line("boxes")!.lastChanged!)).toBe(Date.parse("2026-11-20T12:00:00Z"));
   expect(Date.parse(line("tags")!.lastChanged!)).toBe(Date.parse("2026-11-25T12:00:00Z"));
+  // Its reason starts from the run and its source material, and gives the date its documents last changed (Kiln Home Why Is This Here AC-WHY-04, AC-WHY-05, Idle row).
+  expect(line("boxes")!.why).toMatchObject({ because: "Its PRD isn't written yet, and Kiln can't tell its next step.", changed: line("boxes")!.lastChanged,
+    facts: expect.arrayContaining(["A Kiln run started from source-material/boxes/ on feature/boxes.", "Its PRD isn't written yet.", "No Kiln run is working on it."]),
+    move: "Kiln shows it under Finished once its PRD is written and built (a Closed line on the PRD or on each of its phases) and feature/boxes is merged into develop.", sharedBranch: "develop" });
 });
 
 // Catches lines that name no branch where Kiln can't tell the shared branch: source material, and a started run whose branch isn't made yet.
@@ -184,7 +190,7 @@ it("keeps a line's placing from its record while the run this home is starting c
   });
   const unreadable = async (): Promise<RunProbe> => ({ state: "unreadable", address: "http://127.0.0.1:4710/stopped" });
   const starting = await scanOf(repo, [stopped], { probe: unreadable, starting: work => work === stopped });
-  expect(of(starting, "needsYou").map(item => [item.title, item.state?.kind, item.sentence, item.starting])).toEqual([["stopped", "needs_you", "Build stopped in phase 2, with 1 of 3 phases built.", true]]);
+  expect(of(starting, "needsYou").map(item => [item.title, item.state?.kind, item.nextStep?.lead, item.nextStep?.title, item.starting])).toEqual([["stopped", "needs_you", "Needs you", "Build stopped in phase 2, with 1 of 3 phases built.", true]]);
   // Exit Kiln still stops it, as a run whose state can't be read (AC-EXIT-02).
   const lines = starting.items.map(item => ({ ...item, startedHere: true as const }));
   expect(homeExit(lines, "open").stops).toEqual([{ id: lines[0]!.id, title: "stopped", unreadable: true }]);
@@ -212,13 +218,27 @@ it("keeps a starting run's Needs you placing through the list build, with the re
   const starting = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: work => work.directory === stateDirectory, startedHere: () => true });
   expect(starting.needsYou.map(item => [item.title, item.state?.kind, item.starting])).toEqual([["stopped", "needs_you", true]]);
   expect(starting.exit.stops).toEqual([{ id: starting.needsYou[0]!.id, title: "stopped", unreadable: true }]);
-  // Once it no longer counts as starting, the same lock reads as a Kiln whose state can't be read.
-  const unread = await buildHomeList(scope, sandbox.env, "git", { status: "none" });
-  expect(unread.idle.map(item => [item.title, item.state?.kind])).toEqual([["stopped", "unreadable"]]);
+  // The home's own answer, made as it makes it when a build begins, reads the runs it spawned as each probe is read: a run it spawns while a build is already under way is still starting in that build's list.
+  type Spawned = Parameters<typeof startingRuns>[0] extends Iterable<infer Child> ? Child : never;
+  const children = new Set<Spawned>();
+  const spawned: Spawned = { process: { exitCode: null, signalCode: null }, item: starting.needsYou[0]! };
+  const underWay = buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children, sandbox.env) });
+  children.add(spawned);
+  expect((await underWay).needsYou.map(item => [item.title, item.starting])).toEqual([["stopped", true]]);
+  // One whose view answers just after its probe gave up was starting while it was probed, so that list still places it from its record.
+  const answeredAfter = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children, sandbox.env), onProbe: () => { spawned.readyAt = performance.now(); } });
+  expect(answeredAfter.needsYou.map(item => [item.title, item.starting])).toEqual([["stopped", true]]);
+  // Once it no longer counts as starting, the same lock reads as a Kiln whose state can't be read: here its view answered before the probe began.
+  const answeredBefore = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children, sandbox.env) });
+  expect(answeredBefore.idle.map(item => [item.title, item.state?.kind])).toEqual([["stopped", "unreadable"]]);
   // One this home started, no longer starting, whose state can't be read: Exit Kiln lists it as such and counts it as working, so the one Exit Kiln isn't offered and both exit choices are (AC-EXIT-02).
   const startedUnread = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { startedHere: () => true });
   expect(startedUnread.exit.stops).toEqual([{ id: startedUnread.idle[0]!.id, title: "stopped", unreadable: true }]);
+  // Its reason says Kiln can't read its run, and can't place it until it can (Kiln Home Why Is This Here AC-WHY-04, AC-WHY-05, the Idle rows).
+  expect([startedUnread.idle[0]!.why?.because, startedUnread.idle[0]!.why?.move]).toEqual(["Its Kiln run is running, but Kiln can't read its state.", "Kiln places it once it can read its run's state."]);
   const projected = projectList(startedUnread, { running: true, address: "http://127.0.0.1:4790" });
+  // The command lists no reason: that is the page's alone (Kiln Home Why Is This Here, Out of Scope).
+  expect((projected.idle as Record<string, unknown>[])[0]).not.toHaveProperty("why");
   // Its Set aside isn't available from the command line, and says why (AC-CLI-02).
   expect((projected.idle as { controls: unknown[] }[])[0]!.controls[0]).toMatchObject({ name: "set-aside", available: false, reason: "Kiln can't read this run's state, so it may be working; it can't be set aside." });
   const controls = projected.controls as { name: string; mode?: string; available: boolean }[];

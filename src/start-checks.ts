@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { parseGithubOrigin } from "./github-origin.js";
 import type { FoundRepository } from "./engine/repositories.js";
 import { resolvePlanRepositories, type NamedRepositoryRow } from "./engine/plan-repositories.js";
-import { readPhasePlan, planStartProblems, type PhasePlan } from "./plan/phase-plan.js";
+import { readPhasePlan, planStartProblems, phaseDocumentCount, type PhasePlan } from "./plan/phase-plan.js";
 import type { RepositoryEntry } from "./state/records.js";
 import { displayPath } from "./engine/worktree-setup.js";
 import { isPhaseFileName } from "./plan/phase-ids.js";
@@ -309,7 +309,7 @@ export async function runStartChecks(location: PrdLocation, tools: Tools, env: N
     ...(input && "origin" in input ? { origin: input.origin } : {}),
     missingDocuments,
     problems,
-    found: { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseFileNames.length, ...(unfollowedLinks.length ? { unfollowedLinks } : {}) },
+    found: { ...(designFile ? { designFile } : {}), ...(assumptionsFile ? { assumptionsFile } : {}), phaseDocCount: phaseDocumentCount(phaseFileNames, plan), ...(unfollowedLinks.length ? { unfollowedLinks } : {}) },
     plan,
     ...(github ? { github: `${github.owner}/${github.name}` } : {}),
     repositories,

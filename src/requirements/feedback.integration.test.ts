@@ -3,7 +3,7 @@
 // Stop here again and What changed, the wait turned off, and the routes that refuse. Real engine,
 // HTTP and disposable Git; the scripted stand-in plays each session.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
@@ -29,6 +29,7 @@ const prd = `${dir}/${folder}-prd.md`;
 const review = `${dir}/${folder}-stakeholder-review.html`;
 const assumptions = `${dir}/${folder}-assumptions.md`;
 const design = `${dir}/technical-design.md`;
+const overview = `${dir}/${folder}-technical-design-overview.html`;
 const phase = "phase-1-return-intake.md";
 
 type Report = { ran?: string[]; next: string; reaches?: string[]; milestones: string[]; earlier?: string[]; messages?: [string, "worked_in" | "not_worked_in"][]; changes?: string[]; draft?: { statements: string[]; leftOut: string[] } };
@@ -83,15 +84,18 @@ it("applies feedback across every document at any moment without stopping the ru
     { actions: [{ write: { path: prd, content: PRD + "\nRefined.\nStaff can look up a count too.\nCounts are whole boxes.\nShow the date.\n" } }, { write: { path: review, content: "<h1>Early review, again</h1>" } }, { commit: "second early feedback" },
       report({ next: "technical-design-writing-standards", milestones: ["prd_refined", "review_made"], messages: [["m-3", "worked_in"]], changes: ["Shows the date."] }), { exit: 0 }] },
     // 7. The design and phase plan, held while the screen is read.
-    { actions: [{ touch: join(signals, "designing") }, { waitForFile: join(signals, "design-go") }, { write: { path: design, content: DESIGN } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { commit: "design" }, report({ ran: ["technical-design-writing-standards"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"] }), { exit: 0 }] },
+    { actions: [{ touch: join(signals, "designing") }, { waitForFile: join(signals, "design-go") }, { write: { path: design, content: DESIGN } }, { write: { path: overview, content: "<h1>Overview</h1>" } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } }, { commit: "design" }, report({ ran: ["technical-design-writing-standards"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"] }), { exit: 0 }] },
     // The design only adds files, so the early review is still current and the final review needs no session.
     // 8. The final feedback changes review inputs. The review still predates the edit, so Kiln schedules its refresh.
     { actions: [{ write: { path: prd, content: PRD + "\nStaff look up the count on the same page.\n" } }, { write: { path: design, content: DESIGN + "\nStaff lookup uses the same page.\n" } }, { write: { path: `${dir}/${phase}`, content: PHASES[phase]!.replace("# Phase 1: Return intake", "# Phase 1: Return intake and staff lookup") + "\nCovers the staff lookup.\n" } }, { commit: "final feedback" },
       report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"], messages: [["m-4", "worked_in"]], changes: ["The design covers the staff lookup."] }), { exit: 0 }] },
-    reviewSession("<h1>Final review, refreshed</h1><p>Staff lookup uses the same page.</p>"),
+    // 9. The design changed, so the review session refreshes the overview as well as the review.
+    { actions: [{ write: { path: overview, content: "<h1>Overview, refreshed</h1>" } }, ...reviewSession("<h1>Final review, refreshed</h1><p>Staff lookup uses the same page.</p>").actions] },
     // When the feedback session itself updates the review, no separate refresh is needed.
     { actions: [{ write: { path: review, content: "<h1>Final review with staff lookup example</h1>" } }, { commit: "clarify final review" },
       report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], messages: [["m-5", "worked_in"]], changes: ["Added a staff lookup example."] }), { exit: 0 }] },
+    // 11. Resume after the design was changed by hand: a review session that refreshes the review but leaves the overview stale.
+    reviewSession("<h1>Final review, nightly print</h1>"),
   ] });
   // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
   h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
@@ -158,6 +162,11 @@ it("applies feedback across every document at any moment without stopping the ru
   ]) expect(calls[2]!.prompt).toContain(field);
   const refineSha = h.engine.record.requirements!.stages[1]!.pushedSha!;
   expect(feedback()[0]).toMatchObject({ state: "applied", readAt: expect.any(String), appliedCommit: h.engine.record.requirements!.stages[2]!.pushedSha });
+  // The overview is served only at the final review, even when one is on disk sooner.
+  writeFileSync(join(h.engine.worktreePath, overview), "<h1>Too early</h1>");
+  expect(buildSnapshot(h.engine).requirements!.review!.overviewFile).toBeUndefined();
+  expect((await fetch(new URL(`/${folder}/technical-design-overview`, server!.address))).status).toBe(404);
+  rmSync(join(h.engine.worktreePath, overview));
   // AC-TALK-04: the plan shows the commit that applied it, on the row it followed.
   const refined = rows().find(row => row.title === "autonomous-prd-refinement")!;
   expect(refined.pushedSha).toBe(refineSha);
@@ -222,11 +231,25 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(h.claudeCalls()).toHaveLength(7);
   expect(buildSnapshot(h.engine).requirements!.review?.whatChanged).toBeUndefined();
   expect(buildSnapshot(h.engine).phases.some(row => row.title === "Return intake")).toBe(true);
+  // AC-FINAL-02: the final review links the technical design overview beside the review, served under the review's sandbox,
+  // and the feedback box takes feedback on either page (AC-FINAL-03).
+  expect(buildSnapshot(h.engine).requirements!.review!.overviewFile).toBe(overview);
+  await page.waitFor('document.querySelector("main.requirements [data-open-overview]")');
+  expect(new URL(await page.evaluate<string>('document.querySelector("main.requirements [data-open-overview]").href')).pathname).toBe(`/${folder}/technical-design-overview`);
+  expect(await page.evaluate<string>('document.querySelector("main.requirements [data-open-review]").textContent')).toBe("Open the stakeholder review");
+  expect(await page.evaluate<string>('document.querySelector("main.requirements [data-feedback] .lead").textContent')).toContain("About either page");
+  const overviewPage = await fetch(new URL(`/${folder}/technical-design-overview`, server!.address));
+  expect(overviewPage.status).toBe(200);
+  expect(await overviewPage.text()).toBe("<h1>Overview</h1>");
+  const reviewPage = await fetch(new URL(`/${folder}/stakeholder-review`, server!.address));
+  expect(overviewPage.headers.get("Content-Security-Policy")).toContain("sandbox allow-scripts");
+  expect(overviewPage.headers.get("Content-Security-Policy")).not.toContain("allow-same-origin");
+  expect(overviewPage.headers.get("Content-Security-Policy")).toBe(reviewPage.headers.get("Content-Security-Policy"));
 
   // AC-FINAL-02, AC-FINAL-03: feedback at the final review reaches the design and phase plan, and comes back here.
   checkReviewTime();
   const finalReady = buildSnapshot(h.engine).requirements!.review!.readySince;
-  await sendFromScreen("Final stakeholder review", "The design must cover the staff lookup.");
+  await sendFromScreen("Final review", "The design must cover the staff lookup.");
   await h.engine.settled();
   expect(h.engine.reviewStop).toBe("final");
   const finalCalls = h.claudeCalls().slice(7);
@@ -234,8 +257,11 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(finalCalls[0]!.args).not.toContain("--resume");
   expect(finalCalls[0]!.prompt).toContain("Message m-4:\nThe design must cover the staff lookup.");
   expect(finalCalls[0]!.prompt).toContain("a change reaches the technical design and the phase plan too when they are written");
-  expect(finalCalls[0]!.prompt).toContain("Then refresh the stakeholder review");
+  expect(finalCalls[0]!.prompt).toContain("The feedback may be about the stakeholder review or the technical design overview.");
+  expect(finalCalls[0]!.prompt).toContain("Then refresh the technical design overview and the stakeholder review, each if one exists, committing the overview with or after the technical design");
   expect(finalCalls[1]!.prompt).toContain("Make or refresh the stakeholder review");
+  expect(finalCalls[1]!.prompt).toContain("refresh the overview first and commit it with or after the technical design");
+  expect(git(h.sandbox, hosted.bare, "show", h.engine.record.settings.featureBranch + ":" + overview)).toContain("Overview, refreshed");
   const finalCommit = feedback()[3]!.appliedCommit!;
   expect(git(h.sandbox, hosted.bare, "show", finalCommit + ":" + prd)).toContain("Staff look up the count on the same page.");
   expect(git(h.sandbox, hosted.bare, "show", finalCommit + ":" + design)).toContain("Staff lookup uses the same page.");
@@ -247,7 +273,7 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(final.phases.some(row => row.title === "Return intake and staff lookup")).toBe(true);
   expect(feedback().map(message => message.state)).toEqual(["applied", "applied", "applied", "applied"]);
   await page.waitFor('document.querySelector("main.requirements .phases")?.innerText.includes("Return intake and staff lookup")');
-  expect(await page.evaluate<string>('document.querySelector("main.requirements #review-h").textContent')).toContain("The final stakeholder review");
+  expect(await page.evaluate<string>('document.querySelector("main.requirements #review-h").textContent')).toContain("Your final review");
 
   expect((await post("feedback", { text: "Add a staff lookup example to the review." })).status).toBe(202);
   await h.engine.settled();
@@ -259,6 +285,27 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(git(h.sandbox, hosted.bare, "rev-parse", h.engine.record.settings.featureBranch)).toBe(git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD"));
 
   // Once the build starts, feedback is refused.
+  // A design changed by hand after the overview holds the build until the overview is refreshed too, though the review was.
+  const handEdit = (files: Record<string, string>, message: string) => {
+    for (const [path, content] of Object.entries(files)) writeFileSync(join(h.engine.worktreePath, path), content);
+    git(h.sandbox, h.engine.worktreePath, "add", ...Object.keys(files));
+    git(h.sandbox, h.engine.worktreePath, "commit", "-qm", message);
+  };
+  handEdit({ [design]: DESIGN + "\nStaff lookup uses the same page.\nCounts print nightly.\n", [review]: "<h1>Final review with nightly print</h1>" }, "design by hand");
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "The technical design overview needs refreshing. Press Resume." });
+  const byHand = git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD").trim();
+  // Resume has the overview refreshed; a review session that leaves it stale stops at Needs you, naming it.
+  expect(await h.engine.resume()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.claudeCalls()).toHaveLength(11);
+  expect(h.claudeCalls()[10]!.prompt).toContain("refresh the overview first and commit it with or after the technical design");
+  const stopped = h.engine.stoppedPhaseKey()!;
+  expect(h.engine.record.phases[stopped]?.stop?.checks.find(check => check.name === "Review current")?.facts).toEqual([`${overview} needs refreshing after ${byHand}.`]);
+  // Both pages refreshed by hand, in one commit, settle it: Check again returns to the final review and the build starts.
+  handEdit({ [overview]: "<h1>Overview with nightly print</h1>", [review]: "<h1>Final review with nightly print, last</h1>" }, "both pages by hand");
+  expect(await h.engine.checkAgain()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
   const built = await h.engine.startRequirementsBuild(true);
   expect(built, JSON.stringify(built)).toMatchObject({ ok: true });
   expect((await post("feedback", { text: "Late." })).status).toBe(409);
@@ -306,11 +353,11 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   expect(feedback()[0]).toMatchObject({ state: "applied" });
   // AC-EARLY-05: with the wait off, the early review is made and Kiln goes on to the design without stopping, then stops at the final review.
   expect(h.claudeCalls()).toHaveLength(5);
-  expect(h.claudeCalls()[3]!.prompt).toContain("stakeholder review");
+  expect(h.claudeCalls()[3]!.prompt).toContain("Make or refresh the stakeholder review");
   expect(h.engine.record.requirements!.earlyReviewHeld).toBe(true);
   expect(h.engine.record.requirements!.stages.find(stage => stage.key === "kiln:early")?.pushedSha).toBeTruthy();
   // The design stage ran straight after the early review session: nothing waited at the early review.
-  expect(h.claudeCalls()[4]!.prompt).not.toContain("stakeholder review");
+  expect(h.claudeCalls()[4]!.prompt).not.toContain("Make or refresh the stakeholder review");
   expect(h.engine.reviewStop).toBe("final");
   // AC-NOTE-01: the draft report gave no key statements, so none are shown.
   expect(h.engine.record.requirements!.draftNote).toBeUndefined();
@@ -774,6 +821,10 @@ it("resumes the person's committed edits at both reviews and opens the current r
     const current = await (await fetch(await link())).text();
     expect(current).toContain(openQuestion);
     expect(current).not.toContain("Who owns the count?");
+    // A final review whose design has no overview links none, and nothing waits on one (AC-FINAL-02).
+    expect(buildSnapshot(h.engine).requirements!.review!.overviewFile).toBeUndefined();
+    expect(await page.evaluate<boolean>('document.querySelector("[data-open-overview]") === null')).toBe(true);
+    expect((await fetch(new URL("/count-boxes/technical-design-overview", await link()))).status).toBe(404);
   } finally { await chrome.close(); }
 });
 

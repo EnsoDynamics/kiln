@@ -126,6 +126,12 @@ async function connectOnce(address: string, token: string): Promise<Snapshot> {
 }
 
 const snapshotOf = async (address: string, token: string) => (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
+/**
+ * Waits until no field check runs. A reload starts none while one runs, and the running one shows what it read
+ * when it began, so a test changes what Kiln will find, or reads what a reload found, only once the page has settled.
+ * It can be awaited straight after a reload: the server marks that reload's check as running before it sends the first snapshot.
+ */
+const checksSettled = (address: string, token: string) => waitFor(async () => { const now = await snapshotOf(address, token); return now.settings.baseCheck !== "checking" && now.repositories.every((row) => row.baseCheck !== "checking"); });
 const recordOf = (f: Feature): PrdRecord => readPrdRecord(prdStateDirectory(stateRoot(f.env), f.product, "product", `docs/prds/${FOLDER}`))!;
 
 describe("kiln run on a plan that names repositories by their address path", () => {
@@ -407,7 +413,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     const address = await kiln.address;
     const token = await tokenOf(address);
     expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toMatchObject({ status: 200 });
-    await waitFor(async () => { const now = await snapshotOf(address, token); return now.settings.baseCheck !== "checking" && now.repositories.every((row) => row.baseCheck !== "checking"); });
+    await checksSettled(address, token);
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 200, body: { ok: true } });
     await waitFor(async () => (await snapshotOf(address, token)).reset?.available === true, 60_000);
 
@@ -421,6 +427,8 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then reload." } });
 
     // Kiln no longer remembers the answer, so a reload's checks would ask; the failed check still holds the question.
+    // The reset's own check found the repository by that answer: it is let finish first, so the reload starts a check that reads without it.
+    await checksSettled(address, token);
     forgetLocation(f.env, "acme-labs/storefront");
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")!.checkoutFolder === undefined, 30_000);
@@ -439,8 +447,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toEqual({ kind: "none" });
 
     // Fixed, a reload finds every check passing, and the row asks.
+    await checksSettled(address, token);
     rmSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"));
     await connectOnce(address, token);
+    await checksSettled(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).documents!.checksFailed === undefined, 30_000);
     snapshot = await snapshotOf(address, token);
     expect(snapshot.documents!.checks.filter((check) => !check.passed)).toEqual([]);
