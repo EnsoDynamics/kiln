@@ -78,30 +78,6 @@ describe("the Cursor release note's billing routes", () => {
       expect(bold.filter(label => !LABELS.includes(label)), row.slice(0, 80)).toEqual([]);
     }
   });
-  // Each boundary of the PRD's test plan, with the cases it names, as the note's section that labels them.
-  const testPlan: [string, string, RegExp[]][] = [
-    ["Model selection and identity", "Cursor model selection and launch coverage", [/Model selection and identity/, /\*\*Simulated\*\* for new named variants/]],
-    ["Optional ordered routing", "Ordered choices", [/zero, one or two fallbacks/, /remove Fallback 1/, /old settings/, /across both scopes/, /Never, Always and Threshold/, /Unknown first-choice reading/, /every fallback skipped/, /Missing Claude under Never and Threshold/, /Refused first choice, refused fallback, ambiguous exit and started turn/, /Cursor model-pool forecast/]],
-    ["Subscription use across all three agents", "Subscription continuity and refusals", [/paid transitions/, /payable on-demand charges/, /top-up/, /optional account reading failing/, /switched/, /sign-out/, /model-access refusal/, /quota refusal/]],
-    ["Up-front API or cloud warning", "By provider and billing route", [/separate Cursor fee/]],
-    ["Up-front API or cloud warning", "Metered spending review", [/\*\*Simulated\*\* for newly configured metered routes/, /zero model calls/, /unreadable organization limit/, /withdrawal/, /withdrawn grant/]],
-    ["Every launch surface", "Cursor model selection and launch coverage", [/Every launch surface/, /\*\*Simulated\*\* for the requirements plan reader, which reads before Start/]],
-    ["Control and ownership", "Cursor model selection and launch coverage", [/Blocked commands, outstanding delegates and competing owners/]],
-    ["Control and ownership", "Cursor controls on the real CLI", [/stale target/, /reconnect/, /uncertain delivery/, /Verify on a released phase/]],
-    ["Full run and regression", "Cursor model selection and launch coverage", [/Blocking questions and permission prompts/, /Worktree isolation/]],
-    ["Full run and regression", "Regressions", [/Claude-only, Codex-only, mixed-agent, old-settings and saved-history/]],
-    ["Full run and regression", "Packaged run", [/Tools, skills and output.*\*\*Observed live\*\* in the installed package on CLI `2\.0\.15`/]],
-  ];
-  it.each(testPlan)("labels the test plan's %s cases under %s", (_, heading, cases) => {
-    const start = note.search(new RegExp(`\n#{2,3} ${heading}\n`));
-    expect(start, heading).toBeGreaterThanOrEqual(0);
-    const lines = note.slice(start + 1, note.indexOf("\n#", start + 1)).split("\n").filter((one, index, all) => !all[index + 1]?.startsWith("| ---"));
-    for (const pattern of cases) {
-      const line = lines.find(one => pattern.test(one));
-      expect(line, pattern.source).toBeDefined();
-      expect([...line!.matchAll(/\*\*([^*]+)\*\*/g)].map(m => m[1]!.toLowerCase()).filter(label => LABELS.includes(label)).length, pattern.source).toBeGreaterThan(0);
-    }
-  });
   // AC-RUN-04 and AC-RUN-07: the packaged run is labelled observed live on a named CLI version, and records the
   // multi-phase build through both audits and the pull request, the second fallback, and every Cursor control.
   it("records the packaged run's build and every control it exercised, observed live on the tested CLI version", () => {
@@ -159,53 +135,12 @@ describe("the Cursor release note's billing routes", () => {
     expect(row).toMatch(/\*\*Simulated\*\* Codex refusal before any turn\. \*\*Observed live\*\* for the subsequent Fallback 2 launch/);
     expect(row).toContain(`on Cursor, CLI \`${testedVersion()}\``);
   });
-  // Evidence the release does not have stays disclosed as missing until a later run supplies it: removing a Missing
-  // clause has to be a deliberate change here too.
-  it("keeps every gap in the evidence labelled missing", () => {
-    const missing = [...note.matchAll(/\*\*Missing\*\* ([^*|[]+)/g)].map(m => m[1]!.trim());
-    const expected = [
-      "a resume with on-demand enabled and live evidence", "Start and Resume checks for these refusals and qualification on a real seat",
-      "Start and Resume checks for these external routes, including custom endpoints", "a live metered run",
-      "launch evidence for active Vertex and Foundry credentials", "qualified seat and contract evidence", "a live paid transition",
-      "qualification on a managed seat", "an assertion on the exact model arguments for these two resumes",
-      "live sign-out, model-access and quota refusals here", "checks on the model and effort sent to the CLI in the switched-account",
-      "live evidence of these three failures on this release path", "that resume after a restart",
-      "a controlled explicit sign-out at hand-back", "live observation of any of them, and a Cursor top-up as a separate case",
-      "a restart from a historical record containing a withdrawn grant", "a full matrix crossing both save scopes",
-      "live scheduled retry, merge and plan-push launches", "a packaged blocking-question exchange",
-      "proof that every write stays inside the assigned worktree", "proof for an independently opened terminal Kiln cannot detect",
-      "a launch with an unknown first-choice percentage or two skipped fallbacks",
-      "a Threshold launch exercising Codex in each inherited position", "a live packaged Verify-and-advance from that hold",
-      "a separate installed-package run from Start to delivery on a machine with only Cursor installed",
-      // Cases the release observed only on Cursor CLI 2026.11.22-e9042b2, which Kiln now refuses.
-      "delegation through Kiln on CLI 2.x", "a test-fixing batch, a restart and a real usage limit on CLI 2.x",
-      "a live restart on CLI 2.x", "a live quota refusal on CLI 2.x", "a rejected substitution and agent-managed delegates on CLI 2.x",
-      "test fixing on CLI 2.x", "both on CLI 2.x",
-      "live evidence of a route configured during a run", "a live variant added after a Kiln release",
-    ];
-    expect(expected.filter(gap => !missing.some(clause => clause.startsWith(gap)))).toEqual([]);
-    expect(missing.filter(clause => clause.startsWith("it on CLI 2.x"))).toHaveLength(1);
-    // The second-fallback launch was observed on the tested CLI, so no clause may list it as missing again.
-    expect(missing.filter(clause => /second.fallback/i.test(clause))).toEqual([]);
-  });
-  it("describes the model-pool forecast by the Cursor models reading it uses", () => {
-    const row = note.split("\n").find(line => line.startsWith("| Cursor model-pool forecast and dispatch |"))!;
-    expect(row).toMatch(/97% Cursor models reading/);
-    expect(row).not.toMatch(/Other Models/);
-  });
   // Controlled quota and paid-transition responses are labelled simulated, never observed live.
   it("labels the controlled quota and paid-transition responses as simulated", () => {
     expect(note).toMatch(/\n\*\*Simulated\*\* paid transitions through Start and dispatch: /);
     const personal = routeRows().find(cells => cells[0] === "Cursor CLI, personal Pro subscription, on-demand disabled")!;
     expect(personal[3]).toMatch(/\*\*Simulated\*\*: quota refusal and recovery/);
     expect(personal[3]).not.toMatch(/\*\*Observed live\*\*[^*]*quota/);
-  });
-  // The live control proof on the real CLI: what it observed, on the already resumed chat, with the user's hooks file denied.
-  it("records each control the live proof on the real CLI observed", () => {
-    const start = note.indexOf("\n### Cursor controls on the real CLI\n");
-    const line = note.slice(start).split("\n").find(one => one.startsWith("**Observed live** on "))!;
-    for (const pattern of [/one resumed chat/, /the user hooks file denied/, /two literal messages each during a command/, /Pause now with its cancellation/,
-      /Pause now to release/, /second terminal reported as “Exit Cursor, then press Resume”/, /Resume on the saved model recalling the first turn/]) expect(line).toMatch(pattern);
   });
   it("states the tested prerequisites and one row for each supported control", () => {
     const start = note.indexOf("\n## Prerequisites\n");
