@@ -117,6 +117,7 @@ Work that is built and merged needs nothing, so it is out of the way without any
 - [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists. A PRD with no phase document counts as built when the PRD itself carries a `**Closed:**` line before its first section, the line the Enso Method writes when it builds a whole PRD in one session; once the PRD has a phase document, its phase documents decide.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed, under Finished once merged and as Ready to merge before that, instead of not listed).
   - Superseded in part by: AC-READ-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a cancelled phase counts as neither built nor open).
+  - Superseded in part by: AC-PICKUP-06 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (a run's work also counts as merged when Kiln confirmed its pull request merged, by any merge method, and the base branch holds that merge; commits added to its branch after that merge count only when they add or change a phase document).
 
 ### Show which branches Kiln read
 

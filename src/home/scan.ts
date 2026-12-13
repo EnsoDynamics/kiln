@@ -11,18 +11,20 @@ import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
 import { readPhasePlan, leavesOf, cancelledLeavesOf, structureOf, type PlannedPhase } from "../plan/phase-plan.js";
-import { readRepositoryName, sameAddressPath } from "../plan/repository-names.js";
-import { besideAddressPath, recordedName } from "../engine/plan-repositories.js";
-import { repositoriesParent } from "../engine/repositories.js";
+import { recordedName } from "../engine/plan-repositories.js";
+import { prdDeliveries } from "../engine/prd-deliveries.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
-import { auditsSettled, handRunAudits, runAudits, unchangedElsewhere, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
+import { auditsSettled, runAudits, TURNED_OFF, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
+import { handRunStanding, handRunStandingRead, repositoriesElsewhere } from "./hand-run-standing.js";
+import { blobsAt, cached, contains as commitContains, filesAt, isCached, showAt, text } from "../requirements/commit-reads.js";
+import { heldAgainst, lineCopy, sharedBranchOf, tipsOf as tipsIn } from "../requirements/line-copy.js";
 import { auditCurrentness } from "../audit/admission.js";
 import { untouchedBetweenAudits } from "../audit/workflow.js";
 import { createHash } from "node:crypto";
-import { documentsStand, holdingByDirectory, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
+import { documentsStand, partWayFiles, readBranchRefs, roundsNotCommitted, standsWithRound, type HoldingBranch } from "../requirements/branches.js";
 import { briefName, initiativeRows, MissingContractsFile, type InitiativeRow } from "../requirements/source.js";
 import type { Milestone, RequirementsOrigin } from "../requirements/stages.js";
 import type { SavedWork } from "../control/private-state.js";
@@ -160,46 +162,12 @@ export interface ScanInput {
 /** Newest first, by the instant: `%cI` strings keep each committer's UTC offset, so they don't sort as text. */
 export const newestFirst = (a: { lastChanged?: string }, b: { lastChanged?: string }) => (b.lastChanged ? Date.parse(b.lastChanged) : 0) - (a.lastChanged ? Date.parse(a.lastChanged) : 0);
 
-const cache = new Map<string, unknown>();
 /**
  * The last answer read for whether a started run's settled audit still covers its work, by run, audit and the run's worktree
  * commits: a deferred scan shows it while the run's uncommitted changes are read again behind it (AC-NEXT-08).
  */
 const lastCurrent = new Map<string, { deliveryCurrent: boolean; testsCurrent: boolean }>();
-async function cached<T>(key: string, read: () => Promise<T>): Promise<T> {
-  if (cache.has(key)) return cache.get(key) as T;
-  const value = await read();
-  if (cache.size > 5000) cache.clear();
-  cache.set(key, value);
-  return value;
-}
-
-async function text(git: GitContext, cwd: string, args: string[]): Promise<string | undefined> {
-  const result = await runGit(git, cwd, args);
-  return result.exitCode === 0 ? result.stdout : undefined;
-}
-
-/** The files under a path at a commit, by repository path. */
-const filesAt = (git: GitContext, cwd: string, commit: string, path: string) => cached(`files\0${cwd}\0${commit}\0${path}`, async () =>
-  ((await text(git, cwd, ["--literal-pathspecs", "ls-tree", "-r", "--name-only", "-z", commit, "--", `${path}/`])) ?? "").split("\0").filter(Boolean));
-/** Each file directly in a directory at a commit, with its blob. */
-const blobsAt = (git: GitContext, cwd: string, commit: string, directory: string) => cached(`blobs\0${cwd}\0${commit}\0${directory}`, async () =>
-  new Map(((await text(git, cwd, ["--literal-pathspecs", "ls-tree", "-z", commit, "--", `${directory}/`])) ?? "").split("\0").filter(Boolean).map(entry => { const [meta, file] = entry.split("\t"); return [posix.basename(file!), meta!.split(" ")[2]!] as const; })));
-const showAt = (git: GitContext, cwd: string, commit: string, file: string) => cached(`show\0${cwd}\0${commit}\0${file}`, async () => (await text(git, cwd, ["show", `${commit}:${file}`])) ?? "");
 const lastChange = (git: GitContext, cwd: string, commit: string, path: string) => cached(`date\0${cwd}\0${commit}\0${path}`, async () => (await text(git, cwd, ["log", "-1", "--format=%cI", commit, "--", path]))?.trim() || undefined);
-
-/**
- * The repository's shared branch, read without a fetch (technical design, "The shared branch, read
- * without a fetch"): `develop` when origin has it as last fetched, else the branch origin's HEAD
- * points to, when origin still has that branch. Undefined when neither is there. A recorded run's
- * own line reads its record, never this.
- */
-export async function sharedBranchOf(git: GitContext, cwd: string, remote: Set<string>): Promise<string | undefined> {
-  if (remote.has("develop")) return "develop";
-  const head = (await text(git, cwd, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]))?.trim();
-  const name = head?.startsWith("refs/remotes/origin/") ? head.slice(20) : undefined;
-  return name && remote.has(name) ? name : undefined;
-}
 
 const titleOf = (markdown: string, label: RegExp) => markdown.match(/^#\s+(.+?)\s*$/m)?.[1]?.replace(label, "").trim();
 /** A time in a sentence, with its date unless it is today: "3:04 PM", "Dec 1, 3:04 PM". */
@@ -674,22 +642,16 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   // A started run's branches are no candidate for another PRD, as `kiln run` reads them: completed runs, branch stems and earlier executions included (AC-HOME-13).
   // Matched as `kiln run` matches them (its startContext), so both exclude the same branches.
   const runBranches = (input.allWorks ?? works).flatMap(work => (work.record.repositories.some(entry => resolve(expandHome(entry.mainCheckoutPath)) === here) ? startedBranches(work.record) : []).map(branch => ({ branch, work })));
-  const heldAll = shared ? await holdingByDirectory(git, cwd, shared, new Set(), refs) : new Map<string, HoldingBranch[]>();
+  const heldAll = shared ? await heldAgainst(git, cwd, shared, refs) : new Map<string, HoldingBranch[]>();
   const ownWork = (directory: string) => works.find(one => one.record.prdDirectory === directory || one.record.origin?.path === directory);
   // A branch another run started holds nothing for this directory's line.
   const ownHolding = (directory: string, list: HoldingBranch[]) => list.filter(one => !runBranches.some(other => other.branch === one.name && other.work !== ownWork(directory)));
   const holding = new Map([...heldAll].map(([directory, list]) => [directory, ownHolding(directory, list)] as const));
   // Each copy of a branch a line is judged against: the shared branch, or, where Kiln can't tell it, a started run's record's base (Placing).
-  const tipsOf = (base: string | undefined) => base ? [...new Set([refs.local.get(base)?.tip, refs.remote.get(base)?.tip].filter((tip): tip is string => !!tip))] : [];
-  const heldByBase = new Map<string, Map<string, HoldingBranch[]>>(shared ? [[shared, heldAll]] : []);
+  const tipsOf = (base: string | undefined) => tipsIn(refs, base);
   // The branches holding documents a base lacks, by directory; none when no copy of the base is here to compare with.
-  const heldFor = async (base: string | undefined) => {
-    if (!base || !tipsOf(base).length) return new Map<string, HoldingBranch[]>();
-    if (!heldByBase.has(base)) heldByBase.set(base, await holdingByDirectory(git, cwd, base, new Set(), refs));
-    return heldByBase.get(base)!;
-  };
-  // Whether commit `tip` holds `commit`; both are commit IDs, so the answer never changes.
-  const contains = (tip: string, commit: string) => cached(`contains\0${cwd}\0${tip}\0${commit}`, async () => (await runGit(git, cwd, ["merge-base", "--is-ancestor", commit, tip])).exitCode === 0);
+  const heldFor = async (base: string | undefined) => !base || !tipsOf(base).length ? new Map<string, HoldingBranch[]>() : heldAgainst(git, cwd, base, refs);
+  const contains = (tip: string, commit: string) => commitContains(git, cwd, tip, commit);
   const dirsAt = async (tip: string | undefined) => new Set(tip ? ((await text(git, cwd, ["ls-tree", "-d", "--name-only", tip, "--", "docs/prds/", "docs/changes/"])) ?? "").split("\n").filter(Boolean) : []);
   const onShared = await dirsAt(sharedRead);
   // A PRD only origin's copy of the shared branch holds, the local one being behind: placed from origin's copy, with the step `kiln run` needs.
@@ -706,18 +668,6 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   const unplaced = [...firstFree.keys()];
   const directories = new Set<string>([...onShared, ...onOrigin, ...holding.keys(), ...unplaced, ...works.map(work => work.record.prdDirectory).filter((one): one is string => !!one)]);
   const worktreePaths = worktreePathsOf(listedWorktrees, cwd);
-  // The eligible leaves at a tip, and whether it holds a phase plan at all: a plan whose every phase was cancelled is still phased (AC-READ-01).
-  const leavesAt = async (tip: string, directory: string): Promise<{ phased: boolean; leaves: PlannedPhase[] }> => {
-    const names = (await filesAt(git, cwd, tip, directory)).filter(file => posix.dirname(file) === directory).map(file => posix.basename(file)).filter(isPhaseFileName);
-    if (!names.length) return { phased: false, leaves: [] };
-    const plan = readPhasePlan(await Promise.all(names.map(async fileName => ({ fileName, markdown: await showAt(git, cwd, tip, `${directory}/${fileName}`) }))));
-    const leaves = leavesOf(plan);
-    // Only a plan that reads establishes that every phase was cancelled.
-    return { phased: leaves.length > 0 || cancelledLeavesOf(plan).length > 0 && plan.problems.length === 0, leaves };
-  };
-  // A PRD built whole in one session: no phase document, and the PRD itself closed (AC-DONE-02).
-  const closedWholeAt = async (tip: string, directory: string): Promise<boolean> => prdClosed(await showAt(git, cwd, tip, `${directory}/${posix.basename(directory)}-prd.md`));
-
   for (const directory of directories) {
     const folder = posix.basename(directory);
     const work = ownWork(directory);
@@ -727,35 +677,22 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const probe = work ? await probeOf(work) : undefined;
     // The branch the line is judged against: the shared branch; where Kiln can't tell it, a started run reads its record's base, and a PRD with no started run has none (Placing).
     const base = shared ?? begun?.settings.baseBranch;
-    const baseTips = shared ? sharedTips : tipsOf(base);
     const baseLocal = base ? refs.local.get(base)?.tip : undefined;
     const baseRemote = base ? refs.remote.get(base)?.tip : undefined;
 
-    // When work counts as merged: either copy of the base holds the directory with every leaf closed, and no branch carries phase work the base lacks (AC-DONE-02).
-    let mergedCopy: string | undefined;
-    for (const tip of baseTips) { const at = await leavesAt(tip, directory); if (at.phased ? at.leaves.every(leaf => leaf.closed) : await closedWholeAt(tip, directory)) { mergedCopy = tip; break; } }
-    const sharedBlobs = await Promise.all(baseTips.map(tip => blobsAt(git, cwd, tip, directory)));
-    const held = shared ? holding.get(directory) ?? [] : ownHolding(directory, (await heldFor(base)).get(directory) ?? []);
-    const phaseWork: HoldingBranch[] = [];
-    for (const branch of held) {
-      const blobs = await blobsAt(git, cwd, branch.tip, directory);
-      if ([...blobs].some(([file, blob]) => isPhaseFileName(file) && sharedBlobs.every(copy => copy.get(file) !== blob))) phaseWork.push(branch);
-    }
-    const merged = !!base && !!mergedCopy && phaseWork.length === 0;
-
-    // Which copy is read: the shared copy that shows it merged; the run's worktree or branch; the newest branch carrying phase work; the newest unmerged branch holding it; the shared branch (Branches).
+    // Which copy is read, by the choice Documents found and a finished run's page make too (Kiln Pick Up Work Built by Hand, "Choosing the Branch").
+    const copy = await lineCopy({ git, cwd, directory, refs, shared, record: begun, deliveries: record && work ? prdDeliveries(record, work.directory) : [],
+      otherRunBranches: new Set(runBranches.filter(other => other.work !== work).map(other => other.branch)) });
+    const { held, baseTips } = copy;
+    const merged = copy.kind === "merged";
+    const fromWorktree = copy.kind === "run_worktree";
     const saved = running?.repositories.find(entry => entry.kind === "prd")?.worktreePath ?? running?.settings.worktreePath;
     const worktree = saved ? expandHome(saved) : undefined;
-    const fromWorktree = !merged && !!running && !!worktree && existsSync(join(worktree, directory));
-    // A finished run whose branch the base already holds: the base's copy is read, so a phase added there since (such as one from
-    // implement-from-discovery) shows as unbuilt rather than hidden behind the run's older copy and a false Ready to merge.
-    const ownRef = !merged && begun ? refOf(begun.settings.featureBranch) : undefined;
-    const runMergedIn = !!ownRef && !!begun!.completedAt && begun!.settings.featureBranch !== base && (await Promise.all(baseTips.map(tip => contains(tip, ownRef.tip)))).some(Boolean);
-    const runRef = runMergedIn ? undefined : ownRef;
-    const holdingBranch = !merged && !runRef && !fromWorktree ? phaseWork[0] ?? held[0] : undefined;
-    const behindOnly = !merged && !begun && !holdingBranch && !onShared.has(directory) && onOrigin.has(directory);
-    const firstFound = !shared ? firstFree.get(directory) : undefined;
-    const commit = merged ? mergedCopy : runRef?.tip ?? holdingBranch?.tip ?? (behindOnly ? sharedRemote : sharedRead) ?? firstFound;
+    const runRef = copy.kind === "run_branch" || fromWorktree && copy.tip ? { name: copy.branch!, ref: copy.ref!, tip: copy.tip! } : undefined;
+    const holdingBranch = copy.kind === "holding" ? copy.holding[0] : undefined;
+    const behindOnly = copy.kind === "shared" && !begun && !onShared.has(directory) && onOrigin.has(directory);
+    const firstFound = copy.kind === "first_found" ? copy.tip : undefined;
+    const commit = copy.tip;
     const listAt = async (tip: string) => (await filesAt(git, cwd, tip, directory)).filter(file => posix.dirname(file) === directory).map(file => posix.basename(file));
     const names = fromWorktree ? readdirSync(join(worktree!, directory)) : commit ? await listAt(commit) : [];
     if (!names.includes(`${folder}-prd.md`) && !running) continue;
@@ -787,14 +724,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // A plan whose every phase was cancelled is phased with nothing left to build, when the plan reads (AC-READ-01).
     const everyPhaseBuilt = (phaseCount > 0 || cancelled > 0 && planReads) && closed === phaseCount;
     // Each name as Kiln names the repository, as the engine does, so the PRD's own and a repository written two ways drop out (AC-HOME-10).
-    const kilnName = (written: string) => {
-      if (running) return recordedName(running, written);
-      const read = readRepositoryName(written);
-      if (read.kind !== "path") return written;
-      return ownAddress && sameAddressPath(read.addressPath, ownAddress) ? name : read.addressPath.toLowerCase();
-    };
     const own = new Set([name, ...(running ? [running.repository.name] : [])]);
-    const alsoChanges = [...new Set([...(running ? running.repositories.filter(entry => entry.kind !== "prd").map(entry => entry.name) : []), ...repositories.map(kilnName)])].filter(one => !own.has(one));
+    const alsoChanges = running ? [...new Set([...running.repositories.filter(entry => entry.kind !== "prd").map(entry => entry.name), ...repositories.map(written => recordedName(running, written))])].filter(one => !own.has(one))
+      : repositoriesElsewhere([{ repositories }], { name, address: ownAddress });
     // The method's files for a refinement in progress or feedback not yet applied: in the copy the line reads, or in another worktree
     // by the start check's rule, so a committed file left unchanged on a branch that forked mid-round doesn't count (AC-TRACK-03, AC-BEGIN-04).
     const anywhere = partWayFiles(folder).some(([file]) => worktreePaths.some(path => existsSync(join(path, directory, file))));
@@ -808,29 +740,27 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // Which audits still cover the work: a PRD built whole schedules neither; a started run's record decides for it; work built by hand
     // is read from the copy the line reads, once every phase is built and the build isn't merged (AC-PATH-09). A finished run decides
     // only for its own copy: once its branch is merged into the base or gone, a line reading another branch reads phases built by
-    // hand since, and their audits are read from the repository.
+    // hand since, and their audits are read from the repository. So are they on its own branch once every phase is built and one was
+    // added since the run (Kiln Pick Up Work Built by Hand AC-HAND-03): the record knows nothing of that phase's audits.
     const phased = leaves.length > 0 || cancelled > 0 && planReads;
-    const runDecides = !!begun && !!work && (merged || !begun.completedAt || !!runRef);
+    const planned = new Set((begun?.plan ?? []).map(phase => phase.id));
+    const addedSinceRun = !!begun?.completedAt && copy.kind === "run_branch" && phased && everyPhaseBuilt && planned.size > 0 && leaves.some(leaf => !planned.has(leaf.id) && !begun.phases[leaf.id]?.doneAt);
+    const runDecides = !!begun && !!work && (merged || !begun.completedAt || !!runRef) && !addedSinceRun;
     // The hand-run audit history read is a slow walk: a deferred scan leaves the line Checking and queues it, as the evidence read is (AC-NEXT-08).
     const handRun = phased && everyPhaseBuilt && !merged && !!commit && !fromWorktree && !runDecides;
-    const auditsKey = `audits\0${cwd}\0${commit}\0${baseTips.join(",")}\0${directory}`;
-    const readHandRun = async () => handRunAudits({ git, cwd, tip: commit!, directory, shared: baseTips, leaves,
-      leavesAt: at => leavesAt(at, directory), testAudit: names.includes("test-audit.md") ? await read("test-audit.md") : "" });
-    const auditsPending = handRun && !builtWhole && evidenceMode() === "defer" && !cache.has(auditsKey);
-    if (auditsPending) scan.checks.push(async () => { await cached(auditsKey, readHandRun); });
+    const standing = { git, cwd, tip: commit!, directory, sharedTips: [...baseTips, ...copy.deliveredHeads], alsoRepositories: alsoChanges, branch: holdingBranch?.name ?? (addedSinceRun ? runRef!.name : undefined) };
+    const auditsPending = handRun && !builtWhole && evidenceMode() === "defer" && !handRunStandingRead(standing);
+    if (auditsPending) scan.checks.push(async () => { await handRunStanding(standing); });
     // Whether a started run's settled audit still covers its work is read from its worktrees: a deferred scan leaves the line
     // Checking until it is read, rather than holding up every line in the repository (AC-NEXT-08).
     const runCheck = runDecides ? (evidenceMode() === "defer" ? deferredCurrent(begun!, work!.directory) : { current: auditCurrent(begun!, work!.directory), pending: () => false }) : undefined;
     const audits: AuditSteps = builtWhole ? wholeBuildAudits()
       : runDecides ? await runAudits(begun!, work!.directory, leaves, runCheck!.current, chain => { try { return untouchedBetweenAudits({ record: begun!, stateDirectory: work!.directory, git, signal: new AbortController().signal }, chain); } catch { return false; } })
-      : handRun && !auditsPending ? await cached(auditsKey, readHandRun).then(async ({ verdict, ...found }) => {
-          // A change in another repository the plan names since the verdict leaves both to come, as one in this repository does.
-          if (found.delivery.status !== "done" || !verdict) return found;
-          const since = (await text(git, cwd, ["show", "-s", "--format=%cI", verdict]))?.trim();
-          const checkouts = alsoChanges.map(checkoutBeside);
-          const sharedOf = async (other: string) => { const theirs = await readBranchRefs(git, other); const branch = await sharedBranchOf(git, other, new Set(theirs.remote.keys()));
-            return branch ? [theirs.local.get(branch)?.tip, theirs.remote.get(branch)?.tip].filter((tip): tip is string => !!tip) : []; };
-          return since && await unchangedElsewhere({ git, checkouts, branch: holdingBranch?.name, since, sharedOf }) ? found : { delivery: { status: "to_come" as const }, test: { status: "to_come" as const } };
+      : handRun && !auditsPending ? await handRunStanding(standing).then(found => {
+          // An audit the finished run's settings turn off stays Skipped: Continue carries them over.
+          const off = (limit: number | undefined) => addedSinceRun && limit === 0;
+          const limits = begun?.settings.auditLoops;
+          return { delivery: off(limits?.deliveryLimit) ? { status: "skipped" as const, reason: TURNED_OFF } : { status: found.delivery.status }, test: off(limits?.testLimit) ? { status: "skipped" as const, reason: TURNED_OFF } : { status: found.test.status } };
         })
       : { delivery: { status: "to_come" }, test: { status: "to_come" } };
     // The repository's evidence for the copy the line reads, where the plan says what each stage shows (AC-NEXT-03, AC-PATH-03):
@@ -963,7 +893,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       audits: wholeNext ? wholeBuildAudits() : audits, merge: at?.at === "merge" && nextStep?.lead === "Next step" ? nextStep.title : base ? mergeStep(readName, base) : "Merge into the shared branch", ...(at ? { next: at } : {}) });
 
     const finished = group === "finished" ? { build: builtWhole ? "whole" as const : "phased" as const, phases: leaves.length, ...(cancelled ? { cancelled } : {}), sharedBranch: base!,
-      ...(await landingSettled({ tip: mergedCopy!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
+      ...(await landingSettled({ tip: commit!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
     const item: HomeItem = { id: `${name}:${path}`, repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
       ...(state ? { state } : {}), ...(lineBranch ? { branch: lineBranch } : {}), ...(evidenceBranch && !begun ? { startBranch: evidenceBranch.name } : holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
@@ -1115,7 +1045,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const onDisk = input.worktree ? createHash("sha256").update(filesOnDisk(join(input.worktree, input.directory)).join("\0")).digest("hex") : "";
     const key = `evidence\0${input.ownCopy}\0${cwd}\0${input.tip}\0${input.directory}\0${input.names.join("/")}\0${onDisk}\0${tips}\0${JSON.stringify(plan.bindings)}\0${plan.stages.map(one => one.skill).join(",")}`;
     const read = () => evidenceAt({ plan, directory: input.directory, folder: input.folder, names: input.names, tip: input.tip!, held: input.held ?? [], ownCopy: input.ownCopy, ...(input.worktree ? { worktree: input.worktree } : {}) });
-    if (cache.has(key) || evidenceMode() !== "defer") return { evidence: await cached(key, read) };
+    if (isCached(key) || evidenceMode() !== "defer") return { evidence: await cached(key, read) };
     scan.checks.push(async () => { await cached(key, read); });
     return { pending: true };
   }
@@ -1164,21 +1094,6 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     }) };
   }
 
-  /**
-   * The checkout of another repository a plan names, beside this one as the engine finds it (`besideAddressPath`): the folder
-   * whose origin has that address path, or, for a name that is no address, the folder of exactly that name. Undefined when none.
-   */
-  function checkoutBeside(other: string): string | undefined {
-    let parent: string;
-    try { parent = repositoriesParent(cwd); } catch { return undefined; }
-    let folders: string[];
-    try { folders = readdirSync(parent); } catch { return undefined; }
-    const wanted = other.toLowerCase();
-    const byAddress = folders.find(folder => besideAddressPath(cwd, folder, git.env)?.toLowerCase() === wanted);
-    const byName = folders.find(folder => folder === other.split("/").at(-1) && besideAddressPath(cwd, folder, git.env) === undefined && existsSync(join(parent, folder, ".git")));
-    const found = byAddress ?? byName;
-    return found ? join(parent, found) : undefined;
-  }
   /** Whether a run's worktree holds changes to the PRD's folder its commits don't; a status that can't be read counts as changed. */
   async function worktreeChanged(worktree: string, directory: string): Promise<boolean> {
     const status = await runGit(git, worktree, ["status", "--porcelain", "--untracked-files=all", "--", directory]);
@@ -1192,7 +1107,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     return async activity => {
       const states = await Promise.all(record.repositories.map(async repo => [repo.worktreePath, await text(git, repo.worktreePath, ["rev-parse", "HEAD"]), await text(git, repo.worktreePath, ["status", "--porcelain", "--untracked-files=all"]), await text(git, repo.worktreePath, ["diff", "HEAD"])].join("\0")));
       const at = createHash("sha256").update(states.join("\0\0")).digest("hex");
-      return cached(`current\0${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${at}`, () => auditCurrentness({ record, stateDirectory, git, signal: new AbortController().signal }, activity));
+      return cached(`current\0${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${activity.countedResult ?? ""}\0${at}`, () => auditCurrentness({ record, stateDirectory, git, signal: new AbortController().signal }, activity));
     };
   }
 
@@ -1208,7 +1123,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     let commits: Promise<(string | undefined)[]> | undefined;
     const current: AuditCurrentness = async activity => {
       commits ??= Promise.all(record.repositories.map(repo => text(git, repo.worktreePath, ["rev-parse", "HEAD"])));
-      const key = `${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${(await commits).join(",")}`;
+      const key = `${stateDirectory}\0${activity.activityId}\0${activity.acceptedResult ?? ""}\0${activity.waivedResult ?? ""}\0${activity.countedResult ?? ""}\0${(await commits).join(",")}`;
       const last = lastCurrent.get(key);
       // A read that fails answers that the audit no longer covers the work, as the run's own check does.
       const reread = async () => { const now = await read(activity).catch(() => ({ deliveryCurrent: false, testsCurrent: false })); if (lastCurrent.size > 1000) lastCurrent.clear(); lastCurrent.set(key, now); return now; };
@@ -1430,7 +1345,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
    */
   async function landingSettled(input: Parameters<typeof landingFor>[0]): Promise<{ landedAt?: string; landing?: Landing; landingChecking?: true }> {
     const key = `landing-for\0${cwd}\0${input.tip}\0${input.base}\0${input.directory}\0${JSON.stringify((input.record?.deliveryHistory?.repositories ?? []).flatMap(one => one.events).map(event => [event.kind, event.commit, event.number]))}`;
-    if (cache.has(key) || evidenceMode() !== "defer") return cached(key, () => landingFor(input));
+    if (isCached(key) || evidenceMode() !== "defer") return cached(key, () => landingFor(input));
     scan.checks.push(async () => { await cached(key, () => landingFor(input)); });
     return { landingChecking: true };
   }

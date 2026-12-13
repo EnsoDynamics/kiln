@@ -12,6 +12,17 @@ section to the new version.
 
 ### Added
 
+- Kiln picks up a finished PRD where you carried on by hand. When a branch that hasn't merged adds
+  or changes the PRD's phases, the finished page offers to continue on that branch as it stands,
+  with nothing merged into the base branch first. It lists the phases closed there, builds only
+  what is left, runs the audits still owed and opens the branch's pull request. **Start from**
+  selects the branch Home reads and lets you choose another, or a new branch from the base.
+  `kiln status` reports the same, and `kiln continue-with-phases` takes `--branch` or
+  `--new-branch`.
+- A delivery audit or test audit you ran by hand counts when you press Start or Continue, while it
+  still covers the work, so Kiln goes on to the next step instead of running it again. Its row says
+  **Run by hand** with the commit that recorded it, and so do the finished page, the pull request's
+  description and `kiln status`.
 - Home lines under Idle, Ready to start and Not ready yet have a **Why is this here?** button.
   It opens a panel under the line that says why Kiln put it in that group, lists the facts
   Kiln read for it, such as its branch, which phases have a Closed line and whether the branch
@@ -190,6 +201,10 @@ section to the new version.
   conversation still offers the command that reopens it in your own terminal, on the stopped and
   paused pages and from `kiln handoff`, as Kiln's own Resume already did. A sign-out still withholds it,
   and a separately billed route still needs its acceptance first.
+- After a squash or rebase merge, Home shows a phase added later as still to build instead of
+  Ready to merge, and a finished PRD stays under Finished.
+- Phases closed by hand before Start no longer keep Continue unavailable when phases are added
+  after a run started on an existing branch was merged by squash or rebase.
 - A phase document with a `**Cancelled:**` line before its first section is out of the plan.
   Kiln never starts it, leaves it out of a run's phase count and of added work after delivery,
   and Home counts it apart: a plan whose other phases are built reads as built, and its Finished

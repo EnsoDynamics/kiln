@@ -45,6 +45,7 @@ A run uses only the loops it needs. Nothing a person reads should suggest that t
 
 - [ ] **AC-MAX-01 — A loop is named with its maximum.** Wherever a person reads a loop's name or a count of loops, it reads as the table and AC-BATCH-03's rows say, and "loop _n_ of _limit_" appears nowhere: the phase plan, the status line, the session page, the terminal, Needs you, the finished page and each pull request's description. Batch _k_ of _N_ keeps "of", because every planned batch is worked.
   - Superseded in part by: AC-ZERO-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the loops a run used say an audit with a limit of 0 was skipped, and the settings' explanation says 0 skips an audit; the rest remains)
+  - Superseded in part by: AC-HAND-02 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (the loops used say an audit was run by hand, with any loops Kiln ran after it; the rest remains).
 
   | Where | Reads, for example |
   |---|---|

@@ -108,6 +108,8 @@ export interface AuditActivity {
   snapshots: string[]; attempts: string[]; acceptedResult?: string;
   /** The audit-waiver result in the audit store, when this audit was marked complete (AC-WAIVE-12). */
   waivedResult?: string;
+  /** The counted-by-hand result in the audit store, when Start or Continue counted this audit from work done by hand (Kiln Pick Up Work Built by Hand AC-HAND-01; schema 33). */
+  countedResult?: string;
   /**
    * Set by the schema-24 migration on an audit Kiln 1.3.0 marked complete: the item ledger reads
    * nothing from its waiver, which covers no item, and reads its accepted report, if any, as 1.3.0
@@ -121,6 +123,17 @@ export interface AuditActivity {
    * "The Fix Plan on the Record"); absent on any other activity and on one recorded before it.
    */
   testWork?: { batches: FixBatch[]; changedImplementation: boolean };
+}
+/**
+ * An audit run by hand before Kiln started, counted as done (Kiln Pick Up Work Built by Hand
+ * AC-HAND-01): the commit that says it ran, and the work it covers from here on. It has no session,
+ * skill or report.
+ */
+export interface CountedAuditResult {
+  kind: "counted_by_hand"; activityId: string;
+  commit: string; committedAt: string; subject: string;
+  /** The work committed at `readAtTip` in the PRD's repository, and at each other repository's commit then. */
+  snapshotRef: string; readAtTip: string; at: string;
 }
 export interface AuditState {
   revision: number; policy: "required" | "legacy_complete";

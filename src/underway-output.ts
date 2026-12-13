@@ -7,7 +7,7 @@ import { developmentDeliverySummary } from "./state/development-delivery.js";
 
 import { awaitingMergeText } from "./engine/awaiting-merge.js";
 import { openAfterDeliveryKey, openMerge, openPlanPush } from "./engine/delivery-reading.js";
-import { addedSentence, notReadLine, uncommittedLine } from "./engine/new-phases-wording.js";
+import { addedSentence, commandPurpose, notReadLine, offersContinue, uncommittedLine } from "./engine/new-phases-wording.js";
 import type { CompletedPlanCheck } from "./engine/completed-plan-discovery.js";
 import type { Engine, UnderwayDecision } from "./engine/engine.js";
 import type { FolderMissingView } from "./engine/folder-facts.js";
@@ -157,11 +157,11 @@ export function formatCompletedPlanCheck(check: CompletedPlanCheck, prdDirectory
   if (check.status === "failed") text = `Could not check for new phases: ${check.errors.join(" ")}`;
   else if (check.status === "checking") text = "Checking for new phases.";
   else if (check.status === "awaiting_merge") text = awaitingMergeText(check.awaitingMerge!);
-  else if (check.status === "unchanged" || !result?.added.length) text = "No new phases found. Earlier delivery remains complete.";
+  else if (check.status === "unchanged" || !result || !offersContinue(result)) text = "No new phases found. Earlier delivery remains complete.";
   else {
     text = addedSentence(result);
     const proposal = result.proposal;
-    text += check.status === "available" ? ` Run kiln continue-with-phases to build ${result.added.length === 1 ? "it" : "them"}.` : ` Continue isn't available yet: ${(proposal?.problems ?? result.problems).join(" ")}`;
+    text += check.status === "available" ? ` Run kiln continue-with-phases ${commandPurpose(result)}.` : ` Continue isn't available yet: ${(proposal?.problems ?? result.problems).join(" ")}`;
   }
   if (result && (check.status === "unchanged" || check.status === "available" || check.status === "blocked")) {
     const external = result.leaves?.filter(row => row.classification === "externally_verified" || row.classification === "externally_unverified") ?? [];

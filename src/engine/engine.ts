@@ -25,7 +25,7 @@ import { verifyPreparation, preparationCheckpoint, reconcilePreparationAttempt, 
 import { bindExecutionAliases, bindLegacySessions, cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { newAcceptance, prepareWorkspaces, validatePreparedWorkspace } from "./continuation-setup.js";
 import { authorityForApproval, changesContinuationScope, readPendingAuthority, writePendingAuthority, pendingForProposal, reserveAuthority, type ContinuationInputObservation } from "./continuation-authority.js";
-import { acceptanceSummary, executionDeliveries, readAcceptance, writeAcceptance, readExecution, retainExecution, type ContinuationAcceptance, type ContinuationState, type ExecutionSummary } from "./continuation-state.js";
+import { acceptanceSummary, executionDeliveries, readAcceptance, writeAcceptance, readExecution, retainExecution, sourceBranch, type ContinuationAcceptance, type ContinuationState, type ExecutionSummary } from "./continuation-state.js";
 import { DiscoveryWriteFailure, discoverCompletedPlan, type CompletedPlanCheck, type DeliveryDecision } from "./completed-plan-discovery.js";
 import { deliveryWaiting, findMainCheckout, latestPlanPush, mergeOffer, openAfterDeliveryKey, openMerge, openPlanPush, orderedForMerge, prdPullRequest, readDelivery, type PlanPushActivity } from "./delivery-reading.js";
 import { syncBaseBranch, type BaseBranchEntry } from "./base-branch-sync.js";
@@ -42,9 +42,19 @@ import { runHelper } from "../platform/helper-process.js";
 import { runGit } from "./git-reads.js";
 import { requirementsView, startCheckDocuments, type DocumentsFound } from "./snapshot.js";
 import { discardResetState, freshResetRecord, resetFailureReason, resetForgets, type ResetPreview } from "./reset.js";
+import { prdDeliveries } from "./prd-deliveries.js";
+import { lineAtOrigin, type LineAtOrigin } from "../requirements/line-at-origin.js";
+import { tipsOf } from "../requirements/line-copy.js";
+import { readBranchRefs } from "../requirements/branches.js";
+import type { AlsoTip } from "../home/hand-run-standing.js";
+import { type FinishedStartFrom, type StartFromChoice } from "./finished-start-from.js";
+import { offersContinue, sameChoice } from "./new-phases-wording.js";
+import { branchAcceptanceProblem, notOfferedLine, offerPreview, pressedOffer, readsChoice } from "./continuation-press.js";
+import { setUpExistingBranch } from "./existing-branch-setup.js";
+import { addCountedAudits, captureCountedAudits, countedWithin, handRunAt, type CapturedAudit, type CountedByHand } from "./counted-audits.js";
 import { openPullRequest } from "./start-from.js";
 import { ControlFailure } from "../control/result.js";
-import { checkFolder, checkFolders, checkedEntries, type FolderCheck } from "./folder-check.js";
+import { checkFolders, checkedEntries, type FolderCheck } from "./folder-check.js";
 import { gatherFolderFacts, type FolderMissingView } from "./folder-facts.js";
 import { buildPanel, buildStart, emptyDraft, type PanelContext, type PanelDraft, type PanelFields, type PanelView, type StartBuild, type StartKind } from "./folder-setup.js";
 import { addWorktreeOnBranch, clearStaleRecord, createBranchAndFolder, createLocalBranch, plannedSteps, progressOf, startIntents, step, StartStepFailure, FolderSetupChanged, stillOwnArtifacts, writeStartIntent, readStartIntent, type FolderSetupRepository, type FolderSetupStart } from "./folder-setup-start.js";
@@ -66,7 +76,7 @@ import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../s
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
 import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
 import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
-import { appendLoop, closedKinds, closingAudits, limitFloor, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
+import { appendLoop, closedKinds, closingAudits, limitFloor, limitsInForce, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
 import { nextStepsForecast } from "./next-steps.js";
 import { assignAuditObligations } from "./development-owners.js";
 import type { AuditActivity, AuditKind, AuditReport, AuditResult } from "../audit/contracts.js";
@@ -225,7 +235,6 @@ import {
   isOwnBranchAt,
   isWithin,
   realPathOfNearestAncestor,
-  SETUP_TIMEOUT_MS,
   undoEntry,
   worktreePathFor,
   type FieldErrors,
@@ -234,7 +243,7 @@ import {
   type RepositoryPaths,
 } from "./worktree-setup.js";
 import { branchList, catchUpRepository, catchUpSentence, existingBranchPreview, newBranchPreview, otherStartedBranches, readCatchUp, readRepositoryRefs, startedFromNote, startPause, stoppedCatchUpOffer, uncommittedFiles, type BranchChoice, type CatchUpOffer, type StartPause, type StartPreview, type StartRepository } from "./start-from.js";
-import { ensureObjects, gitError, isAncestor, shortSha } from "./git-reads.js";
+import { gitError, isAncestor, shortSha } from "./git-reads.js";
 
 export interface EngineTools {
   git: string;
@@ -958,7 +967,7 @@ export class Engine {
     }
     if (["continuation-accept", "continuation-retry"].includes(receipt.instruction.action)) {
       const persisted = readJson<PrdRecord>(join(this.stateDirectory, "prd.json"));
-      const row = persisted?.continuation?.acceptances.find(row => receipt.instruction.action === "continuation-accept" ? row.commandId === receipt.command_id || row.completedExecutionId === receipt.execution_id && row.proposalId === receipt.instruction.inputs.proposal_id : row.id === receipt.instruction.inputs.acceptance_id && row.completedExecutionId === receipt.execution_id);
+      const row = persisted?.continuation?.acceptances.find(row => receipt.instruction.action === "continuation-accept" ? row.id === receipt.id || row.commandId === receipt.command_id || row.completedExecutionId === receipt.execution_id && this.answersPress(row, receipt.instruction.inputs.proposal_id) : row.id === receipt.instruction.inputs.acceptance_id && row.completedExecutionId === receipt.execution_id);
       // A Continue press that opened a push of the plan applied it, though no acceptance exists yet (Kiln After Delivery AC-BACK-05).
       if (!row && receipt.instruction.action === "continuation-accept" && persisted?.afterDelivery?.planPushes?.some(push => push.operationId === receipt.id)) return { ...receipt, state: "completed", stage: "settled", outcome: "plan_push_started", reason: null };
       return { ...receipt, state: row ? "completed" : "failed", stage: "settled", outcome: row ? "continuation_accepted" : "not_applied", reason: row ? null : "No durable acceptance exists. Check the current plan before a fresh choice." };
@@ -3006,7 +3015,7 @@ export class Engine {
     if (!this.record.completedAt) {
       // Before Start, an audit whose limit is 0 never runs, so its agent isn't needed (Kiln Optional Implementation Steps, "A Limit of 0").
       const limits = loopSettings(this.record.settings);
-      const expected = this.isUnderway && !startingBuild ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0);
+      const expected = this.isUnderway && !startingBuild ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0 && !this.countedAtStart.some(one => one.kind === kind));
       const open = (kind: AuditActivity["kind"]) => (this.record.completionAudits?.activities ?? []).some(a => a.kind === kind && !finished(auditKey(a)));
       for (const kind of ["delivery_audit", "test_audit"] as const) if (expected.includes(kind) && !open(kind)) rows.push({ key: PLANNED_AUDITS_KEY, row: `the ${auditLabel(kind).toLowerCase()}` });
       rows.push({ key: PR_PHASE_KEY, row: "the pull request session" });
@@ -5577,7 +5586,13 @@ export class Engine {
   }
 
   private continuationReference(action: JournalAction, inputs: Record<string, unknown>, execution?: string) {
-    return this.record.continuation?.acceptances.find(row => (execution === undefined || row.completedExecutionId === execution) && (action === "continuation-accept" ? row.proposalId === inputs.proposal_id : row.id === inputs.acceptance_id));
+    return this.record.continuation?.acceptances.find(row => (execution === undefined || row.completedExecutionId === execution) && (action === "continuation-accept" ? this.answersPress(row, inputs.proposal_id) : row.id === inputs.acceptance_id));
+  }
+
+  /** Whether an acceptance answers a press on an offer: the one it accepted, or the one the person pressed. A superseded acceptance on a branch answers none, so the same offer can be accepted again. */
+  private answersPress(row: ContinuationState["acceptances"][number], proposalId: unknown): boolean {
+    if (typeof proposalId !== "string" || row.proposalId !== proposalId && row.pressedProposalId !== proposalId) return false;
+    return row.state !== "superseded" || sourceBranch(readContinuationProposal(this.stateDirectory, row.proposalId)) === undefined;
   }
 
   /**
@@ -5592,10 +5607,13 @@ export class Engine {
     // A missing grant also blocks readiness, so it is named first: that authorization stays in the browser.
     const notFinished = openPlanPush(this.record) ? "Continue is pushing the plan first. Kiln starts the build, or shows what it found, once origin holds the plan." : "The run isn't finished, so there is nothing to check for new phases.";
     const busy = "Kiln is checking, starting work or preparing a continuation. Try again when it is idle.";
-    const offer = !finished ? notFinished : !idle ? busy : !proposal || !proposal.added.length ? "No new phases are offered. Check for new phases first." : needsAuthorization ? "This offer needs Authorize early merges, which stays in the browser." : proposal.readiness !== "ready" ? `The offer to continue isn't ready: ${proposal.problems.join(" ") || "run kiln check-for-new-phases for its problems."}` : null;
+    const offer = !finished ? notFinished : !idle ? busy : !proposal || !offersContinue(this.record.completedPlanCheck?.result) ? "No new phases are offered. Check for new phases first." : needsAuthorization ? "This offer needs Authorize early merges, which stays in the browser." : proposal.readiness !== "ready" ? `The offer to continue isn't ready: ${proposal.problems.join(" ") || "run kiln check-for-new-phases for its problems."}` : null;
+    // Another start on the list is checked for itself when it is named, so a selected one that can't go on doesn't withdraw the command (AC-PICKUP-07).
+    const startFrom = this.record.completedPlanCheck?.result?.startFrom;
+    const elsewhere = finished && idle && !!startFrom?.choices.some(one => !sameChoice(one, startFrom.selected) && (!("branch" in one) || one.available));
     return [
       { name: "check-for-new-phases", available: finished && idle, reason: !finished ? notFinished : !idle ? busy : null },
-      { name: "continue-with-phases", available: offer === null, reason: offer },
+      { name: "continue-with-phases", available: offer === null || elsewhere, reason: elsewhere ? null : offer },
     ];
   }
 
@@ -5677,10 +5695,10 @@ export class Engine {
     if (!answer.ok) return { ok: false, status: 409 as const, code: answer.errors[0]?.code ?? "wrong_state", reason: answer.errors[0]?.message ?? "The instruction was refused.", check: this.record.completedPlanCheck };
     await this.commands.settled();
     const settled = this.commands.lookup(body.commandId).operation as Receipt;
-    const row = this.continuationReference(kind, inputs, body.executionId);
+    const row = this.record.continuation?.acceptances.find(one => one.id === settled.id) ?? this.continuationReference(kind, inputs, body.executionId);
     // Continue on an offer read from the main checkout pushes the plan first; the acceptance follows the push (AC-BACK-05).
     if (settled.state === "completed" && settled.outcome === "plan_push_started") return { ok: true, status: replay ? 200 as const : 202 as const, planPush: planPushKey(settled.id) };
-    if (settled.state !== "completed" || !row) return { ok: false, status: (settled.state === "indeterminate" || settled.outcome === "source_unavailable" ? 503 : ["prerequisite_blocked", "preparation_unverified"].includes(settled.outcome ?? "") ? 422 : 409) as 409 | 422 | 503, code: settled.outcome ?? "state_unavailable", reason: settled.reason ?? "The accepted instruction could not be settled; inspect the retained result before retrying.", check: this.record.completedPlanCheck };
+    if (settled.state !== "completed" || !row) return { ok: false, status: (settled.state === "indeterminate" || settled.outcome === "source_unavailable" ? 503 : ["prerequisite_blocked", "preparation_unverified"].includes(settled.outcome ?? "") ? 422 : 409) as 409 | 422 | 503, code: settled.outcome ?? "state_unavailable", reason: settled.reason ?? "The accepted instruction could not be settled; inspect the retained result before retrying.", check: this.record.completedPlanCheck, ...(this.continuationPause ? { paused: this.continuationPause } : {}) };
     return { ok: true, status: replay ? 200 as const : 202 as const, acceptance: this.continuationAcceptance(row.id) };
   }
 
@@ -5700,29 +5718,49 @@ export class Engine {
   }
 
   private async acceptContinuation(inputs: Record<string, unknown>, receipt: Receipt): Promise<Omit<Extract<CommandResult, { ok: true }>, "outcome"> & { outcome?: string } | (Omit<Extract<CommandResult, { ok: false }>, "code"> & { code?: string })> {
-    const check = await this.checkCompletedPlanOwned();
+    // Kiln's own acceptance after a push reads the base it pushed to; a command line's choice of start is read and saved here.
+    const asked: StartFromChoice | undefined = typeof inputs.branch === "string" ? { branch: inputs.branch } : inputs.new_from_base === true ? { newFromBase: true } : undefined;
+    const select = inputs.plan_push === undefined ? asked : { newFromBase: true as const };
+    const check = await this.checkCompletedPlanOwned(select ? { select } : {});
     const proposal = check.result?.proposal;
     if (check.status === "failed") return { ok: false, status: 503, code: "source_unavailable", reason: check.errors.join(" ") || "Required plan sources are unavailable. Restore them and retry the check." };
-    if (!proposal || proposal.id !== inputs.proposal_id) return { ok: false, status: 409, code: "proposal_changed", reason: "The plan or delivery prerequisites changed. Review the refreshed offer and choose Continue again." };
-    if (check.status !== "available" || proposal.readiness !== "ready" || !proposal.added.length) return { ok: false, status: 422, code: "prerequisite_blocked", reason: proposal.problems.join(" ") || "No ready additional work is available." };
+    if (asked && !readsChoice(check, asked)) return { ok: false, status: 422, code: "prerequisite_blocked", reason: notOfferedLine(asked, check.result?.startFrom) };
+    if (asked && check.result?.startFrom) { this.record.continuationStartFrom = asked; this.save(); }
+    const branch = proposal && sourceBranch(proposal);
+    const pressedId = typeof inputs.proposal_id === "string" ? inputs.proposal_id : undefined;
+    const pressed = proposal && branch !== undefined && pressedId !== undefined && pressedId !== proposal.id ? { offer: pressedOffer(this.stateDirectory, pressedId) } : undefined;
+    if (proposal && pressed) {
+      // A branch offer is judged by what Run Restart's Start judges, not by its id: a file count, a push or a moved base changes the id alone.
+      const pause = startPause(pressed.offer && offerPreview(pressed.offer), offerPreview(proposal), name => this.labelOf(name));
+      if (pause) { this.continuationPaused = { proposalId: proposal.id, pause }; return { ok: false, status: 409, code: "proposal_changed", reason: `${pause.headline}. ${pause.detail} ${pause.caution}` }; }
+      if (pressed.offer?.authorization?.targets.some(target => target.granted) && pressed.offer.scopeDigest !== proposal.scopeDigest) return { ok: false, status: 409, code: "proposal_changed", reason: "The plan or delivery base changed after early merges were authorized. Review the refreshed offer and authorize them again." };
+    }
+    else if (!proposal || proposal.id !== pressedId && !(pressedId === undefined && asked)) return { ok: false, status: 409, code: "proposal_changed", reason: "The plan or delivery prerequisites changed. Review the refreshed offer and choose Continue again." };
+    if (check.status !== "available" || proposal.readiness !== "ready" || !offersContinue(check.result)) return { ok: false, status: 422, code: "prerequisite_blocked", reason: proposal.problems.join(" ") || "No ready additional work is available." };
     if (proposal.prerequisites.some(row => !["integrated_verified", "preparation_available"].includes(row.status))) return { ok: false, status: 422, code: "preparation_unverified", reason: "Required prerequisites are unresolved." };
     // The automatic acceptance after a push (AC-BACK-05) accepts only the offer the push was opened for.
     const push = typeof inputs.plan_push === "string" ? this.planPushEntry(inputs.plan_push) : undefined;
     if (inputs.plan_push !== undefined && (!push || !push.doneAt || push.closedAt || !this.pushMatches(push, check))) return { ok: false, status: 409, code: "proposal_changed", reason: "The offer changed after the plan was pushed. Review the refreshed offer and choose Continue again." };
+    // What was accepted is the page's choice from here on, so a later check reads it too (AC-PICKUP-06).
+    this.record.continuationStartFrom = branch === undefined ? { newFromBase: true } : { branch };
     // An offer read from the main checkout is pushed first: the press opens the push activity, and the acceptance waits for it.
     if (proposal.source?.kind === "main_checkout") return this.openPlanPushActivity(inputs, receipt, proposal, check.result!.candidateId);
     const previous = this.record.continuation?.acceptances.find(row => row.completedExecutionId === this.record.executionId && row.state !== "superseded");
     if (previous) {
       if (previous.state !== "blocked") return refuse("An accepted continuation already owns preparation.");
       const old = readAcceptance(this.stateDirectory, previous.id);
-      for (const repo of old.repositories) await validatePreparedWorkspace(this.git, old, repo.name);
+      // A branch's worktrees are the person's, so one that changed never stops a fresh choice; the new acceptance takes up what is there.
+      if (branch === undefined && sourceBranch(old.proposal) === undefined) for (const repo of old.repositories) await validatePreparedWorkspace(this.git, old, repo.name, writtenDirectory(this.record));
       old.state = "superseded"; this.saveContinuation(old);
     }
     bindLegacySessions(this);
     // The push closes in the same record save that adds the acceptance row, and the archive taken for the acceptance shows it closed.
     if (push) { push.closedAt = this.now().toISOString(); if (proposal.scopeDigest) push.refreshedScope = proposal.scopeDigest; }
+    const startedFrom = branch === undefined ? undefined : await startedFromNote(this.git, pressed?.offer && offerPreview(pressed.offer), offerPreview(proposal), undefined);
+    const press = { ...(pressed ? { pressedProposalId: pressedId! } : {}), ...(startedFrom ? { startedFrom } : {}), ...(check.result!.countedByHand ? { countedByHand: check.result!.countedByHand } : {}) };
+    this.continuationPaused = undefined;
     let acceptance: ContinuationAcceptance;
-    try { acceptance = this.writeContinuationMetadata(() => newAcceptance(this.record, this.stateDirectory, proposal, check.result!.candidateId, receipt, this.now().toISOString())); }
+    try { acceptance = this.writeContinuationMetadata(() => newAcceptance(this.record, this.stateDirectory, proposal, check.result!.candidateId, receipt, this.now().toISOString(), press)); }
     catch (error) { if (push) { delete push.closedAt; delete push.refreshedScope; } throw error; }
     // The build that follows a push shows its Push the plan row (technical design, "Activation and the row").
     const followsPush = push ? planPushKey(push.operationId) : check.result!.followsPush;
@@ -5739,6 +5777,8 @@ export class Engine {
     const row = this.record.continuation?.acceptances.find(row => row.id === inputs.acceptance_id && row.completedExecutionId === this.record.executionId && ["preparing", "blocked"].includes(row.state));
     if (!row || row.id !== this.record.continuation?.currentAcceptanceId) return { ok: false, status: 409, code: "stale_acceptance", reason: "Select the current retained continuation preparation." };
     const acceptance = readAcceptance(this.stateDirectory, row.id);
+    const branch = sourceBranch(acceptance.proposal);
+    this.record.continuationStartFrom = branch === undefined ? { newFromBase: true } : { branch };
     acceptance.state = "preparing"; delete acceptance.reason; this.saveContinuation(acceptance);
     this.controlKickPending = true;
     return { ok: true };
@@ -5754,25 +5794,48 @@ export class Engine {
     this.settingUp = true; this.preparingSince = this.now().toISOString(); this.changed();
     acceptance.state = "preparing"; delete acceptance.activatedAt;
     try {
+      const branch = sourceBranch(acceptance.proposal);
+      const directory = writtenDirectory(this.record);
+      // What was accepted is checked, whatever is selected by now.
       const revalidate = async () => {
-        const check = await this.checkCompletedPlanOwned();
-        if (check.status !== "available" || check.result?.proposal?.id !== acceptance.proposalId) throw new Error("The accepted plan, source, settings or delivery base changed. Review the refreshed offer for a fresh choice; retained workspaces remain intact.");
+        const check = await this.checkCompletedPlanOwned({ select: branch === undefined ? { newFromBase: true } : { branch } });
+        const problem = branch === undefined ? undefined : branchAcceptanceProblem(acceptance, check);
+        if (problem) throw new Error(problem);
+        if (branch === undefined && (check.status !== "available" || check.result?.proposal?.id !== acceptance.proposalId)) throw new Error("The accepted plan, source, settings or delivery base changed. Review the refreshed offer for a fresh choice; retained workspaces remain intact.");
       };
       await revalidate();
-      await prepareWorkspaces(this.git, acceptance, () => this.saveContinuation(acceptance), () => this.now().toISOString(), (name) => this.labelOf(name));
+      await prepareWorkspaces(this.git, acceptance, () => this.saveContinuation(acceptance), () => this.now().toISOString(), directory, (name) => this.labelOf(name));
       await revalidate();
-      for (const repo of acceptance.repositories) if (!await validatePreparedWorkspace(this.git, acceptance, repo.name)) throw new Error(`Prepared workspace disappeared: ${repo.worktreePath}. Retry its recorded setup.`);
+      for (const repo of acceptance.repositories) if (!await validatePreparedWorkspace(this.git, acceptance, repo.name, directory)) throw new Error(`Prepared workspace disappeared: ${repo.worktreePath}. Retry its recorded setup.`);
       const prd = acceptance.repositories.find(repo => repo.kind === "prd")!;
-      const source = observePlan(prd.worktreePath, writtenDirectory(this.record));
+      // An adopted worktree may hold uncommitted files, a linked document among them, so a branch's plan is read from Git.
+      const source = branch === undefined ? observePlan(prd.worktreePath, directory) : await observeGitPlan(this.git, expandHome(prd.mainCheckoutPath), directory, prd.runStartCommit!);
       if (source.digest !== acceptance.proposal.candidateDigest) throw new Error("The fresh workspace does not contain the accepted complete document set.");
       const candidate = readBaseline(this.stateDirectory, acceptance.candidateId);
       const accounting = this.record.completedPlanCheck?.result?.leaves ?? [];
       const completions = { ...candidate.completions };
       for (const row of accounting.filter(row => row.classification === "externally_verified")) completions[row.id] = { kind: "external", scopeRepositories: phaseRepositories(source, row.id), ...(row.completedAt ? { doneAt: row.completedAt } : {}), revision: row.repositories.find(repo => repo.repository === this.record.repository.name)!.revision, repositories: Object.fromEntries(row.repositories.map(repo => [repo.repository, { identity: repo.identity, revision: repo.revision! }])) };
+      const startedAt = (repo: RepositoryEntry) => ({ identity: repo.github, revision: repo.runStartCommit ?? repo.baseCommit! });
+      for (const row of accounting.filter(row => row.classification === "closed_on_branch")) {
+        const scope = phaseRepositories(source, row.id);
+        const entries = [...new Set([prd, ...scope.map(written => acceptance.repositories.find(repo => repo.name === recordedName({ repository: this.record.repository, repositories: acceptance.repositories }, written))).filter((repo): repo is RepositoryEntry => !!repo)])];
+        completions[row.id] = { kind: "external", scopeRepositories: scope, ...(row.completedAt ? { doneAt: row.completedAt } : {}), revision: startedAt(prd).revision, repositories: Object.fromEntries(entries.map(repo => [repo.name, startedAt(repo)])) };
+      }
       // Preserve verified introduction across squash/rebase deliveries without inventing
       // a phase/provider receipt. The immutable baseline binds source and accepted base.
       for (const [id, completion] of Object.entries(completions)) {
-        if (!acceptance.proposal.prerequisites.some(row => row.phaseId === id && row.status === "integrated_verified")) continue;
+        const prerequisite = acceptance.proposal.prerequisites.find(row => row.phaseId === id && row.status === "integrated_verified");
+        if (!prerequisite) continue;
+        if (branch !== undefined) {
+          // Only what the base itself holds is stamped, with the commit that proved it; the merge of this run's pull request proves the rest.
+          for (const [name, proof] of Object.entries(prerequisite.integration ?? {})) {
+            const revision = completion.repositories?.[name]?.revision ?? (name === this.record.repository.name ? completion.revision : undefined);
+            const repo = acceptance.proposal.repositories.find(repo => repo.name === name);
+            if (!repo || !revision) throw new Error(`Verified completion ${id} lost its ${name} identity.`);
+            completion.repositories = { ...completion.repositories, [name]: { identity: repo.identity, revision, integration: { sourceRevision: revision, baseRevision: proof } } };
+          }
+          continue;
+        }
         const names = [...new Set([this.record.repository.name, ...(completion.scopeRepositories ?? phaseRepositories(candidate.active, id)).map(name => recordedName(this.record, name))])];
         completion.repositories = { ...completion.repositories };
         for (const name of names) {
@@ -5791,12 +5854,13 @@ export class Engine {
 
       }
       const archiveRow = { executionId: acceptance.completedExecutionId, archiveId: acceptance.archiveId, ...(old.startedAt ? { startedAt: old.startedAt } : {}), completedAt: old.completedAt!, branch: old.settings.featureBranch, deliveries: executionDeliveries(old), ...this.executionRunningMs(acceptance.acceptedAt) };
+      const countedAudits = await this.captureContinuedAudits(acceptance, source);
       acceptance.state = "active"; acceptance.activatedAt = this.now().toISOString(); delete acceptance.reason;
       this.writeContinuationMetadata(() => writeAcceptance(this.stateDirectory, acceptance));
       const continuation = structuredClone(old.continuation!);
       continuation.acceptances = continuation.acceptances.map(row => row.id === acceptance.id ? acceptanceSummary(acceptance) : row);
-      this.activateExecution({ archiveRow, continuation, newExecutionId: acceptance.newExecutionId, operationId: acceptance.operationId, plan: source.plan, baselineId: baseline.id, at: acceptance.activatedAt,
-        fields: { settings: acceptance.settings, repositories: acceptance.repositories, pause: {}, developmentAuthorization: acceptance.authorization ?? restrictedAuthorization(), ...(old.pendingContinuationAuthority ? { pendingContinuationAuthority: old.pendingContinuationAuthority } : {}), ...(acceptance.proposal.preparation.length ? { preparation: newPreparationState(acceptance.proposal) } : {}), ...(old.branchStem ? { branchStem: old.branchStem } : {}), continuationBaselineId: baseline.id, startedAt: acceptance.acceptedAt, refinementConfirmedAt: acceptance.acceptedAt, setupCompletedAt: acceptance.activatedAt },
+      this.activateExecution({ archiveRow, continuation, newExecutionId: acceptance.newExecutionId, operationId: acceptance.operationId, plan: source.plan, baselineId: baseline.id, at: acceptance.activatedAt, countedAudits,
+        fields: { settings: acceptance.settings, repositories: acceptance.repositories, pause: {}, developmentAuthorization: acceptance.authorization ?? restrictedAuthorization(), ...(old.pendingContinuationAuthority ? { pendingContinuationAuthority: old.pendingContinuationAuthority } : {}), ...(acceptance.proposal.preparation.length ? { preparation: newPreparationState(acceptance.proposal) } : {}), ...(old.branchStem ? { branchStem: old.branchStem } : {}), continuationBaselineId: baseline.id, startedAt: acceptance.acceptedAt, refinementConfirmedAt: acceptance.acceptedAt, setupCompletedAt: acceptance.activatedAt, ...(acceptance.startedFrom ? { startedFrom: acceptance.startedFrom } : {}) },
         afterSave: () => { if (authority && acceptance.pendingAuthorityId === authority.id) { authority.state = "adopted"; authority.acceptanceId = acceptance.id; this.writeContinuationMetadata(() => writePendingAuthority(this.stateDirectory, authority)); } } });
     } catch (error) {
       if (this.commands.fault || this.stopping || this.record.executionId === acceptance.newExecutionId) {
@@ -5808,12 +5872,25 @@ export class Engine {
   }
 
   /**
+   * The audits run by hand that the press counted, stored for the run about to start (Kiln Pick Up Work
+   * Built by Hand, "On Continue"): read as that run will be, before anything of it is on the record.
+   */
+  private async captureContinuedAudits(acceptance: ContinuationAcceptance, source: PlanSource): Promise<CapturedAudit[]> {
+    if (!acceptance.countedByHand?.length) return [];
+    const { continuation: _continuation, ...finished } = structuredClone(this.record); void _continuation;
+    const provisional: PrdRecord = { ...finished, executionId: acceptance.newExecutionId, settings: acceptance.settings, repositories: acceptance.repositories, plan: recordedPlan(source.plan), phases: {}, completionAudits: { revision: 0, policy: "required", activities: [], evidence: [] } };
+    const prd = acceptance.repositories.find(repo => repo.kind === "prd")!;
+    return captureCountedAudits({ record: provisional, stateDirectory: this.stateDirectory, git: this.git, counted: countedWithin(acceptance.countedByHand, loopSettings(acceptance.settings)),
+      commitOf: repo => repo.runStartCommit ?? repo.baseCommit!, readAtTip: prd.runStartCommit!, at: this.now().toISOString(), label: name => this.labelOf(name) });
+  }
+
+  /**
    * The activation core continuations and a base-branch start from the Folder missing page share
    * (missing worktree recovery, "Existing Code"): the archived execution's summary appended, the
    * new record assembled and saved, the control epoch and the command journal's execution rotated,
    * aliases and legacy sessions rebound, and the inspection snapshot cached.
    */
-  private activateExecution(input: { archiveRow: ExecutionSummary; continuation: ContinuationState; newExecutionId: string; operationId: string; plan: PhasePlan; baselineId: string; at: string; fields: Pick<PrdRecord, "settings" | "repositories" | "pause" | "developmentAuthorization" | "startedAt" | "refinementConfirmedAt" | "setupCompletedAt"> & Partial<Pick<PrdRecord, "pendingContinuationAuthority" | "preparation" | "branchStem" | "folderSetupStart" | "continuationBaselineId">>; afterSave?: () => void }): void {
+  private activateExecution(input: { archiveRow: ExecutionSummary; continuation: ContinuationState; newExecutionId: string; operationId: string; plan: PhasePlan; baselineId: string; at: string; fields: Pick<PrdRecord, "settings" | "repositories" | "pause" | "developmentAuthorization" | "startedAt" | "refinementConfirmedAt" | "setupCompletedAt"> & Partial<Pick<PrdRecord, "pendingContinuationAuthority" | "preparation" | "branchStem" | "folderSetupStart" | "continuationBaselineId" | "startedFrom">>; countedAudits?: CapturedAudit[]; afterSave?: () => void }): void {
     const old = this.record;
     const { continuation, archiveRow } = input;
     if (!continuation.executions.some(row => row.executionId === archiveRow.executionId)) continuation.executions.push(archiveRow);
@@ -5827,6 +5904,7 @@ export class Engine {
     Object.assign(old, active);
     this.controlEpoch = randomUUID(); this.record.controlEpoch = this.controlEpoch;
     this.plan = input.plan; this.current = undefined; this.pendingResume = undefined; this.requestedResume = undefined; this.restartReview = undefined; this.reviewingRestart = false; this.stoppedCommits = undefined; this.lastPullRequestRepositories = undefined; this.pullRequestPrecheckDone = false;
+    addCountedAudits(this.record, this.stateDirectory, input.countedAudits ?? []);
     this.save();
     input.afterSave?.();
     this.commands.rotateExecution(input.newExecutionId, input.operationId);
@@ -5865,13 +5943,35 @@ export class Engine {
   }
 
   /**
+   * Start from on a finished run's page (Kiln Pick Up Work Built by Hand AC-PICKUP-06): saves the
+   * person's choice and checks the plan for it. One that isn't offered is refused with the list.
+   */
+  async chooseContinuationStart(choice: StartFromChoice): Promise<{ ok: true; check: CompletedPlanCheck } | { ok: false; status: 409 | 422; code: string; reason: string; startFrom?: FinishedStartFrom }> {
+    if (this.settingUp || this.driving || this.deliveryBusy || this.stopping || this.commands.busy || openPlanPush(this.record) || openMerge(this.record)) return { ok: false, status: 409, code: "busy", reason: "Kiln is already checking or changing work." };
+    const shown = this.record.completedPlanCheck;
+    const startFrom = (shown?.result ?? shown?.earlierResult)?.startFrom;
+    if (!startFrom?.choices.some(one => sameChoice(one, choice))) return { ok: false, status: 422, code: "start_from_not_offered", reason: notOfferedLine(choice, startFrom), ...(startFrom ? { startFrom } : {}) };
+    this.record.continuationStartFrom = "branch" in choice ? { branch: choice.branch } : { newFromBase: true };
+    this.save();
+    // A check already under way read the earlier choice, so this one follows it.
+    if (this.completedPlanReading) await this.completedPlanReading.catch(() => undefined);
+    return { ok: true, check: await this.checkCompletedPlan() };
+  }
+
+  /** What changed since the offer the person pressed, while the page shows the offer that took its place (AC-FROM-06). */
+  private continuationPaused: { proposalId: string; pause: StartPause } | undefined;
+  get continuationPause(): StartPause | undefined {
+    return this.continuationPaused?.proposalId === this.record.completedPlanCheck?.result?.proposal?.id ? this.continuationPaused?.pause : undefined;
+  }
+
+  /**
    * The delivery reading before the check (Kiln After Delivery, "The Delivery Reading"): each of the
    * delivery's pull requests from GitHub, saved, then what the check needs from it. Once every pull
-   * request reads `merged`, nothing is read from GitHub again.
+   * request reads `merged` with its head commit, nothing is read from GitHub again.
    */
   private async deliveryDecision(press: boolean, signal: AbortSignal): Promise<DeliveryDecision> {
     const record = this.record;
-    const merged = (pull: { repository: string; number: number }) => record.afterDelivery?.pullRequests.find(row => row.repository === pull.repository && row.number === pull.number)?.state === "merged";
+    const merged = (pull: { repository: string; number: number }) => record.afterDelivery?.pullRequests.find(row => row.repository === pull.repository && row.number === pull.number && row.mergedHead)?.state === "merged";
     let failed: { repository: string; number: number }[] = [];
     if (!(record.pullRequests ?? []).every(merged)) failed = (await this.readDeliveryNow(press, signal)).failed;
     const readings = record.afterDelivery?.pullRequests ?? [];
@@ -5884,6 +5984,7 @@ export class Engine {
       ...(waiting && prd ? { awaiting: { repository: prd.repository, number: prd.number, url: prd.url, baseBranch: prd.base, closed: prdReading?.state === "closed" } } : {}),
       ...(record.afterDelivery?.readError ? { failure: record.afterDelivery.readError.problem } : {}),
       merged: Object.fromEntries(readings.flatMap(row => row.state === "merged" && row.mergeCommit ? [[row.repository, row.mergeCommit]] : [])),
+      heads: Object.fromEntries(readings.flatMap(row => row.state === "merged" ? [[row.repository, [...new Set([row.mergedHead, record.phases[PR_PHASE_KEY]?.repositories[row.repository]?.pushedSha].filter((head): head is string => !!head))]]] : [])),
       closed: readings.filter(row => row.state === "closed").map(row => ({ repository: row.repository, number: row.number })),
     };
   }
@@ -6406,7 +6507,7 @@ export class Engine {
   private async acceptAfterPush(key: string): Promise<"closed" | "stopped"> {
     const push = this.planPushEntry(key)!;
     let check: CompletedPlanCheck;
-    try { check = await this.checkCompletedPlanOwned(); }
+    try { check = await this.checkCompletedPlanOwned({ select: { newFromBase: true } }); }
     catch (error) { if (this.stopping) return "stopped"; throw error; }
     if (this.stopping || this.closed) return "stopped";
     const proposal = check.result?.proposal;
@@ -6436,7 +6537,7 @@ export class Engine {
     this.save();
   }
 
-  private checkCompletedPlanOwned(options: { press?: boolean } = {}): Promise<CompletedPlanCheck> {
+  private checkCompletedPlanOwned(options: { press?: boolean; select?: StartFromChoice } = {}): Promise<CompletedPlanCheck> {
     if (this.completedPlanReading) return this.completedPlanReading;
     this.completedPlanPress = options.press === true;
     const previous = this.record.completedPlanCheck;
@@ -6463,7 +6564,7 @@ export class Engine {
       };
       const delivery = await this.deliveryDecision(options.press === true, signal);
       await this.bringBaseBranchesUpToDate(signal);
-      return discoverCompletedPlan({ record: this.record, directory: this.stateDirectory, shared: expandHome(this.paths.mainCheckoutPath), git: { ...this.git, signal }, attemptedAt, delivery, observeInput, label: (name) => this.labelOf(name) });
+      return discoverCompletedPlan({ record: this.record, directory: this.stateDirectory, shared: expandHome(this.paths.mainCheckoutPath), git: { ...this.git, signal }, attemptedAt, delivery, observeInput, label: (name) => this.labelOf(name), branches: { gh: this.options.tools.gh, others: otherStartedBranches(this.stateDirectory) }, ...(options.select ? { select: options.select } : {}) });
     }).then(check => {
       if (this.stopping || this.closed) return check;
       const pendingAuthority = readPendingAuthority(this.stateDirectory, this.record);
@@ -8950,6 +9051,8 @@ export class Engine {
     try {
       // Finished audit origins retain their development obligations after a first grant.
       if (deliveryEnabled(this.record)) for (const activity of this.record.completionAudits?.activities ?? []) {
+        // An audit counted from work done by hand owes no development evidence, like a phase closed before the run (AC-DEV-03).
+        if (activity.countedResult) continue;
         const check = ownerDeliveryCheck(this.deliveryContext(auditKey(activity)), { kind: "audit", activityId: activity.activityId });
         if (!await this.markChecks(auditKey(activity), [check])) { this.recordStop(auditKey(activity), "done_check", [check]); return { kind: "stopped", key: auditKey(activity) }; }
         // Bound when it finished; this covers an audit finished by an earlier Kiln and later marked complete.
@@ -9043,6 +9146,10 @@ export class Engine {
    * allocates them, for the planned rows (Kiln Phase Model Tiers, "Planned rows").
    */
   expectedAuditKinds(): ("delivery_audit" | "test_audit")[] {
+    if (this.record.startedAt === undefined && this.countedAtStart.length) {
+      const closed = closedKinds(this.record);
+      return (["delivery_audit", "test_audit"] as const).filter(kind => !(kind === "delivery_audit" ? closed.delivery : closed.test) && !this.countedAtStart.some(one => one.kind === kind));
+    }
     const step = this.auditStepAfterSettled();
     if (step === "final_delivery") return [];
     if (step === "delivery_audit") return closedKinds(this.record).test ? ["delivery_audit"] : ["delivery_audit", "test_audit"];
@@ -9147,9 +9254,11 @@ export class Engine {
       before = structuredClone(this.record);
       await this.refreshCodexConversations(key);
       const activity = this.auditActivity(key)!; const context = this.admissionContext();
-      if (deliveryEnabled(this.record)) context.developmentChecks = () => [ownerDeliveryCheck(this.deliveryContext(key), { kind: "audit", activityId: activity.activityId })];
+      // An audit counted from work done by hand owes no development evidence (AC-DEV-03).
+      const owesDelivery = deliveryEnabled(this.record) && !activity.countedResult;
+      if (owesDelivery) context.developmentChecks = () => [ownerDeliveryCheck(this.deliveryContext(key), { kind: "audit", activityId: activity.activityId })];
       const checks: CheckResult[] = [];
-      if (deliveryEnabled(this.record)) {
+      if (owesDelivery) {
         await reconcileDelivery(this.deliveryContext(key));
         if (ledger(this.record).sourceUnavailable) throw new CompletionCheckUnavailable(ledger(this.record).lastReadError ?? "Required development-delivery evidence is unavailable.");
       }
@@ -9162,7 +9271,7 @@ export class Engine {
           let accepted: NonNullable<ReturnType<typeof effectiveAudit>>;
           try { accepted = effectiveAudit(this.stateDirectory, activity)!; }
           catch (error) { throw new CompletionCheckUnavailable((error as Error).message); }
-          checks.push({ name: "Audit result recorded", passed: true, facts: [accepted.source === "waiver" ? `Marked complete ${activity.reportPath}: counted as ${accepted.countedOutcome}.` : `Accepted ${activity.reportPath}: ${accepted.outcome}.`] });
+          checks.push({ name: "Audit result recorded", passed: true, facts: [accepted.counted ? `Counted from work done by hand: “${accepted.counted.subject}” (${shortSha(accepted.counted.commit)}).` : accepted.source === "waiver" ? `Marked complete ${activity.reportPath}: counted as ${accepted.countedOutcome}.` : `Accepted ${activity.reportPath}: ${accepted.outcome}.`] });
           try {
             const current = await auditCurrentness(context, activity);
             checks.push({ name: "Audit evidence is current", passed: current.deliveryCurrent && (activity.kind !== "test_audit" || current.testsCurrent), facts: [current.deliveryCurrent && (activity.kind !== "test_audit" || current.testsCurrent) ? "Assigned audit evidence matches current work." : "Checked audit work changed; recover the assigned result before continuing."] });
@@ -9177,7 +9286,7 @@ export class Engine {
         checks.push({ name: "Audit result recorded", passed: false, facts: [error.message] });
       }
       checks.push(...await repositoryChecks(context));
-      if (deliveryEnabled(this.record)) checks.push(ownerDeliveryCheck(this.deliveryContext(key), { kind: "audit", activityId: activity.activityId }), ...this.activationChecks().filter(c => !c.passed));
+      if (owesDelivery) checks.push(ownerDeliveryCheck(this.deliveryContext(key), { kind: "audit", activityId: activity.activityId }), ...this.activationChecks().filter(c => !c.passed));
       if (!plan.ok) checks.push(planCheck(plan));
       this.save();
       const outcome = this.withCodexSafety<DoneCheckOutcome>(key, { passed: false, checks: oneRowPerCheck(checks), plan, judgedLeafId: key });
@@ -10784,6 +10893,7 @@ export class Engine {
       await reconcileDelivery(this.deliveryContext(phaseKey));
       if (ledger(this.record).sourceUnavailable) { this.unfinishedRecheck(phaseKey); throw new CompletionCheckUnavailable("Required development-delivery evidence is unavailable. Retry when the source can be read."); }
       const audit = this.auditActivity(phaseKey);
+      if (audit?.countedResult) return this.clearStop(phaseKey);
       // A stop saved on a phase Closed before this run began, which owes no development evidence (AC-DEV-03), clears.
       if (!audit && !owesDevelopmentEvidence(this.record, phaseKey, (await leavesClosedAtRunBase(this.deliveryContext(phaseKey))).has(phaseKey))) return this.clearStop(phaseKey);
       const checks = [audit ? ownerDeliveryCheck(this.deliveryContext(phaseKey), { kind: "audit", activityId: audit.activityId }) : phaseDeliveryCheck(this.deliveryContext(phaseKey), phaseKey)];
@@ -12311,25 +12421,94 @@ export class Engine {
       }
       if (entry.runStartCommit === undefined) await undoEntry(this.git, entry, branch);
       for (const later of list.slice(list.indexOf(entry) + 1)) if (later.runStartCommit === undefined) delete later.baseCommit;
-      // Every existing-branch entry loses what this Start gave it, set up or not; Kiln removes nothing in git (run restart "Failure").
-      for (const one of list.filter(candidate => candidate.runStartCommit !== undefined)) {
-        delete one.baseCommit; delete one.runStartCommit; delete one.adoptedWorktree; delete one.catchUp; delete one.setupCompletedAt;
-      }
-      const startedAt = record.startedAt ?? "";
-      if (record.branchCatchUps) { record.branchCatchUps = record.branchCatchUps.filter(row => row.at < startedAt); if (!record.branchCatchUps.length) delete record.branchCatchUps; }
-      record.repositories = record.repositories.filter((candidate) => !entryHoldsNothing(candidate));
-      delete record.startedAt;
-      delete record.startedFrom;
-      delete record.refinementConfirmedAt;
-      this.save();
+      this.clearStart(list);
       this.startError = "catchUp" in outcome ? (list.length > 1 ? `Couldn’t bring ${this.labelOf(entry.name)}’s branch up to date: ${outcome.error}` : `Couldn’t bring the branch up to date: ${outcome.error}`)
         : list.length > 1 ? `Couldn’t set up ${this.labelOf(entry.name)}’s worktree: ${outcome.error}` : `Couldn’t set up the worktree: ${outcome.error}`;
       this.emit({ kind: "message", text: this.startError });
       return outcome;
     }
+    // Audits run by hand are counted on the work now checked out, before Preflight can launch (Kiln Pick Up Work Built by Hand AC-HAND-01).
+    let counted: CapturedAudit[] = [];
+    try { if (!this.requirementsOpen) counted = await this.captureHandRunAudits(list); }
+    catch (error) {
+      if (this.stopping) return { ok: false, error: "Kiln is stopping." };
+      // Nothing is undone in Git: each existing branch is previewed again, and a new branch already set up is used again.
+      this.clearStart(list);
+      this.startError = `Couldn’t count the audits run by hand: ${(error as Error).message}`;
+      this.emit({ kind: "message", text: this.startError });
+      return { ok: false, error: this.startError };
+    }
+    if (this.stopping) return { ok: false, error: "Kiln is stopping." };
+    addCountedAudits(record, this.stateDirectory, counted);
     record.setupCompletedAt = this.now().toISOString();
     this.save();
     return { ok: true };
+  }
+
+  /** Puts a Start that failed back to Documents found, keeping the new branches it set up; Kiln removes nothing in git here (run restart "Failure"). */
+  private clearStart(list: RepositoryEntry[]): void {
+    const { record } = this;
+    // Every existing-branch entry loses what this Start gave it, set up or not.
+    for (const one of list.filter(candidate => candidate.runStartCommit !== undefined)) {
+      delete one.baseCommit; delete one.runStartCommit; delete one.adoptedWorktree; delete one.catchUp; delete one.setupCompletedAt;
+    }
+    const startedAt = record.startedAt ?? "";
+    if (record.branchCatchUps) { record.branchCatchUps = record.branchCatchUps.filter(row => row.at < startedAt); if (!record.branchCatchUps.length) delete record.branchCatchUps; }
+    record.repositories = record.repositories.filter((candidate) => !entryHoldsNothing(candidate));
+    delete record.startedAt;
+    delete record.startedFrom;
+    delete record.refinementConfirmedAt;
+    this.save();
+  }
+
+  /** The audits run by hand that this Start counts, read and stored at the commit each worktree has checked out; none in the record yet. */
+  private async captureHandRunAudits(list: RepositoryEntry[]): Promise<CapturedAudit[]> {
+    const { record } = this;
+    const limits = limitsInForce(record);
+    if (limits.deliveryLimit === 0 && limits.testLimit === 0) return [];
+    const heads = new Map(await Promise.all(list.map(async entry => {
+      const head = await runGit(this.git, expandHome(entry.worktreePath), ["rev-parse", "HEAD"]);
+      if (head.exitCode !== 0) throw new Error(`Kiln couldn’t read ${displayPath(entry.worktreePath)}: ${gitError(head)}`);
+      return [entry.name, head.stdout.trim()] as const;
+    })));
+    const prd = list.find(entry => entry.kind === "prd")!;
+    const tip = heads.get(prd.name)!;
+    const alsoTips: AlsoTip[] = [];
+    for (const entry of list) {
+      if (entry === prd || entry.runStartCommit === undefined) continue;
+      alsoTips.push({ checkout: expandHome(entry.mainCheckoutPath), tip: heads.get(entry.name)!, baseTips: await this.baseTipsOf(entry.mainCheckoutPath, entry.baseBranch) });
+    }
+    const counted = countedWithin(await this.handRunAudits(tip, record.settings.featureBranch, alsoTips), limits);
+    return captureCountedAudits({ record, stateDirectory: this.stateDirectory, git: this.git, counted, commitOf: repository => heads.get(repository.name)!, readAtTip: tip, at: this.now().toISOString(), label: name => this.labelOf(name) });
+  }
+
+  /** A base branch's copies in a checkout, as `git branch` has them: the local one's tip and origin's. */
+  private async baseTipsOf(mainCheckoutPath: string, base: string): Promise<string[]> {
+    return tipsOf(await readBranchRefs(this.git, expandHome(mainCheckoutPath)), base);
+  }
+
+  /** The audits run by hand that Start will count on the branch Documents found shows, within the loop limits as they are now. */
+  get countedAtStart(): CountedByHand[] {
+    if (this.record.startedAt !== undefined || this.startPreview?.from !== "existing" || this.startChoice.from !== "existing" || this.startPreview.branch !== this.record.settings.featureBranch) return [];
+    return countedWithin(this.startPreview.handRun ?? [], loopSettings(this.record.settings));
+  }
+
+  /** Which audits run by hand cover the work at a commit in the PRD's repository, read as the home's line reads them (AC-HAND-03). */
+  private async handRunAudits(tip: string, branch: string, alsoTips: readonly AlsoTip[]): Promise<CountedByHand[]> {
+    const { record } = this;
+    const cwd = expandHome(this.paths.mainCheckoutPath);
+    return handRunAt({ git: this.git, cwd, tip, directory: this.paths.prdDirectoryFromRoot, branch, own: { name: basename(cwd), address: record.repository.github }, alsoTips,
+      shared: async () => {
+        const { copy } = await this.readLine();
+        return [...copy.baseTips, ...copy.deliveredHeads];
+      } });
+  }
+
+  /** The copy this PRD's line reads, against origin as it is now, for a PRD that hasn't started. */
+  private async readLine(): Promise<LineAtOrigin> {
+    const main = comparable(expandHome(this.paths.mainCheckoutPath));
+    const otherRunBranches = new Set(otherStartedBranches(this.stateDirectory).filter(other => comparable(expandHome(other.mainCheckoutPath)) === main).map(other => other.branch));
+    return lineAtOrigin({ git: this.git, cwd: this.paths.mainCheckoutPath, directory: this.paths.prdDirectoryFromRoot, deliveries: prdDeliveries(this.record, this.stateDirectory), otherRunBranches });
   }
 
   // ---- Starting from a branch, and catching an untouched branch up (run restart) -----------
@@ -12346,6 +12525,39 @@ export class Engine {
     if (this.record.start) return this.record.start;
     if (this.record.startedAt !== undefined) return { from: "new", bringUpToDate: true };
     return { from: this.featureBranchExists ? "existing" : "new", bringUpToDate: true };
+  }
+
+  /**
+   * What each open of Documents found selects under Start from while no person has chosen (Kiln Pick
+   * Up Work Built by Hand AC-PICKUP-06): the branch the home's line reads when one holds later work,
+   * else Kiln's own name, so `startChoice` says which kind it is. `branch` is the start checks'
+   * answer; a page load works it out again for a PRD with a phase plan. A saved choice stays, unless
+   * every repository's branches were read and none has the one it names. An open during setup or a
+   * field check changes nothing.
+   */
+  async openStartFrom(found?: { branch: string | undefined }): Promise<void> {
+    const open = () => this.record.startedAt === undefined && !this.settingUp && this.fieldChecksRunning === 0 && !this.stopping && !this.workspaceFixed && !this.startsFromSource;
+    if (!open() || (!found && (this.requirementsOpen || !this.options.startPlan))) return;
+    const { record } = this;
+    const { start } = record;
+    if (start?.from === "existing") {
+      const saved = record.settings.featureBranch;
+      const refs = await Promise.all(this.startRepositories().map(repository => readRepositoryRefs(this.git, repository.mainCheckoutPath)));
+      const gone = refs.every(one => !one.localError && one.origin && !one.local.has(saved) && !one.origin.branches.has(saved));
+      if (!gone || !open() || record.start !== start || record.settings.featureBranch !== saved) return;
+      delete record.start;
+      this.save();
+    } else if (start) return;
+    let branch = found?.branch;
+    if (!found) {
+      const { copy } = await this.readLine();
+      if (copy.kind === "holding") branch = copy.holding[0]!.name;
+    }
+    if (!open() || record.start) return;
+    branch ??= `feature/${this.paths.folderName}`;
+    if (branch === record.settings.featureBranch) return;
+    record.settings.featureBranch = branch;
+    this.save();
   }
 
   /** Today's repositories as the branch list reads them: the PRD's first, each with the base it would use. */
@@ -12387,6 +12599,12 @@ export class Engine {
         baseOf: name => this.record.settings.bases[name] ?? "",
         label: name => this.labelOf(name),
       });
+      // Which audits run by hand Start will count, for a branch whose every phase is closed (AC-HAND-01).
+      const prdRead = preview.repositories[0];
+      if (!this.requirementsOpen && preview.planSource?.kind === "branch" && !preview.fieldError && prdRead) {
+        const handRun = await this.handRunAudits(preview.planSource.sha, preview.branch, preview.repositories.flatMap(one => one !== prdRead && one.hasBranch && one.tip ? [{ checkout: expandHome(one.mainCheckoutPath), tip: one.tip, baseTips: one.baseTip ? [one.baseTip] : [] }] : []));
+        if (handRun.length) preview.handRun = handRun;
+      }
     } else preview = newBranchPreview(branch, repositories, refs.get(prd.name)!.origin?.branches.get(prd.baseBranch), this.options.startPlan);
     if (run !== this.previewRun) return this.startPreview;
     this.startPreview = preview;
@@ -12466,41 +12684,10 @@ export class Engine {
   private async setUpExistingEntry(entry: RepositoryEntry, branch: string): Promise<{ ok: true } | { ok: false; error: string; catchUp?: true }> {
     const main = expandHome(entry.mainCheckoutPath);
     const path = expandHome(entry.worktreePath);
-    const expected = new Set([entry.runStartCommit!, ...(entry.catchUp ? [entry.catchUp.to] : [])]);
     try {
-      const origin = await originBranches(this.git, main);
-      if (!origin.ok) return { ok: false, error: `Couldn’t reach origin: ${origin.error}` };
-      const originTip = origin.value.branches.get(branch);
-      let local = await localBranchCommit(this.git, main, branch);
-      if (local === undefined) {
-        if (originTip === undefined || !expected.has(originTip)) return { ok: false, error: `${branch} on origin moved since Kiln read it${originTip ? `: it is now at ${shortSha(originTip)}` : ""}. Reload to see it as it stands.` };
-        const failed = await ensureObjects(this.git, main, originTip, SETUP_TIMEOUT_MS);
-        if (failed) return { ok: false, error: `Couldn’t fetch ${branch} from origin: ${gitError(failed)}` };
-        const made = await runGit(this.git, main, ["branch", "--no-track", branch, originTip]);
-        if (made.exitCode !== 0) return { ok: false, error: gitError(made) };
-        for (const [key, value] of [[`branch.${branch}.remote`, "origin"], [`branch.${branch}.merge`, `refs/heads/${branch}`]] as const) {
-          const set = await runGit(this.git, main, ["config", key, value]);
-          if (set.exitCode !== 0) return { ok: false, error: gitError(set) };
-        }
-        local = originTip;
-      }
-      if (!expected.has(local)) return { ok: false, error: `${branch} moved since Kiln read it: it is now at ${shortSha(local)}. Reload to see it as it stands.` };
-      if (originTip !== undefined && originTip !== local) {
-        const present = await runGit(this.git, main, ["cat-file", "-e", `${originTip}^{commit}`]);
-        if (present.exitCode !== 0 || !await isAncestor(this.git, main, originTip, local)) return { ok: false, error: `${branch} on origin moved ahead of, or away from, the local branch. Kiln never resets or force-pushes; reload to see it as it stands.` };
-      }
-      const worktrees = await listWorktrees(this.git, main);
-      if (!worktrees.ok) return { ok: false, error: worktrees.error };
-      const at = worktrees.worktrees.find(worktree => comparable(worktree.path) === comparable(realPathOfNearestAncestor(resolve(path))));
-      if (at?.locked === "initializing") return { ok: false, error: halfMadeMessage(entry, "then press Start again.", this.labelOf(entry.name)) };
-      if (at && at.branch === branch) {
-        const check = await checkFolder(this.git, entry);
-        if (check.state !== "in_place") return { ok: false, error: `${displayPath(path)} isn’t a worktree of ${this.labelOf(entry.name)} on ${branch}.` };
-      } else if (entry.adoptedWorktree) return { ok: false, error: `The worktree at ${displayPath(path)} is no longer on ${branch}. Reload to see it as it stands.` };
-      else {
-        const added = await runGit(this.git, main, ["worktree", "add", path, branch], SETUP_TIMEOUT_MS);
-        if (added.exitCode !== 0) return { ok: false, error: gitError(added) };
-      }
+      const set = await setUpExistingBranch(this.git, entry, branch, this.labelOf(entry.name), { again: "then press Start again.", refresh: "Reload to see it as it stands." });
+      if (!set.ok) return set;
+      const { local } = set;
       const pushPending = (this.record.branchCatchUps ?? []).some(row => row.repository === entry.name && row.to === local && row.at >= (this.record.startedAt ?? ""));
       if (entry.catchUp || pushPending) {
         const to = entry.catchUp?.to ?? local;

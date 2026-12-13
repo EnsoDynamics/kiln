@@ -16,6 +16,8 @@ export interface PullRequestReading {
   /** An `open` reading's current head (`headRefOid`). */
   headSha?: string;
   mergedAt?: string; mergeCommit?: string;
+  /** A `merged` reading's head commit: what a squash or rebase merge delivered, whose history the base lacks (schema 33). */
+  mergedHead?: string;
   /** Set only when GitHub says definitively that it cannot merge cleanly. */
   conflicts?: true;
   /** The description's `Merge order: N of M` line, when it has one. */
@@ -170,8 +172,8 @@ export interface ReadingInput { record: PrdRecord; git: GitContext; gh: string; 
 const ORDER = /^\s*Merge order:\s*(\d+)\s+of\s+(\d+)\s*$/im;
 
 /**
- * Reads each of the delivery's pull requests not already `merged`, and returns the new state. A read
- * that fails keeps the previous reading and records the failure; it never infers a state.
+ * Reads each of the delivery's pull requests not already `merged`, and one `merged` without its head
+ * commit, and returns the new state. A read that fails keeps the previous reading and records the failure; it never infers a state.
  */
 export async function readDelivery(input: ReadingInput): Promise<{ state: AfterDeliveryState; failed: { repository: string; number: number }[] }> {
   const { record } = input;
@@ -182,7 +184,15 @@ export async function readDelivery(input: ReadingInput): Promise<{ state: AfterD
   const failed: { repository: string; number: number }[] = [];
   for (const pull of record.pullRequests ?? []) {
     const index = next.pullRequests.findIndex(row => row.repository === pull.repository && row.number === pull.number);
-    if (next.pullRequests[index]?.state === "merged") continue;
+    const before = next.pullRequests[index];
+    if (before?.state === "merged") {
+      // One saved without its head is read once more. Nothing waits on it: the last push stands for the head, and the next check asks again.
+      if (!before.mergedHead) {
+        const again = await readOne(input, pull).catch(() => undefined);
+        if (again?.state === "merged" && again.mergedHead && again.mergeCommit === before.mergeCommit) next.pullRequests[index] = { ...before, mergedHead: again.mergedHead };
+      }
+      continue;
+    }
     try {
       const reading = await readOne(input, pull);
       fresh.add(reading);
@@ -228,5 +238,5 @@ async function readOne(input: ReadingInput, pull: NonNullable<PrdRecord["pullReq
   // The base branch must contain the merge commit: compare reads "behind" or "identical" when it does.
   const comparison = await gh(["api", "--hostname", "github.com", `repos/${github}/compare/${encodeURIComponent(pull.base)}...${mergeCommit}`]);
   if (!["behind", "identical"].includes(String(comparison.status))) throw new Error(`${pull.base} does not contain the merge commit ${mergeCommit.slice(0, 7)} of ${pull.repository} #${pull.number}.`);
-  return { ...base, state: "merged", mergedAt: view.mergedAt, mergeCommit };
+  return { ...base, state: "merged", mergedAt: view.mergedAt, mergeCommit, ...(typeof view.headRefOid === "string" ? { mergedHead: view.headRefOid } : {}) };
 }

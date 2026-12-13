@@ -43,6 +43,8 @@ Git, in each listed repository: the reads the scan makes today, plus a fetch of 
 
 ## Design Decisions
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Choosing the Branch ("When work counts as merged": a delivery whose merge Kiln confirmed counts by any merge method, so its leftover branch doesn't take the work out of Finished when the shared branch later edits a phase document; commits made on a finished run's branch after its merge count only when they add or change a phase document).
+
 | Decision | Choice | Rationale |
 |---|---|---|
 | How a run's pages learn the home's address, counts and exit state | The home sends them to each live run it lists, over that run's control API, with the run's own token. The run puts them in its snapshot | The home's page and a run's page have different origins, and every Kiln server answers only its own origin with its own token. The home already calls each live run every five seconds, and a run then needs no way to find home screens |
@@ -133,6 +135,8 @@ A current step is drawn part-filled at one fixed share, the same for every step,
 Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §The home list contract (each unfinished line leads with its `nextStep` in place of the sentence; a working line names the step it is on and what follows from the status `line`'s `current` and `following`).
 
 ### Branches (AC-BRANCH-01, AC-BRANCH-02)
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Choosing the Branch (a finished run's line reads the shared branch, not a branch that changed no phase document).
 
 Each line outside Finished names the branch of the copy it reads: the run's branch; otherwise the newest branch carrying phase work (§Design Decisions, "When work counts as merged"); otherwise the newest unmerged branch that holds the documents by the scan's rule, commits of its own that change the directory and a copy neither shared copy has; otherwise the shared branch. So a branch that changed only the PRD, design or assumptions, such as a `prd/` branch during the requirements stages, is still the line's branch. In a repository where Kiln can't tell the shared branch (§Placing), a line with no started run reads, and names, the first branch found holding its directory, and carries no `not_merged`. Its marks:
 

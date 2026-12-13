@@ -102,7 +102,10 @@ function continues(record: PrdRecord, stateDirectory: string): boolean {
   catch { return true; }
 }
 
-interface Commit { sha: string; subject: string; files: string[] }
+/** The commit an audit run by hand was recorded in, with its date and subject as the page quotes them. */
+export interface AuditCommit { commit: string; committedAt: string; subject: string }
+interface Commit { sha: string; committedAt: string; subject: string; files: string[] }
+const auditCommit = (one: Commit): AuditCommit => ({ commit: one.sha, committedAt: new Date(one.committedAt).toISOString(), subject: one.subject });
 
 /** A test file: its edits never make a clean delivery audit stale. */
 const isTestPath = (path: string) => /(^|\/)(tests?|__tests__|spec|test-support)\//.test(path) || /\.(test|spec|integration\.test)\.[^/]+$/.test(path) || /(^|\/)test_[^/]+$|_test\.[^/]+$/.test(path);
@@ -113,12 +116,12 @@ const VERDICT_GAPS = /\bincomplete\b|\badded\b/i;
 const AUDIT_RECORD = /delivery audit complete|test audit/i;
 
 async function commitsIn(git: GitContext, cwd: string, range: string[]): Promise<Commit[] | undefined> {
-  const result = await runGit(git, cwd, ["--literal-pathspecs", "log", "--topo-order", "--no-renames", "--format=%x00%H%x09%s", "--name-only", ...range]);
+  const result = await runGit(git, cwd, ["--literal-pathspecs", "log", "--topo-order", "--no-renames", "--format=%x00%H%x09%cI%x09%s", "--name-only", ...range]);
   if (result.exitCode !== 0) return undefined;
   return result.stdout.split("\0").filter(Boolean).map(chunk => {
     const [head, ...files] = chunk.split("\n");
-    const [sha, ...subject] = head!.split("\t");
-    return { sha: sha!, subject: subject.join("\t"), files: files.map(file => file.trim()).filter(Boolean) };
+    const [sha, committedAt, ...subject] = head!.split("\t");
+    return { sha: sha!, committedAt: committedAt!, subject: subject.join("\t"), files: files.map(file => file.trim()).filter(Boolean) };
   });
 }
 
@@ -139,7 +142,7 @@ async function commitsIn(git: GitContext, cwd: string, range: string[]): Promise
  *
  * `leavesAt` reads the plan at a commit: whether it is phased, and its eligible leaves.
  */
-export async function handRunAudits(input: { git: GitContext; cwd: string; tip: string; directory: string; shared: readonly string[]; leaves: readonly PlannedPhase[]; leavesAt: (commit: string) => Promise<{ phased: boolean; leaves: readonly PlannedPhase[] }>; testAudit: string }): Promise<AuditSteps & { verdict?: string }> {
+export async function handRunAudits(input: { git: GitContext; cwd: string; tip: string; directory: string; shared: readonly string[]; leaves: readonly PlannedPhase[]; leavesAt: (commit: string) => Promise<{ phased: boolean; leaves: readonly PlannedPhase[] }>; testAudit: string }): Promise<AuditSteps & { verdict?: AuditCommit; recordedBy?: AuditCommit }> {
   const { git, cwd, tip, directory } = input;
   const unknown = { delivery: toCome, test: toCome };
   const inFolder = (file: string) => file.startsWith(`${directory}/`);
@@ -182,9 +185,10 @@ export async function handRunAudits(input: { git: GitContext; cwd: string; tip: 
   const changesBuild = (commit: Commit) => !auditRecord(commit) && commit.files.some(file => inFolder(file) ? file !== auditFile : !isTestPath(file) && !otherWork(file));
   if (after.some(changesBuild)) return unknown;
 
-  const testWritten = after.some(commit => commit.files.includes(auditFile) || scoped(commit) && /test audit/i.test(commit.subject));
-  const testDone = testWritten && /^\*\*Status:\*\*\s*Done\b/m.test(input.testAudit);
-  return { delivery: done, test: testDone ? done : toCome, verdict: verdict.sha };
+  // The commit that last wrote the test audit's record, or the scoped test-audit commit that reaffirmed it.
+  const testRecorded = after.find(commit => commit.files.includes(auditFile)) ?? after.find(commit => scoped(commit) && /test audit/i.test(commit.subject));
+  const testDone = !!testRecorded && /^\*\*Status:\*\*\s*Done\b/m.test(input.testAudit);
+  return { delivery: done, test: testDone ? done : toCome, verdict: auditCommit(verdict), ...(testDone ? { recordedBy: auditCommit(testRecorded) } : {}) };
 }
 
 /**
@@ -192,14 +196,15 @@ export async function handRunAudits(input: { git: GitContext; cwd: string; tip: 
  * "Phase membership and audit decisions"): its checkout beside this one, its copy of the build's branch, and no commit there after
  * the verdict's time that its shared branch lacks and that changes a file other than a test. A SHA in the PRD's repository
  * establishes ancestry only there, so the verdict's time is the baseline; a checkout or branch Kiln can't find can't establish it,
- * and the audit stays outstanding.
+ * and the audit stays outstanding. `tipOf` gives the branch's commit in a checkout, for a caller that read it; without it the
+ * checkout's own refs are read.
  */
-export async function unchangedElsewhere(input: { git: GitContext; checkouts: readonly (string | undefined)[]; branch: string | undefined; since: string; sharedOf: (cwd: string) => Promise<readonly string[]> }): Promise<boolean> {
+export async function unchangedElsewhere(input: { git: GitContext; checkouts: readonly (string | undefined)[]; branch: string | undefined; since: string; sharedOf: (cwd: string) => Promise<readonly string[]>; tipOf?: (cwd: string) => string | undefined }): Promise<boolean> {
   if (!input.checkouts.length) return true;
   if (!input.branch) return false;
   for (const cwd of input.checkouts) {
     if (!cwd) return false;
-    const tip = (await runGit(input.git, cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}^{commit}`])).stdout.trim()
+    const tip = input.tipOf ? input.tipOf(cwd) : (await runGit(input.git, cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}^{commit}`])).stdout.trim()
       || (await runGit(input.git, cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${input.branch}^{commit}`])).stdout.trim();
     if (!tip) return false;
     const changes = await commitsIn(input.git, cwd, [`--since=${input.since}`, tip, ...(await input.sharedOf(cwd)).map(one => `^${one}`)]);

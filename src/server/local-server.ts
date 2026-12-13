@@ -30,7 +30,9 @@ import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import type { CommandResult, Engine, ExitNotice, SettingsChange as RunSettingsChange } from "../engine/engine.js";
-import { buildSnapshot, labelledExecution, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
+import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
+import { startFromChoice } from "../engine/finished-start-from.js";
+import { buildSnapshot, labelledExecution, labelledPlanCheck, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { NewerSchemaError } from "../state/records.js";
 import { cursorChoice, cursorKey } from "../models/cursor-choice.js";
@@ -387,6 +389,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       // Otherwise the plan's names are reached again, so a checkout cloned since, or an answer given in another Kiln, is found (find repositories anywhere "Finding a Checkout").
       const rechecked = await engine.rerunStartChecks().catch(() => false);
       if (!rechecked) await engine.resolveRepositoriesBeforeStart(true).catch(() => undefined);
+      // Start from's default follows the home's line (Kiln Pick Up Work Built by Hand AC-PICKUP-06), ahead of the base check that reads it.
+      await engine.openStartFrom().catch(() => undefined);
       // Each page load or reconnect asks origin again, before Start (Worktree and Branch Setup).
       engine.checkBase();
       // ...and an unfinished run's folders again; the result is published through this stream (AC-GONE-01).
@@ -786,6 +790,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   app.post("/api/pause", (c) => legacyControl(c, "request-pause"));
   app.delete("/api/pause", (c) => legacyControl(c, "cancel-pause"));
+  // The check's end changes which controls are available, so the answer carries the status token as it is now:
+  // the page shows this answer before the next snapshot, and a press in between must not be refused as stale.
+  const checkAnswer = (c: Context, check: CompletedPlanCheck) => {
+    const controlToken = engine.controlView().token;
+    const shown = labelledPlanCheck(engine, check);
+    if (check.failure) return c.json({ ok: false, ...check.failure, reason: check.errors.join(" "), checks: [], check: shown, controlToken }, 413);
+    return c.json({ check: shown, controlToken }, check.status === "failed" ? 503 : 200);
+  };
   app.post("/api/continuation/check", async c => {
     let body: unknown;
     try { body = await c.req.json(); } catch { return refuse(c, 400, "Expected {} or { \"press\": true }."); }
@@ -793,14 +805,20 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const keys = body && typeof body === "object" && !Array.isArray(body) ? Object.keys(body) : undefined;
     if (!keys || keys.some(key => key !== "press") || "press" in (body as object) && (body as { press: unknown }).press !== true) return refuse(c, 400, "Expected {} or { \"press\": true }.");
     try {
-      const check = await engine.checkCompletedPlan({ press: keys.includes("press") });
-      // The check's end changes which controls are available, so the answer carries the status token as it is now:
-      // the page shows this answer before the next snapshot, and a press in between must not be refused as stale.
-      const controlToken = engine.controlView().token;
-      if (check.failure) return c.json({ ok: false, ...check.failure, reason: check.errors.join(" "), checks: [], check, controlToken }, 413);
-      return c.json({ check, controlToken }, check.status === "failed" ? 503 : 200);
+      return checkAnswer(c, await engine.checkCompletedPlan({ press: keys.includes("press") }));
     }
     catch (error) { return auditError(c, error); }
+  });
+
+  // Start from on a finished run's page: saves the choice and answers the check made for it (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
+  app.post("/api/continuation/start-from", async c => {
+    const choice = startFromChoice(await jsonBody(c));
+    if (!choice) return refuse(c, 400, "Expected { \"branch\": \"<name>\" } or { \"newFromBase\": true }.");
+    try {
+      const answer = await engine.chooseContinuationStart(choice);
+      if (!answer.ok) return c.json({ ok: false, code: answer.code, reason: answer.reason, ...(answer.startFrom ? { startFrom: answer.startFrom } : {}) }, answer.status);
+      return checkAnswer(c, answer.check);
+    } catch (error) { return auditError(c, error); }
   });
 
   app.post("/api/check-again", async (c) => {

@@ -14,6 +14,7 @@ import { COMET_DIRECTORY, cometPhase, createCometContinuation } from "./comet-co
 import { git } from "./git-repositories.js";
 import { landingSession, waitFor, type Harness } from "./engine-harness.js";
 import { writeModelDefaults } from "./model-choices.js";
+import { recordedPullRequest } from "./recorded-pull-requests.js";
 
 /** Model defaults with every row on Codex · GPT Sol · high, for this test's computer. */
 export const codexDefaults = (env: NodeJS.ProcessEnv) => { const row = { first: { agentId: "codex" as const, family: "sol", effort: "high" }, fallback: { agentId: "claude_code" as const, family: "opus", effort: "medium" } }; writeModelDefaults(env, { demanding: row, standard: row, mechanical: row, audits: row }); };
@@ -59,7 +60,11 @@ export async function fixture(command = "exit 0", destination = "this phase's br
     for (const [id, receipt] of Object.entries(body.completions)) receipt.scopeRepositories = phaseRepositories(old.active, id);
     for (const id of ["8a", "8b"]) body.completions[id] = { kind: "external", revision: sha, doneAt: "2026-10-01T11:00:00Z", scopeRepositories: phaseRepositories(source, id), repositories: { "comet-library": { identity: "fictional/comet-library", revision: sha }, ...(api ? { "lending-api": { identity: "fictional/lending-api", revision: api.sha } } : {}) } };
     h.engine.record.planReconciliation!.baselineId = retainBaseline(h.stateDirectory, body).id;
+    // A confirmed merge of the run's pull request proves every phase its branch held, so nothing would be left to prepare: here it was closed without merging, and a person pressed Check for new phases since.
+    const at = "2026-10-01T12:00:00.000Z";
+    h.engine.record.afterDelivery = { pullRequests: [{ repository: "comet-library", number: 12, state: "closed", readAt: at }], checkedWhileClosedAt: at };
     writePrdRecord(h.stateDirectory, h.engine.record);
+    h.setPullRequestViews({ "fictional/comet-library#12": recordedPullRequest("closed", { number: 12, base: "develop", url: "https://github.com/fictional/comet-library/pull/12" }) });
   }
   git(h.sandbox, h.repository, "add", COMET_DIRECTORY); git(h.sandbox, h.repository, "commit", "-qm", "test: assign preparation"); f.publish();
   h.engine.close();

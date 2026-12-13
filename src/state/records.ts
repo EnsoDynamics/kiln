@@ -30,7 +30,7 @@ import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedg
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 
 export type Effort = string;
 import type { AgentId } from "./agent-ids.js";
@@ -411,6 +411,11 @@ export interface PrdRecord {
   pendingContinuationAuthority?: string;
   preparation?: import("../engine/preparation-state.js").PreparationState;
   continuation?: import("../engine/continuation-state.js").ContinuationState;
+  /**
+   * What a person chose under Start from on a finished run's page (Kiln Pick Up Work Built by Hand
+   * AC-PICKUP-06, schema 33): it holds while the page offers it, and a continued run doesn't carry it.
+   */
+  continuationStartFrom?: import("../engine/finished-start-from.js").StartFromChoice;
   completedPlanCheck?: import("../engine/completed-plan-discovery.js").CompletedPlanCheck;
   /** What GitHub last showed of a finished run's pull requests (schema 25; Kiln After Delivery "The Delivery Reading"). */
   afterDelivery?: import("../engine/delivery-reading.js").AfterDeliveryState;

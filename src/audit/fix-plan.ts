@@ -14,7 +14,7 @@ import type { AuditActivity } from "./contracts.js";
 import { closedKinds, type AuditLoopLedger, type AuditLoopSettings } from "../state/audit-loops.js";
 import { stepsAfter } from "../engine/next-steps.js";
 
-export type ChainActivity = Pick<AuditActivity, "activityId" | "kind" | "round" | "continuationIndex"> & Partial<Pick<AuditActivity, "testWork" | "acceptedResult" | "waivedResult">>;
+export type ChainActivity = Pick<AuditActivity, "activityId" | "kind" | "round" | "continuationIndex"> & Partial<Pick<AuditActivity, "testWork" | "acceptedResult" | "waivedResult" | "countedResult">>;
 export interface FixPlanRecord { settings: { auditLoops?: AuditLoopSettings }; auditLoops?: AuditLoopLedger; completionAudits?: { activities: ChainActivity[] } }
 
 /** A batch of test fixes: k, the plan's current count N, and its number of gaps. */
@@ -53,7 +53,7 @@ export function auditFound(activity: ChainActivity): FoundFacts | undefined {
   return { gaps: activity.testWork.batches.reduce((sum, batch) => sum + batch.criteria.length, 0), batches: activity.testWork.batches.length };
 }
 
-const effective = (one: ChainActivity) => !!(one.acceptedResult || one.waivedResult);
+const effective = (one: ChainActivity) => !!(one.acceptedResult || one.waivedResult || one.countedResult);
 
 /**
  * The batches that have not started (AC-BATCH-01, AC-BATCH-04), while the latest chain is open: its

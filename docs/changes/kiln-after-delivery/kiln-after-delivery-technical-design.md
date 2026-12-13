@@ -89,6 +89,8 @@ A pull request closed on GitHub is not done, so it never closes the merge activi
 
 ## The Delivery Reading (AC-MERGE-04, AC-MERGE-07, AC-WAIT-01)
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Data Models (a `merged` reading without its head commit is read once more).
+
 One engine operation reads each of the delivery's pull requests from GitHub and saves the result. The delivery's pull requests are the ones the run recorded at completion; repositories recorded as already merged then are shown as today.
 
 | Read as | When |
@@ -178,6 +180,8 @@ A resumed session gets `resume-carry-on-merge.txt`, the same rules with the curr
 
 ## The Plan Check on a Finished Run (AC-WAIT-01 to AC-WAIT-03, AC-BACK-01, AC-BACK-03, AC-BACK-04)
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §The Plan Check on a Finished Run (a branch holding later work is a third source, chosen under Start from; a leaf closed on that branch is listed and not built; such an offer shows with none left, and with no phase added when the branch changed the phase plan; a confirmed merge proves every phase in the run's completion record, not only those the finished execution completed).
+
 The check runs in this order and stops at the first step that answers.
 
 **1. Waiting.** While the delivery waits (§The Delivery Reading) the result is `awaiting_merge` and no plan is read, whatever the base branch or the main checkout holds. When GitHub cannot be read and the pull request is not already known to be merged, the result is a failed check giving the reading's failure, which for a main checkout that is not found is step 2's text.
@@ -228,6 +232,8 @@ Phases completed outside the run are still listed with their evidence, but they 
 **Where the phases came from** (AC-BACK-04). For the remote base, the result names the most recent commit that added one of the unfinished phases' documents, with its date and subject. For the main checkout, it says what AC-BACK-04 says.
 
 ## Continue and the Push Session (AC-BACK-05)
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Continue on a Branch (an offer from a branch opens no push).
 
 An offer read from the main checkout is ready on the same readiness results as any other, although its documents are not in the remote base yet. Its proposal records that source and the commits the checkout's base branch holds beyond the remote, each marked as touching only this PRD's documents or not. This PRD's documents are as §The Plan Check defines them, taken from the plan read at the checkout's tip.
 
@@ -280,6 +286,8 @@ _n_ is the loop the ledger counted for the audit. A session of test fixes takes 
 The function replaces every place a person reads an audit's name: the phase-plan row and the session page's heading; the terminal's audit lines, including the line that starts an audit; the live-control label, the pause label and the pause sentences built from it; the paused-partway page's eyebrow and the pause panel's activity name; the "was marked complete" check row; the `kiln status` progress rows, title and line both, and the waiver labels; and the "listed by" and "settled by" names in the session page and the pull request description. The audit prompt's own round and continuation numbers are not a person's reading and stay.
 
 ## Interfaces (AC-BOT-01, AC-BOT-02)
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Interfaces (`continue-with-phases` takes `--branch` or `--new-branch`, and `--proposal` is then optional; the check result's `source` gains `branch`, with the Start from choice, the phases listed and the audits counted by hand).
 
 Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Interfaces (`fixing` gains `batch`; rows for batches that have not started).
 

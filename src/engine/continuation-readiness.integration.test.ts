@@ -6,6 +6,7 @@ import { afterEach, expect, it } from "vitest";
 import { createCometContinuation, COMET_DIRECTORY, cometPhase } from "../test-support/comet-continuation-fixture.js";
 import { git } from "../test-support/git-repositories.js";
 import type { Harness } from "../test-support/engine-harness.js";
+import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { formatDecisionLine } from "../underway-output.js";
 import { terminalColors } from "../terminal-output.js";
 import { readContinuationProposal } from "./continuation-readiness.js";
@@ -98,8 +99,10 @@ it("does not mistake an earlier unmerged completion receipt for integrated prere
   void _id;
   baseline.completions["1"]!.revision = revision;
   h.engine.record.planReconciliation!.baselineId = retainBaseline(h.stateDirectory, baseline).id;
-  const check = await h.engine.checkCompletedPlan();
-  expect(check.status).toBe("blocked"); expect(check.result?.problems.join(" ")).toContain("not integrated in origin/develop");
+  // The delivery's confirmed merge would prove every phase its branch held, so it was closed without merging.
+  h.setPullRequestViews({ "fictional/comet-library#12": recordedPullRequest("closed", { number: 12, base: "develop", url: "https://github.com/fictional/comet-library/pull/12" }) });
+  const check = await h.engine.checkCompletedPlan({ press: true });
+  expect(check.status).toBe("blocked"); expect(check.result?.problems.join(" ")).toContain("Pull request #12 in comet-library was closed without merging, so its work is not in develop.");
   expect(check.result?.proposal?.prerequisites.find(row => row.phaseId === "1")?.status).toBe("blocked");
   for (let id = 9; id <= 15; id++) git(h.sandbox, h.repository, "rm", `${COMET_DIRECTORY}/phase-${id}-catalog.md`);
   git(h.sandbox, h.repository, "commit", "-qm", "test: unchanged historical completion"); f.publish();
@@ -135,6 +138,8 @@ it("keeps a continuation blocked on an address path Kiln would ask about that a 
   h.env.HOME = h.sandbox.root;
   f.write("phase-8-catalog.md", naming(cometPhase(8, true), "acme-labs/ledger"));
   commitPlan(f, "test: phase 8, completed outside Kiln, names the ledger");
+  // Phase 8's own branch holds another copy of it, so it is offered too; this is the offer from the base.
+  h.engine.record.continuationStartFrom = { newFromBase: true };
   const check = await h.engine.checkCompletedPlan();
   expect(check.status).toBe("blocked");
   expect(check.result?.proposal?.problems).toContain("Phase 8: Kiln couldn’t find a checkout of acme-labs/ledger. Check again once a checkout of it is where the search reaches.");

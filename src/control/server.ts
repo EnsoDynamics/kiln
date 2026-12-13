@@ -9,6 +9,7 @@ import { dirname, resolve } from "node:path";
 import { readWork } from "./private-state.js";
 import { handoffProjection, instanceEpoch, statusProjection } from "./projection.js";
 import { continuationFacts } from "./delivered-facts.js";
+import { startFromChoice } from "../engine/finished-start-from.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
@@ -38,7 +39,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     c.header("X-Kiln-Exit", String(exitFor(answer)));
     c.header("X-Kiln-Execution", answer.execution_id ?? "");
     c.header("X-Kiln-Prd", encodeURIComponent(answer.prd_path ?? ""));
-    return c.body(output.stream(), answer.ok ? 200 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
+    return c.body(output.stream(), answer.ok ? 200 : answer.errors[0]?.code === "start_from_not_offered" ? 422 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
   };
   const query = (c: Context, allowed: string[]) => {
     const params = new URL(c.req.url).searchParams;
@@ -115,6 +116,18 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       const errors = check.status === "failed" ? [errorFact("check_unavailable", check.errors.join(" ") || "The check for new phases could not read the plan.")] : [];
       return send(c, result({ prd_path: canonical, execution_id: engine.record.executionId!, data: continuationFacts(check, startPath(engine.record)) }, errors));
     } catch (e) { return send(c, { ...failed(e), prd_path: canonical, execution_id: engine.record.executionId! }); }
+  });
+  // The page's Start from choice, which takes one of the starts the latest check lists and checks again for it (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
+  app.post("/api/control/v1/continuation/start-from", async c => {
+    const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
+    try {
+      let body: unknown; try { body = strictJson(await c.req.text()); } catch { throw new ControlFailure("invalid_input", "A valid JSON choice is required.", 2); }
+      const choice = startFromChoice(body);
+      if (!choice) throw new ControlFailure("invalid_input", "Send branch with a branch's name, or newFromBase true.", 2);
+      const answer = await engine.chooseContinuationStart(choice);
+      if (!answer.ok) return send(c, result({ ...facts, ...(answer.startFrom ? { data: { startFrom: answer.startFrom } } : {}) }, [errorFact(answer.code, answer.reason)]));
+      return send(c, result({ ...facts, data: continuationFacts(answer.check, startPath(engine.record)) }, answer.check.status === "failed" ? [errorFact("check_unavailable", answer.check.errors.join(" ") || "The check for new phases could not read the plan.")] : []));
+    } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
   // `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
   if (saveModelDefaults) app.post("/api/control/v1/model-defaults", async c => {
@@ -198,7 +211,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         // `kiln continue-with-phases` is the finished page's Continue with N phases: the journal's continuation acceptance (AC-BOT-01).
         if (command.action === "continue-with-phases") {
           const inputs = command.inputs as Record<string, unknown> | undefined;
-          if (!inputs || typeof inputs !== "object" || Array.isArray(inputs) || Object.keys(inputs).join() !== "proposal_id" || typeof inputs.proposal_id !== "string") throw new ControlFailure("invalid_input", "continue-with-phases takes --proposal with the offer's proposal ID.", 2);
+          const named = inputs && typeof inputs === "object" && !Array.isArray(inputs) ? Object.keys(inputs) : undefined;
+          // The page's selection needs the offer's ID; a start named here may go without one (Kiln Pick Up Work Built by Hand AC-PICKUP-07).
+          const chosen = !!named && (named.includes("branch") || named.includes("new_from_base"));
+          if (!named || named.some(name => !["proposal_id", "branch", "new_from_base"].includes(name)) || !named.includes("proposal_id") && !chosen || "proposal_id" in inputs! && typeof inputs.proposal_id !== "string" || "branch" in inputs! && typeof inputs.branch !== "string" || "new_from_base" in inputs! && inputs.new_from_base !== true || named.includes("branch") && named.includes("new_from_base")) throw new ControlFailure("invalid_input", "continue-with-phases takes --proposal with the offer's proposal ID, or --branch or --new-branch with or without it.", 2);
           return c.json(...await continueWithPhases(current(), command));
         }
         const old = current().commands.all().find(r => r.command_id === command.command_id);
@@ -226,11 +242,11 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
 
 /**
  * `kiln continue-with-phases`: submits the journal's `continuation-accept` instruction for the
- * offered proposal under the caller's command ID and status token, as the page's Continue with N
- * phases does, and answers with its receipt, refusals included (AC-BOT-01).
+ * offered proposal, or for the start the caller names, under the caller's command ID and status token,
+ * as the page's Continue does, and answers with its receipt, refusals included (AC-BOT-01).
  */
 async function continueWithPhases(engine: Engine, command: Record<string, unknown>): Promise<[Result, 202 | 400 | 409 | 503]> {
-  const answer = engine.commands.submitInternal({ command_id: command.command_id, execution_id: command.execution_id, status_token: command.status_token, action: "continuation-accept", inputs: { proposal_id: (command.inputs as Record<string, unknown>).proposal_id, via: "command_line" } });
+  const answer = engine.commands.submitInternal({ command_id: command.command_id, execution_id: command.execution_id, status_token: command.status_token, action: "continuation-accept", inputs: { ...(command.inputs as Record<string, unknown>), via: "command_line" } });
   return [answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400];
 }
 

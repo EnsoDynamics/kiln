@@ -94,6 +94,8 @@ Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-tec
 
 ### What `kiln run` accepts (AC-BEGIN-01 to 05, AC-BEGIN-08)
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Choosing the Branch (AC-BEGIN-08's default is `lineCopy`'s, phase work first, and is computed at each open, never saved).
+
 Superseded in part by: `docs/changes/kiln-start-uncommitted-files/technical-design.md`, §The Check (the requirements start checks no longer include a clean checkout; their own folder checks remain)
 
 ```

@@ -97,12 +97,18 @@ export function closedKinds(record: Parameters<typeof limitsInForce>[0]): { deli
   return { delivery: kindClosed(record, "delivery"), test: kindClosed(record, "test") };
 }
 
+/** Whether this execution counted an audit of the kind from work done by hand, which is no loop (Kiln Pick Up Work Built by Hand AC-HAND-01). */
+export function ranByHand(record: { completionAudits?: { activities: readonly { kind: string; countedResult?: string }[] } }, kind: LoopKind): boolean {
+  return (record.completionAudits?.activities ?? []).some(one => one.kind === `${kind}_audit` && one.countedResult !== undefined);
+}
+
 /** Each kind's loops used and limit in force: what **Closing audits** shows on a delivered run (AC-LEFT-01, AC-LEFT-02). */
 /** `skipped`: the limit in force is 0, so that audit never ran (Kiln Optional Implementation Steps AC-ZERO-03). */
-export interface ClosingAudits { delivery: { used: number; limit: number; skipped?: boolean }; test: { used: number; limit: number; skipped?: boolean } }
-export function closingAudits(record: Parameters<typeof limitsInForce>[0]): ClosingAudits {
+/** `byHand`: the run counted that audit from work done by hand, beside any loops Kiln ran after it (Kiln Pick Up Work Built by Hand AC-HAND-02). */
+export interface ClosingAudits { delivery: { used: number; limit: number; skipped?: boolean; byHand?: true }; test: { used: number; limit: number; skipped?: boolean; byHand?: true } }
+export function closingAudits(record: Parameters<typeof limitsInForce>[0] & Parameters<typeof ranByHand>[0]): ClosingAudits {
   const limits = limitsInForce(record);
-  const kind = (one: LoopKind) => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), skipped: limitOf(limits, one) === 0 });
+  const kind = (one: LoopKind) => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), skipped: limitOf(limits, one) === 0, ...(ranByHand(record, one) ? { byHand: true as const } : {}) });
   return { delivery: kind("delivery"), test: kind("test") };
 }
 

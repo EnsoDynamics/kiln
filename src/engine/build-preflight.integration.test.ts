@@ -641,7 +641,7 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
   it.each([
     ["Phase 1 on a new branch", [] as string[], "1"],
     ["the first open phase on a branch with closed phases", ["phase-1-return-intake.md"], "2b"],
-    ["the end, after the closed phases, when every phase is closed", ALL_OPEN, "end"],
+    ["the first audit not counted, after the closed phases, when every phase is closed", ALL_OPEN, "planned-delivery-audit"],
   ])("Documents found plans the row above %s", async (_name, closed, before) => {
     harness = await createHarness({ sessions: [], preflight: true, files: closing(...closed) });
     const h = await fixture([]);
