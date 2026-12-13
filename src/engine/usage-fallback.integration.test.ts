@@ -1295,6 +1295,10 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     Object.assign(h.env, { KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
     // The catalog offers Composer 2.5, which Cursor's reported limit counts for.
     h.env.KILN_CURSOR_TEST_ROOT = h.sandbox.root;
+    // Cursor finds the method's skills under HOME, so the sandbox's own skills stand in for the person's, as configureCursorOnly
+    // does: a machine with the Enso Method installed would otherwise pass this on its real skills, and a clean one fail.
+    h.env.HOME = h.sandbox.root;
+    symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(h.sandbox.root, ".claude"));
     h.env.KILN_CURSOR_USAGE_REPORT = join(h.sandbox.root, "cursor-usage.json");
     writeFileSync(h.env.KILN_CURSOR_USAGE_REPORT, JSON.stringify({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 82, resetsAt: "2026-12-15T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null }));
     await h.engine.refreshAgents();

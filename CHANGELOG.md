@@ -1,7 +1,9 @@
 # Changelog
 
 What changed in each Kiln release, newest first. Each release's GitHub Release shows its
-section, and the newer version notice in Kiln's top bar links here.
+section, and the newer version notice in Kiln's top bar links here. Each section opens with its
+highlights, which [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
+shows.
 
 Work merged since the last release goes under Unreleased. Preparing a release renames that
 section to the new version.
@@ -9,6 +11,22 @@ section to the new version.
 <!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1 and 1.5.0 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2 and 1.5.1. -->
 
 ## [Unreleased]
+
+## [1.6.0] - 2026-12-13
+
+### Highlights
+
+- Kiln now runs the requirements stages too: start from a brief or an intake record, and Kiln
+  drafts and refines the PRD and the technical design, then waits for you to choose **Start the
+  build**.
+- Home shows every piece of work across your repositories, grouped by who acts next, with each
+  line's next step and how far it has come.
+- Cursor CLI runs builds alongside Claude Code and Codex, and each model choice can fall back to
+  up to two others on different agents.
+- Work you did by hand counts: phases built, audits run and PRDs carried on outside Kiln are
+  picked up, so Kiln builds only what is left.
+- A PRD's settings can turn off deliverable review, test hardening or the refactor pass for its
+  phases.
 
 ### Added
 
@@ -311,6 +329,16 @@ Phases pick their model from their tier, Kiln finds repositories wherever they a
 a finished run can merge its pull requests and bring your base branch up to date. Kiln 1.5.0 did
 not reach npm; its changes ship here.
 
+### Highlights
+
+- Each phase runs on the model for its tier (demanding, standard or mechanical), chosen once on
+  the new **Model defaults** page.
+- Kiln finds a repository's checkout wherever it is on your computer, from the path in its
+  remote address.
+- A finished run's pull requests merge in one press, conflicts resolved and required checks
+  waited for, and Kiln then brings your local base branch up to date.
+- An activity can switch to the other agent when the first one's usage is nearly out.
+
 ### Added
 
 - Model tiers. Kiln picks the agent, model and effort for each phase from its phase document's
@@ -394,6 +422,16 @@ not reach npm; its changes ship here.
 
 ## [1.4.0] - 2026-11-21
 
+### Highlights
+
+- **Pause now** stops after the current command, and the Paused page offers **Resume** or the
+  command to take the session over in your terminal.
+- Audits loop up to a limit and then move on instead of stopping to ask, and stop the run only
+  for what the work cannot go on without.
+- Each pull request's description opens with **For you**, what is left for you to do, and how
+  many audit loops the run used.
+- Buttons that take a while show a spinner and say what Kiln is doing.
+
 ### Added
 
 - **Pause now** and **Pause after {activity}** replace **Pause & take over**. Pause now stops
@@ -455,6 +493,13 @@ not reach npm; its changes ship here.
   rows still missing, failing or Weak after the last test audit's work are listed under **For you**.
 
 ## [1.3.0] - 2026-11-16
+
+### Highlights
+
+- A build preflight checks access, tools and the plan before a run starts work, so nothing
+  planned stops it without warning.
+- Set how many times the delivery and test audits can send Kiln back for more work.
+- Phases planned as needing a person are marked **Needs you there**.
 
 ### Added
 
@@ -539,6 +584,14 @@ The header shows the whole PRD's time, the top bar says when a newer Kiln is on 
 stopped run can carry on, start again or be reset. Kiln 1.2.0 and 1.2.1 did not reach npm;
 their changes ship here.
 
+### Highlights
+
+- A stopped phase says what happened and offers the button that gets it going again.
+- Kiln can start on a branch that already exists, and **Reset** has it forget its progress on a
+  PRD without touching Git.
+- The header shows the PRD's total running and waiting time.
+- The top bar tells you when a newer Kiln is on npm.
+
 ### Added
 
 - **A stopped phase says what happened and how to get going again.** When a phase's session
@@ -580,6 +633,13 @@ their changes ship here.
 A finished phase or completion audit stays finished while later work builds, and a stopped
 conversation on a Linux machine can be resumed again. Kiln 1.1.5 did not reach npm; its
 changes ship here.
+
+### Highlights
+
+- A finished phase or audit is no longer reopened when later work edits the shared PRD or
+  design.
+- **Resume** is offered again on common Linux setups.
+- The top bar shows the Kiln version.
 
 ### Fixed
 
@@ -631,6 +691,10 @@ npm install -g @ensodynamics/kiln@1.1.6
 
 A clean audit no longer stops a run on a question that is already waiting for you.
 
+### Highlights
+
+- A clean audit no longer stops the run over a question already waiting for you.
+
 ### Fixed
 
 - **Open questions ride along instead of stopping the run.** When an audit leaves you
@@ -659,6 +723,11 @@ npm install -g @ensodynamics/kiln@1.1.4
 ## [1.1.3] - 2026-11-11
 
 Installing a new Kiln no longer breaks runs that are still going.
+
+### Highlights
+
+- Installing a new Kiln no longer breaks runs still going: each run keeps the version it started
+  on.
 
 ### Fixed
 
@@ -694,6 +763,10 @@ npm install -g @ensodynamics/kiln@1.1.3
 
 A link in the requirements that Kiln can't follow no longer stops a run.
 
+### Highlights
+
+- A link in the requirements that Kiln can't follow no longer stops a run.
+
 ### Fixed
 
 - **Broken links don't block a run.** A local Markdown link to a file that isn't in the
@@ -720,6 +793,10 @@ npm install -g @ensodynamics/kiln@1.1.2
 A delivery or test audit that adds completion phases no longer stops the whole run over a
 question those phases don't depend on.
 
+### Highlights
+
+- Phases an audit adds are built while a question for you waits, when they don't depend on it.
+
 ### Fixed
 
 - **Added phases get built while a person answers.** An audit that appends completion phases
@@ -740,6 +817,10 @@ npm install -g @ensodynamics/kiln@1.1.1
 
 Kiln now recovers a run whose worktree has gone missing, instead of reporting a stale status
 for a folder that no longer exists.
+
+### Highlights
+
+- Kiln recovers a run whose worktree folder went missing, instead of reporting a stale status.
 
 ### Added
 
@@ -777,6 +858,10 @@ npm install -g @ensodynamics/kiln@1.1.0
 Fixes for runs with early merges and development deployments turned on, where phases stopped
 again and again on development evidence they could not or no longer needed to provide.
 
+### Highlights
+
+- Runs with early merges on no longer stop again and again on phases that were already done.
+
 ### Fixed
 
 - **Phases already Closed before a run starts no longer stop it.** With early merges on, a fresh
@@ -803,6 +888,11 @@ lasts.
 
 Fixes for live Claude Code sessions that finished their work but never closed. Kiln 1.0.1 was
 prepared but not published; its changes are included here.
+
+### Highlights
+
+- A phase no longer stays on Implementing after Claude Code has finished.
+- Over SSH, `kiln run` tells you how to reach the browser view through a tunnel.
 
 ### Fixed
 
@@ -849,6 +939,12 @@ upgrading.
 The first public release of Kiln.
 
 Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code or Codex session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests. A local browser view shows each session live, and you come back when it's done or when a phase genuinely needs you.
+
+### Highlights
+
+- The first public release. Kiln builds a planned Enso Method PRD one phase at a time in fresh
+  Claude Code or Codex sessions, checks each phase landed in Git, and ends with delivery and
+  test audits and a pull request.
 
 ### Install
 

@@ -285,7 +285,8 @@ describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)
   const guides = {
     readme: flat(section("Quick start")),
     cli: between(cli, "\n## The home screen from a terminal\n", /\n## /),
-    changelog: between(changelog, "\n## [Unreleased]\n", /\n## \[/),
+    // The entry shipped in 1.6.0, so it is read from that release's section, where it stays once later releases are prepared.
+    changelog: between(changelog, "\n## [1.6.0] - ", /\n## \[/),
   };
   const STAGES = ["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"];
 
@@ -305,7 +306,7 @@ describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)
     expect(text).toContain("`finished` on a Finished line (how it was built and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
   });
 
-  it("the changelog's Unreleased entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
+  it("the changelog's 1.6.0 entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
     const text = guides.changelog;
     expect(text).toContain("Each unfinished line leads with its next step");
     expect(text).toContain("a track runs from Source material to Merge, with PRD, Technical design, Review & plan, Build and Audits between");
@@ -325,7 +326,8 @@ describe("the guides to a source-material folder Kiln can't start from (Kiln Hom
   const flat = (text: string) => text.replace(/\s+/g, " ");
   const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
   const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
-  const unreleased = flat(changelog.slice(changelog.indexOf("\n## [Unreleased]\n"), changelog.indexOf("\n## [", changelog.indexOf("\n## [Unreleased]\n") + 1)));
+  // The entry shipped in 1.6.0, so it is read from that release's section, where it stays once later releases are prepared.
+  const released = flat(changelog.slice(changelog.indexOf("\n## [1.6.0] - "), changelog.indexOf("\n## [", changelog.indexOf("\n## [1.6.0] - ") + 1)));
 
   it("the README lists such a folder under Not ready yet with See what to fix, leaves only feedback off, and no longer says other folders are not listed", () => {
     const text = flat(section("Starting from source material"));
@@ -334,18 +336,19 @@ describe("the guides to a source-material folder Kiln can't start from (Kiln Hom
     expect(flat(readme)).not.toMatch(/Other folders under `source-material\/`[^.]*are not listed/);
   });
 
-  it("the command-line guide gives the line under not_ready with track null, and the changelog's Unreleased entry describes the line and its panel", () => {
+  it("the command-line guide gives the line under not_ready with track null, and the changelog's 1.6.0 entry describes the line and its panel", () => {
     expect(cli).toContain("is listed under `not_ready` with its `summary`");
     expect(cli).toContain("and `track` set to `null`");
-    expect(unreleased).toContain("under Not ready yet instead of skipping it");
-    expect(unreleased).toContain("**See what to fix** opens a panel under it with the folder's files");
-    expect(unreleased).toContain("Feedback folders stay off the home screen, and **Bring in something new** now says so.");
+    expect(released).toContain("under Not ready yet instead of skipping it");
+    expect(released).toContain("**See what to fix** opens a panel under it with the folder's files");
+    expect(released).toContain("Feedback folders stay off the home screen, and **Bring in something new** now says so.");
   });
 });
 
 describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-01)", () => {
   const flat = (text: string) => text.replace(/\s+/g, " ");
-  const changelog = flat(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split("\n## [Unreleased]\n")[1]!.split(/\n## \[/)[0]!);
+  // The entry shipped in 1.6.0, so it is read from that release's section, where it stays once later releases are prepared.
+  const changelog = flat(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split("\n## [1.6.0] - ")[1]!.split(/\n## \[/)[0]!);
   const guides = { readme: flat(section("Quick start")), changelog };
 
   // Catches a guide that leaves out which groups have the button, what the panel says, or what the prompt asks of an agent.
