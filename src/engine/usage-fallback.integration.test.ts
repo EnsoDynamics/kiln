@@ -466,6 +466,10 @@ describe("a phase that started on the fallback and whose session split it (AC-FA
     expect(h.engine.startedSessionOf("1")).toMatchObject({ agentId: "claude_code", launch: { fallback: { used: true } } });
     // 1a is shown with Phase 1's facts, so its detail keeps what the session that started it decided.
     expect(row(h.engine, "1a").details?.fallback).toMatchObject({ used: true, threshold: 95, limit: { agent: "Codex", label: "ordinary usage blocked" }, first: { agent: "Codex" } });
+    // The page finds what Phase 1's Resume meets under the child it shows (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+    const snapshot = buildSnapshot(h.engine);
+    expect(snapshot.needsYou?.phaseId).toBe("1a");
+    expect(snapshot.resumes).toContainEqual({ activityKey: "1a", billingPermits: true });
   });
 });
 

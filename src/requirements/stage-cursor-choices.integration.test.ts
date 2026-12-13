@@ -129,9 +129,12 @@ it("remembers a Cursor configuration through POST /api/model-defaults, reads eac
   Object.assign(h.tools, { cursor: installCursorPicker(bin) });
   Object.assign(h.env, { HOME: root, PATH: bin + delimiter + h.env.PATH, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
   symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
+  writeSettings(h.env, { skills: { "phase-split": { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } });
   const engine = h.reopenFromDisk();
   await engine.refreshAgents();
   await waitFor(() => engine.planView().status === "read", 30_000);
+  // AC-ROUTE-05, AC-SPEND-02: only the plan names the stage this choice is saved for, and its billing is read with no Refresh once it arrives.
+  await waitFor(() => !!engine.billing.routeView({ agentId: "cursor", model: "composer-2.5[fast=false]" }).next, 10_000);
   server = await startLocalServer({ engine, port: 0, folderName: folder, featureName: folder, token: engine.record.token });
   const origin = `http://127.0.0.1:${boundPort(server.address)}`;
   const headers = { Origin: origin, "X-Kiln-Token": engine.record.token, "Content-Type": "application/json" };

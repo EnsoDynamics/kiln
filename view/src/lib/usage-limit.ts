@@ -71,7 +71,7 @@ export function automaticResumeStatus(limit: LimitView, since: string, now: Date
   const at = limit.automaticResume?.at;
   if (at === undefined) return {
     headline: "Will resume automatically when usage is available",
-    detail: limit.agentId === "codex" ? "No action needed. Kiln checks fresh Codex permission before resuming." : "No action needed. The reset time is unavailable; Kiln keeps checking usage.",
+    detail: limit.agentId === "codex" ? "No action needed. Kiln checks fresh Codex permission before resuming." : limit.agentId === "cursor" ? "No action needed. Kiln checks each new Cursor usage reading." : "No action needed. The reset time is unavailable; Kiln keeps checking usage.",
   };
   const remaining = Date.parse(at) - now.getTime();
   if (remaining <= 0) return { headline: "Checking usage availability…", detail: "No action needed. Kiln will resume automatically once usage is available and its checks pass." };
@@ -79,31 +79,45 @@ export function automaticResumeStatus(limit: LimitView, since: string, now: Date
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor(minutes % 1440 / 60);
   const duration = [days ? `${days}d` : "", hours ? `${hours}h` : "", minutes % 60 ? `${minutes % 60}m` : ""].filter(Boolean).join(" ");
+  const check = limit.agentId === "cursor" ? `Kiln resumes at ${limitTime(at, now)}, when the limit resets.` : `Kiln checks ${limitSentence(limit.automaticResume!.label)} at ${limitTime(at, now)}, including a 1-minute reset buffer.`;
   const total = Date.parse(at) - Date.parse(since);
   const elapsed = total > 0 ? Math.max(0, Math.min(100, (now.getTime() - Date.parse(since)) / total * 100)) : 0;
   return {
     headline: `Will resume automatically in ${duration}`,
-    detail: `No action needed. Kiln checks ${limitSentence(limit.automaticResume!.label)} at ${limitTime(at, now)}, including a 1-minute reset buffer.`,
+    detail: `No action needed. ${check}`,
     progress: elapsed,
   };
 }
 
 /** Authentication and optional allowance reads have independent dates. */
-function codexUsageObservation(limit: LimitView, now: Date): string {
+function usageObservation(limit: LimitView, now: Date): string {
   const observation = limit.allowancesObservation;
   if (!observation?.observedAt || observation.state === "unavailable") return "Usage observation unavailable. ";
   return `${observation.state === "stale" ? "Stale usage last updated" : "Usage last updated"} ${limitTime(observation.observedAt, now)}. `;
 }
 
 /** The waiting screen's words (AC-LIMIT-01, AC-LIMIT-02, AC-LIMIT-04). */
-export function waitingCopy(phaseId: string, limit: LimitView, now: Date, agent = "Claude Code"): WaitingCopy {
+export function waitingCopy(phaseId: string, limit: LimitView, now: Date, agent = limit.agentId === "cursor" ? "Cursor" : "Claude Code"): WaitingCopy {
   if (limit.agentId === "codex") return {
     headline: `${sessionName(phaseId)} is waiting for Codex usage permission.`,
     reported: "Codex reported an exhausted allowance. No applicable reset was reported.",
     resumes: limit.recovery?.reason ?? "Kiln checks fresh Codex permission before one attempt with the original model and effort.",
-    footnote: `${codexUsageObservation(limit, now)}These are account allowances, not usage solely from this PRD. Kiln reads again every 5 minutes and on waking.`,
+    footnote: `${usageObservation(limit, now)}These are account allowances, not usage solely from this PRD. Kiln reads again every 5 minutes and on waking.`,
   };
   const reset = resetLine(limit, now);
+  // Cursor's own refusal ends only at its reset; a choice moved to Cursor waits for a reading with usage left.
+  if (limit.agentId === "cursor") return limit.resetsAt === undefined ? {
+    headline: `${sessionName(phaseId)} is waiting for Cursor usage.`,
+    reported: "This activity now runs on Cursor.",
+    resumes: "Kiln starts it by itself at the first Cursor reading that shows usage left.",
+    footnote: usageObservation(limit, now).trim(),
+  } : {
+    headline: `${sessionName(phaseId)} is waiting for Cursor’s usage limit to reset.`,
+    reported: "Cursor reported that the account’s usage limit was used up.",
+    ...(reset === undefined ? {} : { reset: `${reset}.` }),
+    resumes: "Kiln resumes this session by itself then. Signing in to another account doesn’t bring that forward: press Resume now.",
+    footnote: usageObservation(limit, now).trim(),
+  };
   const passed = resetHasPassed(limit, now);
   const toCome = limit.resetsAt !== undefined && !passed;
   const blocking = passed ? limit.blockingLimit : undefined;
@@ -130,12 +144,12 @@ export interface LimitStopCopy {
 }
 
 /** A usage-limit Needs you's words (AC-LIMIT-01 to 03, AC-AUTO-05); without Resume the account card says nothing of it. */
-export function limitStopCopy(phaseId: string, limit: LimitView & { refusedAgainAt?: string }, resumeOffered: boolean, now: Date, agent = "Claude Code"): LimitStopCopy {
+export function limitStopCopy(phaseId: string, limit: LimitView & { refusedAgainAt?: string }, resumeOffered: boolean, now: Date, agent = limit.agentId === "cursor" ? "Cursor" : "Claude Code"): LimitStopCopy {
   if (limit.agentId === "codex") return {
     headline: `${sessionName(phaseId)} stopped at a Codex usage limit.`,
     reported: limit.recovery?.reason ?? "Codex reported an exhausted allowance. Automatic usage recovery is off or a recovery check failed.",
     waitText: "Check usage in Codex, then press Resume when ready. No applicable reset was reported.",
-    footnote: `${codexUsageObservation(limit, now)}These are account allowances, not usage solely from this PRD. Sign in with codex login in a terminal to change accounts. Close the session first if you opened it in a terminal.`,
+    footnote: `${usageObservation(limit, now)}These are account allowances, not usage solely from this PRD. Sign in with codex login in a terminal to change accounts. Close the session first if you opened it in a terminal.`,
   };
   const reset = resetLine(limit, now);
   const sentence = limitSentence(limit.label);
@@ -151,6 +165,6 @@ export function limitStopCopy(phaseId: string, limit: LimitView & { refusedAgain
     ...(reset === undefined ? {} : { reset: `${reset}.` }),
     ...(limit.refusedAgainAt === undefined ? {} : { refusedAgain: `Kiln resumed by itself ${atTime(limit.refusedAgainAt, now)} and the limit refused it again.` }),
     waitText,
-    footnote: `${limit.account ? `Usage updated ${ago(limit.account.at, now)}. ` : ""}Switch accounts and this changes within 5 minutes.${resumeOffered ? " Close the session first if you opened it in a terminal." : ""}`,
+    footnote: `${limit.agentId === "cursor" ? usageObservation(limit, now).trim() : `${limit.account ? `Usage updated ${ago(limit.account.at, now)}. ` : ""}Switch accounts and this changes within 5 minutes.`}${resumeOffered ? " Close the session first if you opened it in a terminal." : ""}`,
   };
 }

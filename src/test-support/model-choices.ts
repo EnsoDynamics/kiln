@@ -42,6 +42,8 @@ export interface SavedSettings {
   rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallback?: FamilyChoice; fallbacks?: FamilyChoice[] }>>;
   /** `threshold` is written as every agent's, as a save of it does; `thresholds` as given. */
   fallback?: { use?: FallbackUse; threshold?: number; thresholds?: Partial<Record<AgentId, number>> };
+  /** Choices saved for a requirements skill, for every PRD. */
+  skills?: Record<string, FamilyChoice>;
 }
 
 /** The settings as schema 5 holds them: one `threshold` becomes every agent's. */

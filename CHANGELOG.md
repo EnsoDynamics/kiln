@@ -74,7 +74,9 @@ section to the new version.
   now, terminal takeover and hand-back work with Cursor as they do with Claude Code.
 - Each model row takes up to two ordered fallbacks on different agents. Kiln moves to the
   next one only when the earlier choice refuses before any work starts, and says which
-  fallback ran and why. An existing single fallback becomes Fallback 1.
+  fallback ran and why, on every activity's row, from the first requirements stage to the merge,
+  and after a restart too. The finished page says what a merge, or a push of the plan, would run
+  on before you press it. An existing single fallback becomes Fallback 1.
 - When a test audit plans its test fixes as batches, the phase plan shows a row for each batch
   as soon as the audit ends, so you can see how many fixing sessions are coming. The audit's
   row says how many test gaps it found and how many batches it planned, each batch row names

@@ -112,6 +112,17 @@ describe("the waiting screen's limit and reset (AC-LIMIT-01, AC-LIMIT-04)", () =
     expect(words).toContain("Kiln reads again every 5 minutes. Resume now");
   });
 
+  it("promises a Cursor wait only its reset, with no earlier reading (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03)", () => {
+    const snapshot = waitingWith({ agentId: "cursor", label: "usage limit" });
+    const row = snapshot.phases.find(one => one.id === snapshot.waiting!.phaseId)!;
+    row.model = { state: "running_on", choice: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" } };
+    const words = text(waitingPage(snapshot));
+    expect(words).toContain("If you don’t, Kiln resumes by itself when the limit resets.");
+    expect(words).toContain("Cursor reported that the account’s usage limit was used up.");
+    expect(words).toContain("Kiln resumes this session by itself then.");
+    expect(words).not.toMatch(/first reading that shows usage left|every 5 minutes|Claude account/);
+  });
+
   it("says when the reset passed, with no countdown, and names another limit still at 100%", () => {
     const passed = { resetPassed: true, account: { email: "alex@acme-shop.dev", plan: "Max plan", percent: 100, at: "2026-10-17T19:46:00Z" } };
     const now = Date.parse("2026-10-17T19:47:00Z");

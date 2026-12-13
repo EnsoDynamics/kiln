@@ -63,6 +63,10 @@ After a confirmed mid-work refusal, retain the conversation, selection and attem
 
 The requirements-plan reads, in a run and on Home, follow this section with three differences. A read that can't launch, waits for billing or is refused before any work saves nothing about the method: it is held and tried again when its choice, the plan file or its account changes. Home notices changed settings on its 5-second check and reads the accounts of a held read again every 60 seconds. A read that launched and failed is saved with what it ran on and why, so both screens still say so after a restart. The plan file's lock names its holder, only that holder removes it, and whoever takes the lock reads the plan file again before starting a session, so two reads of one plan start one session (AC-ROUTE-03).
 
+The decision of a launch that stopped, or was held for billing, before its session was created is saved with the activity's own facts (`PhaseFacts.unlaunchedRoute`), so it survives a restart. The activity's next launch removes it and decides again. The pages word it as what the latest launch chose, never as work that started (AC-ROUTE-04).
+
+While an activity that hasn't started waits for a usage reset under Always, the wait watches the position the provider refused, not the first one. It ends early only when a position not yet tried becomes usable (AC-ROUTE-02, AC-ROUTE-05).
+
 Replaces in part: [Model Modes, § Launching](../kiln-model-modes/kiln-model-modes-technical-design.md) and [Phase Model Tiers, § Launching](../kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md) for slot ordering, pre-work refusal and recorded decisions.
 
 ## Spending authority

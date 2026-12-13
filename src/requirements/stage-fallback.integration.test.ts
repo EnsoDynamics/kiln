@@ -142,7 +142,7 @@ it("keeps the heads-up on a stage stopped before it started, with its Change the
   const row = rows().find(one => one.activityId && `req-${one.activityId}` === stopped)!;
   expect(row).toMatchObject({ state: "needs_you", model: { forecast: { choice: { agent: "Codex" }, threshold: 95 }, change: { available: true } } });
   // Its details tell the fallback decision it stopped on (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
-  expect(row.stoppedFallback).toMatchObject({ used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, reason: expect.stringContaining("using-the-enso-method") });
+  expect(row.launchDecision?.fallback).toMatchObject({ used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, reason: expect.stringContaining("using-the-enso-method") });
 });
 
 it("with a plan, keeps the heads-up on the stopped stage's row and takes a Change made there at its relaunch (AC-PICK-06)", async () => {
@@ -221,6 +221,7 @@ it("names the requirements stage in the terminal line when it starts on the fall
   await h.engine.settled();
   const stage = rows().find(row => row.activityId)!;
   expect(stage.model).toMatchObject({ choice: { agent: "Claude Code", model: "claude-fable-5-1", effort: "high" }, fallback: { used: true, limit: { agent: "Codex", percent: 97 }, threshold: 95 } });
+  expect(stage.launchDecision).toMatchObject({ fallback: { used: true, slot: 1, first: { agentId: "codex" }, limit: { agent: "Codex", percent: 97 } } });
   const lines = h.events.filter(event => event.kind === "message" && event.text.includes("started on the fallback"));
   expect(lines).toEqual([{ kind: "message", text: expect.stringMatching(/^Next requirements stage started on the fallback \(Fallback 1\), Claude Code · Fable [0-9.]* · high: Codex's .* read 97%, at or above the 95% threshold/) }]);
 });

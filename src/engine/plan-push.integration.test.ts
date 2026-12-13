@@ -26,10 +26,13 @@ import type { Engine } from "./engine.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { headerState } from "../../view/src/lib/progress.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
+import { reviewCodexFixtureWarning } from "../test-support/model-choices.js";
 import { findExecutable } from "../platform/helper-process.js";
 
 let h: Harness | undefined;
-afterEach(async () => { await h?.cleanup(); h = undefined; });
+let codex: ReturnType<typeof codexWorkFixture> | undefined;
+afterEach(async () => { await h?.cleanup(); h = undefined; await codex?.sandbox.cleanup(); codex = undefined; });
 
 const folder = "comet-library"; const directory = `docs/prds/${folder}`;
 const phase = "# Phase 1: Catalog\n\n**Closed:** 2026-10-01\n\n## Acceptance criteria covered\nAC-COMET-01\n";
@@ -178,6 +181,65 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const summary = h!.engine.record.continuation!.executions.find(row => row.executionId === finishedExecution)!;
     expect(summary.runningMs).toBeGreaterThanOrEqual(Date.parse(pushRun.endedAt!) - Date.parse(pushRun.startedAt));
     expect(summary.runningMs).toBeGreaterThanOrEqual(1_500);
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04: before the press, after it, and once the build it led to runs.
+  it("says what the push would run on and why, and keeps the decision once the build it led to starts", async () => {
+    await finished([pushing(), building]);
+    const { writeSettings } = await import("../test-support/model-choices.js");
+    const row = { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "low" } } as const;
+    writeSettings(h!.env, { fallback: { use: "everything" }, rows: { demanding: row, standard: row, mechanical: row, audits: row, preflight: row, pull_request: row } });
+    h!.engine.modelChoicesChanged();
+    const proposal = await offer();
+    const decision = { used: true, slot: 1, forEverything: true, first: { agentId: "codex" } };
+    expect(buildSnapshot(h!.engine).afterDelivery!.planPushModel).toMatchObject({ state: "will_run_on", choice: { agentId: "claude_code" }, fallback: decision });
+    const finishedExecution = h!.engine.record.executionId!;
+    const answer = await pressContinue(proposal.id);
+    expect(answer).toMatchObject({ ok: true });
+    await buildStarted(finishedExecution);
+    const pushed = buildSnapshot(h!.engine).phases.find(one => one.id === (answer as { planPush: string }).planPush)!;
+    expect(pushed).toMatchObject({ executionId: finishedExecution, model: { state: "ran_on", fallback: decision }, details: { agent: "Claude Code", fallback: decision } });
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03: the restart tries remaining fallbacks, and with none left waits as before.
+  it.each(["no fallback", "a fallback"] as const)("after a restart that follows a usage limit refused before any work, with %s left to try, waits for the reset or goes on to it", async (left) => {
+    await finished([{ actions: [{ replay: "usage-limit/controlled-before-work.jsonl" }, { exit: 1 }] }]);
+    if (left === "a fallback") {
+      const { writeSettings } = await import("../test-support/model-choices.js");
+      codex = codexWorkFixture();
+      Object.assign(h!.tools, { codex: codex.options.executable });
+      codex.configureEnvironment(h!.env);
+      codex.set({ dynamicRecord: true, stateDirectory: h!.stateDirectory });
+      const row = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "low" }, { agentId: "codex", family: "sol", effort: "high" }] } as const;
+      writeSettings(h!.env, { fallback: { use: "everything" }, rows: { demanding: row, standard: row, mechanical: row, audits: row, preflight: row, pull_request: row } } as never);
+      h!.engine = h!.reopenFromDisk();
+      await h!.engine.refreshAgents();
+      await reviewCodexFixtureWarning(h!.engine, h!.env);
+    }
+    const proposal = await offer();
+    atLimit();
+    // Kiln dies deciding what follows the refusal.
+    const deciding = h!.engine as unknown as { decideLaunch: (...args: unknown[]) => Promise<unknown> };
+    const decide = deciding.decideLaunch.bind(deciding);
+    let stalled = false;
+    deciding.decideLaunch = async (...args) => { if (args[2]) { stalled = true; return new Promise(() => {}); } return decide(...args); };
+    const answer = await pressContinue(proposal.id);
+    expect(answer).toMatchObject({ ok: true });
+    const key = (answer as { planPush: string }).planPush;
+    await waitFor(() => stalled, 30_000);
+    h!.engine = h!.reopenFromDisk();
+    await h!.engine.refreshAgents();
+    expect(await h!.engine.prepare()).toEqual({ ok: true });
+    if (left === "a fallback") {
+      expect(await h!.engine.decide()).toMatchObject({ kind: "start_plan_push" });
+      await h!.engine.continue();
+      await waitFor(() => h!.engine.record.phases[key]!.sessionIds.length === 2, 30_000); await h!.engine.settled();
+      expect(h!.engine.record.phases[key]!.sessionIds.map(id => h!.engine.sessionRecord(key, id)!)).toMatchObject([{ agentId: "claude_code", launch: { fallback: { slot: 1 } } }, { agentId: "codex", launch: { fallback: { slot: 2 } } }]);
+      return;
+    }
+    expect(await h!.engine.decide({ review: true })).toMatchObject({ kind: "waiting", phaseKey: key });
+    expect(h!.engine.record.phases[key]!.stop).toBeUndefined();
+    expect(pushCalls()).toHaveLength(1);
   });
 
   // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, the push session runs on Cursor in the main checkout and the build follows on Cursor.

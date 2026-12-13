@@ -13,7 +13,7 @@ import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, 
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
-import type { ReopenCheck } from "./reopen-check.js";
+import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
 import { deliveryBlock, forYou, waivedTagText, type ForYou } from "../audit/for-you.js";
@@ -109,7 +109,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
@@ -1339,6 +1339,25 @@ export class Engine {
     if (this.record.liveControl) this.watchTakeover();
   }
 
+  /**
+   * Reads the running conversation's billing before a message or requirements feedback goes to it.
+   * Neither grants spending permission. A supplied subscription continues under its own settings,
+   * whatever its allowance now reads and although an optional account detail can't be read, as a
+   * resume does (AC-SPEND-04); a separately billed route must be the one accepted at launch.
+   */
+  private async messageBilling(session: SessionRecord, run: SessionRun): Promise<{ refused: string } | { stillPermitted: () => boolean }> {
+    const target = this.resumeBillingTarget(session);
+    const env = this.sessionEnv();
+    if (session.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
+    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
+    const launchTerms = run.billing?.spending?.charges;
+    const current = observed.summary.spending;
+    const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
+    if (!(subscription(launchTerms) && subscription(current?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => current?.charges.some(one => one.termsId === previous.termsId)))) return { refused: `The running conversation’s billing changed. ${this.billingRemedy(observed.summary, "before resuming")}` };
+    if (!current?.permitted) return { refused: current?.unavailable ?? this.billingRemedy(observed.summary, "before sending another instruction") };
+    return { stillPermitted: () => this.billing.stillPermitted(observed.summary, target) };
+  }
+
   private async acceptLiveMessage(raw: unknown, text: unknown, receipt: Receipt) {
     const fail = (code: string, reason: string) => { receipt.message!.delivery = "not_sent"; receipt.effects.message = "not_sent"; return { ok: false, code, reason }; };
     // A repeat of an accepted message is answered from its receipt by the journal and never reaches here, so one ID is written at most once.
@@ -1349,20 +1368,12 @@ export class Engine {
     const run = session?.runs.at(-1);
     if (!session || !run?.live?.literalInput || run.live.messageContract === "unrecognised" || !this.control?.sendMessage || !this.control.inputOpen?.() || !!this.record.liveControl || !this.current?.processRunning) return fail("input_unavailable", session?.agentId === "cursor" && this.liveView()?.input?.pending ? `${this.liveView()!.input!.reason} Your text was not sent.` : "This attempt no longer accepts live input. Your text was not sent.");
     const control = this.control;
-    const target = this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model);
-    const env = this.sessionEnv();
-    if (session.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
-    // A message grants no spending permission. A supplied subscription continues under its own
-    // settings, whatever its allowance now reads (AC-SPEND-04); a separately billed route must be the one accepted at launch.
-    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
-    const launchTerms = run.billing?.spending?.charges;
-    const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
-    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", `The running conversation’s billing changed. ${this.billingRemedy(observed.summary, "before resuming")}`);
-    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? this.billingRemedy(observed.summary, "before sending another instruction"));
+    const billing = await this.messageBilling(session, run);
+    if ("refused" in billing) return fail("spending_required", billing.refused);
     let admitted = false;
     let writing: Promise<"written" | "uncertain" | "not_sent"> | undefined;
     try { await withGate(run.live.gateDirectory, gate => {
-      if (!this.billing.stillPermitted(observed.summary, target)) return;
+      if (!billing.stillPermitted()) return;
       if (gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !sameLiveTarget(raw, this.liveTarget()) || !control.inputOpen?.()) return;
       const inputs = gate.inputs ??= {};
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
@@ -1638,7 +1649,7 @@ export class Engine {
       // A pending hold whose saved conversation can't be reopened ends by a carry-on (run restart AC-CARRY-06):
       // release stops here, and the carry-on ownership check runs in its place.
       if (!this.returningTakeover) {
-        const check: ReopenCheck = session.agentId === "cursor" ? (this.transcriptMissing(session) ? { state: "unavailable", reason: "cursor" } : { state: "available" }) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
+        const check: ReopenCheck = session.agentId === "cursor" ? this.cursorReopenCheck(session) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
         if (check.state === "unavailable") {
           const first = !hold.history;
           hold.history = check;
@@ -2073,8 +2084,41 @@ export class Engine {
     await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], fresh, target)));
     this.retryHeldPlanRead();
   }
+  /**
+   * Reads billing for each choice on a route that has no reading yet, so a row that just became known
+   * is judged, and its separate-charge warning shown, before Start (AC-ROUTE-05, AC-SPEND-02). A choice
+   * already read, or being read, isn't read again.
+   */
+  private readMissingBilling(): void {
+    for (const route of this.spendingTargets(true)) {
+      const target = this.billingTarget(route.agentId, route.model);
+      if (!this.installed(route.agentId) || this.billing.routeView(target).next || this.billing.inFlight(target)) continue;
+      void this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target).catch(() => this.changed());
+    }
+  }
+  /**
+   * What a launch hold on an activity that hasn't started is judged on once its settings moved on
+   * from the ones that held it: the choice its next launch would run on (AC-CHOICE-01). Undefined
+   * while the hold's own launch still stands.
+   */
+  private async movedHoldChoice(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>, session: SessionRecord | undefined): Promise<{ target: ReturnType<Engine["billingTarget"]>; problem?: string } | undefined> {
+    const key = hold.phaseKey;
+    if (hold.action !== "launch" || this.startedSessionOf(key) || this.recoveringAttempt(key) || session && this.launchedPosition(key, session)) return undefined;
+    const plan = this.routesFor(key);
+    const targets = new Map([plan.first, ...plan.alternatives].filter(choice => this.installed(choice.agentId)).map(choice => { const target = this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? ""); return [JSON.stringify(target), target]; }));
+    await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true, target)));
+    const { choice, problem } = this.previewRoute(key);
+    return { target: this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model), ...(problem ? { problem } : {}) };
+  }
   private async recheckHeldSpending(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>): Promise<boolean> {
     const session = hold.sessionId ? this.sessionRecord(hold.phaseKey, hold.sessionId) : undefined;
+    const moved = await this.movedHoldChoice(hold, session);
+    if (moved) {
+      const { next, canLaunch } = this.billing.forTarget(moved.target);
+      if (next) hold.observed = structuredClone(next);
+      hold.reason = moved.problem ?? next?.readinessError ?? this.billingRemedy(next, "before continuing");
+      return canLaunch && !moved.problem;
+    }
     const target = session ? this.sessionBillingTarget(session, hold.action) : this.billingTarget(hold.observed.agentId, "");
     const env = this.sessionEnv();
     if (session?.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
@@ -2351,7 +2395,7 @@ export class Engine {
 
   /** The agent an activity runs on: a saved attempt takes precedence over a new forecast. */
   agentOf(key: string): AgentId {
-    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.notStartedChoice(key).agentId;
+    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.standingChoice(key).agentId;
   }
 
   /** The agent of the Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01); their skill is looked up for it. */
@@ -2386,10 +2430,43 @@ export class Engine {
     return toDecisionChoice(choice);
   }
 
+  /**
+   * The position a session of an activity launched from, while the route it was chosen on still
+   * stands: the same choices in the same order under the same policy. Undefined once they changed.
+   */
+  private launchedPosition(key: string, session: SessionRecord): (ResolvedChoice & { slot: number }) | undefined {
+    const launch = session.launch;
+    if (!launch?.candidates) return undefined;
+    const plan = this.routesFor(key);
+    const positions = [plan.first, ...plan.alternatives];
+    const always = plan.policy === "everything" && plan.alternatives.length > 0;
+    if (always !== !!launch.fallback?.forEverything || JSON.stringify(positions.map(one => ({ ...toDecisionChoice(one), slot: one.slot }))) !== JSON.stringify(launch.candidates)) return undefined;
+    const slot = launch.fallback?.used ? launch.fallback.slot ?? 1 : launch.substituteSlot ?? 0;
+    return positions.find(one => one.slot === slot);
+  }
+
+  /**
+   * The choice a wait, a stop and a fresh session of an activity that hasn't started are about. While
+   * the fallback is used for everything that is the fallback its latest launch ran on, as long as its
+   * settings stand, else the first fallback that can launch now; an earlier one that was skipped isn't
+   * it (AC-ROUTE-01, AC-ROUTE-02). Otherwise it is the activity's own choice.
+   */
+  standingChoice(key: string): ActivityChoice {
+    const own = this.notStartedChoice(key);
+    if (!own.everything) return own;
+    const session = this.refusedRun(key)?.session ?? this.latestSession(key);
+    const plan = this.routesFor(key);
+    const picked = session && this.launchedPosition(key, session);
+    const slot = picked?.slot ?? (({ choice, problem }) => problem ? undefined : choice.slot)(this.previewRoute(key));
+    const position = plan.alternatives.find(one => one.slot === slot);
+    if (!position) return own;
+    const { from, row, ownSettings, everything } = own;
+    const { slot: _slot, ...choice } = position; void _slot;
+    return { ...choice, from, everything, ...(row ? { row } : {}), ...(ownSettings ? { ownSettings } : {}) };
+  }
+
   /** Each activity's launch decision, from its launch checks until its launch ends. */
   private readonly decisions = new Map<string, LaunchDecision>();
-  /** The fallback decision of an activity's latest launch that stopped before a session started, so its details still tell it (AC-ROUTE-04). */
-  private readonly unlaunchedRoutes = new Map<string, NonNullable<SessionRecord["launch"]>>();
 
   /** Resolve the effective primary and the remaining candidates in their original saved slots. */
   private routesFor(key: string, context = this.modelContext, settings = settingsNow(context)) {
@@ -2451,11 +2528,11 @@ export class Engine {
       problem: this.fallbackReadyProblem(key, choice, account, endsWait, kind) };
   }
 
-  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust) {
+  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust, refused?: ReadonlyMap<number, string>) {
     const plan = this.routesFor(key);
     // `adjust`: the Accounts card's second preview, with one agent's usage taken as below, or one limit at, its threshold.
     const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, adjustedAccount(this.latestUsage(choice), choice.agentId, adjust), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
-    return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate));
+    return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate), refused);
   }
 
   /** Re-read the candidate catalogs, applicable metering and payer terms before authorizing a position.
@@ -2471,7 +2548,8 @@ export class Engine {
     await Promise.all([...new Set(eligible.map(position => position.agentId))].map(async agentId => {
       if (!this.installed(agentId)) return;
       const reader = this.readers[agentId];
-      if (read && agentId !== "cursor") accounts.set(agentId, await this.readUsageForLaunch(agentId));
+      // A Codex launch that ends a wait is bounded by the account its own reading names, whatever the policy.
+      if (read && agentId !== "cursor" || endsWait && agentId === "codex") accounts.set(agentId, await this.readUsageForLaunch(agentId));
       else if (!reader.state.models || reader.state.pending || initial.policy === "everything" && agentId === "claude_code") {
         if (agentId === "claude_code") await reader.refreshClaudeModels();
         else await reader.refreshModels();
@@ -2540,9 +2618,7 @@ export class Engine {
     const prior = this.recoveringAttempt(key);
     // A position the provider refused before any work stays passed over after a restart: the decision continues from
     // that attempt, with its id and the slots already tried, as the launch loop would have (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03).
-    const latest = prior ? undefined : this.latestSession(key);
-    const latestRun = latest?.runs.at(-1);
-    const refused = latest?.launch?.decisionId && !latest.launch.dispatchEnded && latestRun?.preWorkRefusal && latestRun.endedAt && !latestRun.interruptedBy ? latest : undefined;
+    const refused = prior ? undefined : this.unfinishedDispatch(key);
     const deciding: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { ...(prior.cursor ? { launchSpec: prior.cursor.launchSpec, parameters: parseCursorSpec(prior.cursor.launchSpec)!.parameters } : {}), agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait, refused);
     if (this.stopping) return false;
     // A continued dispatch with no later position left ends here, as the launch loop's would, and never relaunches the refused one.
@@ -2551,12 +2627,34 @@ export class Engine {
     const decided: LaunchDecision = ended && !deciding.problem ? { ...deciding, problem: refused!.runs.at(-1)!.preWorkRefusal!.reason } : deciding;
     if (decided.problem) {
       this.current = undefined;
+      // The stop keeps this launch's own decision, not an earlier one's.
+      if (!prior && !refused) this.decisions.set(key, decided);
       this.recordStop(key, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [decided.problem] }]);
       return false;
     }
     this.decisions.set(key, decided);
     this.changed();
     return this.skillForDecision(key, decided);
+  }
+
+  /** The latest attempt when the provider refused it before any work and its dispatch hasn't tried its remaining positions yet (AC-ROUTE-03). */
+  private unfinishedDispatch(key: string): SessionRecord | undefined {
+    const latest = this.latestSession(key);
+    const run = latest?.runs.at(-1);
+    return latest?.launch?.decisionId && !latest.launch.dispatchEnded && run?.preWorkRefusal && run.endedAt && !run.interruptedBy ? latest : undefined;
+  }
+
+  /**
+   * Whether the latest attempt's dispatch has a position left to launch. One refused at a usage limit with none left
+   * ends here, so its activity waits for the reset, as the launch loop leaves it.
+   */
+  private async dispatchContinues(key: string): Promise<boolean> {
+    const refused = this.unfinishedDispatch(key);
+    if (!refused?.runs.at(-1)!.limitRefusal) return !!refused;
+    const next = await this.decideLaunch(key, false, refused);
+    if (!next.problem && next.launch.fallback?.used) return true;
+    if (!this.stopping) { refused.launch!.dispatchEnded = true; writeSessionRecord(this.stateDirectory, refused); }
+    return false;
   }
 
   /** One agent's usage, read for this launch and awaited up to the existing reading limit; an earlier reading is never used. */
@@ -2747,15 +2845,11 @@ export class Engine {
   }
 
   /** The fallback facts an activity's phase detail keeps (AC-FALLBACK-03): the decision of the session that started it, or of the latest session while none has. */
-  detailsLaunchRoute(key: string): Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> | undefined {
-    const launch = this.unlaunchedRoutes.get(key) ?? (this.startedSessionOf(key) ?? this.latestSession(key))?.launch;
-    if (!launch || (!launch.fallback && !launch.claudeCodeMissing)) return;
-    return {
-      ...(launch.fallback ? { fallback: fallbackView(launch.fallback, launch.from) } : {}),
-      ...(launch.claudeCodeMissing ? { claudeCodeMissing: true } : {}),
-      ...(launch.substituteSlot ? { substituteSlot: launch.substituteSlot } : {}),
-      ...(launch.savedPrimary ? { savedPrimary: launch.savedPrimary } : {}),
-    };
+  detailsLaunchRoute(key: string): LaunchDecisionView | undefined {
+    const unlaunched = this.record.phases[key]?.unlaunchedRoute;
+    const session = this.startedSessionOf(key) ?? this.latestSession(key);
+    const decision = launchDecisionView(unlaunched ?? session?.launch);
+    return decision && (unlaunched || !session?.runs.length) ? { ...decision, unlaunched: true } : decision;
   }
 
   /**
@@ -3343,6 +3437,9 @@ export class Engine {
     this.syncNeededAgents();
     this.retryHeldPlanRead();
     void this.refreshBilling().catch(() => this.changed());
+    // Cursor's account isn't read on a schedule with no page open, so a wait moved to it asks now.
+    const waiting = this.waitingPhaseKey();
+    if (waiting !== undefined && this.waitsForOtherCursor(waiting)) this.askReading();
     this.changed();
   }
 
@@ -3439,6 +3536,8 @@ export class Engine {
     }
     // A plan read that waited for the agent's model list starts once it arrives.
     this.retryHeldPlanRead();
+    // A list that just loaded can add a row, as the preflight's does, before Start the build.
+    if (this.reviewStop === "final" || this.record.startedAt === undefined) this.readMissingBilling();
     this.changed();
   }
 
@@ -4675,7 +4774,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a ${this.cursorUnsettled(key) ? "Cursor" : "Codex"} safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -4930,6 +5029,7 @@ export class Engine {
     this.options.namedRepositories = checks.report.repositories;
     if (checks.report.plan) this.plan = checks.report.plan;
     this.setNamedRows(checks.report.named);
+    this.readMissingBilling();
     return true;
   }
 
@@ -6287,7 +6387,8 @@ export class Engine {
     this.phaseFacts(key);
     // Every launch and resume checks the activity's folders first (technical design, "Gates").
     const resuming = this.pendingResume === key;
-    const started = this.latestSession(key)?.runs.some(run => run.pid !== undefined) ?? false;
+    // A refusal before any work leaves the fallbacks after it still to try, so the launch goes on from there.
+    const started = !this.unfinishedDispatch(key) && (this.latestSession(key)?.runs.some(run => run.pid !== undefined) ?? false);
     // The merge or plan push is a new activity: an exit hold stops before its launch checks, recording nothing.
     if (!resuming && !started && this.holdsHere()) return "stopped";
     const folder = resuming || !started ? await ops.folder() : undefined;
@@ -6339,9 +6440,18 @@ export class Engine {
     }
     const session = this.latestSession(key);
     const run = session?.runs.at(-1);
-    if (!session || !run) return key === MERGE_KEY ? { kind: "start_merge" } : { kind: "start_plan_push" };
+    const start: UnderwayDecision = key === MERGE_KEY ? { kind: "start_merge" } : { kind: "start_plan_push" };
+    if (!session || !run) return start;
     this.interruptedKey = key;
     await this.stopLiveProcess(session);
+    if (await this.dispatchContinues(key)) {
+      this.interruptedKey = undefined;
+      // Its own reading first, as at every restart: a person may have merged or pushed since.
+      const ops = this.afterDeliveryOps(key);
+      const read = await ops.read();
+      if (this.stopping) return { kind: "needs_you", phaseKey: key, again: false };
+      return read.done ? finished(ops.done().kind)! : start;
+    }
     const verdict = run.endedAt === undefined || run.interruptedBy !== undefined ? await this.checkInterrupted(key) : await this.judgeEndedSession(key, false);
     this.interruptedKey = undefined;
     const done = finished(verdict.kind); if (done) return done;
@@ -7535,8 +7645,10 @@ export class Engine {
    * activity on its key, or Kiln is stopping.
    */
   private async launchReadiness(nextKey: string, options: { endsWait?: boolean; beforeFirstResponse?: boolean } = {}): Promise<boolean> {
+    // This launch decides afresh, so an earlier one's decision is no longer the latest.
+    const facts = this.record.phases[nextKey];
+    if (facts?.unlaunchedRoute) { delete facts.unlaunchedRoute; this.save(); }
     const ready = await this.launchReadinessNow(nextKey, options);
-    if (ready) this.unlaunchedRoutes.delete(nextKey);
     if (!ready) { this.keepUnlaunchedRoute(nextKey); this.decisions.delete(nextKey); this.changed(); }
     return ready;
   }
@@ -7683,6 +7795,7 @@ export class Engine {
     const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
     this.finalStartReport = report;
     this.finalStartProblems = [...report.missingDocuments.map(m => m.name), ...report.problems];
+    this.readMissingBilling();
     return report;
   }
 
@@ -8285,6 +8398,7 @@ export class Engine {
     state.planFingerprint = method.fingerprint;
     this.save();
     if (Date.now() - Date.parse(plan.usedAt) > 24 * 60 * 60_000) updatePlanFile(this.planRoot, file => { const one = file.plans[method.agentId]?.[method.fingerprint]; if (one) one.usedAt = at; }, this.now());
+    this.readMissingBilling();
   }
 
   /**
@@ -8458,19 +8572,24 @@ export class Engine {
   /**
    * Delivers a message to the running stage or feedback session through Message Claude's path,
    * after one line naming its id. A message too long for a live message, a review session, Codex,
-   * a session without live input, or a delivery that settles as uncertain leaves it waiting, with
-   * no hold, for a feedback session (technical design, "Feedback").
+   * a session without live input, billing that changed since its launch (AC-SPEND-04), or a delivery
+   * that settles as uncertain leaves it waiting, with no hold, for a feedback session (technical design, "Feedback").
    */
   private async deliverFeedback(message: FeedbackMessage): Promise<void> {
     const session = this.current?.session;
     const run = session?.runs.at(-1);
     const control = this.control;
     if (message.text.length > LIVE_LIMIT_CHARACTERS || !this.feedbackGoesLive() || !session || !run?.live || !control?.sendMessage) return;
+    // A reading that fails outright settles nothing, so the message waits as it does for a refusal.
+    const billing = await this.messageBilling(session, run).catch(() => undefined);
+    // The stage can end while its billing is read: a feedback session then takes the message.
+    const waits = () => message.state === "waiting";
+    if (!billing || "refused" in billing || !waits() || this.current?.session !== session || this.control !== control || !this.feedbackGoesLive()) return;
     const uuid = randomUUID();
     let writing: Promise<"written" | "not_sent" | "uncertain"> | undefined;
     try {
       await withGate(run.live.gateDirectory, gate => {
-        if (gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !control.inputOpen?.()) return;
+        if (!billing.stillPermitted() || gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !control.inputOpen?.()) return;
         const inputs = gate.inputs ??= {};
         if (Object.values(inputs).filter(input => !input.terminal).length >= 32) return;
         Object.assign(message, { state: "sent", sessionId: session.sessionId, uuid, sentAt: this.now().toISOString() });
@@ -9887,8 +10006,7 @@ export class Engine {
    */
   reopenMatchesChoice(key: string, session: SessionRecord): boolean {
     if (!this.choiceActivity(key) || this.startedSessionOf(key) || this.recoveringAttempt(key)?.sessionId === session.sessionId) return true;
-    const choice = this.notStartedChoice(key);
-    return choice.agentId === (session.agentId ?? "claude_code") && choice.model === session.model && (choice.effort ?? undefined) === (session.effort ?? undefined);
+    return ranOnChoice(session, this.standingChoice(key));
   }
 
   /**
@@ -10200,7 +10318,7 @@ export class Engine {
       await this.runCodexProcess(current, session, prompt, cause, cwd, note, started);
     } else if (session.agentId === "cursor") {
       const billing = this.billingLaunch!;
-      const target = this.billingTarget("cursor", session.cursor!.launchSpec);
+      const target = this.sessionBillingTarget(session, cause);
       const paths = cursorSkills([cwd, ...this.sessionRepositories.map(r => expandHome(r.worktreePath))], launchEnv);
       session.cursor!.skills = [...paths].flatMap(([name, sources]) => sources.size === 1 ? [{ name, path: [...sources][0]! }] : []);
       prompt = requiredBackgroundWorkPrompt(prompt);
@@ -10242,6 +10360,7 @@ export class Engine {
         },
         changed: () => { this.observeControlDispatch(session); this.noteStart(phaseKey, session); this.changed(); },
         stopping: () => !!this.stopping,
+        beforeEnd: () => this.readSleep(false),
       });
     } else await runSessionProcess({
       claude: this.options.tools.claude,
@@ -10401,7 +10520,12 @@ export class Engine {
   private automaticAttempt(key: string, session: SessionRecord, cause: SessionRun["cause"]): { automaticAttempt?: { recovery: CodexUsageRecovery; refusalAt: string; save: () => void } } {
     if (cause !== "launch" || !session.relaunchOf || session.runs.length || this.startedSessionOf(key)) return {};
     const predecessor = this.sessionRecord(key, session.relaunchOf.sessionId);
-    if (session.relaunchOf.reason === "next_slot") return {};
+    // A later fallback of a person's or the loop's own launch isn't automatic recovery; one of the launch that ended a wait is.
+    if (session.relaunchOf.reason === "next_slot") {
+      let first = predecessor;
+      while (first?.relaunchOf?.reason === "next_slot") first = this.sessionRecord(key, first.relaunchOf.sessionId);
+      if (!first?.relaunchOf) return {};
+    }
     const refused = predecessor?.runs[session.relaunchOf.run]?.limitRefusal;
     const facts = this.record.phases[key];
     if (!refused || !facts) return {};
@@ -10997,10 +11121,7 @@ export class Engine {
    * AC-STAGE-04). A launch hold on a stage that never ran clears once billing allows the launch.
    */
   private async recheckRequirementsHold(phaseKey: string, hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>, ran: boolean): Promise<"done" | "cleared" | "still_stopped"> {
-    if (!ran) {
-      await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true);
-      if (this.billing.view.canLaunch) { delete this.record.billing!.hold; this.save(); return "cleared"; }
-    }
+    if (!ran && await this.recheckHeldSpending(hold)) { delete this.record.billing!.hold; this.save(); return "cleared"; }
     const facts = this.record.phases[phaseKey]!;
     const before = facts.stop;
     if ((await this.judgeRequirements(phaseKey, true)).kind === "done") { delete this.record.billing!.hold; this.save(); return "done"; }
@@ -11059,6 +11180,13 @@ export class Engine {
         ...(run.codex.reconciliation === "ambiguous" ? ["Codex dispatch is ambiguous; inspect authoritative history before resuming."] : []),
       ];
     });
+  }
+
+  /** Whether the activity's latest session is a Cursor attempt that has not settled, whose problem `codexSafetyProblems` then gives last. */
+  private cursorUnsettled(phaseKey: string): boolean {
+    const id = this.record.phases[phaseKey]?.sessionIds.at(-1);
+    const run = id === undefined ? undefined : this.sessionRecord(phaseKey, id)?.runs.at(-1);
+    return !!run?.cursor && !run.cursor.settled;
   }
 
   private appendProcessSafety(key: string, checks: CheckResult[]): boolean {
@@ -11389,11 +11517,15 @@ export class Engine {
     this.save();
   }
 
-  /** Keeps a pending decision's fallback for the activity's details when it stops before its session starts (AC-ROUTE-04). */
+  /** Keeps a pending decision on the activity's facts when it stops or is held before its session starts, so its details tell it after a restart too (AC-ROUTE-04). */
   private keepUnlaunchedRoute(key: string): void {
     const pending = this.decisions.get(key)?.launch;
-    if (pending?.fallback) this.unlaunchedRoutes.set(key, pending);
-    else if (pending) this.unlaunchedRoutes.delete(key);
+    if (!pending) return;
+    if (pending.fallback || pending.claudeCodeMissing) {
+      // A launch Kiln's own stop ended has nothing to tell: the next one decides afresh.
+      if (this.record.phases[key] || this.record.billing?.hold?.phaseKey === key) this.phaseFacts(key).unlaunchedRoute = pending;
+    } else delete this.record.phases[key]?.unlaunchedRoute;
+    this.save();
   }
 
   private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[], ownStep?: OwnStep): void {
@@ -11401,10 +11533,10 @@ export class Engine {
     if (this.restartReview) { this.restartReview = undefined; this.reviewingRestart = false; }
     // A merge or push stop leaves the early-merge ledger's completion result as it was (Kiln After Delivery, "Ending").
     if (deliveryEnabled(this.record) && !isAfterDeliveryKey(phaseKey)) ledger(this.record).currentComplete = false;
-    this.keepUnlaunchedRoute(phaseKey);
-    this.decisions.delete(phaseKey);
     const at = this.now().toISOString();
     const facts = this.phaseFacts(phaseKey);
+    this.keepUnlaunchedRoute(phaseKey);
+    this.decisions.delete(phaseKey);
     const alreadyStopped = facts.stop !== undefined || this.record.billing?.hold?.phaseKey === phaseKey;
     facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}), ...(ownStep ? { ownStep } : {}) };
     this.save();
@@ -11722,12 +11854,18 @@ export class Engine {
    */
   private refusedAgainAcross(key: string, session: SessionRecord, runIndex: number): boolean {
     const run = session.runs[runIndex]!;
-    const follows = session.relaunchOf;
-    if (runIndex !== 0 || !follows || run.limitRefusal === undefined) return false;
-    const previous = this.sessionRecord(key, follows.sessionId)?.runs[follows.run]?.limitRefusal;
-    if (previous === undefined || previous.agentId === "codex") return false;
+    if (runIndex !== 0 || !session.relaunchOf || run.limitRefusal === undefined) return false;
     if (eventsOfRun(this.options.stateDirectory, session, runIndex).some((saved) => isModelResponse(saved.event))) return false;
-    return sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
+    // A later fallback of the same dispatch has waited for nothing yet, so only refusals from before the wait this dispatch ended count.
+    let waited = false;
+    for (let link: SessionRecord["relaunchOf"] = session.relaunchOf; link;) {
+      if (link.reason !== "next_slot") waited = true;
+      const earlier = this.sessionRecord(key, link.sessionId);
+      const previous = earlier?.runs[link.run]?.limitRefusal;
+      if (waited && previous && previous.agentId !== "codex" && sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
+      link = earlier?.relaunchOf;
+    }
+    return false;
   }
 
   /** Records the wait, prints its line, and only then asks for a reading. */
@@ -11933,7 +12071,11 @@ export class Engine {
     const key = this.waitingPhaseKey() ?? this.limitStopKey();
     // A wait on an activity that hasn't started reads its sessions' histories at each reading (Kiln Phase Model Tiers, "When an Activity Starts").
     if (key !== undefined && this.waitsBeforeStart(key)) { if (this.stopWaitOnUnusableChoice(key)) return; void this.readStart(key); }
-    if (key !== undefined && this.waitAgent(key) === "cursor") return;
+    if (key !== undefined && this.waitAgent(key) === "cursor") {
+      // A wait on Cursor's own refusal ends at its reset, and its reading shows the account; one whose choice became Cursor since ends on that reading.
+      void this.readAccount("cursor");
+      return;
+    }
     if (key !== undefined && this.waitAgent(key) === "codex") void this.readers.codex.refresh();
     else void this.claude?.refreshAccount();
   }
@@ -11946,7 +12088,15 @@ export class Engine {
   private cursorReadingArrived(reading: AgentAccount): void {
     if (this.folderMissing || this.record.billing?.hold || this.stopping || this.checking) return;
     const key = this.waitingPhaseKey() ?? this.limitStopKey();
-    if (key !== undefined) this.fallbackEndsWait(key, reading.startedAt);
+    if (key === undefined || this.fallbackEndsWait(key, reading.startedAt) || !this.waitsForOtherCursor(key)) return;
+    if (Date.parse(reading.startedAt) < Date.parse(this.refusedRun(key)!.refusal.at)) { this.askReading(); return; }
+    this.readingForOtherChoice(key, reading);
+  }
+
+  /** A wait on an activity that hasn't started whose choice is now a Cursor configuration other than the one refused. */
+  waitsForOtherCursor(key: string): boolean {
+    const refused = this.refusedRun(key);
+    return !!refused && this.waitsBeforeStart(key) && this.waitAgent(key) === "cursor" && !this.sameAsRefused(key, refused.session);
   }
   private lastCursorAttempt: import("../agents/metadata.js").AccountAttempt | undefined;
 
@@ -11995,7 +12145,7 @@ export class Engine {
     }
     // A wait whose activity hasn't started watches the account its current choice runs on; a
     // different choice than the one refused ends once no counted limit reads 100% (AC-PICK-07).
-    if (this.waitsBeforeStart(key) && !this.sameAsRefused(key, session)) { this.claudeReadingForOtherChoice(key, reading); return; }
+    if (this.waitsBeforeStart(key) && !this.sameAsRefused(key, session)) { this.readingForOtherChoice(key, reading); return; }
     const facts = this.record.phases[key]!;
     let changed = false;
     const account = readingAccount(reading);
@@ -12034,7 +12184,7 @@ export class Engine {
   private stopWaitOnUnusableChoice(key: string): boolean {
     const facts = this.record.phases[key];
     if (!facts?.wait || !this.waitsBeforeStart(key)) return false;
-    const choice = this.notStartedChoice(key);
+    const choice = this.standingChoice(key);
     const problem = !this.installed(choice.agentId) ? choiceStopFact({ ...choice, problem: installRemedy(choice.agentId) }, key, this.titleOf(key)) : choice.problem && !choice.problem.startsWith("Reading ") ? choiceStopFact(choice, key, this.titleOf(key)) : undefined;
     if (problem === undefined) return false;
     delete facts.wait;
@@ -12056,14 +12206,19 @@ export class Engine {
     if (this.record.phases[key]?.wait === undefined || this.waitWatch?.phaseKey !== key || !this.waitsBeforeStart(key)) return false;
     const refused = this.refusedRun(key);
     if (this.recoveringAttempt(key) || !refused || Date.parse(readingStartedAt) < Date.parse(refused.refusal.at)) return false;
-    if (!this.forecastDecision(key, true)) return false;
+    const forecast = this.forecastDecision(key, true);
+    if (!forecast) return false;
+    // Used for everything, a fallback reads no usage: one already refused waits for its own account, and only one not yet tried on these settings ends the wait.
+    if (forecast.fallback.forEverything && !this.launchedPosition(key, refused.session)) return false;
+    const tried = forecast.fallback.forEverything && !!refused.session.launch!.attemptedSlots?.includes(forecast.fallback.slot ?? 1);
+    if (tried && !this.previewRoute(key, true, undefined, undefined, new Map(refused.session.launch!.attemptedSlots!.map(slot => [slot, "Already tried."]))).fallback?.used) return false;
     this.waitWatch.readings++;
     // The launch-only checks run before the wait ends, so a launch that ends it isn't reversed onto the refused choice.
     if (this.fallbackWaitCheck === key) return true;
     this.fallbackWaitCheck = key;
-    void this.decideLaunch(key, true).then(decided => {
+    void this.decideLaunch(key, true, tried ? refused.session : undefined).then(decided => {
       if (this.fallbackWaitCheck === key) this.fallbackWaitCheck = undefined;
-      if (decided?.launch.fallback?.used && this.waitsBeforeStart(key) && this.waitWatch?.phaseKey === key && !this.stopping) void this.resumeWait(key, "limit_resume");
+      if (decided?.launch.fallback?.used && !(tried && decided.problem) && this.waitsBeforeStart(key) && this.waitWatch?.phaseKey === key && !this.stopping) void this.resumeWait(key, "limit_resume");
     }, () => { if (this.fallbackWaitCheck === key) this.fallbackWaitCheck = undefined; });
     return true;
   }
@@ -12077,22 +12232,21 @@ export class Engine {
   /** Whether the activity's current choice is the agent, model and effort the refused session ran on. */
   private sameAsRefused(key: string, session: SessionRecord): boolean {
     if (this.recoveringAttempt(key)?.sessionId === session.sessionId) return true;
-    const choice = this.notStartedChoice(key);
-    return choice.agentId === (session.agentId ?? "claude_code") && choice.model === session.model && (choice.effort ?? undefined) === (session.effort ?? undefined);
+    return ranOnChoice(session, this.standingChoice(key));
   }
 
   /**
-   * A Claude Code reading for a wait whose choice changed since the refusal (the person changed it,
+   * A Claude Code or Cursor reading for a wait whose choice changed since the refusal (the person changed it,
    * or Model defaults changed): the refusal says nothing about that choice, so the wait ends once a
    * reading shows no counted limit at 100%, or can't be read. A limit at 100% keeps the wait, with
    * a reading at that limit's reset.
    */
-  private claudeReadingForOtherChoice(key: string, reading: AccountView): void {
+  private readingForOtherChoice(key: string, reading: Pick<AgentAccount, "error" | "limitsError" | "limits">): void {
     const watch = this.waitWatch;
     if (this.record.phases[key]?.wait === undefined || watch?.phaseKey !== key) return;
     watch.readings++;
     if (this.stopWaitOnUnusableChoice(key)) return;
-    const model = this.notStartedChoice(key).model ?? "";
+    const model = this.standingChoice(key).model ?? "";
     const full = reading.error || reading.limitsError ? [] : reading.limits.filter(limit => countedFor(limit, model) && limit.percent !== undefined && limit.percent >= 100);
     if (!full.length) { void this.resumeWait(key, "limit_resume"); return; }
     const reset = full.map(limit => limit.resetsAt).filter((at): at is string => !!at).sort().at(-1);
@@ -12113,7 +12267,7 @@ export class Engine {
   private codexReadingBeforeStart(key: string, refusalAt: string, reading: AgentAccount): void {
     const facts = this.record.phases[key]!;
     if (!facts.wait || this.waitWatch?.phaseKey !== key) return;
-    const choice = this.notStartedChoice(key);
+    const choice = this.standingChoice(key);
     if (this.stopWaitOnUnusableChoice(key)) return;
     if (!choice.model) return;
     const release = activityUsageRelease(facts.codexUsageRecovery ??= { generation: 0 }, { model: choice.model, effort: choice.effort }, refusalAt, reading);
@@ -13446,6 +13600,11 @@ export class Engine {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).reduce((sum, id) => sum + (this.sessionSummary(phaseKey, id)?.runs ?? 0), 0);
   }
 
+  private cursorReopenCheck(session: SessionRecord): ReopenCheck {
+    if (!this.transcriptMissing(session)) return { state: "available" };
+    return { state: "unavailable", reason: "cursor", detail: this.codexFolderMoved(session) ? `Cursor reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : reopenSentence({ state: "unavailable", reason: "cursor" }) };
+  }
+
   /**
    * Whether the phase's latest conversation can be reopened, and why not (run restart "Whether the
    * conversation can be reopened"). Claude reads the saved file at each call; Codex reads only
@@ -13457,7 +13616,7 @@ export class Engine {
     if (session.agentId === "cursor") {
       const problems = this.codexSafetyProblems(phaseKey, false);
       if (problems.length) return { state: "safety", problems };
-      return this.transcriptMissing(session) ? { state: "unavailable", reason: "cursor" } : { state: "available" };
+      return this.cursorReopenCheck(session);
     }
     if (session.agentId === "codex") {
       const problems = this.codexSafetyProblems(phaseKey, false);

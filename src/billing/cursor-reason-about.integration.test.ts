@@ -108,6 +108,27 @@ describe("a Cursor identity read that fails", () => {
     expect(a.billing.forTarget(resume)).toMatchObject({ canLaunch: true, next: { spending: { permitted: true } } });
   });
 
+  it.each([
+    ["the Bedrock setting can't be read", { KILN_CURSOR_FIXTURE_BEDROCK_FAILS: "1" }, /^Verify the AWS inference payer/],
+    ["the CLI reports no version", { KILN_CURSOR_FIXTURE_NO_VERSION: "1" }, /didn't report its version/],
+  ])("refuses a launch and admits the saved conversation's resume when %s", async (_, env, reason) => {
+    const read = await inspect(env);
+    expect(read.readinessError).toMatch(reason);
+    const a = authority(); await a.read(read);
+    expect(a.billing.forTarget(launch).canLaunch).toBe(false);
+    expect(a.billing.forTarget(resume)).toMatchObject({ canLaunch: true, next: { spending: { permitted: true } } });
+    // Positive evidence of another payer, or a sign-out, still refuses it.
+    for (const refused of [{ CURSOR_API_KEY: "fixture-key" }, { KILN_CURSOR_FIXTURE: "signed-out" }]) {
+      await a.read(await inspect({ ...env, ...refused }));
+      expect(a.billing.forTarget(resume).canLaunch).toBe(false);
+    }
+  });
+
+  it("refuses the saved conversation too once Bedrock is on", async () => {
+    const a = authority(); await a.read(await inspect({ KILN_CURSOR_FIXTURE: "external" }));
+    expect(a.billing.forTarget(resume).canLaunch).toBe(false);
+  });
+
   it("is no continuation once Cursor reports the user signed out", async () => {
     const read = await inspect({ KILN_CURSOR_FIXTURE: "signed-out" });
     expect(read.canContinueSubscription).toBeUndefined();

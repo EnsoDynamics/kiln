@@ -240,6 +240,8 @@ export interface PhaseFacts {
    * leaving out the conversation. Removed when the activity starts.
    */
   codexUsageRecovery?: CodexUsageRecovery;
+  /** The decision of the activity's latest launch when it stopped or was held before a session was created, so a restart keeps it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). Removed when a later launch passes its checks. */
+  unlaunchedRoute?: NonNullable<SessionRecord["launch"]>;
   doneAt?: string;
   finishedByPerson: boolean;
   stop?: PhaseStop;

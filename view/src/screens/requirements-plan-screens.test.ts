@@ -131,15 +131,24 @@ it("tells a stopped requirements stage's fallback story in its details: the posi
   expect(shown).toContain("Claude Code's weekly limit was at 97% when the stage began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The stage finishes on Cursor CLI.");
 });
 
-it("tells the fallback story of a requirements stage that stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+it("tells the fallback chosen for a requirements stage that stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
   const snapshot = needsYouMessageSnapshot();
   const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
   snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you",
-    stoppedFallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" } as RequirementsRow["stoppedFallback"] })] });
+    launchDecision: { fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" }, unlaunched: true } as RequirementsRow["launchDecision"] })] });
   Object.assign(snapshot.needsYou!, { phaseId: "req-draft" });
   const shown = text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-  expect(shown).toContain("This stage started on the fallback (Fallback 1)");
+  expect(shown).toContain("The latest launch chose Fallback 1: Claude Code's weekly limit was at 97%, at or above your 95% threshold.");
+  // Nothing started there, so nothing finishes there.
+  expect(shown).not.toContain("started on the fallback");
   expect(shown).toContain("The first choice was Claude Code · Fable · high.");
+  // Codex standing in for a missing Claude Code is told there too.
+  snapshot.requirements.rows[0]!.launchDecision = { claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "sonnet", effort: "high" } };
+  expect(text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body)).toContain("Codex in Fallback 1 stood in for the saved first choice");
+  // A finished stage's row says why it ran where it did.
+  const done = page(view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "done", model: { state: "ran_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" } },
+    launchDecision: { fallback: { used: true, slot: 1, forEverything: true, first: fable, from: "model_defaults" } } } as Partial<RequirementsRow>)] }));
+  expect(done).toContain("Why Fallback 1: the fallback is set to be used for everything. The first choice was Claude Code · Fable · high.");
 });
 
 it("says a plan read waits for billing beside the plan it already has, what that plan was read on, and keeps Read again (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-02, AC-MODEL-06)", () => {

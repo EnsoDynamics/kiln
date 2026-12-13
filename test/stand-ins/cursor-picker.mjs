@@ -66,7 +66,8 @@ switch (process.argv[2]) {
     else result({ status: "ok", plan: "Pro", period: "monthly", usedPercent: 97, resetsAt: "2026-12-24T16:44:36Z", payAsYouGo: { mode: "disabled" }, partialFailure: null });
     break;
   }
-  case "bedrock": process.stdout.write("Enabled: " + (process.env.KILN_CURSOR_FIXTURE === "external" ? "yes" : "no") + "\n"); break;
+  // KILN_CURSOR_FIXTURE_BEDROCK_FAILS makes the Bedrock read exit 1 with nothing printed.
+  case "bedrock": if (process.env.KILN_CURSOR_FIXTURE_BEDROCK_FAILS) process.exit(1); process.stdout.write("Enabled: " + (process.env.KILN_CURSOR_FIXTURE === "external" ? "yes" : "no") + "\n"); break;
   case "acp":
     for await (const line of createInterface({ input: process.stdin })) {
       const { id, method } = JSON.parse(line);

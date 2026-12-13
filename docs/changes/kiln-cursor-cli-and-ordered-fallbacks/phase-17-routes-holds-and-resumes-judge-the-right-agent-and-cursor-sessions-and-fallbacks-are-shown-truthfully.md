@@ -1,5 +1,7 @@
 # Phase 17: Routes, holds and resumes judge the right agent, and Cursor sessions and fallback decisions are shown truthfully
 
+**Closed:** 2026-12-13
+
 **Added by delivery audit:** 2026-12-12, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Forecast, dispatch and recovery", "Spending authority", "Cursor execution and controls"

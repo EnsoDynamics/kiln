@@ -13,6 +13,7 @@ import { cacheSnapshot, handoffProjection, inspectionSnapshot, statusProjection 
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { runPrdOn } from "../test-support/model-choices.js";
+import { billingHolds } from "../../view/src/lib/agents.js";
 async function createHarness(options: Parameters<typeof createEngineHarness>[0]) {
   const h = await createEngineHarness(options);
   h.env.KILN_STANDIN_API_ORG = "test-api-organization";
@@ -153,6 +154,7 @@ describe("Claude billing at the common dispatch boundary", () => {
     await h.engine.settled();
     expect(h.engine.record.billing?.hold).toMatchObject({ sessionId: original.sessionId, reason: expect.stringContaining("Not signed in") });
     expect(h.claudeCalls()).toHaveLength(1);
+    expect(billingHolds(buildSnapshot(h.engine), "claude_code", "1")).toBe(true);
     // A sign-out withholds the terminal resume too.
     expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
     expect(await offlineHandoff(h)).toMatchObject({ resumable: false, resume_command: null });
@@ -164,6 +166,11 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(h.engine.record.billing?.hold).toBeUndefined();
     expect(h.claudeCalls()[1]?.args).toEqual(expect.arrayContaining(["--resume", original.sessionId]));
     const resumed = h.engine.latestSession("1")!;
+    // The page's own Resume stays enabled on the unreadable account, as a fresh launch doesn't (AC-SPEND-04).
+    const held = buildSnapshot(h.engine);
+    expect(held.resumes).toEqual([{ activityKey: "1", billingPermits: true }]);
+    expect(billingHolds(held, "claude_code", "1")).toBe(false);
+    expect(billingHolds(held, "claude_code")).toBe(true);
     expect(resumed.runs[0]?.billing?.plan).toBe("Max plan");
     expect(resumed.runs[1]?.billing?.plan).toBeUndefined();
     expect(resumed.runs[1]?.billing?.email).toBeUndefined();

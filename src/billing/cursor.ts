@@ -171,6 +171,12 @@ export async function readCursorAccount(executable: string, cwd: string, env: No
 export async function inspectCursor(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, model: string, panel?: () => Promise<CursorAccountReading>): Promise<Inspection> {
   const summary: BillingSummary = { agentId: "cursor", route: "settings", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
   const unavailable = (reason: string, about?: "model"): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason, ...(about ? { reasonAbout: about } : {}) });
+  // A fact that can't be read is optional for a saved conversation (AC-SPEND-04): it continues on the
+  // terms native resume establishes, which refuse only on positive evidence, a sign-out included.
+  const unread = async (reason: string): Promise<Inspection> => {
+    const continuation = await inspectCursorContinuation(executable, cwd, env, signal);
+    return continuation.readinessError || !continuation.evidence ? unavailable(reason) : { ...unavailable(reason), canContinueSubscription: true, continuation: continuation.evidence };
+  };
   const account = cursorAccountReader(executable, cwd, env, signal);
   try {
     const startedAt = new Date().toISOString();
@@ -180,7 +186,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
     if (first.email) summary.email = first.email;
     // What stops every model on the account is a reason about the account; only a model outside the qualified list is one about the model (AC-BILL-06).
     const problem = await cursorAccountProblem(first, executable, cwd, env, signal);
-    if (problem) return unavailable(problem);
+    if (problem) return await unread(problem);
     const selectedModel = parseCursorSpec(model)?.model ?? (namedCursorModel(model) ? model : undefined);
     if (selectedModel && /^(?:composer-2\.5(?:-fast)?|claude-opus-4[-.]8(?:-thinking)?)$/.test(selectedModel)) {
       if (!cursorSessionsSupported(first.version)) return unavailable(CURSOR_SESSIONS_UNSUPPORTED);
@@ -195,7 +201,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
         own = { startedAt, at: "", account: { id: first.id, email: first.email, plan: first.plan }, ...("usage" in read ? { usage: read.usage, ...(read.usage.limit ? {} : { usageProblem: CURSOR_USAGE_NOT_REPORTED }) } : { usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) }) };
       }
       const final = await account();
-      if (!await routeStillQualified(final, executable, cwd, env, signal)) return unavailable("The effective Cursor billing route changed. Check the new route before using it.");
+      if (!await routeStillQualified(final, executable, cwd, env, signal)) return await unread("The effective Cursor billing route changed. Check the new route before using it.");
       if (final.id) summary.accountId = final.id;
       else delete summary.accountId;
       if (final.email) summary.email = final.email; else delete summary.email;
@@ -212,10 +218,8 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
     }
     return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`, "model");
   } catch (error) {
-    // A failed identity read is optional for a saved conversation (AC-SPEND-04): it continues on the terms
-    // native resume establishes, which refuse only on positive evidence. A sign-out is not a failed read.
+    // A sign-out is not a failed read.
     if (error instanceof CursorSignedOut || signal.aborted) return unavailable(CURSOR_UNIDENTIFIED);
-    const continuation = await inspectCursorContinuation(executable, cwd, env, signal);
-    return continuation.readinessError || !continuation.evidence ? unavailable(CURSOR_UNIDENTIFIED) : { ...unavailable(CURSOR_UNIDENTIFIED), canContinueSubscription: true, continuation: continuation.evidence };
+    return await unread(CURSOR_UNIDENTIFIED);
   }
 }

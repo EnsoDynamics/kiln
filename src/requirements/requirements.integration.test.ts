@@ -6,6 +6,7 @@ import { runKilnCommand } from "../kiln-command.js";
 import { boundPort, reservePortRange } from "../test-support/os-ports.js";
 import { delimiter, join } from "node:path";
 import { ASSUMPTIONS, PHASES, PRD, DESIGN } from "../test-support/fixture-documents.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
@@ -338,6 +339,13 @@ it("shows the planned Preflight row just above the build on the requirements pla
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
   git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
   h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  // Only the phases run on Cursor, so nothing reads the account for that model until the phase plan exists.
+  const root = h.sandbox.root;
+  Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")) });
+  Object.assign(h.env, { PATH: join(root, "bin") + delimiter + h.env.PATH, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
+  const composer = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } as const;
+  writeSettings(h.env, { rows: { demanding: composer, standard: composer, mechanical: composer } });
+  h.reopenFromDisk();
   await h.engine.refreshAgents();
   const before = buildSnapshot(h.engine);
   expect(before.preflight?.planned).toMatchObject({ before: "build", model: { choice: { agent: "Claude Code" } } });
@@ -352,6 +360,10 @@ it("shows the planned Preflight row just above the build on the requirements pla
   expect(final.preflight?.planned).toMatchObject({ before: "1", model: { choice: { agent: "Claude Code" } } });
   expect(h.engine.record.preflight?.due).toBeUndefined();
   expect(h.claudeCalls()).toHaveLength(2);
+  // Reaching the review read the phase's own account, with no Refresh: nothing holds Start the build on a reading nobody made
+  // (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-01, AC-SPEND-02).
+  await waitFor(() => h.engine.buildRouteHold() === undefined);
+  expect(h.engine.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: true });
   expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.claudeCalls()[2]?.prompt).toMatch(/^Run the Enso Method's build preflight on the governing PRD/);

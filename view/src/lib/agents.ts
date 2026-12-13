@@ -30,9 +30,17 @@ export function activityAgent(snapshot: Snapshot, phaseId: string | undefined): 
   return inUse ? { agentId: inUse.agentId, agent: inUse.agent } : { agentId: "claude_code", agent: "Claude Code" };
 }
 
-/** Whether billing holds a launch on this agent: only Claude Code's billing restricts launches; Codex's is a summary. */
-export function billingHolds(snapshot: Snapshot, agentId: AgentId): boolean {
+/**
+ * Whether billing holds an activity's next session on this agent: only Claude Code's billing restricts
+ * launches; Codex's is a summary. A Resume that reopens the activity's saved conversation is held only
+ * by what holds that conversation, not by an account detail Kiln couldn't read (AC-SPEND-04).
+ *
+ *   billingHolds(snapshot, "claude_code", "2b") // false when 2b's conversation may go on
+ */
+export function billingHolds(snapshot: Snapshot, agentId: AgentId, activityKey?: string): boolean {
   if (agentId !== "claude_code") return false;
+  const resume = activityKey === undefined ? undefined : snapshot.resumes?.find((one) => one.activityKey === activityKey);
+  if (resume) return !resume.billingPermits;
   const billing = snapshot.agents.find((agent) => agent.agentId === agentId)?.billing;
   return !!billing && !billing.canLaunch;
 }

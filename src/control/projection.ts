@@ -1,4 +1,10 @@
 import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
+/** Why a row's latest launch ran, or would have run, where it did, when its model already forecasts the next one (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+const launchDecisionFacts = (row: PhaseView) => {
+  const { fallback, claudeCodeMissing, substituteSlot, savedPrimary, unlaunched } = row.launchDecision ?? row.details ?? {};
+  if (row.model?.state === "ran_on" || row.model?.state === "running_on" || !fallback && !claudeCodeMissing) return {};
+  return { launch_decision: { fallback, claudeCodeMissing, substituteSlot, savedPrimary, unlaunched } };
+};
 /** A row's skips as `kiln status` gives them, with the line the page shows (Kiln Optional Implementation Steps AC-BOT-02). */
 const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, steps: skips.steps, ran_anyway: skips.ranAnyway, line: rowSkipsLine(skips) } : null;
 /** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
@@ -12,7 +18,7 @@ import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
 import { cursorApiConnection } from "../billing/cursor.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { notStartedChoice } from "../engine/activity-models.js";
-import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
+import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
 import { activityKeyKind } from "../state/activity-keys.js";
@@ -32,7 +38,7 @@ import { sessionStorageKey } from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
-import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
@@ -439,7 +445,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     // Each activity's tier and model, as the snapshot gives them (Kiln Phase Model Tiers, "Command line").
     progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null, skips: skipsFacts(shown?.skips) }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
-    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null, skips: skipsFacts(a.skips), ...(a.skippedByLimit ? { skipped_by_limit: true } : {}), ...(a.byHand ? { by_hand: a.byHand } : {}) })) : null,
+    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null, ...launchDecisionFacts(a), skips: skipsFacts(a.skips), ...(a.skippedByLimit ? { skipped_by_limit: true } : {}), ...(a.byHand ? { by_hand: a.byHand } : {}) })) : null,
     // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
@@ -583,7 +589,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     // With Kiln not running, a stop on an activity that hasn't started takes its current choice resolved now,
     // so a Model defaults, tier or change made after Kiln stopped names the agent its fresh session runs on (AC-PICK-07).
     const offline = !engine && stop && view && notStartedRow(work, view, stop.phaseId) ? offlineChoice(work, view, stop.phaseId, env).agentId : undefined;
-    const choice = stop && view ? engine?.notStartedChoice(stop.phaseId) ?? offlineChoice(work, view, stop.phaseId, env) : undefined;
+    const choice = stop && view ? engine?.standingChoice(stop.phaseId) ?? offlineChoice(work, view, stop.phaseId, env) : undefined;
     const mayOpen = choice && terminalSpending(work, view, choice.agentId, choice.launchSpec ?? choice.model ?? "", env, engine);
     return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: {
       // With no session, the facts follow the activity's current choice (Kiln Phase Model Tiers AC-AGENTS-04).
@@ -636,7 +642,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   // With Kiln not running, the choice is resolved now from the saved record, Model defaults and the plan on disk.
   const movedTo = engine ? (engine.reopenMatchesChoice(selected.phase, session) ? undefined : engine.agentOf(selected.phase)) : cachedChoiceMove(work, view, selected.phase, session, env);
   const choiceMoved = movedTo !== undefined;
-  const freshChoice = choiceMoved ? engine?.notStartedChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env)) : undefined;
+  const freshChoice = choiceMoved ? engine?.standingChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env, session)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
     instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
@@ -677,7 +683,7 @@ function cachedChoiceMove(work: SavedWork, view: Snapshot | undefined, key: stri
   const model = notStartedRow(work, view, key);
   if (!model) return undefined;
   const sessionAgent = session.agentId ?? "claude_code";
-  const now = offlineChoice(work, view, key, env);
+  const now = offlineChoice(work, view, key, env, session);
   // Another agent is a move even when the saved snapshot holds no model list to resolve its model against;
   // so is Model defaults that can't be read, which leaves no model to match, as `reopenMatchesChoice` finds.
   if (!now.modelName || now.agentId !== sessionAgent) return now.agentId;
@@ -701,9 +707,10 @@ function notStartedRow(work: SavedWork, view: Snapshot, key: string) {
 /**
  * An activity's choice resolved now with Kiln not running (AC-PICK-07), against the model lists the
  * saved snapshot carries. `listed` is false when it holds no list for the agent the choice names,
- * so only the agent is known and the saved row decides the model.
+ * so only the agent is known and the saved row decides the model. `session`: its latest
+ * conversation, whose fallback stays the choice while it is used for everything.
  */
-function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS.ProcessEnv): ActivityChoice & { listed: boolean } {
+function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS.ProcessEnv, session?: SessionRecord): ActivityChoice & { listed: boolean } {
   const lists: Partial<Record<AgentId, ModelList>> = {};
   for (const agent of view.agents ?? []) {
     if (agent.models) lists[agent.agentId] = { models: agent.models.map(entry => ({ value: entry.value, resolvedModel: entry.value, displayName: entry.displayName, description: "", supportsEffort: entry.efforts.length > 0, supportedEffortLevels: entry.efforts as Effort[], supportsAutoMode: !entry.needsAutoMode, ...(entry.defaultEffort ? { defaultEffort: entry.defaultEffort } : {}) })) };
@@ -714,6 +721,15 @@ function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS
   // The snapshot lists every installed agent, so an absent Claude Code entry means it isn't installed; one saved before agents were listed ran Claude Code.
   const claudeCodeInstalled = view.agents ? view.agents.some(entry => entry.agentId === "claude_code" && entry.installed) : true;
   const choice = notStartedChoice({ record: work.record, plan, defaultsPath: modelDefaultsPath(env), settingsPath: prdSettingsPath(work.directory), claudeCodeInstalled, lists, session: () => undefined }, key);
+  // Used for everything, a later fallback the latest launch ran on stays the choice while the settings it was chosen from stand.
+  const launch = choice.everything && session?.launch;
+  const used = launch && launch.fallback?.forEverything && launch.settingsRevision === settingsRevision({ defaultsPath: modelDefaultsPath(env), settingsPath: prdSettingsPath(work.directory) })
+    ? launch.candidates?.find(one => one.slot === launch.fallback!.slot) : undefined;
+  if (used) {
+    const { slot: _slot, ...ran } = used; void _slot;
+    const { from, row, ownSettings, everything } = choice;
+    return { ...ran, from, ...(everything ? { everything } : {}), ...(row ? { row } : {}), ...(ownSettings ? { ownSettings } : {}), listed: !!lists[ran.agentId] };
+  }
   return { ...choice, listed: !!lists[choice.agentId] };
 }
 

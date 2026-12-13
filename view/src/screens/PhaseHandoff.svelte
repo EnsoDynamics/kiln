@@ -56,7 +56,7 @@
   // A held page whose conversation can't be reopened stays pending with its history, yet carries on
   // and advances from the carry-on's already-complete choice (run restart AC-CARRY-06).
   const busy = $derived(!!page.pending || !!stop.checking || !connected || pendingTakeover && !heldCarryOn || !!snapshot.liveControl?.reviewRequired?.length);
-  const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId));
+  const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId, stop.phaseId));
   const nowDate = $derived(new Date(now));
   const outputLink = $derived(phasePath(config.base, stop.phaseId));
   const ending = $derived(endingFact(stop));

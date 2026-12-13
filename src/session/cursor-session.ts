@@ -16,6 +16,8 @@ import { readJson } from "../state/state-files.js";
 import { writeSessionRecord, type CursorRunFacts, type LiveRunFacts, type SessionRecord, type SessionRun } from "../state/records.js";
 import { observeGate, readGate, recordStop, unsettled, withGate } from "../live/gate.js";
 import { operationLabel } from "../live/operation-label.js";
+import { sleepInterruption } from "./run-verdict.js";
+import { toolLineText } from "./session-output.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
@@ -298,6 +300,8 @@ interface Options {
   output(source: "cursor" | "tool" | "stderr", text: string): void;
   changed(): void;
   stopping(): boolean;
+  /** Runs once the attempt's processes have stopped, before its end is judged: the engine's last sleep reading. */
+  beforeEnd?(): Promise<void>;
 }
 
 async function hookBody(request: IncomingMessage) {
@@ -391,6 +395,8 @@ export async function runCursorSession(o: Options): Promise<void> {
     o.output("tool", "Delete confirmed inside the assigned worktree");
     return true;
   };
+  /** When the model last answered: a tool it asked for, text it saved, or a turn it completed. A tool's own row is saved only when the tool finishes, so it doesn't count. */
+  let modelActivityAt: string | undefined;
   let ready = false, armed = false, interrupted = false, ending = false, sent = resume;
   /** Lets usage reads go on once the terminal has opened its conversation, or failed to. */
   let started: () => void = () => {};
@@ -503,6 +509,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       // A refusal's explanation rides only on the last assistant message.
       const detail = clean(event.error_details ?? event.last_assistant_message ?? event.error ?? event.reason ?? "");
       ends.set(generation, name === "Stop" ? { status: "success", ...(event.last_assistant_message ? { message: event.last_assistant_message } : {}) } : { status: name === "StopFailure" ? "error" : "cancelled", ...(detail ? { detail } : {}) });
+      if (name === "Stop") modelActivityAt = now();
       const answering = attempted().find(input => input.generation === generation);
       if (answering) answering.workedAt ??= now();
       return {};
@@ -516,6 +523,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     const answering = attempted().find(input => input.generation === generation);
     if (answering) answering.workedAt ??= now();
     if (name === "PreToolUse") {
+      modelActivityAt = now();
       session.firstResponseAt ??= now();
       run.control!.delivered = true;
       const id = event.tool_use_id, tool = event.tool_name;
@@ -566,7 +574,7 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (/^(?:Delete|delete_file)$/.test(tool) && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
       if (delegate && !(facts.delegateChats ??= []).includes(event.session_id)) facts.delegateChats.push(event.session_id);
       save();
-      o.output("tool", shown(tool));
+      o.output("tool", clean(toolLineText({ name: shown(tool), ...(event.tool_input ? { input: event.tool_input as Record<string, unknown> } : {}) })));
       return {};
     }
     if (name === "PostToolUse" || name === "PostToolUseFailure") {
@@ -835,6 +843,7 @@ export async function runCursorSession(o: Options): Promise<void> {
             const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
             if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));
           }
+          if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
           shownBlocks = turn.blocks.length;
           if (turn.blocks.length && !run.control!.delivered) { session.firstResponseAt ??= now(); run.control!.delivered = true; save(); }
           await observeInputs(turn);
@@ -910,6 +919,10 @@ export async function runCursorSession(o: Options): Promise<void> {
     try { await closeCursorGate(run); }
     catch (error) { facts.failure ??= (error as Error).message; }
     if (facts.terminal && !facts.failure && (!cursor.transcript || !existsSync(cursor.transcript))) facts.failure = "Cursor's saved conversation is missing.";
+    // A run the computer's sleep cut off is resumed, as Claude Code's and Codex's are (Kiln v1 AC-KEEP-04).
+    await o.beforeEnd?.();
+    const sleep = run.interruptedBy || o.stopping() ? undefined : sleepInterruption(session.sleeps, session.runs.indexOf(run), modelActivityAt ? [modelActivityAt] : []);
+    if (sleep) { run.interruptedBy = "sleep"; run.interruptedAt = sleep.at; delete run.limitRefusal; }
     if (facts.failure) { run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; o.output("stderr", facts.failure); }
     run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
     save();

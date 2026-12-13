@@ -5,7 +5,7 @@
   import BusyStatus from "./BusyStatus.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ReopenCheck } from "../../../src/engine/reopen-check.js";
-  import { defectWords } from "../../../src/engine/reopen-check.js";
+  import { defectWords, reopenSentence } from "../../../src/engine/reopen-check.js";
   import { workLine } from "../lib/restart.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
@@ -36,7 +36,7 @@
     {:else if reopen.reason === "no_messages"}<span>The saved conversation has no messages Kiln can reopen.</span>
     {:else if reopen.reason === "unreadable"}<span>Kiln couldn't read the saved conversation.</span>
     {:else if reopen.reason === "reopen_failed"}<span>Kiln tried to reopen the conversation, and the agent stopped before it began.</span>
-    {:else}<span>{reopen.detail}</span>{/if}
+    {:else}<span>{reopenSentence(reopen)}</span>{/if}
     <button type="button" class="button small" class:busy={checking} aria-busy={checking} disabled={disabled || checking} onclick={oncheck}>{checking ? "Checking…" : "Check again"}</button>
     {#if checking}<BusyStatus text="Checking the saved conversation again." />{/if}
   </div>

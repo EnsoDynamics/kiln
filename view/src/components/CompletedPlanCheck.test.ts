@@ -71,3 +71,10 @@ describe("the offer on the branch holding later work (Kiln Pick Up Work Built by
     expect(early).not.toContain("Nothing is merged or pushed to develop.");
   });
 });
+
+it("says what the push Continue makes first would run on, and that it is the fallback (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+  const unpushed = branchOffer({ added: [{ id: "9", title: "Lending", file: "phase-9-lending.md" }], startFrom: undefined, addedSinceRun: undefined, countedByHand: undefined, continueLabel: undefined, origin: { kind: "unpushed", revision: "a41c0d2aa", committedAt: "2026-12-12T14:10:00Z", subject: "Plan" } } as never);
+  const pushModel = { state: "will_run_on" as const, choice: { agentId: "claude_code" as const, agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, fallback: { used: true, slot: 1, forEverything: true } };
+  const shown = render(CompletedPlanCheck, { props: { check: unpushed, connected: true, config: { token: "t", base: "/customer-returns" }, prdDirectory: "docs/prds/customer-returns", pushModel } }).body.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  expect(shown).toContain("The push session Will run on Claude Code · Opus 5.5 · high Fallback 1");
+});

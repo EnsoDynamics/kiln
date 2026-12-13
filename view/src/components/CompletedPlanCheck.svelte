@@ -15,9 +15,11 @@
   import type { StartPause } from "../../../src/engine/start-from.js";
   import { authorizeContinuation, checkForNewPhases, chooseStartFrom, continueFeature, type PageConfig } from "../lib/api.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
+  import type { ModelView } from "../../../src/engine/activity-models.js";
+  import RowModel from "./RowModel.svelte";
   // inCard: once every pull request has merged, the answer sits in the pull request card beside Exit Kiln (AC-WAIT-03, mockup state 3).
   // `holds`: an exit hold's reason, which keeps Continue and Retry unavailable (Kiln Home Status and Navigation, "Exit after the current step").
-  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, mergeAgent = "your agent", labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; mergeAgent?: string; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
+  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, mergeAgent = "your agent", pushModel, labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; mergeAgent?: string; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
   // loading: the page's own check as it opens (AC-FIND-01), which the screen starts; it reads as checking here until it answers.
   let refreshing = $state(false);
   const pending = $derived(refreshing || loading);
@@ -110,6 +112,7 @@
     {#if offers}
       <ul class="added">{#each offerRows(result) as row}<li><span class="name">{row.name}</span> · <span class="planned">{row.says}</span></li>{/each}</ul>
       {#if originLine(result)}<p>{originLine(result)}</p>{/if}
+      {#if result.origin?.kind === "unpushed" && pushModel}<div data-push-model><strong>The push session</strong><RowModel model={pushModel} underway={true} {connected} label="Push model" /></div>{/if}
     {/if}
     {#if startFrom}
       <div class="start-from">

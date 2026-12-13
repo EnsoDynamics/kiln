@@ -17,16 +17,20 @@
   import { parseCursorSpec, cursorKey } from "../../../src/models/cursor-choice.js";
   import { AGENT_IDS } from "../../../src/state/agent-ids.js";
   import type { PickerUsage } from "../lib/accounts.js";
-  import type { ModelView } from "../../../src/engine/activity-models.js";
+  import type { LaunchDecisionView, ModelView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
-  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, noFallbackNote, rowEditorAgents, rowModelLine, thresholdInForce, type ModelTarget } from "../lib/models.js";
+  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, launchDecisionNote, noFallbackNote, rowEditorAgents, rowModelLine, thresholdInForce, type ModelTarget } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
   // `rememberSkill`: a requirements stage's skill, for Use this for {skill} on every PRD (Kiln Requirements Stages AC-MODEL-03).
-  let { model, underway, target, agents = [], connected = true, label = "Model", rememberSkill, accounts, settings }: {
+  let { model, underway, target, agents = [], connected = true, label = "Model", rememberSkill, accounts, settings, decision, unnamed = false }: {
     model: ModelView; underway: boolean; target?: ModelTarget | { stage: string } | undefined; agents?: Snapshot["agents"]; connected?: boolean; label?: string; rememberSkill?: string | undefined;
+    /** The recorded decision, on a row whose phase detail can't tell it. */
+    decision?: LaunchDecisionView | undefined;
+    /** The row already names its agent and model. */
+    unnamed?: boolean;
     accounts?: Snapshot["accounts"] | undefined; settings?: Pick<Snapshot["settings"]["models"], "mode" | "fallback"> | undefined;
   } = $props();
   let remember = $state(false);
@@ -40,7 +44,8 @@
     modelOf: (agentId, value) => { const entry = agents.find(agent => agent.agentId === agentId)?.models?.find(one => one.value === value); return entry ? entry.model ?? entry.value : undefined; },
     thresholds: inForce ? Object.fromEntries(AGENT_IDS.flatMap(agentId => { const threshold = thresholdInForce(inForce, agentId); return threshold === undefined ? [] : [[agentId, threshold]]; })) : undefined,
   });
-  const line = $derived(rowModelLine(model, underway));
+  const line = $derived(unnamed && (model.state === "ran_on" || model.state === "running_on") ? undefined : rowModelLine(model, underway));
+  const decided = $derived(launchDecisionNote(decision, model.state !== "ran_on" && model.state !== "running_on"));
   const offered = $derived(target !== undefined && model.change !== undefined);
   // The Fallback tag, the "fallback wasn't used" note and the heads-up (AC-FALLBACK-03, AC-FALLBACK-04).
   const notUsed = $derived(fallbackNotUsedNote(model.fallback));
@@ -73,7 +78,7 @@
   }
 </script>
 
-{#if line || model.problem || offered || headsUp || choicesShown(model)}
+{#if line || decided || model.fallback?.used || model.problem || offered || headsUp || choicesShown(model)}
   <span class="model-line">
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
     {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}
@@ -91,7 +96,8 @@
       </span>
     {/if}
     {#if noFallback}<span class="full note" data-no-fallback>{noFallback}</span>{/if}
-    {#if notUsed}<span class="full note" data-fallback-not-used>{notUsed}</span>{/if}
+    {#if decided}<span class="full note" data-launch-decision>{decided}</span>{/if}
+    {#if notUsed && !decided}<span class="full note" data-fallback-not-used>{notUsed}</span>{/if}
     {#if model.forecastAt && model.fallback?.first}
       <!-- A row that lists its choices says why each is skipped there, so this note doesn't say it again (AC-BILL-06). -->
       <span class="full note">First choice: {model.fallback.first.agent} · {model.fallback.first.modelName}. Forecast as of {model.forecastAt}. {choicesShown(model) ? "" : model.fallback.skipped?.join(" ") ?? ""}</span>

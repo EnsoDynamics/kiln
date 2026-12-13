@@ -197,3 +197,27 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
     expect(words.match(/Cursor CLI isn't signed in\./g)).toHaveLength(1);
   });
 });
+
+// Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04: a row whose phase detail can't tell the decision says it itself.
+describe("the recorded decision on the rows", () => {
+  const SECOND: FallbackView = { ...USED, slot: 2, skipped: ["Fallback 1 (Cursor CLI): Cursor isn't signed in."] };
+  const why = "Claude Code's weekly limit was at 97%, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. Fallback 1 (Cursor CLI): Cursor isn't signed in.";
+  const withRow = (change: Partial<PhaseView>) => {
+    const snapshot = onTheFallback();
+    snapshot.phases = snapshot.phases.map(row => { if (row.id !== "1") return row; const { details: _details, ...rest } = row; void _details; return { ...rest, ...change }; });
+    return snapshot;
+  };
+  it("says why a phase finished in an earlier execution ran on its fallback", () => {
+    expect(text(running(withRow({ model: { state: "ran_on", choice: SOL, fallback: SECOND } })))).toContain(`Ran on Codex · GPT-6.2-Sol · high Fallback 2 Why Fallback 2: ${why}`);
+  });
+  it("says what the latest launch chose on an activity no session came of, and in its detail", () => {
+    const held = withRow({ state: "needs_you", model: { state: "will_run_on", choice: FABLE }, launchDecision: { fallback: SECOND, unlaunched: true } });
+    expect(text(running(held))).toContain(`Will run on Claude Code · Fable 5.2 · high The latest launch chose Fallback 2: ${why}`);
+    expect(text(detail(held, "1"))).toContain(`The latest launch chose Fallback 2: ${why}`);
+    expect(text(detail(held, "1"))).not.toContain("started on the fallback");
+  });
+  it("names Codex standing in for a missing Claude Code on such a row", () => {
+    const standIn = { claudeCodeMissing: true as const, substituteSlot: 1, savedPrimary: { agentId: "claude_code" as const, family: "sonnet", effort: "high" } };
+    expect(text(running(withRow({ state: "needs_you", model: { state: "will_run_on", choice: SOL }, launchDecision: standIn })))).toContain("Claude Code wasn't installed at launch. Codex in Fallback 1 stood in for the saved first choice");
+  });
+});
