@@ -203,9 +203,14 @@ it("asks the home screen running for the folder: its list, Set aside, Fetch, and
   try {
     await waitFor(() => !!address || ended !== undefined, 30_000);
     expect(address, out).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/home$/);
-    // The page is served before the repository is read (Kiln Home Next Step AC-NEXT-08): the list is compared once its scan has landed.
+    // The page is served before the repository is read, and a line's next step can still be checking after the scan lands (Kiln Home
+    // Next Step AC-NEXT-08): the list is compared once the scan has landed and no line is still checking, or the command's answer and
+    // the page's, read moments apart, can differ on a slow machine.
     const pageToken = /name="kiln-token" content="([^"]+)"/.exec(await (await globalThis.fetch(address)).text())?.[1] ?? "";
-    await waitFor(async () => !((await (await globalThis.fetch(`${new URL(address).origin}/api/home/list`, { headers: { "X-Kiln-Token": pageToken } })).json()) as HomeList).scope.scanning, 30_000);
+    await waitFor(async () => {
+      const settling = (await (await globalThis.fetch(`${new URL(address).origin}/api/home/list`, { headers: { "X-Kiln-Token": pageToken } })).json()) as HomeList;
+      return !settling.scope.scanning && [...settling.needsYou, ...settling.idle].every(one => one.nextStep?.state !== "checking");
+    }, 30_000);
     const listed = await kiln(join(repo, "docs"), ["home", "list", "--json"], environment);
     expect(listed.code, listed.stdout).toBe(0);
     const list = listed.json();
