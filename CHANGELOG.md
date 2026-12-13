@@ -12,6 +12,8 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
 ### Highlights
 
 - Kiln now runs the requirements stages too: start from a brief or an intake record, and Kiln
