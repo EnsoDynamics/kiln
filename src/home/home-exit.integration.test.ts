@@ -217,7 +217,8 @@ it("refuses a stale token with the current list, then waits for a working run's 
   const returns = await s.open("Customer returns");
   const before = (await s.list()).exit.token;
   await returns.start();
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns"), 30_000);
+  // Setting up the worktree is a step of its own, which would end the wait: act once phase 1 runs.
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Implementing phase 1"), 30_000);
   const working = await s.list();
   expect(working.exit.state).toBe("open");
   // The list the page showed is no longer the list: refused with the current one, nothing stopped (AC-EXIT-06).
@@ -255,7 +256,7 @@ it("Exit now interrupts a working run as Ctrl+C does, naming what it was doing, 
   const returns = await s.open("Customer returns");
   await returns.start();
   // The step's start time reaches the home once the session's run is recorded.
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && !!stop.doing?.since), 30_000);
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Implementing phase 1" && !!stop.doing.since), 30_000);
   // Where it was interrupted is the run's own status line, as the home list shows it.
   const stop = (await s.list()).exit.stops.find(stop => stop.title === "Customer returns")!;
   const doing = stop.doing!.text;
@@ -308,7 +309,8 @@ it("a home killed while it waits lifts the hold, and the run carries on (AC-EXIT
   const s = await setUp(release => [gated(release), landingSession("src/credit.txt"), { actions: [{ waitForFile: join(sandbox!.root, "never") }] }]);
   const returns = await s.open("Customer returns");
   await returns.start();
-  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns"), 30_000);
+  // Setting up the worktree is a step of its own, which would end the wait: act once phase 1 runs.
+  await waitFor(async () => (await s.list()).exit.stops.some(stop => stop.title === "Customer returns" && stop.doing?.text === "Implementing phase 1"), 30_000);
   expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: (await s.list()).exit.token })).toMatchObject({ status: 200 });
   await waitFor(async () => (await returns.snapshot()).home?.exiting === true, 10_000);
   s.home.child.kill("SIGKILL");
@@ -519,7 +521,7 @@ it("a run started with kiln run, listed by a working home: its own exit page's c
   const stock = await s.ownRun(STOCK);
   await waitFor(() => s.calls() >= 1, 30_000);
   // While it works, its snapshot says what it is doing and since when, as its exit page lists it (AC-EXIT-08).
-  await waitFor(async () => (await stock.snapshot()).exit?.doing !== undefined, 20_000);
+  await waitFor(async () => (await stock.snapshot()).exit?.doing?.text === "Implementing phase 1", 20_000);
   const doing = (await stock.snapshot()).exit!.doing!;
   expect(doing.text).toBe("Implementing phase 1");
   expect(Date.parse(doing.since!)).toBeLessThanOrEqual(Date.now());
