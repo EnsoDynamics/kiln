@@ -32,6 +32,13 @@ shows its section. Work that changes what a Kiln user sees adds a short entry un
 tests, CI and documentation-only changes get no entry. Never write a version number for
 unreleased work: `npm run release:prepare` turns Unreleased into the version's section.
 
+Each section opens with `### Highlights`: the few changes a Kiln user would care about, one
+line each, written for someone deciding whether to update, not a summary of every entry. Most
+releases have one to four; a release of small fixes names its most noticeable one. They are all
+the public release notes at
+[ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/) show, so
+refresh them as Unreleased grows, and the release gate refuses a version without them.
+
 ## Preparing a release
 
 When Doug asks to prepare Kiln for release, include version preparation without

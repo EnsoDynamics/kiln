@@ -97,12 +97,32 @@ export function releaseNotes(changelog, version) {
   return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim();
 }
 
-/** Every release needs written notes at the candidate commit (AC-NOTES-02), read from Git objects as the hook checks. */
+/**
+ * The bullets under a release's `### Highlights` heading, each one line with its wrapped lines
+ * joined; empty when the notes have none. ensomethod.org's Kiln release notes show only these.
+ *
+ *   releaseHighlights('### Highlights\n\n- Pause now.\n- Faster\n  starts.\n\n### Fixed\n\n- A fix.')  // ['Pause now.', 'Faster starts.']
+ */
+export function releaseHighlights(notes) {
+  const lines = notes.split('\n');
+  const start = lines.findIndex(line => line.trim() === '### Highlights');
+  if (start < 0) return [];
+  const highlights = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith('#')) break;
+    if (line.startsWith('- ')) highlights.push(line.slice(2).trim());
+    else if (/^\s+\S/.test(line) && highlights.length) highlights[highlights.length - 1] += ` ${line.trim()}`;
+  }
+  return highlights.filter(Boolean);
+}
+
+/** Every release needs written notes at the candidate commit (AC-NOTES-02), read from Git objects as the hook checks, and they open with highlights. */
 function requireReleaseNotes(root, { version, sha }) {
   const at = sha ?? commit(root, 'HEAD');
   const listed = git(root, 'ls-tree', '--name-only', at, '--', changelogPath);
   const notes = listed ? releaseNotes(git(root, 'show', `${at}:${changelogPath}`), version) : '';
   if (!notes) throw new Error(`Release ${version} has no written release notes. Add a "## [${version}]" section to ${changelogPath} (npm run release:prepare moves Unreleased there) and commit it.`);
+  if (!releaseHighlights(notes).length) throw new Error(`Release ${version}'s notes have no highlights. Open its section in ${changelogPath} with a "### Highlights" list of the few changes a Kiln user would care about, one line each, and commit it.`);
   return notes;
 }
 
