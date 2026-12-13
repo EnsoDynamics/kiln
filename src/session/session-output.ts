@@ -16,13 +16,13 @@ import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
  */
 export function stopExcerpt(lines: OutputLine[]): OutputLine[] {
   const tail = lines.slice(-10);
-  const isMessage = (line: OutputLine) => (line.source === "claude" || line.source === "codex") && line.text.trim() !== "";
+  const isMessage = (line: OutputLine) => (line.source === "claude" || line.source === "codex" || line.source === "cursor") && line.text.trim() !== "";
   if (tail.some(isMessage)) return tail;
   const message = lines.slice(0, -10).findLast(isMessage);
   return message ? [message, ...tail] : tail;
 }
 
-export type OutputSource = "claude" | "codex" | "tool" | "out" | "skill" | "reviewer" | "subagent" | "stderr" | "exit";
+export type OutputSource = "claude" | "codex" | "cursor" | "tool" | "out" | "skill" | "reviewer" | "subagent" | "stderr" | "exit";
 
 export interface OutputLine {
   line: number;

@@ -2,7 +2,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // Real engine, private process pipes, saved provider-shaped history, Git and browser.
 // The deterministic peer covers failures beside the separate real Codex workflow proof.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { git } from "../test-support/git-repositories.js";
@@ -11,6 +11,9 @@ import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine } from "./engine.js";
 import { buildSnapshot, codexResumeCommand } from "./snapshot.js";
+import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import { readPrdRecord, readSessionRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
@@ -159,6 +162,26 @@ it("resumes a saved Codex thread after restart when both servers cannot read the
   set({ accountReadError: true, stallFirstWorkAccountRead: true });
   h.reopenFromDisk();
   await h.engine.refreshAgents();
+  // The terminal resume is offered as Kiln's own Resume is, though the account can't be read (AC-SPEND-04).
+  await h.engine.refreshBilling();
+  expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(false);
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(original.conversation!.threadId);
+  // So does kiln handoff, with Kiln running and with Kiln not running. Its history read runs the `codex` on the
+  // terminal's PATH, here the stand-in, and starts a server of its own, whose account read the stall would hold.
+  set({ accountReadError: true });
+  const work = () => readWork(stateRoot(h.env), h.stateDirectory);
+  const terminal = { ...h.env, PATH: dirname(f.options.executable) + delimiter + (h.env.PATH ?? "") };
+  expect((await handoffProjection(work(), original.sessionId, terminal, h.engine)).data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(original.conversation!.threadId!) });
+  cacheSnapshot(h.engine, inspectionSnapshot(h.engine));
+  expect((await handoffProjection(work(), original.sessionId, terminal)).data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(original.conversation!.threadId!) });
+  // A Codex sign-out still withholds it.
+  set({ signedOut: true });
+  await h.engine.refreshBilling();
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
+  set({ accountReadError: true });
+  await h.engine.refreshBilling();
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(original.conversation!.threadId);
+  set({ accountReadError: true, stallFirstWorkAccountRead: true });
   expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
   await h.engine.settled();
   const resumed = h.engine.latestSession("1")!;

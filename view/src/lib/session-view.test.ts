@@ -82,6 +82,8 @@ describe("live session output", () => {
       [47, "Process exited with code 0"],
     ]);
     expect(preview.hidden).toBe(true);
+    // Cursor's message leads as Claude's does.
+    expect(outputTail([{ ...lines[0]!, source: "cursor" }, ...lines.slice(1)]).lines[0]).toEqual({ ...lines[0]!, source: "cursor" });
     // With no gap and nothing cut, nothing is hidden.
     expect(outputTail([{ ...lines[0]!, line: 1 }, { ...lines[2]!, line: 2 }])).toEqual({ lines: [{ ...lines[0]!, line: 1 }, { ...lines[2]!, line: 2 }], hidden: false });
   });

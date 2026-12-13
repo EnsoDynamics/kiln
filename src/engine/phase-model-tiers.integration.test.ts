@@ -7,15 +7,20 @@
 
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { SCHEMA_VERSION, writeSessionRecord, type SessionRecord } from "../state/records.js";
 import { retainExecution } from "./continuation-state.js";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { writeModelDefaults } from "../test-support/model-choices.js";
-import type { Engine } from "./engine.js";
+import { writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { git } from "../test-support/git-repositories.js";
+import { runStartChecks } from "../start-checks.js";
+import type { Engine, EngineOptions } from "./engine.js";
+import { resolvePrdPath } from "../prd-location.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot, type PhaseView } from "./snapshot.js";
 
@@ -120,6 +125,37 @@ describe("Kiln reads each tier line each time it reads the plan, and never write
     expect(tierLines("phase-3-returns-dashboard.md")).toEqual(["**Model tier:** standard — dashboard reads only."]);
     expect(tierLines("phase-4-returns-export.md")).toEqual(["**Model tier:** mechanical - one CSV export."]);
   });
+});
+
+// Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02: a tier line read again before Start can put a phase on a route nothing had used.
+it("reads the billing of a choice a changed tier line brings in, with no Refresh", async () => {
+  const h = harness = await createHarness({ sessions: [], files: tieredFiles() });
+  const root = h.sandbox.root;
+  Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")) });
+  Object.assign(h.env, { PATH: join(root, "bin") + delimiter + h.env.PATH, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "managed", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
+  const composer = (fast: boolean) => ({ first: { agentId: "cursor", model: "composer-2.5", parameters: { fast } } }) as const;
+  // Another phase already runs on Cursor, so only the new route, not a newly needed agent, sets off the reading.
+  writeSettings(h.env, { rows: { demanding: composer(true), mechanical: composer(false) } });
+  const phase = join(h.repository, DIRECTORY, "phase-2b-store-credit.md");
+  const tier = (from: string, to: string) => { writeFileSync(phase, readFileSync(phase, "utf8").replace(`**Model tier:** ${from}`, `**Model tier:** ${to}`)); git(h.sandbox, h.repository, "commit", "-qam", `rate it ${to}`); };
+  tier("mechanical", "standard");
+  const engine = h.reopenFromDisk();
+  const resolved = await resolvePrdPath(join(h.repository, DIRECTORY), h.repository, h.tools.git, h.env);
+  if ("problem" in resolved) throw new Error(resolved.problem);
+  (engine as unknown as { options: EngineOptions }).options.startChecks = async () => ({ report: await runStartChecks(resolved.location, h.tools, h.env), prdTree: undefined });
+  await engine.rerunStartChecks();
+  await engine.refreshAgents();
+  const onCursor = () => engine.spendingTargets().some(target => target.model === "composer-2.5[fast=false]");
+  expect(onCursor()).toBe(false);
+  const card = () => buildSnapshot(engine).billingCards.find(one => one.agentId === "cursor");
+  const reading = () => engine.billing.routeView({ agentId: "cursor", model: "composer-2.5[fast=false]" }).next;
+  expect(reading()).toBeUndefined();
+  tier("standard", "mechanical");
+  expect(await engine.rerunStartChecks()).toBe(true);
+  expect(onCursor()).toBe(true);
+  await waitFor(() => !!reading() && !!card()?.unusable);
+  // So what that account bills is on its card before Start, here that Kiln can't use it.
+  expect(card()).toMatchObject({ plan: "Pro", unusable: { reason: expect.stringContaining("managed Cursor route") } });
 });
 
 describe("Model defaults reach every activity that hasn't started (AC-PICK-01)", () => {

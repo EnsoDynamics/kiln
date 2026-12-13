@@ -10,6 +10,7 @@
   import { readPlanAgain } from "../lib/api.js";
   import { reviewRow, rowFacts, rowLook, skillVerb, stageCount, stageMark, stageRows, stopTag } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
+  import { planReadRouteText } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import PhaseCircle from "./PhaseCircle.svelte";
   import Pill from "./Pill.svelte";
@@ -23,6 +24,7 @@
   const { config } = viewContext();
   const requirements = $derived(snapshot.requirements!);
   const plan = $derived(requirements.plan);
+  const ranOn = $derived(planReadRouteText({ ...plan, agent: plan.ranOnAgent }, plan.status));
   const underway = $derived(snapshot.feature.state !== "not_started");
   const waits = $derived(snapshot.settings.waitAtEarlyReview?.value !== false);
   const stages = $derived(stageRows(snapshot));
@@ -71,6 +73,11 @@
     <div class="source" data-plan="none"><p>{plan.waitsForBilling ? "Kiln reads the plan once billing is approved for this PRD." : "Kiln hasn't read the plan yet."}</p>{@render readButton("Read the plan")}</div>
   {/if}
 
+  <!-- A wait for billing is said whatever else the plan shows; with nothing else to show, it is the line above (AC-SPEND-02). -->
+  {#if plan.waitsForBilling && plan.status !== "none"}<p class="why" data-plan-waits>Kiln reads the plan again once billing is approved for this PRD.</p>{/if}
+  <!-- The choice the read ran on, and why it was that one (AC-MODEL-06, AC-ROUTE-04). -->
+  {#if ranOn}<p class="why" data-plan-fallback>{ranOn}</p>{/if}
+
   {#if plan.status === "reading" || (plan.status !== "read" && !plan.readAt)}
     <div class="holds">
       <h3 class="eyebrow">What Kiln already knows</h3>
@@ -115,7 +122,7 @@
             <span class="what">{skillVerb(row)} <span class="mono skill">{row.skill}</span>{#if row.otherSkills?.length}, and also ran {#each row.otherSkills as skill, at}{at ? ", " : ""}<span class="mono skill">{skill}</span>{/each}{/if}</span>
           {/if}
           {#if row.addedByKiln}<span class="small">{row.addedByKiln === "early" ? "Added by Kiln: the method makes a review here only when asked" : "Added by Kiln: refreshed first only if the phase plan changed what the review is made from"}</span>{/if}
-          {#if row.model}<RowModel model={row.model} {underway} target={row.state === "done" ? undefined : { stage: row.key }} agents={snapshot.agents} {connected} label={`${row.title} model`} rememberSkill={row.key === "kiln:next" ? undefined : row.skill} />{/if}
+          {#if row.model}<RowModel model={row.model} {underway} target={row.state === "done" ? undefined : { stage: row.key }} agents={snapshot.agents} {connected} label={`${row.title} model`} rememberSkill={row.key === "kiln:next" ? undefined : row.skill} decision={row.model.state === "running_on" ? undefined : row.launchDecision} />{/if}
           {#if row.key === "kiln:next" && requirements.standsAt}<span class="small">The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage drop away and Kiln says which stage it continues from.</span>{/if}
           {#if row.savedChoiceUnmatched}<span class="small">A choice saved for <code>{row.savedChoiceUnmatched.skill}</code> no longer applies, since the plan no longer runs it. This stage runs on its default.</span>{/if}
           {#each row.feedback ?? [] as applied}<span class="small">Feedback sent at {time(applied.sentAt)}. Worked in and pushed at {time(applied.appliedAt)}, in <code>{applied.commit.slice(0, 7)}</code>.</span>{/each}

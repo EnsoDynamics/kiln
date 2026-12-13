@@ -2,15 +2,19 @@
 // the Requirements stages choice, in an empty directory under the state root. It belongs to no
 // PRD record, so no PRD's totals count it; its files are kept under
 // `<state root>/requirements-plan/<session id>/`. It has a 10-minute limit, no resume and no
-// fallback, and no done check: its only result is the `kiln-plan` block.
+// done check: its only result is the `kiln-plan` block. Which choice it runs on, fallbacks
+// included, is decided before it is called, under the same model, usage and spending rules as
+// every other session (Kiln Cursor CLI and Ordered Fallbacks, "Delivery and evidence").
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { SCHEMA_VERSION, writeSessionRecord, type AgentId, type SessionRecord, type SessionRun } from "../state/records.js";
+import { AGENT_NAMES, SCHEMA_VERSION, writeSessionRecord, type AgentId, type SessionRecord, type SessionRun } from "../state/records.js";
 import { ensurePrivateDirectory } from "../state/state-files.js";
 import { launchArguments, runSessionProcess, type SessionControl } from "../session/claude-session.js";
 import { runCodexSession } from "../session/codex-session.js";
-import { planReadPrompt } from "../session/prompts.js";
+import { runCursorSession } from "../session/cursor-session.js";
+import { cursorPromptText, cursorUnattendedPrompt, planReadPrompt } from "../session/prompts.js";
+import type { BillingSummary } from "../billing/inspection.js";
 import { PLAN_READ_LIMIT_MS, readPlanBlock, type PlanBindings, type PlanStage } from "./plan.js";
 import type { Skill } from "./stages.js";
 
@@ -19,9 +23,16 @@ export const PLAN_SESSIONS = "requirements-plan";
 
 export interface PlanReadOptions {
   agentId: AgentId;
-  choice: { model: string; modelName: string; effort?: string };
+  /** `launchSpec`: a Cursor choice's saved configuration, which the Cursor launch requires. */
+  choice: { model: string; modelName: string; effort?: string; launchSpec?: string };
   claude: string;
   codex?: string;
+  cursor?: string;
+  /** A Cursor launch's reviewed billing, saved on its run, and the check before its prompt that it still holds. */
+  billing?: BillingSummary;
+  checkSpending?: () => void;
+  /** The launch decision, saved on the session record so the choice and any fallback can be inspected. */
+  launch?: SessionRecord["launch"];
   env: NodeJS.ProcessEnv;
   root: string;
   skillPath: string;
@@ -30,15 +41,22 @@ export interface PlanReadOptions {
   limitMs?: number;
 }
 
-export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string; sessionId: string } | { ok: false; reason: string; sessionId?: string; /** Kiln stopped it: no failure is saved. */ stopped?: true };
+export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string; sessionId: string } | PlanReadFailure;
+export interface PlanReadFailure {
+  ok: false; reason: string; sessionId?: string;
+  /** Kiln stopped it: no failure is saved. */
+  stopped?: true;
+  /** The provider refused before any model or tool work: the session as recorded, from which the next permitted position is decided (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03). */
+  refused?: SessionRecord;
+}
 
 /**
  *   await runPlanRead({ agentId: "claude_code", choice: { model: "claude-fable-5-2", modelName: "Fable 5.2", effort: "high" }, … })
  *   // { ok: true, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, …], reviewSkill: { … }, sessionId }
  */
 export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadResult> {
-  // The plan read has a Claude Code and a Codex launch only; a Cursor choice fails here rather than launching Claude Code with a Cursor model.
-  if (options.agentId === "cursor") return { ok: false, reason: "Kiln reads the requirements plan with Claude Code or Codex, not Cursor CLI. Choose one of them for the Requirements stages row." };
+  // A Cursor read launches only on its saved configuration, with its reviewed billing: never Cursor's default model.
+  if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Cursor CLI has no saved configuration and reviewed billing to read the plan on." };
   const sessionId = randomUUID();
   const directory = join(options.root, PLAN_SESSIONS, sessionId, "work");
   ensurePrivateDirectory(directory);
@@ -46,6 +64,7 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
     schemaVersion: SCHEMA_VERSION, sessionId, phaseId: PLAN_SESSIONS, kind: "requirements", agentId: options.agentId,
     createdAt: new Date().toISOString(), model: options.choice.model, modelDisplayName: options.choice.modelName,
     ...(options.choice.effort ? { effort: options.choice.effort } : {}), workingDirectory: directory, runs: [], sleeps: [], steps: [],
+    ...(options.agentId === "cursor" ? { cursor: { launchSpec: options.choice.launchSpec! } } : {}), ...(options.launch ? { launch: options.launch } : {}),
   };
   writeSessionRecord(options.root, record);
   const prompt = planReadPrompt({ skillPath: options.skillPath, methodFolder: options.methodFolder });
@@ -57,7 +76,13 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
   options.signal.addEventListener("abort", end, { once: true });
   let run: SessionRun;
   try {
-    run = options.agentId === "codex"
+    if (options.agentId === "cursor") {
+      const text = cursorPromptText(cursorUnattendedPrompt(prompt));
+      await runCursorSession({ executable: options.cursor ?? "agent", cwd: directory, additionalRoots: [], env: options.env, prompt: text, stateDirectory: options.root, session: record, cause: "launch", billing: options.billing!,
+        control: { operationId: randomUUID(), attemptId: randomUUID(), promptDigest: createHash("sha256").update(text).digest("hex") },
+        checkSpending: () => options.checkSpending?.(), onSubmitted: () => {}, onSpawned: one => { control = one; }, output: () => {}, changed: () => {}, stopping: () => timedOut || options.signal.aborted });
+      run = record.runs.at(-1)!;
+    } else run = options.agentId === "codex"
       ? await runCodexSession({ executable: options.codex ?? "codex", cwd: directory, writableRoots: [directory], repositories: [], planRead: true, env: options.env, signal: options.signal, record, stateDirectory: options.root, prompt, cause: "launch", onSpawned: one => { control = one; } })
       : await runSessionProcess({ claude: options.claude, args: launchArguments(sessionId, record.model, record.effort), cwd: directory, env: options.env, prompt, cause: "launch", stateDirectory: options.root, record, onSpawned: one => { control = one; } });
   } catch (error) {
@@ -70,7 +95,19 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
   if (timedOut) return { ok: false, reason: "The session reading the plan ran past its 10-minute limit.", sessionId };
   if (options.signal.aborted) return { ok: false, reason: "Kiln stopped while the plan was being read.", sessionId, stopped: true };
   if (run.spawnError) return { ok: false, reason: `The session reading the plan couldn't start: ${run.spawnError.message}`, sessionId };
+  if (run.preWorkRefusal && !run.interruptedBy) return { ok: false, reason: run.preWorkRefusal.reason, sessionId, refused: record };
+  const failure = providerFailure(options.agentId, run);
+  // A Cursor attempt that failed reports why in place of the reply, and a Codex turn on another model or effort isn't the read Kiln asked for (AC-MODEL-02).
+  if (failure && (options.agentId === "cursor" && run.result?.isError || run.codex?.verificationFailure)) return { ok: false, reason: failure, sessionId };
   const read = readPlanBlock(run.result?.text ?? "");
-  if ("problem" in read) return { ok: false, reason: read.problem, sessionId };
+  if ("problem" in read) return { ok: false, reason: failure ?? read.problem, sessionId };
   return { ok: true, ...read, sessionId };
+}
+
+/** Why the provider ended a session that started, as it said it; undefined when it named no failure. */
+function providerFailure(agentId: AgentId, run: SessionRun): string | undefined {
+  if (run.limitRefusal) return `The session reading the plan stopped at ${AGENT_NAMES[agentId]}'s usage limit (${run.limitRefusal.label}).`;
+  const ended = run.codex?.terminal?.error as { message?: unknown } | undefined;
+  const said = run.codex ? run.codex.verificationFailure ?? (typeof ended?.message === "string" ? ended.message : run.codex.failure) : run.result?.isError ? run.result.text?.trim() : undefined;
+  return said ? `The session reading the plan stopped: ${said}` : undefined;
 }

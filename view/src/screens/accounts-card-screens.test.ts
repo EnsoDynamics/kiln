@@ -8,7 +8,8 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Component } from "svelte";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
-import { accountsSample, documentsFoundSnapshot, folderMissingSnapshot, handBackSnapshot, needsYouMessageSnapshot, pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { accountsSample, documentsFoundSnapshot, folderMissingSnapshot, handBackSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { setViewContext } from "../lib/view-context.js";
 import FolderSetupPanel from "../components/FolderSetupPanel.svelte";
 import DocumentsFound from "./DocumentsFound.svelte";
 import NeedsYou from "./NeedsYou.svelte";
@@ -47,6 +48,34 @@ const pages: [string, () => Snapshot, Component<any>, Record<string, unknown>][]
   ["Requirements before Start", requirementsSnapshot, Requirements, { config, connected: true }],
   ["the Folder missing setup panel", () => folderMissingSnapshot("merged"), FolderSetupPanel, { config, connected: true }],
 ];
+
+// Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04: what holds Resume is the saved conversation's own billing, not an account reading that failed.
+describe("Resume while Claude Code's billing allows no new launch", () => {
+  const screens: typeof pages = [
+    ["Needs you", needsYouMessageSnapshot, NeedsYou, {}],
+    ["Needs you at a usage limit", needsYouUsageLimitSnapshot, NeedsYou, {}],
+    ["Waiting", waitingSnapshot, Waiting, {}],
+    ["Paused", pausedSnapshot, Paused, { connected: true, lastSeenAt: RUNNING_NOW }],
+    ["the hand-back page", () => handBackSnapshot(), PhaseHandoff, { page: { ...page, draft: "Carry on." } }],
+    ["a held Pause now", () => pausedHoldSnapshot(), PausedHold, { page }],
+  ];
+  it.each(screens)("%s offers it when that conversation may go on, and not otherwise", (_name, snapshotOf, screen, props) => {
+    const resume = (billingPermits: boolean) => {
+      const snapshot = snapshotOf();
+      snapshot.agents.find(agent => agent.agentId === "claude_code")!.billing = { canLaunch: false } as never;
+      const keys = new Set([snapshot.needsYou?.phaseId, snapshot.waiting?.phaseId, ...snapshot.phases.map(row => row.id)]);
+      snapshot.resumes = [...keys].filter(key => key !== undefined).map(activityKey => ({ activityKey, billingPermits }));
+      // The two held pages act only while the page is connected, so the live connection is set around them as App does.
+      const connectedScreen = ((renderer: never, given: never) => { setViewContext({ config, connection: { connected: true } as never }); (screen as unknown as (...args: never[]) => void)(renderer, given); }) as unknown as typeof screen;
+      const body = render(connectedScreen, { props: { snapshot, now: RUNNING_NOW, ...props }, context: new Map() }).body.replace(/<!--[\s\S]*?-->/g, "");
+      const button = (body.match(/<button[^>]*>[\s\S]*?<\/button>/g) ?? []).find(one => /class="button solid/.test(one) && /resume|start/i.test(one.replace(/<[^>]+>/g, "")));
+      expect(button).toBeDefined();
+      return !/<button[^>]* disabled/.test(button!);
+    };
+    expect(resume(true)).toBe(true);
+    expect(resume(false)).toBe(false);
+  });
+});
 
 describe("one Accounts card on every page of a run (AC-ACCT-01, AC-ACCT-06)", () => {
   it.each(pages)("%s shows one Accounts card with one Refresh, and no Recheck billing or Refresh … information", (_name, snapshotOf, screen, props) => {

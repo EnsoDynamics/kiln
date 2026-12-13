@@ -1,4 +1,4 @@
-import { fallbackReason, readUsage, type DecisionChoice, type LaunchFallback, type UsageSide } from "./launch-decision.js";
+import { fallbackReason, limitWords, readUsage, type DecisionChoice, type LaunchFallback, type UsageSide } from "./launch-decision.js";
 
 import type { ResolvedChoice } from "./resolver.js";
 import type { Thresholds } from "./thresholds.js";
@@ -49,4 +49,21 @@ export function chooseRoute(policy: "threshold" | "never" | "everything", thresh
   const reason = skipped.join(" ");
   if (policy === "everything" || refused.size) return { choice: primary, problem: [refusal, reason].filter(Boolean).join(" ") };
   return { ...first, fallback: { used: false, reason, ...cause } };
+}
+
+/**
+ * The positions a dispatch passes over after a definitive pre-work refusal at `slot` (AC-ROUTE-02, AC-ROUTE-03): the ones
+ * already refused, the one just refused, and every alternative before it, which is never revisited. Undefined when no other
+ * position may follow: fallback is off or has no list, or the refusal was of the first choice's model and not its quota.
+ *
+ *   passedOver("everything", first, [one, two], { slot: 1, attempted: [1] }, { kind: "quota", reason: "Claude Code refused…" })  // Map { 1 => "Claude Code refused…" }
+ */
+export function passedOver(policy: "threshold" | "never" | "everything", first: { slot: number }, alternatives: { slot: number }[], prior: { slot: number; attempted: readonly number[]; fallback?: LaunchFallback | undefined }, refusal: { kind: "quota" | "selection"; reason: string }): Map<number, string> | undefined {
+  if (policy === "never" || !alternatives.length || prior.slot === first.slot && refusal.kind !== "quota") return undefined;
+  const refused = new Map<number, string>(prior.attempted.map(slot => [slot, "The provider already refused this choice."]));
+  refused.set(prior.slot, refusal.reason);
+  // A skipped or refused earlier alternative is never revisited within this dispatch.
+  if (prior.slot !== first.slot) for (const { slot } of alternatives.filter(one => one.slot < prior.slot)) refused.set(slot, prior.fallback?.skipped?.find(reason => reason.startsWith(`Fallback ${slot} (`)) ?? "Passed over before the previous attempt.");
+  if (policy === "threshold" && !refused.has(first.slot)) refused.set(first.slot, prior.fallback?.limit ? limitWords(prior.fallback.limit) : "The first choice gave way before this attempt.");
+  return refused;
 }

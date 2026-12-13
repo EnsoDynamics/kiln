@@ -108,11 +108,11 @@
             <span class="number">2</span>
             <div class="step">
               <span class="step-title">Then press Resume now</span>
-              <p>It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks {reads} first, then {waiting.newSession ? `starts a new ${next.agent} session, since this activity never got a response` : "picks up the same session"}. If you don’t, Kiln resumes by itself {next.agentId === "codex" ? "when fresh provider permission allows an attempt" : "at the first reading that shows usage left"}.</p>
+              <p>It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks {reads} first, then {waiting.newSession ? `starts a new ${next.agent} session, since this activity never got a response` : "picks up the same session"}. If you don’t, Kiln resumes by itself {next.agentId === "codex" ? "when fresh provider permission allows an attempt" : next.agentId === "cursor" && waiting.limit.resetsAt !== undefined ? "when the limit resets" : "at the first reading that shows usage left"}.</p>
               <LimitAccount limit={waiting.limit} footnote={copy.footnote} />
               <div class="actions">
                 <!-- The amber line never holds Resume now (AC-LIMIT-03); a resume or check under way does. -->
-                <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={pressing || waiting.checking === true || billingHolds(snapshot, next.agentId)} onclick={pressResumeNow}><Icon name="play" size={15} />Resume now</button>
+                <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={pressing || waiting.checking === true || billingHolds(snapshot, next.agentId, waiting.phaseId)} onclick={pressResumeNow}><Icon name="play" size={15} />Resume now</button>
                 {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
               </div>
               {#if pressing}<BusyStatus text={waiting.newSession ? `Checking ${reads}, then starting a new ${next.agent} session.` : `Checking ${reads}, then resuming the same ${next.agent} session.`} />{/if}

@@ -1,6 +1,10 @@
 // Catalog reads use only ACP's read-only model list. Cursor CLI 2.x (Grok Build) ignores
 // CURSOR_CONFIG_DIR, so changing a picker control would rewrite the person's own model preference:
-// the catalog never sets one (technical design, "Choosing and saving a model").
+// the catalog never sets one (technical design, "Choosing and saving a model"). Each model's context
+// window comes from the CLI's own model cache, read and never written.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { cursorHome } from "../session/cursor-admission.js";
 import type { ModelEntry } from "../account/model-list.js";
 import { cursorChoice, cursorKey, namedCursorModel, type CursorChoice } from "../models/cursor-choice.js";
 import { runHelper } from "../platform/helper-process.js";
@@ -60,11 +64,39 @@ function configuration(item: NativeModel, wanted: Record<string, string>): Curso
   return cursorChoice({ agentId: "cursor", model: item.value, parameters });
 }
 
-/** `launchSpec` is the native spec, its settings in the order the model declares them, as Cursor CLI `2026.11.22` launched it. */
-function entryFor(selected: CursorChoice, name: string, launchSpec: string): ModelEntry {
+/**
+ * Each model's context window, in tokens, by model ID, from the model cache Cursor CLI 2.x keeps
+ * for the signed-in account (`$GROK_HOME/agent-host/models_cache.json`): the window `--model <id>`
+ * starts with. ACP's model list carries none, and its `session/new`, which does, saves a session
+ * in the person's own history. Empty when the cache is missing, unreadable or written by another
+ * CLI version than `version`: results then show no context.
+ *
+ *   contextWindows(env, "2.0.15")  // Map { "composer-2.5" => 200000, "claude-opus-5-5" => 300000, … }
+ */
+export function contextWindows(env: NodeJS.ProcessEnv, version: string): Map<string, number> {
+  const windows = new Map<string, number>();
+  let cache: { grok_version?: unknown; models?: Record<string, { name?: unknown; contextTokenLimit?: unknown }> };
+  try { cache = JSON.parse(readFileSync(join(cursorHome(env), "agent-host", "models_cache.json"), "utf8")); } catch { return windows; }
+  if (cache?.grok_version !== version) return windows;
+  for (const model of Object.values(cache?.models ?? {})) {
+    if (typeof model?.name === "string" && Number.isSafeInteger(model.contextTokenLimit) && (model.contextTokenLimit as number) > 0) windows.set(model.name, model.contextTokenLimit as number);
+  }
+  return windows;
+}
+
+/** A context window as a result names it: `200K context`, `1M context`. */
+export function contextLabel(tokens: number): string {
+  return tokens >= 1_000_000 && tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M context` : `${Math.round(tokens / 1000)}K context`;
+}
+
+/**
+ * `launchSpec` is the native spec, its settings in the order the model declares them, as Cursor CLI `2026.11.22` launched it.
+ * `context` is the model's window; a choice whose own settings name its context shows that instead.
+ */
+function entryFor(selected: CursorChoice, name: string, launchSpec: string, context?: number): ModelEntry {
   const key = cursorKey(selected);
   const details = Object.entries(selected.parameters).map(([id, value]) => `${id}=${value}`).join(", ");
-  return { value: key, resolvedModel: selected.model, cursor: { ...selected, launchSpec }, displayName: [name, details].filter(Boolean).join(" · "), description: name, supportsEffort: false, supportedEffortLevels: [], supportsAutoMode: false };
+  return { value: key, resolvedModel: selected.model, cursor: { ...selected, launchSpec }, displayName: [name, details, context && !("context" in selected.parameters) ? contextLabel(context) : ""].filter(Boolean).join(" · "), description: name, supportsEffort: false, supportedEffortLevels: [], supportsAutoMode: false };
 }
 
 interface CatalogRequest {
@@ -84,7 +116,7 @@ interface CatalogRequest {
  * choice the list declares, add their configurations too.
  *
  *   await readCursorCatalog("agent", context)
- *   // [{ value: "composer-2.5[fast=true]", resolvedModel: "composer-2.5", displayName: "Composer 2.5 · fast=true", … }]
+ *   // [{ value: "composer-2.5[fast=true]", resolvedModel: "composer-2.5", displayName: "Composer 2.5 · fast=true · 200K context", … }]
  */
 export async function readCursorCatalog(executable: string, context: Context, request: CatalogRequest = {}): Promise<ModelEntry[]> {
   const before = await identity(executable, context);
@@ -99,10 +131,11 @@ export async function readCursorCatalog(executable: string, context: Context, re
   } finally { await rpc.close(); }
   if (!sameAccount(before, await identity(executable, context))) throw new Error("Cursor account or team changed. Press Refresh in the Accounts card.");
   const entries = new Map<string, ModelEntry>();
+  const windows = contextWindows(context.env, before.version);
   const add = (item: NativeModel, wanted: Record<string, string>) => {
     const selected = configuration(item, wanted);
     const launchSpec = `${item.value}[${item.configOptions.map(option => `${option.id}=${wanted[option.id]}`).join(",")}]`;
-    if (selected && !entries.has(cursorKey(selected))) entries.set(cursorKey(selected), entryFor(selected, item.name, launchSpec));
+    if (selected && !entries.has(cursorKey(selected))) entries.set(cursorKey(selected), entryFor(selected, item.name, launchSpec, windows.get(item.value)));
   };
   for (const item of models) add(item, Object.fromEntries(item.configOptions.map(option => [option.id, option.currentValue])));
   for (const item of models) {

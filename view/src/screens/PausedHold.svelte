@@ -58,7 +58,7 @@
   // Which of the precedence list applies (technical design "The Paused Page"), each replacing what follows it.
   const shown = $derived(reviewing ? "review" : pauseNow.phase === "pausing" ? "pausing" : heldCarryOn ? "carry" : "card");
   const busy = $derived(!!page.pending || !!stop.checking || !connected || !!live.reviewRequired?.length);
-  const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId));
+  const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId, stop.phaseId));
   const eyebrow = $derived(isStage ? `Paused partway · ${stageOfTotal(stage).toLowerCase()}` : isAudit ? `Paused partway · ${row && (row.kind === "delivery_audit" || row.kind === "test_audit") ? rowAuditName(row).sentence : name}` : `Paused partway · phase ${id} of ${snapshot.feature.phasesTotal}`);
   const circle = $derived(isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : id);
   const terminalInUse = $derived(pauseNow.obstacle?.code === "terminal_in_use");

@@ -128,11 +128,11 @@ describe("one save writes one file, and its answer says where it was saved (AC-V
   });
 });
 
-describe("the audits' rows before Start (AC-MODELS-03, MODELS-004)", () => {
-  it("lists the Delivery audit and Test audit rows with what each will run on and no Change, and no pull request row", async () => {
+describe("the audits' and the pull request's rows before Start (AC-MODELS-03, MODELS-004; Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
+  it("lists the Delivery audit, Test audit and Pull request rows with what each will run on and no Change", async () => {
     const h = await fixture();
     const planned = rows(h.engine).filter(one => one.plannedActivity);
-    expect(planned.map(one => [one.id, one.kind, one.title, one.state])).toEqual([["planned-delivery-audit", "delivery_audit", "Delivery audit", "planned"], ["planned-test-audit", "test_audit", "Test audit", "planned"]]);
+    expect(planned.map(one => [one.id, one.kind, one.title, one.state])).toEqual([["planned-delivery-audit", "delivery_audit", "Delivery audit", "planned"], ["planned-test-audit", "test_audit", "Test audit", "planned"], ["planned-pull-request", "final_delivery", "Pull request", "planned"]]);
     for (const one of planned) {
       expect(one.model).toMatchObject({ state: "will_run_on", from: "model_defaults", choice: { agent: "Claude Code", modelName: "Opus 5.5", effort: "high" } });
       // Each row's choices with their standings (Kiln Home Status and Navigation AC-BILL-05).
@@ -143,17 +143,26 @@ describe("the audits' rows before Start (AC-MODELS-03, MODELS-004)", () => {
     // The rows follow the Audits row as it is saved for this PRD.
     expect((await save("this_prd", { rows: { audits: { first: sonnet("low") } } })).status).toBe(200);
     expect(row(h.engine, "planned-test-audit")!.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" } });
+    // The pull request row follows its own Pull request row of Model defaults, not the Audits row.
+    expect(row(h.engine, "planned-pull-request")!.model).toMatchObject({ choice: { modelName: "Opus 5.5", effort: "high" } });
+    expect((await save("this_prd", { rows: { pull_request: { first: sonnet("medium") } } })).status).toBe(200);
+    expect(row(h.engine, "planned-pull-request")!.model!.choices).toEqual([{ slot: 0, standing: "used", choice: expect.objectContaining({ agent: "Claude Code", modelName: "Sonnet 5.5", effort: "medium" }) }]);
+    expect(row(h.engine, "planned-test-audit")!.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" } });
+    // With development deployments on, the session Start will authorize is Finalize delivery, and the row says so.
+    const target = { repository: "github.com/acme/acme-shop", baseBranch: "develop", environment: "test-development" };
+    expect(await h.engine.changeSettings({ developmentDeployments: { enabled: true, targets: [{ target, confirmedTarget: target, confirmedNonProduction: true }] } })).toMatchObject({ ok: true });
+    expect(row(h.engine, "planned-pull-request")).toMatchObject({ title: "Finalize delivery", kind: "final_delivery" });
   });
 
-  it("says of each audit row's choices which will be used and which is skipped, and why", async () => {
+  it("says of each audit row's and the pull request row's choices which will be used and which is skipped, and why", async () => {
     const h = await fixture([], true);
     const standings = (id: string) => row(h.engine, id)!.model!.choices!.map(one => [one.slot, one.choice.agent, one.standing, one.why]);
     // At a threshold the first choice is used, and the fallback, whose usage this computer can't read, is skipped with why.
     expect((await save("every_prd", { fallback: { use: "threshold", threshold: 95 } })).status).toBe(200);
-    for (const id of ["planned-delivery-audit", "planned-test-audit"]) expect(standings(id), id).toEqual([[0, "Claude Code", "used", undefined], [1, "Codex", "skipped", "Codex's usage couldn't be read."]]);
+    for (const id of ["planned-delivery-audit", "planned-test-audit", "planned-pull-request"]) expect(standings(id), id).toEqual([[0, "Claude Code", "used", undefined], [1, "Codex", "skipped", "Codex's usage couldn't be read."]]);
     // Always: the first choice is skipped, with why, and the fallback is used.
     expect((await save("every_prd", { fallback: { use: "everything" } })).status).toBe(200);
-    for (const id of ["planned-delivery-audit", "planned-test-audit"]) expect(standings(id), id).toEqual([[0, "Claude Code", "skipped", "The fallback is used for everything."], [1, "Codex", "used", undefined]]);
+    for (const id of ["planned-delivery-audit", "planned-test-audit", "planned-pull-request"]) expect(standings(id), id).toEqual([[0, "Claude Code", "skipped", "The fallback is used for everything."], [1, "Codex", "used", undefined]]);
   });
 });
 

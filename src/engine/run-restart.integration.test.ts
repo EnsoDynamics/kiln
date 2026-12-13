@@ -406,6 +406,12 @@ describe("the limits both session-starting buttons keep (AC-CARRY-03)", () => {
     delete facts.turnId; facts.reconciliation = "settled";
     writeSessionRecord(h.stateDirectory, session);
     expect(h.engine.startAgainControl()).toMatchObject({ offered: true, available: false, reason: expect.stringContaining("Codex safety problem") });
+    // An unsettled Cursor launch is named as Cursor's (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-02).
+    delete (session.runs[0] as { codex?: unknown }).codex; delete (session as { codex?: unknown }).codex;
+    delete (session.runs[0] as { control?: unknown }).control; delete (session as { initModel?: unknown }).initModel;
+    Object.assign(session, { agentId: "cursor" }); Object.assign(session.runs[0]!, { cursor: { settled: false } });
+    writeSessionRecord(h.stateDirectory, session);
+    expect(h.engine.startAgainControl().reason).toContain("Cursor safety problem");
   });
 
   it("rechecks the conversation on Check Phase N again too (AC-CARRY-02)", async () => {

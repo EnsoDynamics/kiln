@@ -1,4 +1,5 @@
 import { editorKey } from "../models/cursor-choice.js";
+import { cursorModelArguments } from "../session/cursor-admission.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
 import { plannedRows as planRows } from "../requirements/rows.js";
 import { planKeys } from "../requirements/plan.js";
@@ -6,7 +7,7 @@ import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
 import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
-import { sessionFiles, runLastOutputAt } from "../session/claude-session.js";
+import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
 import type { BillingCard } from "../billing/cards.js";
@@ -33,7 +34,7 @@ import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord, STEP_LABELS, type StepName } from "../state/records.js";
 import { optionalStepOf, stepsOffOf, stepsOn, type OptionalStep, type RowSkips } from "../state/optional-steps.js";
-import type { FallbackView, ModelView, TierView } from "./activity-models.js";
+import type { FallbackView, LaunchDecisionView, ModelView, TierView } from "./activity-models.js";
 // The Snapshot every screen renders from (technical design, "Snapshot"), built from the
 // engine's record, the plan as last read, what the engine is doing, and the account and model
 // list once they have arrived.
@@ -47,7 +48,7 @@ import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullReques
 import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
-import { automaticResumeSchedule, blockingRow, limitRow } from "../session/usage-limit.js";
+import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
 import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
@@ -70,7 +71,7 @@ import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
 import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
-import { fallbackView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
+import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
 import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE } from "./run-words.js";
@@ -211,6 +212,8 @@ export interface StartView {
 
 export interface PhaseView {
   activityId?: string;
+  /** Why the activity last launched, or tried to launch, where it did, on a row with no Details to carry it: held or stopped before its first session (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+  launchDecision?: LaunchDecisionView;
   kind?: "implementation" | "delivery_audit" | "test_audit" | "final_delivery" | "preflight" | "merge" | "plan_push";
   /** The archived execution a Push the plan row's session ran in, for its session links (Kiln After Delivery, "Activation and the row"). */
   executionId?: string;
@@ -278,7 +281,7 @@ export interface PhaseView {
   skippedByLimit?: true;
   /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"): it reads Interrupted. */
   interrupted?: true;
-  details?: SessionIdentityView & Pick<ModelView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> & {
+  details?: SessionIdentityView & Pick<LaunchDecisionView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "unlaunched"> & {
     from: string;
     to?: string;
     model: string;
@@ -382,6 +385,10 @@ export interface AfterDeliveryView {
   /** What the pull request card offers (AC-MERGE-07): the note beside Merge with {agent}, or the line saying why it is not offered. */
   offer: { kind: MergeOffer["kind"]; available: boolean; reason?: string; note?: string; line?: string };
   merge?: MergeView;
+  /** What an offered merge would run on now: its first choice, its fallbacks and where each stands (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+  mergeModel?: ModelView;
+  /** The same for the push of the plan Continue makes first when the plan isn't pushed. */
+  planPushModel?: ModelView;
   /** The latest push of the plan (Kiln After Delivery "Interfaces"). */
   planPush?: PlanPushView;
   /** What Kiln did with each repository's local base branch after the merge (AC-MERGE-09); only repositories with something to say. */
@@ -405,6 +412,8 @@ export interface MergeView {
 export interface RequirementsRow {
   key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
   startedAt?: string; pushedSha?: string; model?: ModelView;
+  /** Why the stage last launched, or tried to launch, where it did (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+  launchDecision?: LaunchDecisionView;
   /** Checks a stage marked complete met only through its waiver (Kiln Requirements Stages AC-STAGE-04, waivers AC-WAIVE-10). */
   waivedChecks?: number;
   /** When a done row's activity finished, for how long it took (AC-STAGE-03). */
@@ -439,8 +448,9 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
-  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; freshSessionCommand: string };
-  build?: { noPhasePlan?: true; checksFailed?: string[]; refinementConfirmation: "needed" | "not_needed" };
+  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
+  /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
@@ -748,6 +758,8 @@ export interface Snapshot {
   };
   pause: { pending: boolean; active: boolean };
   restartReview?: { activityKey: string; action: "start" | "resume" | "wait" };
+  /** Each stopped, waiting or held activity whose Resume reopens its saved conversation, and whether that conversation's billing permits it (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04). */
+  resumes?: { activityKey: string; billingPermits: boolean }[];
   /** Every pull request, in list order, once the PRD is complete (multi-repo AC-PRS-03). */
   pullRequests?: (PullRequestFacts & { label?: string })[];
   mergedBranches?: MergedBranchFacts[];
@@ -799,7 +811,9 @@ export function requirementsView(engine: Engine): RequirementsView {
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
       ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
-      ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model };
+      ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model,
+      // Finished, stopped, waiting, held or interrupted, a stage tells the decision it launched or tried to launch on (AC-ROUTE-04).
+      ...optional("launchDecision", engine.detailsLaunchRoute(key)) };
   });
   for (const row of rows) if (row.activityId && row.state !== "done" && row.model) Object.assign(row.model, engine.modelControls(`req-${row.activityId}`, row.title, row.model));
   const active = rows.find(row => row.state === "running" || row.state === "waiting" || row.state === "needs_you");
@@ -873,19 +887,29 @@ export function requirementsView(engine: Engine): RequirementsView {
   if (review && engine.reviewStop) {
     const dir = engine.record.prdDirectory!;
     const file = ["assumptions.md", `${dir.split("/").at(-1)}-assumptions.md`].map(name => join(engine.worktreePath, dir, name)).find(file => existsSync(file));
-    const latest = state.stages.map(s => `req-${s.activityId}`).findLast(k => !!engine.latestSession(k)?.runs.length);
-    const session = latest && engine.latestSession(latest);
-    const codex = !!session && session.agentId === "codex";
+    const handBack = engine.reviewHandBack();
+    const latest = handBack?.key;
+    const session = handBack?.session;
+    const agent = session?.agentId ?? "claude_code";
     const cwd = session && session.workingDirectory || engine.worktreePath;
     // The final review links the technical design overview beside the review, when one is there (AC-FINAL-02).
     const overview = review.kind === "final" ? overviewFile(dir) : undefined;
+    const model = session?.cursor?.launchSpec ?? session?.model ?? "";
+    // A fresh session is judged as a new launch on the conversation's agent and model: when its billing can't launch, the page gives the reason, not a command that would bill a separate route (AC-SPEND-04).
+    const freshBilling = engine.billing.forTarget(engine.billingTarget(agent, model));
+    const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
+    const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
     view.review = { kind: review.kind, file: review.file, ...(overview && existsSync(join(engine.worktreePath, overview)) ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
-      freshSessionCommand: codex ? codexCommand(cwd) : claudeCommand(cwd),
-      ...(latest && session && engine.reopenCheck(latest).state === "available" ? { resumeCommand: codex ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId) } : {}) };
+      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : claudeCommand(cwd),
+      ...optional("terminalSpendingReason", terminalSpendingReason),
+      // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
+      ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId), resumeSessionId: session.sessionId } : {}) };
     if (review.kind === "final") {
       const plan = engine.requirementsBuildPlan;
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+      // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
+      const routeHold = engine.buildRouteHold();
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
     }
   }
   return view;
@@ -1003,6 +1027,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
     ...optional("restartReview", engine.restartReview),
+    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, record.liveControl?.takeover.target.activityKey])),
     pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
     billingCards: cards,
@@ -1072,9 +1097,10 @@ function placeHeadsUp(engine: Engine, snapshot: Snapshot): void {
 /** Each row's phase detail keeps the fallback facts of the session that started it (AC-FALLBACK-03). */
 function addFallbackDetails(engine: Engine, snapshot: Snapshot): void {
   for (const row of [...snapshot.phases, ...(snapshot.activities ?? [])]) {
-    if (!row.details) continue;
     // A phase its session split shows its first child with the launched phase's facts.
-    Object.assign(row.details, engine.detailsLaunchRoute(engine.factsKeyOf(row.id)));
+    const decision = engine.detailsLaunchRoute(engine.factsKeyOf(row.id));
+    if (row.details) Object.assign(row.details, decision);
+    else if (decision && engine.current?.phaseKey !== row.id) row.launchDecision = decision;
   }
 }
 
@@ -1382,7 +1408,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // what it started on, or for one that hasn't started its current choice (Kiln Phase Model Tiers AC-PICK-07).
   const nextAgent = engine.agentOf(phaseKey);
   const started = engine.startedSessionOf(phaseKey);
-  const choice = engine.notStartedChoice(phaseKey);
+  const choice = engine.standingChoice(phaseKey);
   const nextModel = started?.cursor?.launchSpec ?? started?.model ?? choice.launchSpec ?? choice.model ?? "";
   const freshBilling = engine.billing.forTarget(engine.billingTarget(nextAgent, nextModel));
   const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
@@ -1443,9 +1469,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
   // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  const resumeBilling = engine.billing.forTarget(engine.billingTarget(recovery!.agentId ?? "claude_code", recovery!.cursor?.launchSpec ?? recovery!.model));
-  const resumeEnv = recovery!.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: recovery!.conversation.codexHome } : engine.environment;
-  const permitted = resumeBilling.canLaunch && (recovery!.agentId !== "codex" || reviewedCodexHome(record.billing, resumeBilling.next, resumeEnv));
+  // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
+  const permitted = resumeBillingPermits(engine, recovery!);
   const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
@@ -1463,7 +1488,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!, engine.stateDirectory) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(),
         agentId: session.agentId ?? "claude_code",
@@ -1503,6 +1528,30 @@ function bookkeepingStop(record: PrdRecord, phaseId: string, checks: CheckResult
   const failing = checks.filter(check => !check.passed);
   const assessmentOnly = failing.length > 0 && failing.every(check => check.name === DELIVERY_CHECK && check.facts.length > 0 && check.facts.every(fact => fact === `Phase ${phaseId} needs a current development-delivery assessment.`));
   return assessmentOnly ? { finishedBy: finished[0] } : undefined;
+}
+
+/** What Resume meets at each of these activities that has a saved conversation to reopen. */
+function resumesView(engine: Engine, keys: (string | undefined)[]): Snapshot["resumes"] {
+  const rows = [...new Set(keys)].flatMap(activityKey => {
+    const session = activityKey === undefined ? undefined : engine.startedSessionOf(activityKey);
+    if (!session) return [];
+    // A phase its session split is shown as its first child, which the screens look it up by.
+    const billingPermits = resumeBillingPermits(engine, session);
+    return [...new Set([activityKey!, judgedKeyFor(engine.record.plan ?? [], activityKey!)])].map(key => ({ activityKey: key, billingPermits }));
+  });
+  return rows.length ? rows : undefined;
+}
+
+/**
+ * Whether a saved conversation's billing lets it be resumed, judged as Kiln's own
+ * Resume judges it: an optional account reading that failed doesn't withhold it; a sign-out or a
+ * separate API route now in effect does (AC-SPEND-04).
+ */
+function resumeBillingPermits(engine: Engine, session: SessionRecord): boolean {
+  const target = engine.resumeBillingTarget(session);
+  const billing = engine.billing.forTarget(target);
+  const env = session.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: session.conversation.codexHome } : engine.environment;
+  return billing.canLaunch && (session.agentId !== "codex" || reviewedCodexHome(engine.record.billing, billing.next, env, target.subscriptionContinuation));
 }
 
 /**
@@ -1609,20 +1658,31 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
   const label = stop?.label ?? refusal?.label ?? "A usage limit";
   const resetsAt = refusal?.resetsAt ?? stop?.resetsAt;
   const view: LimitView = { label, ...optional("resetsAt", resetsAt), resetPassed: resetsAt !== undefined && now >= Date.parse(resetsAt) };
+  /** The account and its dated allowances, from a reading taken after the refusal. */
+  const readingOf = (agent: string, current: AgentAccount | undefined) => {
+    view.allowancesObservation = { observedAt: null, state: "unavailable", reason: `No dated ${agent} usage reading is available after the refusal.` };
+    if (!current || Date.parse(current.startedAt) < Date.parse(refusal!.at)) return;
+    view.account = { ...optional("email", current.email), ...optional("plan", current.plan), ...optional("error", current.error ?? current.limitsError), at: current.updatedAt };
+    const usageAt = current.limitsObservedAt;
+    const stale = !!(current.stale || current.limitsStale || current.limitsError || current.error);
+    view.allowances = usageAt ? current.limits : [];
+    view.allowancesObservation = { observedAt: usageAt ?? null, state: !usageAt ? "unavailable" : stale ? "stale" : "current", reason: current.limitsError ?? current.error ?? (!usageAt ? `Dated ${agent} usage is unavailable.` : stale ? "Usage was retained without a fresh usage reading." : null) };
+  };
   // The account the wait watches: a started activity's refused one; one that hasn't started, its current choice's (AC-AGENTS-04).
-  if (found && engine.waitAgent(phaseKey) === "codex") {
+  const watched = found && engine.waitAgent(phaseKey);
+  if (watched === "cursor") {
+    view.agentId = "cursor";
+    // Cursor's own refusal is waited out to its reset. A choice moved to Cursor since waits for a reading of Cursor's account, never another agent's reset.
+    if (engine.waitsForOtherCursor(phaseKey)) { view.label = UNKNOWN_LIMIT_LABEL; delete view.resetsAt; view.resetPassed = false; }
+    else if (waitingScreen) view.automaticResume = { label, ...optional("at", resetsAt) };
+    readingOf("Cursor", engine.readers.cursor.state.account);
+    return view;
+  }
+  if (found && watched === "codex") {
     view.agentId = "codex";
-    view.allowancesObservation = { observedAt: null, state: "unavailable", reason: "No dated Codex usage reading is available after the refusal." };
     const release = (found.session.agentId === "codex" && engine.startedSessionOf(phaseKey) ? found.session.codex?.usageRecovery : engine.record.phases[phaseKey]?.codexUsageRecovery ?? found.session.codex?.usageRecovery)?.release;
     if (release) view.recovery = { state: release.state, reason: release.reason };
-    const current = engine.readers.codex.state.account;
-    if (current && Date.parse(current.startedAt) >= Date.parse(refusal!.at)) {
-      view.account = { ...optional("email", current.email), ...optional("plan", current.plan), ...optional("error", current.error ?? current.limitsError), at: current.updatedAt };
-      const usageAt = current.limitsObservedAt;
-      const stale = !!(current.stale || current.limitsStale || current.limitsError || current.error);
-      view.allowances = usageAt ? current.limits : [];
-      view.allowancesObservation = { observedAt: usageAt ?? null, state: !usageAt ? "unavailable" : stale ? "stale" : "current", reason: current.limitsError ?? current.error ?? (!usageAt ? "Dated Codex usage is unavailable." : stale ? "Usage was retained without a fresh usage reading." : null) };
-    }
+    readingOf("Codex", engine.readers.codex.state.account);
     return view;
   }
   view.agentId = "claude_code";
@@ -1674,11 +1734,11 @@ function shellArgument(value: string, platform: NodeJS.Platform): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function cursorCommand(folder: string, model: string, session?: SessionRecord, stateDirectory?: string): string {
+/** `cd <worktree>` then the Cursor CLI on the session's saved model, resuming its conversation when it has one. */
+export function cursorCommand(folder: string, model: string, session?: SessionRecord): string {
   const prefix = claudeCommand(folder, undefined, "darwin").replace(/claude$/, "");
-  const profile = session && stateDirectory ? join(sessionFiles(stateDirectory, session).directory, "cursor-profile") : undefined;
-  const args = ["agent", "--model", model, ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
-  return prefix + (profile ? "CURSOR_CONFIG_DIR=" + shellArgument(profile, "darwin") + " " : "") + args.map(arg => shellArgument(arg, "darwin")).join(" ");
+  const args = ["agent", ...cursorModelArguments(model), ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
+  return prefix + args.map(arg => shellArgument(arg, "darwin")).join(" ");
 }
 
 export function codexCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform, codexHome?: string): string {
@@ -1880,13 +1940,17 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
   const row: PhaseView = { id: key, kind: "plan_push", title: PLAN_PUSH_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line,
     state: state === "done" || state === "accepting" ? "done" : state === "stopped" ? "needs_you" : state === "waiting" ? "waiting" : state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", push.doneAt), ...(state === "interrupted" ? { interrupted: true as const } : {}) };
   const first = ids[0] ? read(ids[0]) : undefined;
+  // A push from an archived execution tells its decision from that execution's sessions.
+  const started = archivedIn ? ids.map(read).find(one => one?.sessionId === facts?.startedSessionId || one?.firstResponseAt) : undefined;
+  if (!archivedIn) row.model = rowModel(engine, key, state === "done" || state === "accepting");
+  else if (session) row.model = ranOnView(session, started);
   const from = first?.runs[0]?.startedAt;
   if (session) {
     if (!archivedIn) row.outputLineCount = engine.outputLines(session).length;
     if (from) {
       row.sessionStartedAt = from;
       if (includeTiming) row.timing = archivedIn ? runTiming(session.runs.map(run => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? run.startedAt })), from, push.doneAt ?? from) : timingFor(engine, [key], from, push.doneAt)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", push.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: base, sessionId: session.sessionId };
+      row.details = { ...sessionIdentity(session), from, ...optional("to", push.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: base, sessionId: session.sessionId, ...(archivedIn ? launchDecisionView((started ?? session).launch) : {}) };
     }
   }
   return row;
@@ -1918,6 +1982,7 @@ function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined
   const bases = [...new Set(pulls.map(pull => pull.base))];
   const line = `${view.state === "done" ? "merged" : "merging"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
   const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", facts?.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
+  row.model = rowModel(engine, MERGE_KEY, view.state === "done");
   const first = facts?.sessionIds[0] ? engine.sessionRecord(MERGE_KEY, facts.sessionIds[0]) : undefined;
   const from = first?.runs[0]?.startedAt;
   if (session) {
@@ -1963,6 +2028,8 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
     ...(state.readError ? { readError: { at: state.readError.at, problem: state.readError.problem } } : {}),
     waiting: deliveryWaiting(record) === true,
     offer: offerView,
+    ...(offerView.note ? { mergeModel: engine.activityModel(MERGE_KEY, { finished: false }) } : {}),
+    planPushModel: engine.activityModel(planPushKey("next"), { finished: false }),
     ...(merge ? { merge } : {}),
     ...(latestPlanPush(record) ? { planPush: planPushState(engine, latestPlanPush(record)!) } : {}),
     ...(baseBranchLines(state.baseBranches, multi).length ? { baseBranches: baseBranchLines(state.baseBranches, multi) } : {}),
@@ -2197,7 +2264,7 @@ export function questionView(question: Question | SavedQuestion, label: string):
 function observedDeliveryActivity(engine: Engine, session: SessionRecord, output?: SnapshotReads["output"]): NonNullable<NonNullable<Snapshot["current"]>["deliveryActivity"]> {
   const tool = (output ? output(session) : readOutputLines(engine.stateDirectory, session)).filter(line => line.source === "tool").at(-1);
   if (!tool) return { label: "Implementing" };
-  let command = tool.text.replace(/^Bash /, "");
+  let command = tool.text.replace(/^(?:Bash|Shell) /, "");
   let commands = simpleCommands(command);
   if (commands.length === 1 && ["/bin/zsh", "/bin/bash", "/bin/sh"].includes(commands[0]?.[0] ?? "") && ["-c", "-lc"].includes(commands[0]?.[1] ?? "") && commands[0]?.length === 3) { command = commands[0][2]!; commands = simpleCommands(command); }
   for (const checkpoint of engine.record.developmentDelivery?.checkpoints ?? []) {
@@ -2402,10 +2469,10 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  * Will run on with the Audits choice, the pull request session's with the Pull request
  * choice (Kiln Preflight and Pull Request Models AC-SPLIT-01); it has no steps, timing or details.
  *
- * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004) the rows are the audits' alone,
- * in the same order: each carries its audit's model with the choices and their standings, and no
- * model controls, since before Start the audits' choice is changed on Model defaults. The pull
- * request row shows only in a run underway.
+ * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004; Kiln Cursor CLI and Ordered
+ * Fallbacks AC-ROUTE-05) the rows are the audits' and the pull request session's, in the same
+ * order: each carries its model with the choices and their standings, and no model controls,
+ * since before Start those choices are changed on Model defaults.
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
@@ -2432,6 +2499,9 @@ function plannedAuditRows(engine: Engine, state: FeatureState, rows: PhaseView[]
       // Those Start will count from work done by hand come first, done (Kiln Pick Up Work Built by Hand AC-HAND-02).
       ...engine.countedAtStart.map(({ kind, ...byHand }) => ({ ...base(kind), state: "done" as const, byHand })),
       ...expected.map(kind => ({ ...base(kind), state: "planned" as const, model: auditModel(kind) })),
+      // The pull request session's row says where its Pull request choices stand, as each planned activity's does before Start (AC-ROUTE-05).
+      // Delivery is authorized at Start, so before it the title follows the setting Start will authorize from.
+      { id: "planned-pull-request", kind: "final_delivery", title: record.settings.developmentDeployments?.enabled ? "Finalize delivery" : "Pull request", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: engine.activityModel(PR_PHASE_KEY, { finished: false }) },
     ];
   }
   const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);

@@ -31,7 +31,7 @@ export function outputPreview(text: string, maxLines: number, maxCharacters: num
  * the server sends ahead of the tail when the tail has none, is kept whatever the tail took.
  */
 export function outputTail(lines: OutputLine[]): { lines: OutputLine[]; hidden: boolean } {
-  const isMessage = (line: OutputLine) => line.source === "claude" || line.source === "codex";
+  const isMessage = (line: OutputLine) => line.source === "claude" || line.source === "codex" || line.source === "cursor";
   const lead = lines.length > 1 && isMessage(lines[0]!) && !lines.slice(1).some(isMessage) ? lines[0]! : undefined;
   const preview: OutputLine[] = [];
   let remainingLines = 10, remainingCharacters = 2400, hidden = false;

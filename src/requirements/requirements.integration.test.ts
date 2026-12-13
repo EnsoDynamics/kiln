@@ -1,14 +1,18 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { modelDefaultsPath } from "../models/model-defaults.js";
+import { writeSettings } from "../test-support/model-choices.js";
 import { EventEmitter } from "node:events";
 import { runKilnCommand } from "../kiln-command.js";
 import { boundPort, reservePortRange } from "../test-support/os-ports.js";
 import { delimiter, join } from "node:path";
 import { ASSUMPTIONS, PHASES, PRD, DESIGN } from "../test-support/fixture-documents.js";
+import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
+import { cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { inspectSource } from "./source.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -107,8 +111,23 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(engine.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringMatching(/^No phase documents/) });
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringMatching(/^No phase documents/) });
   expect(git(h.sandbox, hosted.bare, "rev-parse", engine.record.settings.featureBranch)).toBe(git(h.sandbox, engine.worktreePath, "rev-parse", "HEAD"));
+  // The account can no longer be read, so billing can't launch, but the review's terminal resume stays offered.
+  const savedAccount = h.env.KILN_STANDIN_ACCOUNT;
+  h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-account.json");
+  writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
+  await engine.refreshBilling(true);
+  expect(engine.billing.view.canLaunch).toBe(false);
+  const offered = buildSnapshot(engine).requirements?.review;
+  expect(offered?.resumeCommand).toContain(`--resume ${offered?.resumeSessionId}`);
+  cacheSnapshot(engine, inspectionSnapshot(engine));
   // The written PRD exists only on the feature branch. The source checkout still resolves its name.
   engine.close();
+  // With Kiln stopped, `kiln handoff` stands by that command, which was offered under billing, and still refuses it
+  // when the terminal's environment carries an API key (AC-SPEND-04).
+  const handoff = async (env: NodeJS.ProcessEnv) => { log = ""; await runKilnCommand(["handoff", dir, "--json"], { ...context, env }); return JSON.parse(log).data as Record<string, unknown>; };
+  expect(await handoff(h.env)).toMatchObject({ resumable: true, resume_argv: ["claude", "--resume", offered!.resumeSessionId] });
+  expect(await handoff({ ...h.env, ANTHROPIC_API_KEY: "terminal-canary" })).toMatchObject({ resumable: false, resume_command: null });
+  if (savedAccount === undefined) delete h.env.KILN_STANDIN_ACCOUNT; else h.env.KILN_STANDIN_ACCOUNT = savedAccount;
   const signals = new EventEmitter();
   let address = "", exit: number | undefined;
   const env = { ...h.env, PATH: join(h.sandbox.root, "bin") + delimiter + (h.env.PATH ?? ""), KILN_PORT_RANGE: await reservePortRange() };
@@ -213,6 +232,31 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(reopened.reviewStop).toBe("final");
     expect(buildSnapshot(reopened).requirements?.review?.openAssumptions).toBe(2);
     expect(await page.evaluate<string>('document.querySelector("[data-review] .fact").innerText.replace(/\\s+/g, " ")')).toContain("2 assumptions not yet confirmed. The build can go ahead on them.");
+    // Every build activity needs a permitted route before Start the build, as at Start, and the final review shows the
+    // audits' and the pull request's choices beside the phases (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+    const defaultsFile = modelDefaultsPath(h.env);
+    const savedDefaults = existsSync(defaultsFile) ? readFileSync(defaultsFile, "utf8") : undefined;
+    writeSettings(h.env, { rows: { audits: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "everything" } });
+    reopened.modelChoicesChanged();
+    expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("Codex") });
+    expect(reopened.record.requirements?.phase).toBe("final_review");
+    expect(buildSnapshot(reopened).requirements?.build?.routeHold).toContain("Codex");
+    await page.waitFor(`!!document.querySelector('[data-phase="planned-delivery-audit"]') && !!document.querySelector('[data-phase="planned-test-audit"]') && !!document.querySelector('[data-phase="planned-pull-request"]')`);
+    expect(await page.evaluate<string>(`document.querySelector('[data-phase="planned-delivery-audit"]').innerText.replace(/\\s+/g, " ")`)).toContain("Codex");
+    expect(await page.evaluate<boolean>('document.querySelector(\'[data-action="start-build"]\')?.disabled')).toBe(true);
+    // Commands and the control API say the same.
+    expect(reopened.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringContaining("Codex") });
+    if (savedDefaults === undefined) rmSync(defaultsFile); else writeFileSync(defaultsFile, savedDefaults);
+    reopened.modelChoicesChanged();
+    // A metered route the build needs holds it until approved, and its billing card shows the build's activity.
+    h.env.ANTHROPIC_API_KEY = "build-route-canary";
+    expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("Anthropic API card") });
+    expect(buildSnapshot(reopened).requirements?.build?.routeHold).toContain("Billing holds");
+    expect(buildSnapshot(reopened).billingCards).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Anthropic API", reading: expect.objectContaining({ route: "metered", approved: false }) })]));
+    expect(reopened.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringContaining("Billing holds") });
+    expect(reopened.record.requirements?.phase).toBe("final_review");
+    delete h.env.ANTHROPIC_API_KEY;
+    await reopened.refreshBilling(true);
     const startButton = 'main.requirements [data-action="start-build"]';
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
@@ -295,6 +339,13 @@ it("shows the planned Preflight row just above the build on the requirements pla
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
   git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
   h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  // Only the phases run on Cursor, so nothing reads the account for that model until the phase plan exists.
+  const root = h.sandbox.root;
+  Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")) });
+  Object.assign(h.env, { PATH: join(root, "bin") + delimiter + h.env.PATH, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
+  const composer = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } as const;
+  writeSettings(h.env, { rows: { demanding: composer, standard: composer, mechanical: composer } });
+  h.reopenFromDisk();
   await h.engine.refreshAgents();
   const before = buildSnapshot(h.engine);
   expect(before.preflight?.planned).toMatchObject({ before: "build", model: { choice: { agent: "Claude Code" } } });
@@ -309,6 +360,10 @@ it("shows the planned Preflight row just above the build on the requirements pla
   expect(final.preflight?.planned).toMatchObject({ before: "1", model: { choice: { agent: "Claude Code" } } });
   expect(h.engine.record.preflight?.due).toBeUndefined();
   expect(h.claudeCalls()).toHaveLength(2);
+  // Reaching the review read the phase's own account, with no Refresh: nothing holds Start the build on a reading nobody made
+  // (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-01, AC-SPEND-02).
+  await waitFor(() => h.engine.buildRouteHold() === undefined);
+  expect(h.engine.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: true });
   expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(h.claudeCalls()[2]?.prompt).toMatch(/^Run the Enso Method's build preflight on the governing PRD/);

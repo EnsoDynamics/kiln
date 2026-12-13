@@ -156,6 +156,14 @@ darwin("refuses Cancel once the stop is recorded, prints the paused line once at
   // Snapshot: the command is offered from the release; the activity's state stays needs_you underneath.
   const snapshot = buildSnapshot(h.engine);
   expect(snapshot.feature.state).toBe("needs_you"); expect(snapshot.needsYou?.resumeCommand).toContain(target.sessionId);
+  // An account reading that fails for a moment withholds a fresh launch but not the paused page's command (AC-SPEND-04).
+  h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-auth");
+  writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
+  await h.engine.refreshBilling();
+  expect(h.engine.billing.forTarget(h.engine.billingTarget("claude_code", h.engine.latestSession("1")!.model)).canLaunch).toBe(false);
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(target.sessionId);
+  delete h.env.KILN_STANDIN_ACCOUNT;
+  await h.engine.refreshBilling();
   // `kiln pause` is refused once Claude has exited, naming Pause now.
   expect(h.engine.controlView().controls.find(c => c.name === "request-pause")).toMatchObject({ available: false, reason: "Phase 1 is pausing or paused, which offers no pause after." });
   // kiln run's summary and ● line after a restart (AC-PAUSE-05).

@@ -300,8 +300,10 @@ describe("SessionOutputReader in a phase asked to skip steps (Kiln Optional Impl
 describe("stopExcerpt", () => {
   const line = (n: number, source: OutputLine["source"] = "out", text = `entry ${n}`): OutputLine => ({ line: n, at: "2026-12-08T18:28:57Z", source, text });
   it("puts the session's last message ahead of the last ten records when none of them is one", () => {
-    const lines = [line(1, "claude", "First."), line(2, "claude", "Now capturing the screens."), line(3, "claude", " "), ...Array.from({ length: 10 }, (_, n) => line(n + 4, n % 2 ? "out" : "tool"))];
-    expect(stopExcerpt(lines)).toEqual([lines[1], ...lines.slice(-10)]);
+    for (const agent of ["claude", "codex", "cursor"] as const) {
+      const lines = [line(1, agent, "First."), line(2, agent, "Now capturing the screens."), line(3, agent, " "), ...Array.from({ length: 10 }, (_, n) => line(n + 4, n % 2 ? "out" : "tool"))];
+      expect(stopExcerpt(lines)).toEqual([lines[1], ...lines.slice(-10)]);
+    }
   });
   it("leaves the last ten alone when one is a message, or the session never wrote one", () => {
     const withMessage = [line(1, "claude", "Earlier."), ...Array.from({ length: 9 }, (_, n) => line(n + 2)), line(11, "codex", "Done.")];

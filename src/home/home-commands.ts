@@ -47,7 +47,12 @@ export async function homeCommand(parsed: ParsedCommand, context: { cwd: string;
   const facts = running ? { running: true, address: running.address } : { running: false, reason: notRunning(scope) };
 
   // With no home running, the list settles every line's checks before it answers, from the plan already saved (technical design, "Progressive display").
-  if (sub === "list") return result({ data: projectList(running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" }, { methods: await knownMethods(scope, context.env, join(stateRoot(context.env), "home")), evidence: "wait" }), facts) });
+  if (sub === "list") {
+    if (running) return result({ data: projectList(await askList(running), facts) });
+    // The plan line says what read the plan the lines use, and why, or why there is none (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04).
+    const { methods, plan } = await knownMethods(scope, context.env, join(stateRoot(context.env), "home"));
+    return result({ data: projectList(await buildHomeList(scope, context.env, git, plan, { methods, evidence: "wait" }), facts) });
+  }
 
   if (sub === "set-aside" || sub === "put-back") {
     const list = running ? await askList(running) : await buildHomeList(scope, context.env, git, { status: "none" });

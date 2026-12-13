@@ -29,18 +29,18 @@ const supported = process.platform === "darwin" && !!findExecutable("tmux", proc
 let h: Harness | undefined; let engine: Engine; let server: LocalServer | undefined; let origin: string; let root: string; let release: string;
 let other: ChildProcess | undefined; let unlock: (() => void) | undefined;
 afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); unlock = undefined; await server?.close(); server = undefined; await h?.cleanup(); h = undefined; });
-/** The preset as Cursor's catalog offers it now. Kiln launches and resumes exactly this. */
-const SPEC = "claude-opus-4-8[thinking=true,context=300k,effort=high]";
+/** The qualified parent configuration. Kiln launches and resumes exactly this. */
+const SPEC = "composer-2.5[fast=false]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; briefPrompt?: number; runFor?: number; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; landsPhase?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
   h = await createHarness({ sessions: [] });
   root = h.sandbox.root; release = join(root, "release-first");
   scenario(live(release));
-  engine = await configureCursorOnly(h, true);
+  engine = await configureCursorOnly(h);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await waitFor(() => engine.liveView()?.input?.available === true && tools().length === 0 && Object.keys(gate().operations).length === 1);
   // The controller the browser, the bot route and the `kiln` commands all reach.
@@ -196,7 +196,7 @@ it.skipIf(!supported)("takes a second instruction once the first is received, bi
   expect((await post("live/message", { instructionId: "one", target, text: "first instruction" })).status).toBe(202);
   await engine.commands.settled();
   writeFileSync(release, "go");
-  // The first instruction's generation is at work in its own command; with no pre-submit hook its first tool event named it.
+  // The first instruction's generation is at work in its own command; its prompt hook named it.
   await waitFor(() => receipt("one").message?.delivery === "received" && tools().some(tool => tool.command === "second") && engine.liveView()?.input?.available === true);
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
   expect((await post("live/message", { instructionId: "two", target, text: "second instruction" })).status).toBe(202);
@@ -237,8 +237,8 @@ it.skipIf(!supported)("keeps a Pause now hold over a Kiln stop and restart, and 
   expect(engine.record.liveControl).toBeDefined();
 });
 
-it.skipIf(!supported)("confirms through a pre-submit hook when one runs, and presses Enter once more only while the object is still in the editor", async () => {
-  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }], preSubmit: true, swallowEnter: 1 }));
+it.skipIf(!supported)("confirms through Cursor's prompt hook, and presses Enter once more only while the object is still in the editor", async () => {
+  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }], swallowEnter: 1 }));
   // The longest instruction: 4,000 units that the transport carries as some 24,000 characters.
   const longest = "é".repeat(3990) + " /usage";
   expect((await post("live/message", { instructionId: "hooked", target, text: longest })).status).toBe(202);
@@ -250,7 +250,7 @@ it.skipIf(!supported)("confirms through a pre-submit hook when one runs, and pre
   expect(turns().filter(turn => turn.instruction)).toHaveLength(1);
   expect(userRows().filter(row => row.includes(receipt("hooked").message!.uuid))).toHaveLength(1);
   expect(turns().filter(turn => turn.instruction).map(turn => JSON.parse(turn.prompt).instruction)).toEqual([longest]);
-  // The hook named the instruction's generation as it was written, ahead of any tool.
+  // The prompt hook named the instruction's generation as it was written, ahead of any tool.
   const [input] = run().cursor!.inputs!;
   expect(run().cursor!.generations).toHaveLength(2);
   expect(run().cursor!.generations![1]).toBe(input!.generation);
@@ -388,6 +388,28 @@ it.skipIf(!supported)("Verify under a Pause now hold advances only once the exis
   expect(turns()).toHaveLength(1);
 });
 
+it.skipIf(!supported)("holds advancement under Pause now even when the admitted command lands the phase, until Verify", async () => {
+  // The command admitted before the press closes and pushes the phase; the turn's next step is refused.
+  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first, landsPhase: true }, { command: "second" }] }));
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
+  // The completion evidence is on the feature branch, yet the hold keeps the phase open and starts nothing next.
+  expect(readFileSync(join(engine.worktreePath, "docs/prds/customer-returns/phase-1-return-intake.md"), "utf8")).toContain("**Closed:** 2026-11-30");
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(engine.latestSession("2")).toBeUndefined();
+  expect(turns()).toHaveLength(1);
+  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  // Verify runs the existing checks on what landed and advances, still starting no session.
+  expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: true, outcome: "advanced" });
+  expect(engine.record.phases["1"]?.doneAt).toBeDefined();
+  expect(engine.record.liveControl).toBeUndefined();
+  expect(turns()).toHaveLength(1);
+});
+
 it.skipIf(!supported)("turns a written message Cursor never took in into an uncertain receipt when the attempt ends, and holds the activity", async () => {
   const target = await setup(first => ({ tools: [{ command: "first", waitFor: first }], dropFollowUp: true }));
   expect((await post("live/message", { instructionId: "unread", target, text: "never consumed" })).status).toBe(202);
@@ -407,7 +429,7 @@ it.skipIf(!supported)("turns a written message Cursor never took in into an unce
   expect(run().cursor!.inputs![0]!.seenAt).toBeUndefined();
 }, 90_000);
 
-it.skipIf(!supported)("shows the CLI's own refusal when hand-back asks for a model the account no longer offers, and keeps the conversation", async () => {
+it.skipIf(!supported)("says Cursor CLI opened no conversation when hand-back asks for a model the account no longer offers, and keeps the conversation", async () => {
   const target = await setup(twoTools);
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
@@ -417,13 +439,13 @@ it.skipIf(!supported)("shows the CLI's own refusal when hand-back asks for a mod
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
   const refused = run();
-  expect(refused.result).toMatchObject({ isError: true, text: expect.stringContaining(`Cannot use this model: ${SPEC}.`) });
+  expect(refused.result).toMatchObject({ isError: true, text: `Cursor CLI did not open the conversation, and shows the model as ${SPEC} · always-approve. The account may no longer offer the saved model: press Refresh in the Accounts card and review the selection.` });
   expect(refused.exitCode).toBe(1);
   expect(turns()).toHaveLength(1);
   expect(engine.latestSession("1")!.cursor).toMatchObject({ chatId: target.providerSessionId });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
-  expect(JSON.stringify(buildSnapshot(engine).needsYou)).toContain("Cannot use this model");
-});
+  expect(JSON.stringify(buildSnapshot(engine).needsYou)).toContain("Cursor CLI did not open the conversation");
+}, 90_000);
 
 it.skipIf(!supported)("takes a message, reports its receipt and shows the pause from the kiln commands a terminal or bot runs", async () => {
   await setup(first => ({ tools: [{ command: "first", waitFor: first }] }));
@@ -571,7 +593,7 @@ it.skipIf(!supported)("releases a Pause now that cuts off a delegate mid-turn, a
   h = await createHarness({ sessions: [] });
   root = h.sandbox.root; release = join(root, "release-first");
   scenario({ tools: [{ task: [{ command: "child-read" }, { command: "child-next", waitFor: release }], unended: true }] });
-  engine = await configureCursorOnly(h, true);
+  engine = await configureCursorOnly(h);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await waitFor(() => engine.liveView()?.input?.available === true && tools().some(tool => tool.command === "child-read"));
   const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });
@@ -598,6 +620,32 @@ it.skipIf(!supported)("waits out a delete menu Cursor still draws just after Kil
   await engine.settled();
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["Delete", "deleted"], ["after", "ran"]]);
   expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+});
+
+it.skipIf(!supported)("carries on past a permission prompt Cursor answers itself in always-approve mode", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "approved", briefPrompt: 3000 }, { command: "after" }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["approved", "ran"], ["after", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+});
+
+// The approved command can then run for minutes with no event: Cursor's report of the prompt it
+// answered is no reason to stop. 7 s: the command must outlast the 5 s a prompt may stay drawn.
+it.skipIf(!supported)("carries on while a command Cursor approved itself runs past 5 seconds", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "long", briefPrompt: 500, runFor: 7000 }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["long", "ran"]]);
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+});
+
+it.skipIf(!supported)("stops for a person when a permission prompt stays on the screen", async () => {
+  await setup(first => ({ tools: [{ command: "first", waitFor: first }, { command: "held", briefPrompt: 60_000 }] }));
+  writeFileSync(release, "go");
+  await engine.settled();
+  expect(run().cursor!.failure).toMatch(/^Cursor is waiting for tool permission/);
+  expect(tools().some(tool => tool.command === "held")).toBe(false);
 });
 
 it.skipIf(!supported)("never answers a delete menu naming a different file from the admitted call", async () => {

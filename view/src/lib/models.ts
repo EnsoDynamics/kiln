@@ -1,7 +1,7 @@
 // What the plan rows and the card say about each activity's tier and model (Kiln Phase Model
 // Tiers AC-TIER-02, AC-PICK-02, AC-KEEP-01; mockups 1, 2 and 5).
 
-import type { ChoiceStandingView, ChoiceView, FallbackView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
+import type { ChoiceStandingView, ChoiceView, FallbackView, LaunchDecisionView, LimitView, ModelView, TierView } from "../../../src/engine/activity-models.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { slotName, type BillingCard } from "../../../src/billing/cards.js";
 import type { AccountEntry } from "../../../src/engine/accounts-view.js";
@@ -338,6 +338,43 @@ export function fallbackStory(fallback: FallbackView | undefined, noun: string, 
   if (!fallback.limit) return { heading: `This ${noun} started on the fallback${position}`, body: `The fallback is set to be used for everything, so the ${noun} began on it without reading usage.${first}${finishes}${earlier}` };
   const limit = fallback.limit.percent === undefined ? `${limitPhrase(fallback.limit)} when the ${noun} began` : `${limitPhrase(fallback.limit)} when the ${noun} began, at or above your ${fallback.threshold}% threshold`;
   return { heading: `This ${noun} started on the fallback${position}`, body: `${limit}.${first}${finishes}${earlier}` };
+}
+
+/**
+ * Why a launch ran, or would have run, on a fallback or a stand-in, as a row says it where no
+ * phase detail can, or a phase detail says it of a launch no session came of: a finished requirements
+ * stage, a phase finished in an earlier execution, or an activity held before its first session (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
+ *
+ *   launchDecisionNote({ fallback: { used: true, slot: 2, forEverything: true, first, skipped } }, false)
+ *   // "Why Fallback 2: the fallback is set to be used for everything. The first choice was Claude Code · Fable 5.2 · high. Fallback 1 (Codex): Codex isn't signed in."
+ *
+ * `unlaunched`: nothing started on it, so the row may now forecast another choice.
+ */
+export function launchDecisionNote(decision: LaunchDecisionView | undefined, unlaunched: boolean): string | undefined {
+  const fallback = decision?.fallback;
+  if (!fallback?.used) return [unlaunched ? codexStandInNote(decision, true) : undefined, fallbackNotUsedNote(fallback)].filter(Boolean).join(" ") || undefined;
+  const name = fallback.slot ? `Fallback ${fallback.slot}` : "the fallback";
+  const why = !fallback.limit ? "the fallback is set to be used for everything" : `${limitPhrase(fallback.limit)}${fallback.limit.percent === undefined ? "" : `, at or above your ${fallback.threshold}% threshold`}`;
+  const first = fallback.first ? ` The first choice was ${choiceLine(fallback.first)}${fallback.from === "changed" ? ", which you chose" : ""}.` : "";
+  return `${unlaunched ? `The latest launch chose ${name}` : `Why ${name}`}: ${why}.${first}${fallback.skipped?.length ? ` ${fallback.skipped.join(" ")}` : ""}`;
+}
+
+/** What a plan read ran on, as the run's plan and the home screen's plan line carry it. */
+export type PlanReadFacts = Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> & { ranOn?: ChoiceView; agent?: string | undefined };
+
+/**
+ * What the requirements plan was read on, and why when that wasn't simply its first choice: a fallback,
+ * a limit that opened the list, or Codex standing in because Claude Code isn't installed (Kiln Cursor
+ * CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04): the run's plan and the home screen's plan line both say it.
+ *
+ *   planReadRouteText({ agent: "Codex", ranOn, fallback: { used: true, slot: 1, forEverything: true, first } }, "read")
+ *   // "Read on Codex · GPT Sol 6.2 · high. This plan read started on the fallback (Fallback 1). The fallback is set to be used for everything, so the plan read began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The plan read finishes on Codex."
+ */
+export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "read" | "failed" | "none"): string | undefined {
+  const verb = { reading: "Reading on", read: "Read on", failed: "The read ran on", none: "The read ran on" }[status];
+  const story = fallbackStory(facts.fallback, "plan read", facts.agent);
+  const why = story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(facts.fallback);
+  return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, codexStandInNote(facts, true), why].filter(Boolean).join(" ") || undefined;
 }
 
 /** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */

@@ -20,7 +20,10 @@ const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?
   return render(AccountsCard, { props: { snapshot, connected: options.connected ?? true, now: RUNNING_NOW } }).body.replace(/<!--[\s\S]*?-->/g, "");
 };
 const sample = (state: AccountsState, options?: { snapshot?: Snapshot; connected?: boolean }) => html(accountsSample(state), options);
-const words = (body: string) => body.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+/** Markup without its tooltips, which stay hidden until pointed at, focused or pressed (Cursor CLI's Always-approve tag, AC-RUN-08). */
+const shown = (body: string) => body.replace(/<span [^>]*role="tooltip"[^>]*>(?:<span[^>]*>(?:[^<]|<span[^>]*>[^<]*<\/span>)*<\/span>)*<\/span>/g, "");
+const all = (body: string) => body.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const words = (body: string) => all(shown(body));
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** One entry's markup, by its agent's name in the order the card lists them. */
 const entry = (body: string, agent: string) => {
@@ -68,7 +71,7 @@ describe("tags and order (AC-ACCT-02)", () => {
   it("draws the entries in the order the server gives, each with its tag, the one in use marked", () => {
     const body = sample("fallback_in_use");
     expect(order(body)).toEqual(["Codex", "Claude Code", "Cursor CLI"]);
-    expect(words(body)).toMatch(/Codex In use now .* Claude Code First choice .* Cursor CLI Not used by this run/);
+    expect(words(body)).toMatch(/Codex In use now .* Claude Code First choice .* Cursor CLI Always-approve Not used by this run/);
     expect(entry(body, "Codex")).toMatch(/class="tag[^"]* on/);
     expect(entry(body, "Cursor CLI")).toMatch(/class="tag[^"]* dash/);
     const later: Entry = { ...accountsSample("near_limit").entries[1]!, tag: "used_later" };
@@ -123,7 +126,7 @@ describe("a full entry (AC-ACCT-03, AC-READ-01)", () => {
 describe("a reading Kiln couldn't get (AC-READ-02)", () => {
   it("says Usage unknown on the one line, never 0%", () => {
     const cursor = entry(sample("reading_failed"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Not used by this run Usage unknown Show usage");
+    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Usage unknown Show usage");
     expect(cursor).not.toMatch(/\d%/);
   });
 
@@ -198,7 +201,7 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
     expect(words(entry(body, "Claude Code"))).toBe("Claude Code sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
     expect(words(entry(body, "Codex"))).toBe("Codex sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
     expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
     expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(1);
   });
@@ -262,7 +265,7 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
 describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
   it("shows the agent, its tag and its highest reading with that limit's reset, and Show usage", () => {
     const cursor = entry(sample("near_limit"), "Cursor CLI");
-    expect(words(cursor)).toBe("Cursor CLI Not used by this run Cursor models 64% used, resets in 14d Show usage");
+    expect(words(cursor)).toBe("Cursor CLI Always-approve Not used by this run Cursor models 64% used, resets in 14d Show usage");
     expect(cursor).not.toMatch(/role="meter"/);
     expect(cursor).toMatch(/aria-expanded="false"[^>]*>Show usage/);
     expect(words(entry(sample("fallback_never"), "Codex"))).toBe("Codex Not used by this run Weekly 31% used, resets in 5d Show usage");
@@ -280,7 +283,7 @@ describe("an account the run doesn't use is one line (AC-ACCT-04)", () => {
     const body = html({ reading: true, entries: [codex, cursor] });
     expect(words(entry(body, "Codex"))).toBe("Codex Not used by this run Not signed in. Run codex login in a terminal, then press Refresh in the Accounts card. Reading…");
     expect(entry(body, "Codex")).toMatch(/class="code-inline">codex login</);
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Not used by this run Not installed. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used by this run Not installed. Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.");
     expect(body).not.toMatch(/Show usage|Details/);
   });
 
@@ -303,15 +306,15 @@ describe("Show usage and Hide usage (AC-ACCT-04)", () => {
   it("opens the full entry in place, headed by the identity and Hide usage, and Hide usage closes it", () => {
     const cursor = accountsSample("near_limit").entries[2]!;
     const body = opened(cursor, { opened: true });
-    expect(words(body)).toBe("Cursor CLI Not used by this run sam@acme.example · Pro plan Hide usage Cursor models resets in 14d 64% Other models Not reported Falls back at 80% Cursor plan. On-demand spending is off. Details");
+    expect(words(body)).toBe("Cursor CLI Always-approve Not used by this run sam@acme.example · Pro plan Hide usage Cursor models resets in 14d 64% Other models Not reported Falls back at 80% Cursor plan. On-demand spending is off. Details");
     expect(body).toMatch(/aria-expanded="true"[^>]*>Hide usage/);
     expect(body.match(/role="meter"/g)).toHaveLength(1);
-    expect(words(opened(cursor, { opened: false }))).toBe("Cursor CLI Not used by this run Cursor models 64% used, resets in 14d Show usage");
+    expect(words(opened(cursor, { opened: false }))).toBe("Cursor CLI Always-approve Not used by this run Cursor models 64% used, resets in 14d Show usage");
   });
 
   it("opened on a failed reading, shows its limit Unknown and when it failed (mockup 10 A)", () => {
     const body = opened(accountsSample("reading_failed").entries[2]!, { opened: true });
-    expect(words(body)).toBe("Cursor CLI Not used by this run sam@acme.example · Pro plan Hide usage Cursor models Unknown Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM. Cursor plan. On-demand spending is off. Details");
+    expect(words(body)).toBe("Cursor CLI Always-approve Not used by this run sam@acme.example · Pro plan Hide usage Cursor models Unknown Usage could not be read at 9:12 AM. The last reading was yesterday at 3:20 PM. Cursor plan. On-demand spending is off. Details");
   });
 });
 
@@ -497,5 +500,31 @@ describe("separate charges in the account that pays (AC-PAY-01)", () => {
     const body = html({ reading: false, entries: [unusable] });
     expect(words(body)).toContain("Kiln cannot identify what this Cursor account charges.");
     expect(body).toContain("data-unusable");
+  });
+});
+
+// Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08: Cursor CLI's entry says Kiln runs it in
+// always-approve mode, on a run's card and on Model defaults; the other agents' entries don't.
+// Pointing, focusing and pressing are proved in src/server/accounts-show-usage-browser.integration.test.ts.
+describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08)", () => {
+  const tagged = (body: string) => [...body.matchAll(/class="aname[^"]*">([^<]+)<\/span><span class="aa[^"]*" data-always-approve/g)].map(match => match[1]);
+
+  it("sits beside Cursor CLI's name and no other, on a run's card and on Model defaults", () => {
+    for (const state of ["near_limit", "fallback_in_use"] as const) expect(tagged(sample(state))).toEqual(["Cursor CLI"]);
+    const snapshot = runningSnapshot();
+    snapshot.accounts = accountsSample("near_limit");
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    expect(tagged(defaults)).toEqual(["Cursor CLI"]);
+  });
+
+  it("carries the explanation, hidden until asked for, with no control that changes the mode", () => {
+    const cursor = entry(sample("near_limit"), "Cursor CLI");
+    const tag = cursor.slice(cursor.indexOf("data-always-approve"), cursor.indexOf('role="tooltip"') + 600);
+    expect(words(tag)).toContain("Always-approve");
+    expect(tag).toMatch(/<button type="button" class="info[^"]*" aria-label="Cursor sessions approve their own actions" aria-expanded="false" aria-describedby="(always-approve-[^"]+)"/);
+    const described = tag.match(/aria-describedby="([^"]+)"/)![1];
+    expect(tag).toContain(`id="${described}" role="tooltip"`);
+    expect(all(cursor)).toContain("Cursor sessions approve their own actions Cursor CLI's auto-review stops for a person on some ordinary commands, such as a commit written with $(…) , so an unattended phase would wait at Needs you. Kiln starts Cursor in always-approve mode instead: no Cursor safety review, though Kiln's own checks still apply. A later Kiln release goes back to auto-review once Cursor CLI can approve these commands.");
+    expect(cursor).not.toMatch(/<input|<select|Turn off|Use auto-review/i);
   });
 });

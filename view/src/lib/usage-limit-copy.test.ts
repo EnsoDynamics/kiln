@@ -53,3 +53,21 @@ describe("independently dated Codex allowance copy", () => {
     expect(footnote).toContain("Usage last updated 2:00 PM."); expect(footnote).not.toContain("Stale");
   });
 });
+// AC-RUN-02: a Cursor wait promises only what Kiln does for one: it resumes at the reset, with no reading that brings it forward.
+describe("Cursor limit copy", () => {
+  const cursor: LimitView = { agentId: "cursor", label: "Cursor usage", resetPassed: false, resetsAt: "2026-10-26T19:00:00Z", automaticResume: { label: "Cursor usage", at: "2026-10-26T19:00:00Z" }, account: { at: "2026-10-26T18:05:00Z" }, allowancesObservation: { observedAt: "2026-10-26T18:05:00Z", state: "current", reason: null } };
+  it("gives the reset as the moment of the resume", () => {
+    const copy = waitingCopy("1", cursor, now);
+    expect(copy.reported).toContain("Cursor reported that");
+    expect(copy.resumes).toContain("Kiln resumes this session by itself then.");
+    expect(JSON.stringify(copy)).not.toMatch(/5 minutes|Claude|Codex/);
+    const status = automaticResumeStatus(cursor, "2026-10-26T18:00:00Z", now, true, false);
+    expect(status.headline).toBe("Will resume automatically in 54m");
+    expect(status.detail).toContain("when the limit resets"); expect(status.detail).not.toContain("buffer");
+    expect(limitStopCopy("1", cursor, true, now).footnote).not.toContain("5 minutes");
+  });
+  it("waits for a Cursor reading when the activity moved to Cursor", () => {
+    const { resetsAt: _reset, automaticResume: _resume, ...moved } = cursor; void _reset; void _resume;
+    expect(waitingCopy("1", { ...moved, label: "A usage limit" }, now).resumes).toBe("Kiln starts it by itself at the first Cursor reading that shows usage left.");
+  });
+});

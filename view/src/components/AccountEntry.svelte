@@ -5,7 +5,8 @@
   // warning, which keeps it in full. Details stay closed until pressed. Everything drawn is the
   // server's: the tag, the limits' names and marks, the threshold, and the next and handed-over facts.
   // `plain` is Model defaults' form (AC-DEFAULTS-01; mockups 5 to 8): every entry in full, with no
-  // tag, billing line, Details or billing warning, and the marks the page worked out itself.
+  // run tag, billing line, Details or billing warning, and the marks the page worked out itself.
+  // Cursor CLI's entry carries its Always-approve tag in both forms (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08).
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { billingHeading } from "../../../src/billing/cards.js";
   import { billingApproval } from "../lib/api.js";
@@ -13,6 +14,7 @@
   import { usedByWords } from "../lib/models.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
+  import AlwaysApproveTag from "./AlwaysApproveTag.svelte";
   import CodeText from "./CodeText.svelte";
   import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 
@@ -48,7 +50,7 @@
 </script>
 
 <div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
-  <div class="acct-head"><span class="aname">{entry.agent}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
+  <div class="acct-head"><span class="aname-row"><span class="aname">{entry.agent}</span>{#if entry.agentId === "cursor"}<AlwaysApproveTag />{/if}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
   {#if entry.noAccount}
     <div class="bill" data-no-account={entry.noAccount.reason}><span class="headline"><CodeText text={noAccountLine(entry.noAccount)} /></span>{#if entry.reading}<span class="quiet" role="status">Reading…</span>{/if}</div>
   {:else if oneLine}
@@ -132,7 +134,8 @@
 <style>
   .acct { display: flex; flex-direction: column; gap: 10px; padding: 18px 0; border-top: 1px solid var(--line); }
   .acct.plain { padding: 0; border-top: 0; min-width: 0; }
-  .acct-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  .acct-head { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  .aname-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .aname { font-size: 16px; font-weight: 600; }
   .tag { display: inline-flex; align-items: center; border-color: var(--line-stronger); color: var(--muted); }
   .tag.on { border-color: var(--text); background: var(--text); color: var(--bg); font-weight: 600; }

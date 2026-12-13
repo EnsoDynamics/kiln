@@ -11,6 +11,7 @@ import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/e
 import { needsYouMessageSnapshot, runningSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import RequirementsPlan from "../components/RequirementsPlan.svelte";
 import NeedsYou from "./NeedsYou.svelte";
+import PhaseDetail from "./PhaseDetail.svelte";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 const choice = (model: string, effort = "high") => ({ agentId: "claude_code" as const, agent: "Claude Code", model, modelName: model.charAt(0).toUpperCase() + model.slice(1), effort });
@@ -110,4 +111,49 @@ it("names the requirements stage running and where Kiln stops next in the header
   const running = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { state: "done" }), row("autonomous-prd-refinement#1", "Refine the PRD", { state: "running", stop: "early" }), row("kiln:early", "Early stakeholder review", { addedByKiln: "early" }), { key: "build", title: "Build", state: "planned" }] });
   const header = headerState({ ...base, feature: { ...base.feature, state: "implementing" }, requirements: running }, true, new Date("2026-11-27T19:28:00Z"));
   expect(header).toMatchObject({ kind: "implementing", label: "Running Refine the PRD", facts: ["1 of 3 requirements stages done", "Kiln stops next at the early review"] });
+});
+
+it("says the plan was read on a fallback, which one and why (AC-MODEL-06)", () => {
+  const shown = page(view({ plan: { status: "read", agent: "Cursor CLI", ranOnAgent: "Cursor CLI", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true, fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as RequirementsView["plan"] }));
+  expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
+});
+
+it("tells a stopped requirements stage's fallback story in its details: the position, the limit, the first choice and what finishes it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+  const snapshot = needsYouMessageSnapshot();
+  const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
+  snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you", model: {
+    state: "running_on", choice: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" }, from: "model_defaults",
+    fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" },
+  } as RequirementsRow["model"] })] });
+  Object.assign(snapshot.needsYou!, { phaseId: "req-draft" });
+  const shown = text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  expect(shown).toContain("This stage started on the fallback (Fallback 1)");
+  expect(shown).toContain("Claude Code's weekly limit was at 97% when the stage began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The stage finishes on Cursor CLI.");
+});
+
+it("tells the fallback chosen for a requirements stage that stopped before its session started (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04)", () => {
+  const snapshot = needsYouMessageSnapshot();
+  const fable = { agentId: "claude_code" as const, agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" };
+  snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you",
+    launchDecision: { fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: fable, from: "model_defaults" }, unlaunched: true } as RequirementsRow["launchDecision"] })] });
+  Object.assign(snapshot.needsYou!, { phaseId: "req-draft" });
+  const shown = text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  expect(shown).toContain("The latest launch chose Fallback 1: Claude Code's weekly limit was at 97%, at or above your 95% threshold.");
+  // Nothing started there, so nothing finishes there.
+  expect(shown).not.toContain("started on the fallback");
+  expect(shown).toContain("The first choice was Claude Code · Fable · high.");
+  // Codex standing in for a missing Claude Code is told there too.
+  snapshot.requirements.rows[0]!.launchDecision = { claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "sonnet", effort: "high" } };
+  expect(text(render(PhaseDetail, { props: { snapshot, phaseId: "req-draft", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body)).toContain("Codex in Fallback 1 stood in for the saved first choice");
+  // A finished stage's row says why it ran where it did.
+  const done = page(view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "done", model: { state: "ran_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" } },
+    launchDecision: { fallback: { used: true, slot: 1, forEverything: true, first: fable, from: "model_defaults" } } } as Partial<RequirementsRow>)] }));
+  expect(done).toContain("Why Fallback 1: the fallback is set to be used for everything. The first choice was Claude Code · Fable · high.");
+});
+
+it("says a plan read waits for billing beside the plan it already has, what that plan was read on, and keeps Read again (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-02, AC-MODEL-06)", () => {
+  const shown = page(view({ plan: { status: "read", agent: "Claude Code", ranOnAgent: "Claude Code", ranOn: choice("fable"), waitsForBilling: true, methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true } }));
+  expect(shown).toContain("Kiln reads the plan again once billing is approved for this PRD.");
+  expect(shown).toContain("Read on Claude Code · Fable · high.");
+  expect(shown).toContain("Read again");
 });

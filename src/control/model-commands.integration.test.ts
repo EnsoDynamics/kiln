@@ -161,7 +161,7 @@ it("changes a phase that hasn't started and the Audits choice from a terminal, r
   const selected = h.engine.record.settings.modelChoices.phases["2b"];
   expect(selected).toMatchObject({ agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "1m", fast: false } });
   expect((await pick("default[]", await token(), "refuse-router")).code).toBe(2);
-  const listedRouter = await pick("claude-opus-4-8-router[context=300k]", await token(), "refuse-listed-router");
+  const listedRouter = await pick("claude-opus-4-8-router[context=300k,fast=false]", await token(), "refuse-listed-router");
   expect(listedRouter.code, listedRouter.stdout).toBe(2);
   expect(h.engine.record.settings.modelChoices.phases["2b"]).toEqual(selected);
   expect(h.engine.activityModel("1", { finished: false })).toMatchObject({ state: "running_on", choice: { agentId: "claude_code" } });
@@ -330,7 +330,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // The catalog lists the router and its preset, so only the router rule refuses it.
   h.env.KILN_CURSOR_FIXTURE_ROUTER = "1";
   const beforeRouters = readFileSync(path, "utf8");
-  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=300k]"]) {
+  for (const router of ["auto[]", "default[]", "claude-opus-4-8-router[context=300k,fast=false]"]) {
     for (const flags of [["--row", "standard", "--first-agent", "cursor", "--first-model", router], ["--row", "standard", "--fallback-2-agent", "cursor", "--fallback-2-model", router]]) {
       const refused = await cli(["model-defaults", "set", ...flags, "--json"]);
       expect(refused.code, `${flags.join(" ")}: ${refused.stdout}`).toBe(2);
@@ -342,6 +342,13 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const primaryOnly = await cli(["model-defaults", "set", "--row", "standard", "--first-agent", "codex", "--first-model", "sol", "--first-effort", "high", "--remove-fallback", "all", "--json"]);
   expect(primaryOnly.code, primaryOnly.stdout).toBe(0);
   expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [] } } });
+  // AC-CHOICE-03: a Cursor model is remembered for a skill as Cursor, with its parameters, even when its ID starts claude-.
+  const rememberedCursor = await cli(["model-defaults", "remember", "--skill", "phase-split", "--agent", "cursor", "--model", "claude-opus-4-8[context=1m,fast=false]", "--json"]);
+  expect(rememberedCursor.code, rememberedCursor.stdout).toBe(0);
+  expect(saved()).toMatchObject({ skills: { "phase-split": cursor } });
+  const bare = await cli(["model-defaults", "remember", "--skill", "phase-split", "--agent", "cursor", "--model", "claude-opus-4-8", "--json"]);
+  expect([bare.code, bare.json().errors]).toEqual([2, [expect.objectContaining({ message: "Give a quoted complete Cursor preset, including its parameters." })]]);
+  expect(saved()).toMatchObject({ skills: { "phase-split": cursor } });
   const help = await cli(["--help"]);
   expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");

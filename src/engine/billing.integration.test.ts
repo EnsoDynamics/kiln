@@ -9,10 +9,11 @@ import { createGithubOrigin, createRepository } from "../test-support/git-reposi
 import { readPrdRecord } from "../state/records.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { buildSnapshot } from "./snapshot.js";
-import { statusProjection } from "../control/projection.js";
+import { cacheSnapshot, handoffProjection, inspectionSnapshot, statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { runPrdOn } from "../test-support/model-choices.js";
+import { billingHolds } from "../../view/src/lib/agents.js";
 async function createHarness(options: Parameters<typeof createEngineHarness>[0]) {
   const h = await createEngineHarness(options);
   h.env.KILN_STANDIN_API_ORG = "test-api-organization";
@@ -20,6 +21,11 @@ async function createHarness(options: Parameters<typeof createEngineHarness>[0])
 }
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
+/** `kiln handoff` for phase 1's latest conversation with Kiln not running, from the snapshot Kiln saved last. */
+const offlineHandoff = async (h: Harness) => {
+  cacheSnapshot(h.engine, inspectionSnapshot(h.engine));
+  return (await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine.latestSession("1")!.sessionId, h.env)).data;
+};
 const approval = (h: Harness) => ({ executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: h.engine.billing.view.next!.spending?.charges[0]?.required ?? "paid", approved: true });
 async function ready() { await h!.engine.refreshBilling(); await waitFor(() => !h!.engine.readers.claude_code.state.pending); }
 describe("Claude billing at the common dispatch boundary", () => {
@@ -106,6 +112,9 @@ describe("Claude billing at the common dispatch boundary", () => {
     await h.engine.resume(recoveryRequest(h.engine)); await h.engine.settled();
     expect(h.claudeCalls()).toHaveLength(1);
     expect(h.engine.record.billing?.hold?.observed.route).toBe("metered");
+    // Nor offer the conversation's terminal resume on its strength (AC-SPEND-04).
+    expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
+    expect(await offlineHandoff(h)).toMatchObject({ resumable: false, resume_command: null });
     delete h.env.KILN_STANDIN_ACCOUNT;
     h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
     await h.engine.refreshBilling();
@@ -145,6 +154,10 @@ describe("Claude billing at the common dispatch boundary", () => {
     await h.engine.settled();
     expect(h.engine.record.billing?.hold).toMatchObject({ sessionId: original.sessionId, reason: expect.stringContaining("Not signed in") });
     expect(h.claudeCalls()).toHaveLength(1);
+    expect(billingHolds(buildSnapshot(h.engine), "claude_code", "1")).toBe(true);
+    // A sign-out withholds the terminal resume too.
+    expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
+    expect(await offlineHandoff(h)).toMatchObject({ resumable: false, resume_command: null });
 
     writeFileSync(authFile, "unreadable");
     h.reopenFromDisk();
@@ -153,11 +166,32 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(h.engine.record.billing?.hold).toBeUndefined();
     expect(h.claudeCalls()[1]?.args).toEqual(expect.arrayContaining(["--resume", original.sessionId]));
     const resumed = h.engine.latestSession("1")!;
+    // The page's own Resume stays enabled on the unreadable account, as a fresh launch doesn't (AC-SPEND-04).
+    const held = buildSnapshot(h.engine);
+    expect(held.resumes).toEqual([{ activityKey: "1", billingPermits: true }]);
+    expect(billingHolds(held, "claude_code", "1")).toBe(false);
+    expect(billingHolds(held, "claude_code")).toBe(true);
     expect(resumed.runs[0]?.billing?.plan).toBe("Max plan");
     expect(resumed.runs[1]?.billing?.plan).toBeUndefined();
     expect(resumed.runs[1]?.billing?.email).toBeUndefined();
     expect(h.engine.billing.view.canLaunch).toBe(false);
     expect(buildSnapshot(h.engine).needsYou?.freshSessionCommand).toBe("");
+    // The saved conversation's terminal resume stays offered, on the stopped page and by kiln handoff (AC-SPEND-04).
+    expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(`--resume ${original.sessionId}`);
+    const handoff = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, h.env, h.engine);
+    expect(handoff.data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${original.sessionId}`) });
+    // With Kiln not running, kiln handoff takes the stop's cached resume command as the controller's judgment,
+    // and still refuses it when the terminal's environment carries an API key.
+    cacheSnapshot(h.engine, inspectionSnapshot(h.engine));
+    const offline = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, h.env);
+    expect(offline.data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${original.sessionId}`) });
+    const keyed = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, { ...h.env, ANTHROPIC_API_KEY: "terminal-canary" });
+    expect(keyed.data).toMatchObject({ resumable: false, resume_command: null });
+    // Every provider selection Kiln's live check counts refuses it too, whatever truthy spelling it takes.
+    for (const extra of [{ CLAUDE_CODE_USE_MANTLE: "true" }, { CLAUDE_CODE_USE_BEDROCK: "yes" }, { ANTHROPIC_PROFILE: "work" }]) {
+      const routed = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, { ...h.env, ...extra });
+      expect(routed.data, JSON.stringify(extra)).toMatchObject({ resumable: false, resume_command: null });
+    }
 
     writeFileSync(authFile, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "switched@example.test" }));
     await h.engine.resume(recoveryRequest(h.engine));
@@ -429,6 +463,11 @@ describe("an accepted metered route through recovery, and a model refusal on res
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const session = h.engine.latestSession("1")!;
     expect(h.engine.record.phases["1"]!.stop).toBeDefined();
+    // With Kiln not running, kiln handoff still offers the terminal resume on the accepted metered route, with the
+    // API key that route needs in the terminal's environment.
+    cacheSnapshot(h.engine, inspectionSnapshot(h.engine));
+    const offline = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), session.sessionId, h.env);
+    expect(offline.data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${session.sessionId}`) });
     h.engine = h.reopenFromDisk(); await h.engine.refreshAgents(); await ready();
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true }); await h.engine.settled();
     expect(h.claudeCalls().length).toBeGreaterThanOrEqual(2);

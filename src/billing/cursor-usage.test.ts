@@ -1,11 +1,12 @@
 // Cursor CLI's usage read whole from `agent usage --json` (Kiln Accounts and Usage AC-READ-01,
 // "Account Readings"): the plan's monthly allowance for Cursor's own models with its percent and reset time, and the on-demand
 // setting from the pay-as-you-go mode. A report that isn't whole gives no percent, never a guess.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
+import { takeCursorCliLock } from "./cursor-cli-lock.js";
 import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_UNREADABLE, onDemandSpending, parseCursorUsage, readCursorUsage } from "./cursor-usage.js";
 
 const at = "2026-12-07T18:00:00.000Z";
@@ -18,6 +19,11 @@ describe("the usage report", () => {
     expect(parseCursorUsage(report(), at)).toEqual({ limit: { percent: 7.488305, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at });
   });
 
+  // AC-USAGE-02: 0% is a reading, distinct from no percent.
+  it("reads an explicit 0% as a percent", () => {
+    expect(parseCursorUsage(report({ usedPercent: 0 }), at)?.limit).toEqual({ percent: 0, resetsAt: "2026-12-24T16:44:36.000Z" });
+  });
+
   it("is no report when the CLI says it failed, in whole or in part", () => {
     for (const changes of [{ status: "error" }, { partialFailure: { reason: "billing" } }]) expect(parseCursorUsage(report(changes), at), JSON.stringify(changes)).toBeUndefined();
   });
@@ -26,6 +32,18 @@ describe("the usage report", () => {
     for (const changes of [{ period: "weekly" }, { usedPercent: null }, { usedPercent: "7" }, { usedPercent: 101 }, { usedPercent: -1 }]) {
       expect(parseCursorUsage(report(changes), at), JSON.stringify(changes)).toEqual({ onDemand: { state: "off" }, observedAt: at });
     }
+  });
+
+  // AC-USAGE-01: breakdowns are never added together and spend is never turned into a percent.
+  it("takes the report's own percent, never a sum of the breakdowns beside it", () => {
+    const breakdowns = { pools: [{ name: "composer", usedPercent: 40 }, { name: "auto", usedPercent: 60 }], breakdown: { included: 30, bonus: 20 } };
+    expect(parseCursorUsage(report({ usedPercent: 7.5, ...breakdowns }), at)?.limit).toEqual({ percent: 7.5, resetsAt: "2026-12-24T16:44:36.000Z" });
+    expect(parseCursorUsage(report({ usedPercent: null, ...breakdowns }), at)).toEqual({ onDemand: { state: "off" }, observedAt: at });
+  });
+
+  it("gives no percent when the report has spend figures but no percent", () => {
+    const spend = { spend: { usedCents: 1200, limitCents: 2000 }, includedSpendCents: 1200, spendLimitCents: 2000 };
+    expect(parseCursorUsage(report({ usedPercent: null, ...spend }), at)).toEqual({ onDemand: { state: "off" }, observedAt: at });
   });
 
   it("keeps the percent without a reset time when the time can't be read", () => {
@@ -58,7 +76,8 @@ describe("the read through the CLI", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
   const setup = () => {
     dir = mkdtempSync(join(tmpdir(), "kiln-cursor-usage-"));
-    return { executable: installCursorPicker(dir), env: { ...process.env, KILN_CURSOR_FIXTURE: "personal" } };
+    // A Cursor home of the test's own, so its reads take only its own Cursor CLI lock.
+    return { executable: installCursorPicker(dir), env: { ...process.env, GROK_HOME: join(dir, ".grok"), KILN_CURSOR_FIXTURE: "personal" } };
   };
   const signal = new AbortController().signal;
 
@@ -76,6 +95,21 @@ describe("the read through the CLI", () => {
     expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_FAILS: "1" }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
     writeFileSync(join(dir, "report.json"), "Usage: agent usage [--json]");
     expect(await readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json") }, signal, async () => true)).toEqual({ problem: CURSOR_USAGE_UNREADABLE, failed: true });
+  });
+
+  it("waits for the Cursor CLI lock before it runs the command, since a terminal starting meanwhile opens no conversation", async () => {
+    const { executable, env } = setup();
+    writeFileSync(join(dir, "report.json"), report());
+    const count = join(dir, "usage-reads.txt");
+    const release = await takeCursorCliLock(env);
+    try {
+      const read = readCursorUsage(executable, dir, { ...env, KILN_CURSOR_USAGE_REPORT: join(dir, "report.json"), KILN_CURSOR_USAGE_COUNT: count }, signal, async () => true);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect(existsSync(count)).toBe(false);
+      release();
+      expect(await read).toHaveProperty("usage");
+      expect(readFileSync(count, "utf8")).toBe("read\n");
+    } finally { release(); }
   });
 
   it("gives no usage when the signed-in account changed during the read", async () => {

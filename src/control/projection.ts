@@ -1,4 +1,10 @@
 import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
+/** Why a row's latest launch ran, or would have run, where it did, when its model already forecasts the next one (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+const launchDecisionFacts = (row: PhaseView) => {
+  const { fallback, claudeCodeMissing, substituteSlot, savedPrimary, unlaunched } = row.launchDecision ?? row.details ?? {};
+  if (row.model?.state === "ran_on" || row.model?.state === "running_on" || !fallback && !claudeCodeMissing) return {};
+  return { launch_decision: { fallback, claudeCodeMissing, substituteSlot, savedPrimary, unlaunched } };
+};
 /** A row's skips as `kiln status` gives them, with the line the page shows (Kiln Optional Implementation Steps AC-BOT-02). */
 const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, steps: skips.steps, ran_anyway: skips.ranAnyway, line: rowSkipsLine(skips) } : null;
 /** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
@@ -8,9 +14,11 @@ import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } fr
 import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
+import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
+import { cursorApiConnection } from "../billing/cursor.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { notStartedChoice } from "../engine/activity-models.js";
-import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
+import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
 import { activityKeyKind } from "../state/activity-keys.js";
@@ -21,7 +29,7 @@ import { messageReceiptLabel } from "../live/target.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { sessionFiles } from "../session/claude-session.js";
+import { cursorModelArguments } from "../session/cursor-admission.js";
 import { dirname, join } from "node:path";
 import { recentSavedOutput } from "./logs.js";
 import { readWork, retainedAliases } from "./private-state.js";
@@ -30,7 +38,7 @@ import { sessionStorageKey } from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
-import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
@@ -437,7 +445,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     // Each activity's tier and model, as the snapshot gives them (Kiln Phase Model Tiers, "Command line").
     progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null, skips: skipsFacts(shown?.skips) }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
-    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null, skips: skipsFacts(a.skips), ...(a.skippedByLimit ? { skipped_by_limit: true } : {}), ...(a.byHand ? { by_hand: a.byHand } : {}) })) : null,
+    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null, ...launchDecisionFacts(a), skips: skipsFacts(a.skips), ...(a.skippedByLimit ? { skipped_by_limit: true } : {}), ...(a.byHand ? { by_hand: a.byHand } : {}) })) : null,
     // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
@@ -516,21 +524,34 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
 }
-/** A disconnected handoff reads the cached inspection alongside the current private ledger.
- * Withdrawal takes effect even if the inspection sidecar predates it. */
-function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine): boolean {
+/** A disconnected handoff reads the cached inspection alongside the current private ledger,
+ * so a historical withdrawal takes effect even if the inspection sidecar predates it.
+ * `resuming`: the saved conversation being resumed, judged as Kiln's own Resume judges it, so an
+ * optional account reading that failed doesn't withhold it (AC-SPEND-04). With Kiln not running,
+ * the resume command its cached stop offered stands where the cached inspection alone would refuse
+ * it, apart from an API credential in the terminal's environment; that path reads no ledger, since
+ * metered acceptances can no longer be withdrawn. */
+function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
+  if (judged(work, view, agent, model, env, engine, resuming)) return true;
+  // Offline, a resume the cached stop offered for this conversation stands unless the terminal carries an API
+  // credential; a Codex conversation also needs its own saved home, which the command pins.
+  // The requirements review's hand-back command is judged by billing the same way, so it stands offline too (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+  const offered = view?.needsYou?.sessionId === resuming?.sessionId && !!view?.needsYou?.resumeCommand
+    || view?.requirements?.review?.resumeSessionId === resuming?.sessionId && !!view?.requirements?.review?.resumeCommand;
+  return !engine && !!resuming && offered && !overridden(agent, env) && (agent !== "codex" || !!resuming.conversation?.codexHome);
+}
+function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
   const panel = view?.agents?.find(a => a.agentId === agent);
   const exact = panel?.spendingRoutes?.find(r => r.model === model);
   const ordinary = agent === "codex" || agent === "claude_code" && !model.includes("[1m]");
   const ordinaryBilling = panel?.spendingRoutes?.length ? panel.spendingRoutes.find(r => !r.model.includes("[1m]"))?.billing : panel?.billing;
-  const billing = engine ? engine.billing.forTarget(engine.billingTarget(agent, model)) : exact?.billing ?? (ordinary ? ordinaryBilling : undefined);
+  const target = engine && resuming ? engine.resumeBillingTarget(resuming) : undefined;
+  const continuation = !!target?.subscriptionContinuation;
+  const billing = engine ? engine.billing.forTarget(target ?? engine.billingTarget(agent, model)) : exact?.billing ?? (ordinary ? ordinaryBilling : undefined);
   const review = billing?.next?.spending;
   if (!billing || billing.executionId !== work.record.executionId || !review?.permitted || !billing.canLaunch) return false;
-  if (billing.next?.route === "subscription" && !engine) {
-    if (agent === "cursor" && (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT)) return false;
-    if (agent === "claude_code" && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL || ["BEDROCK", "VERTEX", "FOUNDRY"].some(provider => env["CLAUDE_CODE_USE_" + provider] === "1"))) return false;
-  }
-  if (agent === "codex") return reviewedCodexHome(engine?.record.billing ?? work.record.billing, billing.next, env);
+  if (billing.next?.route === "subscription" && !engine && overridden(agent, env)) return false;
+  if (agent === "codex") return reviewedCodexHome(engine?.record.billing ?? work.record.billing, billing.next, env, continuation);
   const ledger = (engine?.record.billing ?? work.record.billing)?.spending;
   return review.charges.length > 0 && review.charges.every(c => {
     if (c.required === "subscription") return true;
@@ -538,6 +559,12 @@ function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: Ag
     return c.required === "included" || ledger?.decisions.some(d =>
       d.id === (c.required === "paid" ? c.paidId : c.warningId) && d.termsId === c.termsId && !d.withdrawnAt);
   });
+}
+/** A separately billed credential in the terminal's environment that would take the subscription's place. */
+function overridden(agent: AgentId, env: NodeJS.ProcessEnv): boolean {
+  if (agent === "cursor") return cursorApiConnection(env);
+  if (agent === "claude_code") return environmentRoutesClaudeElsewhere(env);
+  return false;
 }
 export async function handoffProjection(work: SavedWork, selector: string | undefined, env: NodeJS.ProcessEnv, engine?: Engine): Promise<Result> {
   const folders = failingFolders(engine?.record ?? work.record, engine, Date.now() + 5000);
@@ -562,7 +589,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     // With Kiln not running, a stop on an activity that hasn't started takes its current choice resolved now,
     // so a Model defaults, tier or change made after Kiln stopped names the agent its fresh session runs on (AC-PICK-07).
     const offline = !engine && stop && view && notStartedRow(work, view, stop.phaseId) ? offlineChoice(work, view, stop.phaseId, env).agentId : undefined;
-    const choice = stop && view ? engine?.notStartedChoice(stop.phaseId) ?? offlineChoice(work, view, stop.phaseId, env) : undefined;
+    const choice = stop && view ? engine?.standingChoice(stop.phaseId) ?? offlineChoice(work, view, stop.phaseId, env) : undefined;
     const mayOpen = choice && terminalSpending(work, view, choice.agentId, choice.launchSpec ?? choice.model ?? "", env, engine);
     return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: {
       // With no session, the facts follow the activity's current choice (Kiln Phase Model Tiers AC-AGENTS-04).
@@ -615,7 +642,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   // With Kiln not running, the choice is resolved now from the saved record, Model defaults and the plan on disk.
   const movedTo = engine ? (engine.reopenMatchesChoice(selected.phase, session) ? undefined : engine.agentOf(selected.phase)) : cachedChoiceMove(work, view, selected.phase, session, env);
   const choiceMoved = movedTo !== undefined;
-  const freshChoice = choiceMoved ? engine?.notStartedChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env)) : undefined;
+  const freshChoice = choiceMoved ? engine?.standingChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env, session)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
     instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
@@ -626,20 +653,20 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   }
   const historyAvailable = available;
   const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
-  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine);
+  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine, session);
   const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.launchSpec ?? freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, env, engine);
   if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and check ${AGENT_NAMES[movedTo]}'s billing card before starting a fresh session.`;
   if (available && !permitted) {
     available = false;
     reason = "Open Kiln and check the billing card of this conversation's account before resuming in a terminal.";
   }
-  const argv = session.cursor ? ["agent", "--model", session.cursor.launchSpec, "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
+  const argv = session.cursor ? ["agent", ...cursorModelArguments(session.cursor.launchSpec), "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
     provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session, work.directory) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
-    resume_argv: available ? argv : null, environment: session.cursor ? { CURSOR_CONFIG_DIR: join(sessionFiles(work.directory, session).directory, "cursor-profile") } : session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
+    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }
 /**
@@ -656,7 +683,7 @@ function cachedChoiceMove(work: SavedWork, view: Snapshot | undefined, key: stri
   const model = notStartedRow(work, view, key);
   if (!model) return undefined;
   const sessionAgent = session.agentId ?? "claude_code";
-  const now = offlineChoice(work, view, key, env);
+  const now = offlineChoice(work, view, key, env, session);
   // Another agent is a move even when the saved snapshot holds no model list to resolve its model against;
   // so is Model defaults that can't be read, which leaves no model to match, as `reopenMatchesChoice` finds.
   if (!now.modelName || now.agentId !== sessionAgent) return now.agentId;
@@ -680,9 +707,10 @@ function notStartedRow(work: SavedWork, view: Snapshot, key: string) {
 /**
  * An activity's choice resolved now with Kiln not running (AC-PICK-07), against the model lists the
  * saved snapshot carries. `listed` is false when it holds no list for the agent the choice names,
- * so only the agent is known and the saved row decides the model.
+ * so only the agent is known and the saved row decides the model. `session`: its latest
+ * conversation, whose fallback stays the choice while it is used for everything.
  */
-function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS.ProcessEnv): ActivityChoice & { listed: boolean } {
+function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS.ProcessEnv, session?: SessionRecord): ActivityChoice & { listed: boolean } {
   const lists: Partial<Record<AgentId, ModelList>> = {};
   for (const agent of view.agents ?? []) {
     if (agent.models) lists[agent.agentId] = { models: agent.models.map(entry => ({ value: entry.value, resolvedModel: entry.value, displayName: entry.displayName, description: "", supportsEffort: entry.efforts.length > 0, supportedEffortLevels: entry.efforts as Effort[], supportsAutoMode: !entry.needsAutoMode, ...(entry.defaultEffort ? { defaultEffort: entry.defaultEffort } : {}) })) };
@@ -693,6 +721,15 @@ function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS
   // The snapshot lists every installed agent, so an absent Claude Code entry means it isn't installed; one saved before agents were listed ran Claude Code.
   const claudeCodeInstalled = view.agents ? view.agents.some(entry => entry.agentId === "claude_code" && entry.installed) : true;
   const choice = notStartedChoice({ record: work.record, plan, defaultsPath: modelDefaultsPath(env), settingsPath: prdSettingsPath(work.directory), claudeCodeInstalled, lists, session: () => undefined }, key);
+  // Used for everything, a later fallback the latest launch ran on stays the choice while the settings it was chosen from stand.
+  const launch = choice.everything && session?.launch;
+  const used = launch && launch.fallback?.forEverything && launch.settingsRevision === settingsRevision({ defaultsPath: modelDefaultsPath(env), settingsPath: prdSettingsPath(work.directory) })
+    ? launch.candidates?.find(one => one.slot === launch.fallback!.slot) : undefined;
+  if (used) {
+    const { slot: _slot, ...ran } = used; void _slot;
+    const { from, row, ownSettings, everything } = choice;
+    return { ...ran, from, ...(everything ? { everything } : {}), ...(row ? { row } : {}), ...(ownSettings ? { ownSettings } : {}), listed: !!lists[ran.agentId] };
+  }
   return { ...choice, listed: !!lists[choice.agentId] };
 }
 

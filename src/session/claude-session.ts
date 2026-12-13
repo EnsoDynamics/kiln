@@ -192,8 +192,12 @@ export function eventsOfRun(stateDirectory: string, record: SessionRecord, runIn
   return readJsonLines<SavedEvent>(sessionFiles(stateDirectory, record).events).filter((saved) => saved.at >= run.startedAt && (until === undefined || saved.at < until));
 }
 
-/** A run's last output time: the arrival of its last saved event, or its start when it saved none. */
+/** A run's last output time: the arrival of its last saved event, or its start when it saved none. Cursor saves no events, so its last output line gives the time. */
 export function runLastOutputAt(stateDirectory: string, record: SessionRecord, runIndex: number): string | undefined {
+  if (record.agentId === "cursor") {
+    const run = record.runs[runIndex], until = record.runs[runIndex + 1]?.startedAt;
+    return run && (readJsonLines<OutputLine>(sessionFiles(stateDirectory, record).output).findLast(line => line.at >= run.startedAt && (until === undefined || line.at < until))?.at ?? run.startedAt);
+  }
   return eventsOfRun(stateDirectory, record, runIndex).at(-1)?.at ?? record.runs[runIndex]?.startedAt;
 }
 

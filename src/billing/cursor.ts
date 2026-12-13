@@ -1,17 +1,19 @@
 // Passive CLI observations. A model catalog entry never establishes a payer.
 import { resolve } from "node:path";
-import { homedir } from "node:os";
 import { namedCursorModel, parseCursorSpec } from "../models/cursor-choice.js";
 import { CURSOR_USAGE_ACCOUNT_CHANGED, CURSOR_USAGE_NOT_REPORTED, onDemandSpending, readCursorUsage, type CursorUsage } from "./cursor-usage.js";
 import { runHelper } from "../platform/helper-process.js";
+import { cursorHome } from "../session/cursor-admission.js";
 import type { Inspection, BillingSummary } from "./inspection.js";
 
+/** CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection billed apart from the subscription. */
+export const cursorApiConnection = (env: NodeJS.ProcessEnv): boolean => !!(env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT);
 /** Native resume uses the saved conversation and its current CLI credentials. An
  * unavailable account detail is optional. Positive evidence of a different route is not. */
 export async function inspectCursorContinuation(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Inspection> {
   const summary: BillingSummary = { agentId: "cursor", route: "subscription", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
   const refuse = (readinessError: string): Inspection => ({ summary: { ...summary, route: "settings" }, launchEnv: env, identity: null, readinessError });
-  if (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT) return refuse("The current Cursor API connection has separate, unqualified billing. Restore the native subscription or choose a qualified route.");
+  if (cursorApiConnection(env)) return refuse("The current Cursor API connection has separate, unqualified billing. Restore the native subscription or choose a qualified route.");
   const options = { cwd, env, signal, timeoutMs: 5000 };
   const [auth, about, membership, bedrock] = await Promise.all([
     ["status", "--format", "json"], ["about", "--format", "json"], ["team", "list", "--format", "json"], ["bedrock", "status"],
@@ -37,18 +39,18 @@ export async function inspectCursorContinuation(executable: string, cwd: string,
   }] } };
 }
 
-/** Why a Cursor session can't launch or resume on Cursor CLI 2.x until Kiln's driver is rebuilt for it (technical design, "Cursor CLI 2.x (Grok Build)"). */
-export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln can't run Cursor sessions on Cursor CLI 2.x (Grok Build) yet. Its usage and models still show; choose another agent to run this work.";
+/** Why a Cursor session can't launch or resume on a Cursor CLI older than 2.x: Kiln's session driver is proven only on 2.x (technical design, "Phase 10 session driver on Cursor CLI 2.x"). */
+export const CURSOR_SESSIONS_UNSUPPORTED = "Kiln runs Cursor sessions only on Cursor CLI 2.x. Install a 2.x release (agent update brings an older CLI up to date), then press Refresh in the Accounts card.";
 
 /**
- * Whether Kiln's session driver has been qualified on this CLI version: the `2026.11.22` form
- * (a year, month and day, then an optional build suffix). Cursor CLI 2.x reports `2.0.13`.
+ * Whether Kiln's session driver has been qualified on this CLI version: major version 2, which
+ * Cursor CLI (Grok Build) reports as `2.0.13`. The older `2026.11.22` form is not.
  *
- *   cursorSessionsSupported("2026.11.22-e9042b2")  // true
- *   cursorSessionsSupported("2.0.13")              // false
+ *   cursorSessionsSupported("2.0.13")              // true
+ *   cursorSessionsSupported("2026.11.22-e9042b2")  // false
  */
 export function cursorSessionsSupported(version: unknown): boolean {
-  return typeof version === "string" && /^\d{4}\.\d{1,2}\.\d{1,2}(?:-|$)/.test(version);
+  return typeof version === "string" && /^2\.\d+\.\d+(?:[-+]|$)/.test(version);
 }
 
 /** The signed-in Cursor user as the native account commands report it. */
@@ -101,7 +103,7 @@ async function cursorAccountProblem(first: CursorLogin, executable: string, cwd:
   const bedrock = await runHelper(executable, ["bedrock", "status"], { cwd, env, signal, timeoutMs: 5_000 });
   if (bedrock.exitCode !== 0 || !/^Enabled: no\s*$/m.test(bedrock.stdout)) return "Verify the AWS inference payer and any separate Cursor fee, or disable Bedrock and refresh.";
   if (first.team !== null) return "Ask the workspace owner to verify the member’s seat, payer and spending terms. This managed Cursor route has not been qualified.";
-  if (env.CURSOR_API_KEY || env.CURSOR_API_ENDPOINT) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
+  if (cursorApiConnection(env)) return "CURSOR_API_KEY or CURSOR_API_ENDPOINT routes Cursor through an API connection with separate, unqualified billing. Unset it to use the signed-in subscription.";
   if (first.host !== null) return "The current Cursor connection uses an agent host, an unqualified external billing route. Use the signed-in subscription without an agent host.";
   if (first.plan !== "Pro") return `Kiln has qualified Cursor's Pro plan only; this account's ${first.plan} plan has not been qualified.`;
   if (typeof first.version !== "string" || !first.version.length) return "Cursor CLI didn't report its version, so Kiln can't confirm its billing. Update Cursor CLI and recheck.";
@@ -169,6 +171,12 @@ export async function readCursorAccount(executable: string, cwd: string, env: No
 export async function inspectCursor(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, model: string, panel?: () => Promise<CursorAccountReading>): Promise<Inspection> {
   const summary: BillingSummary = { agentId: "cursor", route: "settings", approved: false, observedAt: new Date().toISOString(), sources: [], diagnostics: [] };
   const unavailable = (reason: string, about?: "model"): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason, ...(about ? { reasonAbout: about } : {}) });
+  // A fact that can't be read is optional for a saved conversation (AC-SPEND-04): it continues on the
+  // terms native resume establishes, which refuse only on positive evidence, a sign-out included.
+  const unread = async (reason: string): Promise<Inspection> => {
+    const continuation = await inspectCursorContinuation(executable, cwd, env, signal);
+    return continuation.readinessError || !continuation.evidence ? unavailable(reason) : { ...unavailable(reason), canContinueSubscription: true, continuation: continuation.evidence };
+  };
   const account = cursorAccountReader(executable, cwd, env, signal);
   try {
     const startedAt = new Date().toISOString();
@@ -178,7 +186,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
     if (first.email) summary.email = first.email;
     // What stops every model on the account is a reason about the account; only a model outside the qualified list is one about the model (AC-BILL-06).
     const problem = await cursorAccountProblem(first, executable, cwd, env, signal);
-    if (problem) return unavailable(problem);
+    if (problem) return await unread(problem);
     const selectedModel = parseCursorSpec(model)?.model ?? (namedCursorModel(model) ? model : undefined);
     if (selectedModel && /^(?:composer-2\.5(?:-fast)?|claude-opus-4[-.]8(?:-thinking)?)$/.test(selectedModel)) {
       if (!cursorSessionsSupported(first.version)) return unavailable(CURSOR_SESSIONS_UNSUPPORTED);
@@ -193,7 +201,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
         own = { startedAt, at: "", account: { id: first.id, email: first.email, plan: first.plan }, ...("usage" in read ? { usage: read.usage, ...(read.usage.limit ? {} : { usageProblem: CURSOR_USAGE_NOT_REPORTED }) } : { usageProblem: read.problem, ...(read.failed ? { failed: true as const } : {}) }) };
       }
       const final = await account();
-      if (!await routeStillQualified(final, executable, cwd, env, signal)) return unavailable("The effective Cursor billing route changed. Check the new route before using it.");
+      if (!await routeStillQualified(final, executable, cwd, env, signal)) return await unread("The effective Cursor billing route changed. Check the new route before using it.");
       if (final.id) summary.accountId = final.id;
       else delete summary.accountId;
       if (final.email) summary.email = final.email; else delete summary.email;
@@ -201,7 +209,7 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
       const payer = final.email ?? final.id ?? "Signed-in Cursor subscription";
       summary.route = "subscription";
       const spending = sameUser && usage ? onDemandSpending(usage.onDemand) : undefined;
-      const identity = { user: final.id, team: first.team, profile: resolve(env.CURSOR_CONFIG_DIR ?? resolve(env.HOME ?? homedir(), ".cursor")), host: first.host };
+      const identity = { user: final.id, team: first.team, profile: resolve(cursorHome(env)), host: first.host };
       return { summary, identity, launchEnv: env, ...(own && sameUser ? { cursorUsage: { ...own, at: new Date().toISOString() } } : {}), evidence: { agentId: "cursor", credential: identity, subscription: true, charges: [{
         payer, plan: first.plan, route: "Cursor personal included pools", trigger: "On-demand charges after the included allowance, including native delegate requests",
         exposure: spending?.exposure ?? "Spending limit unreadable, potentially uncapped", status: spending?.status ?? "overflow-unknown",
@@ -209,5 +217,9 @@ export async function inspectCursor(executable: string, cwd: string, env: NodeJS
       }] } };
     }
     return unavailable(`Cursor has not established every payer for ${model || "this selection"} and its delegated models. Check external keys in Cursor Settings → Models, or choose a qualified route.`, "model");
-  } catch { return unavailable(CURSOR_UNIDENTIFIED); }
+  } catch (error) {
+    // A sign-out is not a failed read.
+    if (error instanceof CursorSignedOut || signal.aborted) return unavailable(CURSOR_UNIDENTIFIED);
+    return await unread(CURSOR_UNIDENTIFIED);
+  }
 }

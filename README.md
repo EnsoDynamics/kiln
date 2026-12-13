@@ -27,7 +27,7 @@ Kiln is optional. Everything it does, a person can do by hand with the same skil
 | Node.js | 22.15 or later |
 | Git | 2.29 or later |
 | [GitHub CLI](https://cli.github.com/) | Signed in to github.com (`gh auth login`). The repository's `origin` must be on GitHub. |
-| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Cursor CLI](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln's Cursor support was tested with CLI 2026.11.22-e9042b2 |
+| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Cursor CLI](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Cursor sessions on Cursor CLI 2.x (tested with CLI 2.0.15) and on Composer 2.5 only |
 | PowerShell | 7.5.2 or later, for Codex on Windows only |
 | [Enso Method](https://github.com/EnsoDynamics/enso-method#get-started) skills | Installed in that agent |
 | Platform | macOS is validated. Linux and Windows are best effort; please [open an issue](https://github.com/EnsoDynamics/kiln/issues) if something breaks. |
@@ -58,7 +58,7 @@ codex plugin marketplace add EnsoDynamics/enso-method
 codex plugin add enso-method@enso-method
 ```
 
-Cursor CLI reads skills from `~/.cursor/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills`, and from the same folders in the workspace. Kiln checks that every skill a run needs is there before Start.
+Cursor CLI reads skills from `~/.grok/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.cursor/skills`, and from the same folders in the workspace; it never reads `~/.codex/skills`. Kiln checks that every skill a run needs is there before Start.
 
 ## Quick start
 

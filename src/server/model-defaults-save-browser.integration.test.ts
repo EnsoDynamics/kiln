@@ -818,7 +818,7 @@ it("searches named Cursor models by display name and exact ID in every editor, s
   };
 
   const post = (path: string, body: unknown) => page.evaluate<number>(`fetch(${JSON.stringify(path)}, { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": ${JSON.stringify(h.engine.record.token)} }, body: ${JSON.stringify(JSON.stringify(body))} }).then(r => r.status)`);
-  const routers = [{ model: "auto", parameters: {} }, { model: "default", parameters: {} }, { model: "claude-opus-4-8-router", parameters: { context: "300k" } }];
+  const routers = [{ model: "auto", parameters: {} }, { model: "default", parameters: {} }, { model: "claude-opus-4-8-router", parameters: { context: "300k", effort: "high", fast: false } }];
   for (const router of routers) {
     const cursor = { agentId: "cursor", ...router };
     for (const changes of [{ mode: "one_model", oneModel: cursor }, { rows: { standard: { first: cursor } } }, { rows: { standard: { fallbacks: [{ agentId: "codex", family: "sol" }, cursor] } } }]) {

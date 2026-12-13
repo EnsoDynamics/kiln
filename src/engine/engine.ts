@@ -1,6 +1,6 @@
 import { cursorSkills } from "../agents/cursor-skills.js";
-import { cursorParent } from "../session/cursor-admission.js";
-import { closeCursorGate, cursorInputEvidence, cursorSettlement, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
+import { cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
+import { closeCursorGate, cursorInputEvidence, cursorSettlement, disarmCursorPlugin, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
 import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt, requirementsPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
@@ -13,7 +13,7 @@ import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, 
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
-import type { ReopenCheck } from "./reopen-check.js";
+import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
 import { deliveryBlock, forYou, waivedTagText, type ForYou } from "../audit/for-you.js";
@@ -106,13 +106,13 @@ import { accountReadingOf, cursorReadingCurrent, type AccountReading } from "./a
 import { adjustedAccount, type AccountsContext, type UsageAdjust } from "./accounts.js";
 import { CURSOR_LIMIT_LABEL } from "../models/counted-limits.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
-import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type SettingsInForce } from "../models/model-defaults.js";
+import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, fallbackView, installRemedy, listWords, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
+import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
@@ -127,7 +127,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { holdsAuditsChoice } from "../models/audits-row.js";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, delimiter, isAbsolute, join, relative, sep } from "node:path";
-import { readCodexMetadata } from "../agents/codex-metadata.js";
+import { METHOD_ENTRY_SKILL, readCodexMetadata } from "../agents/codex-metadata.js";
 import { codexBillingSummary } from "../billing/codex.js";
 import { codexCredential } from "../billing/provider-terms.js";
 import { inspectCursor, inspectCursorContinuation } from "../billing/cursor.js";
@@ -139,7 +139,7 @@ import { leavesOf, namedRepositories, structureOf, type PhasePlan, type PlannedP
 import { endProcessTree } from "../platform/helper-process.js";
 import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
-import { earlierPlan, findFailure, findPlan, methodOf, planChanges, planEntry, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { earlierPlan, findFailure, findPlan, methodOf, planRanOn, planChanges, planEntry, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 import { advanceCursor, freeKey, plannedNext, plannedRows as plannedRowsOf } from "../requirements/rows.js";
 import { platformSleepReader, type SleepReader } from "../platform/sleep-readings.js";
@@ -319,6 +319,9 @@ interface LaunchDecision {
   /** The activity's skill, resolved again against the fallback's agent. */
   skill?: NonNullable<AuditActivity["skill"]>;
 }
+
+/** A plan read's reviewed billing: the environment it launches with and the target its terms are checked against. */
+interface PlanBilling { env: NodeJS.ProcessEnv; summary: BillingSummary; target: ReturnType<Engine["billingTarget"]> }
 
 interface SessionLaunchOptions {
   started?: () => boolean;
@@ -708,10 +711,14 @@ export class Engine {
     // One reader per agent (Kiln Phase Model Tiers, "Agents"): each holds its own readiness, model list, account and usage.
     const claudeReader = new AgentInfo({ agentId: "claude_code", ...(options.claude ? { claude: options.claude } : {}), executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
     const savedCursorChoices = () => {
-      const current = settingsInForce(this.settingsPaths).read;
+      const inForce = settingsInForce(this.settingsPaths);
       const saved = this.record.settings.modelChoices;
-      const values = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases)];
-      const defaults = current.ok ? [current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks])] : [];
+      // A stage's choice and a skill's remembered choice are saved choices too, so Refresh keeps them in the catalog (AC-MODEL-05).
+      const values = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})];
+      const held = (read: ModelDefaultsRead) => read.ok ? [read.defaults.oneModel, ...Object.values(read.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]), ...Object.values(read.defaults.skills)] : [];
+      // While the PRD has its own settings, Model defaults still holds the remembered skill choices its stages use and the
+      // values the Every PRD view shows, so its Cursor choices are read too.
+      const defaults = [...held(inForce.read), ...(inForce.source === "prd" ? held(readModelDefaults(this.defaultsPath)) : [])];
       return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
     const siblingReader = (agentId: "codex" | "cursor") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
@@ -857,7 +864,7 @@ export class Engine {
       "request-pause": this.isUnderway && !this.currentlyComplete && !openAfterDeliveryKey(this.record) && !key && !wait && !paused && !this.record.pause.requestedAt && this.current?.phaseKey !== PR_PHASE_KEY && !this.commands?.busy,
       "cancel-pause": !!this.record.pause.requestedAt && !paused && !wait && !this.commands?.busy,
       continue: (paused || this.reviewStop === "early") && !busy,
-      "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !busy,
+      "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !this.buildRouteHold() && !this.billing.busy && !busy,
       // Feedback is taken whenever the requirements side is open, during any activity; it never waits on one (AC-TALK-03).
       feedback: this.requirementsOpen && this.record.startedAt !== undefined && !this.folderMissing && !this.commands?.busy,
       "check-again": !!key && !this.phaseRecoveryTarget() && !busy,
@@ -892,7 +899,7 @@ export class Engine {
     const liveReason = afterDeliveryKey === MERGE_KEY ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON;
     const unavailable: Partial<Record<Action, string>> = {
       // With no phase documents the reason is the plan read's own fact, as the screen shows it (AC-FINAL-06).
-      "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? "The phase plan must pass the start checks."; })() : "Start the build is available only at the final review.",
+      "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once Start is pressed." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
       "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude or Cursor phase or audit."),
       message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude or Cursor input is available."),
@@ -1224,7 +1231,7 @@ export class Engine {
       const index = session?.runs.findIndex((run, i) => (run.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
       if (!session || index === undefined || index < 0) continue;
       // A Cursor attempt's receipts are reconciled from its saved conversation, never resent.
-      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
+      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!, cursorHome(this.environment)).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
       for (const saved of evidence) this.observeLiveMessage(target, saved.event, saved.at, consumed);
     }
     for (const r of messages) {
@@ -1332,6 +1339,25 @@ export class Engine {
     if (this.record.liveControl) this.watchTakeover();
   }
 
+  /**
+   * Reads the running conversation's billing before a message or requirements feedback goes to it.
+   * Neither grants spending permission. A supplied subscription continues under its own settings,
+   * whatever its allowance now reads and although an optional account detail can't be read, as a
+   * resume does (AC-SPEND-04); a separately billed route must be the one accepted at launch.
+   */
+  private async messageBilling(session: SessionRecord, run: SessionRun): Promise<{ refused: string } | { stillPermitted: () => boolean }> {
+    const target = this.resumeBillingTarget(session);
+    const env = this.sessionEnv();
+    if (session.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
+    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
+    const launchTerms = run.billing?.spending?.charges;
+    const current = observed.summary.spending;
+    const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
+    if (!(subscription(launchTerms) && subscription(current?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => current?.charges.some(one => one.termsId === previous.termsId)))) return { refused: `The running conversation’s billing changed. ${this.billingRemedy(observed.summary, "before resuming")}` };
+    if (!current?.permitted) return { refused: current?.unavailable ?? this.billingRemedy(observed.summary, "before sending another instruction") };
+    return { stillPermitted: () => this.billing.stillPermitted(observed.summary, target) };
+  }
+
   private async acceptLiveMessage(raw: unknown, text: unknown, receipt: Receipt) {
     const fail = (code: string, reason: string) => { receipt.message!.delivery = "not_sent"; receipt.effects.message = "not_sent"; return { ok: false, code, reason }; };
     // A repeat of an accepted message is answered from its receipt by the journal and never reaches here, so one ID is written at most once.
@@ -1342,20 +1368,12 @@ export class Engine {
     const run = session?.runs.at(-1);
     if (!session || !run?.live?.literalInput || run.live.messageContract === "unrecognised" || !this.control?.sendMessage || !this.control.inputOpen?.() || !!this.record.liveControl || !this.current?.processRunning) return fail("input_unavailable", session?.agentId === "cursor" && this.liveView()?.input?.pending ? `${this.liveView()!.input!.reason} Your text was not sent.` : "This attempt no longer accepts live input. Your text was not sent.");
     const control = this.control;
-    const target = this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model);
-    const env = this.sessionEnv();
-    if (session.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
-    // A message grants no spending permission. A supplied subscription continues under its own
-    // settings, whatever its allowance now reads (AC-SPEND-04); a separately billed route must be the one accepted at launch.
-    const observed = await this.billing.refresh(this.workingDirectoryOf(session), env, session.cursor?.chatId ? ["--resume", session.cursor.chatId] : ["--model", session.model], true, target);
-    const launchTerms = run.billing?.spending?.charges;
-    const subscription = (charges: { required: string }[] | undefined) => !!charges?.length && charges.every(charge => charge.required === "subscription");
-    if (!(subscription(launchTerms) && subscription(observed.summary.spending?.charges)) && (!launchTerms?.length || !launchTerms.every(previous => observed.summary.spending?.charges.some(current => current.termsId === previous.termsId)))) return fail("spending_required", `The running conversation’s billing changed. ${this.billingRemedy(observed.summary, "before resuming")}`);
-    if (!observed.summary.spending?.permitted) return fail("spending_required", observed.summary.spending?.unavailable ?? this.billingRemedy(observed.summary, "before sending another instruction"));
+    const billing = await this.messageBilling(session, run);
+    if ("refused" in billing) return fail("spending_required", billing.refused);
     let admitted = false;
     let writing: Promise<"written" | "uncertain" | "not_sent"> | undefined;
     try { await withGate(run.live.gateDirectory, gate => {
-      if (!this.billing.stillPermitted(observed.summary, target)) return;
+      if (!billing.stillPermitted()) return;
       if (gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !sameLiveTarget(raw, this.liveTarget()) || !control.inputOpen?.()) return;
       const inputs = gate.inputs ??= {};
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
@@ -1495,7 +1513,7 @@ export class Engine {
 
   /** The last thing a Cursor attempt said: its newest saved output line that is the model's own text. */
   private cursorLastSaid(session: SessionRecord, run: SessionRun): string | undefined {
-    const lines = readJsonLines<OutputLine>(sessionFiles(this.stateDirectory, session).output).filter(line => line.source === "out" && line.at >= run.startedAt && (!run.endedAt || line.at <= run.endedAt));
+    const lines = readJsonLines<OutputLine>(sessionFiles(this.stateDirectory, session).output).filter(line => line.source === "cursor" && line.at >= run.startedAt && (!run.endedAt || line.at <= run.endedAt));
     return lines.at(-1)?.text.trim() || undefined;
   }
 
@@ -1631,7 +1649,7 @@ export class Engine {
       // A pending hold whose saved conversation can't be reopened ends by a carry-on (run restart AC-CARRY-06):
       // release stops here, and the carry-on ownership check runs in its place.
       if (!this.returningTakeover) {
-        const check: ReopenCheck = session.agentId === "cursor" ? (this.transcriptMissing(session) ? { state: "unavailable", reason: "cursor" } : { state: "available" }) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
+        const check: ReopenCheck = session.agentId === "cursor" ? this.cursorReopenCheck(session) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
         if (check.state === "unavailable") {
           const first = !hold.history;
           hold.history = check;
@@ -1864,18 +1882,21 @@ export class Engine {
     if (key !== PLANNED_AUDITS_KEY) return undefined;
     return row === "the delivery audit" ? "delivery_audit" : row === "the test audit" ? "test_audit" : this.expectedAuditKinds()[0];
   }
-  private plannedRoutes() {
+  /** `planRead`: with the plan read too while it waits for billing, so its card offers what it waits for; it never holds Start or takes the heads-up (AC-SPEND-02). */
+  private plannedRoutes(planRead = false) {
     const context = this.modelContext;
     const settings = settingsNow(context);
-    return this.unfinishedActivityKeys().map(({ key, row }) => {
+    const keys = this.plannedActivityKeys();
+    if (planRead && this.planWaitsForBilling && !keys.some(({ key }) => key === PLAN_READ_KEY)) keys.push({ key: PLAN_READ_KEY, row: "the requirements plan read" });
+    return keys.map(({ key, row }) => {
       const started = startedSession(context, key);
       if (started) return { key, row, started: { agentId: started.agentId ?? "claude_code" as AgentId, model: started.cursor?.launchSpec ?? started.model } };
       return this.plannedRoute(key, row, this.rowAuditKind(key, row), context, settings);
     });
   }
-  spendingTargets() {
+  spendingTargets(planRead = false) {
     const targets: { agentId: AgentId; model: string; activity: string; required: boolean; slot?: number; skipped?: string }[] = [];
-    for (const route of this.plannedRoutes()) {
+    for (const route of this.plannedRoutes(planRead)) {
       const row = route.row;
       if ("started" in route) {
         targets.push({ ...route.started, activity: row, required: true });
@@ -1959,8 +1980,8 @@ export class Engine {
   }
 
   /** Each unfinished activity with where its choices stand, or the session it started on; the billing cards name who would use a route from it. */
-  plannedChoices(): { activity: string; started?: { agentId: AgentId; model: string }; choices: ReturnType<Engine["standings"]> }[] {
-    return this.plannedRoutes().map(route => "started" in route ? { activity: route.row, started: route.started, choices: [] } : { activity: route.row, choices: this.standings(route) });
+  plannedChoices(planRead = false): { activity: string; started?: { agentId: AgentId; model: string }; choices: ReturnType<Engine["standings"]> }[] {
+    return this.plannedRoutes(planRead).map(route => "started" in route ? { activity: route.row, started: route.started, choices: [] } : { activity: route.row, choices: this.standings(route) });
   }
 
   /**
@@ -1972,10 +1993,10 @@ export class Engine {
   private choicesOf(key: string, auditKind?: AuditKind): ChoiceStandingView[] {
     const strip = (list: ReturnType<Engine["standings"]>): ChoiceStandingView[] => list.map(one => ({ slot: one.slot, choice: one.choice, standing: one.standing, ...(one.why ? { why: one.why } : {}) }));
     if (key !== PLANNED_AUDITS_KEY) {
-      const row = this.unfinishedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
+      const row = this.plannedActivityKeys().find(one => one.key === key)?.row ?? this.activityName(key);
       return strip(this.standings(this.plannedRoute(key, row, undefined)));
     }
-    const planned = this.unfinishedActivityKeys().filter(one => one.key === key).map(one => this.rowAuditKind(key, one.row)!);
+    const planned = this.plannedActivityKeys().filter(one => one.key === key).map(one => this.rowAuditKind(key, one.row)!);
     const kinds = auditKind ? [auditKind] : [...new Set(planned.length ? planned : this.expectedAuditKinds())];
     if (kinds.length === 0) return strip(this.standings(this.plannedRoute(key, this.activityName(key), undefined)));
     const per = kinds.map(kind => ({ audit: `the ${auditLabel(kind).toLowerCase()}`, choices: strip(this.standings(this.plannedRoute(key, `the ${auditLabel(kind).toLowerCase()}`, kind))) }));
@@ -2033,6 +2054,11 @@ export class Engine {
     // Older extended-context Claude configurations have a separate first-use charge.
     return { agentId, model: agentId === "cursor" || agentId === "claude_code" && model.includes("[1m]") ? model : "" };
   }
+  /**
+   * The billing target that judges resuming a saved conversation, by Kiln or in a person's own
+   * terminal: subscription continuation unless the conversation last ran on a metered route (AC-SPEND-04).
+   */
+  resumeBillingTarget(session: SessionRecord) { return this.sessionBillingTarget(session, "resume"); }
   private sessionBillingTarget(session: SessionRecord, cause: SessionRun["cause"]) {
     const target = this.billingTarget(session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model);
     const hold = this.record.billing?.hold;
@@ -2040,12 +2066,59 @@ export class Engine {
       ? hold.observed : session.runs.findLast(run => run.billing)?.billing;
     return { ...target, subscriptionContinuation: cause !== "launch" && previous?.route !== "metered" };
   }
+  /**
+   * The conversation a requirements review hands back to the terminal: the latest stage session that
+   * ran, while Kiln waits at the review. Its resume command is judged by its billing (AC-SPEND-04).
+   */
+  reviewHandBack(): { key: string; session: SessionRecord } | undefined {
+    if (!this.reviewStop) return undefined;
+    const key = this.record.requirements!.stages.map(stage => `req-${stage.activityId}`).findLast(one => !!this.latestSession(one)?.runs.length);
+    const session = key && this.latestSession(key);
+    return key && session ? { key, session } : undefined;
+  }
   async refreshBilling(fresh = false): Promise<void> {
-    const targets = new Map(this.spendingTargets().map(t => { const target = this.billingTarget(t.agentId, t.model); return [JSON.stringify(target), target]; }));
+    const targets = new Map(this.spendingTargets(true).map(t => { const target = this.billingTarget(t.agentId, t.model); return [JSON.stringify(target), target]; }));
+    const handBack = this.reviewHandBack();
+    // Read under the conversation's own agent and model; the resume's subscription continuation is applied when the reading is judged.
+    if (handBack) { const target = this.billingTarget(handBack.session.agentId ?? "claude_code", handBack.session.cursor?.launchSpec ?? handBack.session.model); targets.set(JSON.stringify(target), target); }
     await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], fresh, target)));
+    this.retryHeldPlanRead();
+  }
+  /**
+   * Reads billing for each choice on a route that has no reading yet, so a row that just became known
+   * is judged, and its separate-charge warning shown, before Start (AC-ROUTE-05, AC-SPEND-02). A choice
+   * already read, or being read, isn't read again.
+   */
+  private readMissingBilling(): void {
+    for (const route of this.spendingTargets(true)) {
+      const target = this.billingTarget(route.agentId, route.model);
+      if (!this.installed(route.agentId) || this.billing.routeView(target).next || this.billing.inFlight(target)) continue;
+      void this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target).catch(() => this.changed());
+    }
+  }
+  /**
+   * What a launch hold on an activity that hasn't started is judged on once its settings moved on
+   * from the ones that held it: the choice its next launch would run on (AC-CHOICE-01). Undefined
+   * while the hold's own launch still stands.
+   */
+  private async movedHoldChoice(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>, session: SessionRecord | undefined): Promise<{ target: ReturnType<Engine["billingTarget"]>; problem?: string } | undefined> {
+    const key = hold.phaseKey;
+    if (hold.action !== "launch" || this.startedSessionOf(key) || this.recoveringAttempt(key) || session && this.launchedPosition(key, session)) return undefined;
+    const plan = this.routesFor(key);
+    const targets = new Map([plan.first, ...plan.alternatives].filter(choice => this.installed(choice.agentId)).map(choice => { const target = this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? ""); return [JSON.stringify(target), target]; }));
+    await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true, target)));
+    const { choice, problem } = this.previewRoute(key);
+    return { target: this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model), ...(problem ? { problem } : {}) };
   }
   private async recheckHeldSpending(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>): Promise<boolean> {
     const session = hold.sessionId ? this.sessionRecord(hold.phaseKey, hold.sessionId) : undefined;
+    const moved = await this.movedHoldChoice(hold, session);
+    if (moved) {
+      const { next, canLaunch } = this.billing.forTarget(moved.target);
+      if (next) hold.observed = structuredClone(next);
+      hold.reason = moved.problem ?? next?.readinessError ?? this.billingRemedy(next, "before continuing");
+      return canLaunch && !moved.problem;
+    }
     const target = session ? this.sessionBillingTarget(session, hold.action) : this.billingTarget(hold.observed.agentId, "");
     const env = this.sessionEnv();
     if (session?.conversation?.codexHome) env.CODEX_HOME = session.conversation.codexHome;
@@ -2066,7 +2139,7 @@ export class Engine {
       // Once a plan for the method is known, another Kiln's read included, the approval reads nothing again.
       if (action === "approval" && this.planWaitsForBilling) {
         if (this.planLanded()) this.adoptPlan();
-        else void this.refreshRequirementsPlan({ force: true }).catch(() => this.changed());
+        else void this.refreshRequirementsPlan({ force: this.planForced }).catch(() => this.changed());
       }
       this.changed();
     }
@@ -2322,7 +2395,7 @@ export class Engine {
 
   /** The agent an activity runs on: a saved attempt takes precedence over a new forecast. */
   agentOf(key: string): AgentId {
-    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.notStartedChoice(key).agentId;
+    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.standingChoice(key).agentId;
   }
 
   /** The agent of the Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01); their skill is looked up for it. */
@@ -2357,6 +2430,41 @@ export class Engine {
     return toDecisionChoice(choice);
   }
 
+  /**
+   * The position a session of an activity launched from, while the route it was chosen on still
+   * stands: the same choices in the same order under the same policy. Undefined once they changed.
+   */
+  private launchedPosition(key: string, session: SessionRecord): (ResolvedChoice & { slot: number }) | undefined {
+    const launch = session.launch;
+    if (!launch?.candidates) return undefined;
+    const plan = this.routesFor(key);
+    const positions = [plan.first, ...plan.alternatives];
+    const always = plan.policy === "everything" && plan.alternatives.length > 0;
+    if (always !== !!launch.fallback?.forEverything || JSON.stringify(positions.map(one => ({ ...toDecisionChoice(one), slot: one.slot }))) !== JSON.stringify(launch.candidates)) return undefined;
+    const slot = launch.fallback?.used ? launch.fallback.slot ?? 1 : launch.substituteSlot ?? 0;
+    return positions.find(one => one.slot === slot);
+  }
+
+  /**
+   * The choice a wait, a stop and a fresh session of an activity that hasn't started are about. While
+   * the fallback is used for everything that is the fallback its latest launch ran on, as long as its
+   * settings stand, else the first fallback that can launch now; an earlier one that was skipped isn't
+   * it (AC-ROUTE-01, AC-ROUTE-02). Otherwise it is the activity's own choice.
+   */
+  standingChoice(key: string): ActivityChoice {
+    const own = this.notStartedChoice(key);
+    if (!own.everything) return own;
+    const session = this.refusedRun(key)?.session ?? this.latestSession(key);
+    const plan = this.routesFor(key);
+    const picked = session && this.launchedPosition(key, session);
+    const slot = picked?.slot ?? (({ choice, problem }) => problem ? undefined : choice.slot)(this.previewRoute(key));
+    const position = plan.alternatives.find(one => one.slot === slot);
+    if (!position) return own;
+    const { from, row, ownSettings, everything } = own;
+    const { slot: _slot, ...choice } = position; void _slot;
+    return { ...choice, from, everything, ...(row ? { row } : {}), ...(ownSettings ? { ownSettings } : {}) };
+  }
+
   /** Each activity's launch decision, from its launch checks until its launch ends. */
   private readonly decisions = new Map<string, LaunchDecision>();
 
@@ -2368,7 +2476,7 @@ export class Engine {
     // The route reads each choice against its own agent's threshold (AC-THRESH-02); only the threshold setting reads them.
     const thresholds = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
     const alternatives = policy !== "never" && "defaults" in settings
-      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key) }, first) : [];
+      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: this.rowOf(key) }, first) : [];
     return { resolved, policy, thresholds, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
   }
 
@@ -2420,11 +2528,11 @@ export class Engine {
       problem: this.fallbackReadyProblem(key, choice, account, endsWait, kind) };
   }
 
-  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust) {
+  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust, refused?: ReadonlyMap<number, string>) {
     const plan = this.routesFor(key);
     // `adjust`: the Accounts card's second preview, with one agent's usage taken as below, or one limit at, its threshold.
     const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, adjustedAccount(this.latestUsage(choice), choice.agentId, adjust), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
-    return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate));
+    return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate), refused);
   }
 
   /** Re-read the candidate catalogs, applicable metering and payer terms before authorizing a position.
@@ -2440,7 +2548,8 @@ export class Engine {
     await Promise.all([...new Set(eligible.map(position => position.agentId))].map(async agentId => {
       if (!this.installed(agentId)) return;
       const reader = this.readers[agentId];
-      if (read && agentId !== "cursor") accounts.set(agentId, await this.readUsageForLaunch(agentId));
+      // A Codex launch that ends a wait is bounded by the account its own reading names, whatever the policy.
+      if (read && agentId !== "cursor" || endsWait && agentId === "codex") accounts.set(agentId, await this.readUsageForLaunch(agentId));
       else if (!reader.state.models || reader.state.pending || initial.policy === "everything" && agentId === "claude_code") {
         if (agentId === "claude_code") await reader.refreshClaudeModels();
         else await reader.refreshModels();
@@ -2458,20 +2567,15 @@ export class Engine {
       return this.routeCandidate(key, position, this.usageForPayer(account, inspection?.summary), endsWait, kind);
     }));
     let skill: LaunchDecision["skill"];
-    const refused = new Map<number, string>();
+    let refused: ReadonlyMap<number, string> = new Map();
     const prior = previous?.launch;
     const positionsNow = positions.map(p => ({ ...toDecisionChoice(p), slot: p.slot }));
     if (previous && prior) {
       const refusal = previous.runs.at(-1)?.preWorkRefusal;
-      const slot = prior.fallback?.slot ?? prior.substituteSlot ?? 0;
-      if (!refusal || plan.policy === "never" || !alternatives.length || revision !== prior.settingsRevision ||
-          JSON.stringify(positionsNow) !== JSON.stringify(prior.candidates) || slot === first!.slot && refusal.kind !== "quota")
-        return { choice: toDecisionChoice(first!), launch: prior, read, problem: refusal?.reason ?? "The prior attempt requires recovery." };
-      for (const earlier of prior.attemptedSlots ?? []) refused.set(earlier, "The provider already refused this choice.");
-      refused.set(slot, refusal.reason);
-      // A skipped or refused earlier alternative is never revisited within this dispatch.
-      if (slot !== first!.slot) for (const alternative of alternatives.filter(c => c.slot < slot)) refused.set(alternative.slot, prior.fallback?.skipped?.find(reason => reason.startsWith(`Fallback ${alternative.slot} (`)) ?? "Passed over before the previous attempt.");
-      if (plan.policy === "threshold" && !refused.has(first!.slot)) refused.set(first!.slot, prior.fallback?.limit ? limitWords(prior.fallback.limit) : "The first choice gave way before this attempt.");
+      const passed = refusal && revision === prior.settingsRevision && JSON.stringify(positionsNow) === JSON.stringify(prior.candidates)
+        ? passedOver(plan.policy, first!, alternatives, { slot: prior.fallback?.slot ?? prior.substituteSlot ?? 0, attempted: prior.attemptedSlots ?? [], fallback: prior.fallback }, refusal) : undefined;
+      if (!passed) return { choice: toDecisionChoice(first!), launch: prior, read, problem: refusal?.reason ?? "The prior attempt requires recovery." };
+      refused = passed;
     }
     let result = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
     while (result.fallback?.used) {
@@ -2512,16 +2616,45 @@ export class Engine {
       if (start === "started") return true;
     }
     const prior = this.recoveringAttempt(key);
-    const decided: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { ...(prior.cursor ? { launchSpec: prior.cursor.launchSpec, parameters: parseCursorSpec(prior.cursor.launchSpec)!.parameters } : {}), agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait);
+    // A position the provider refused before any work stays passed over after a restart: the decision continues from
+    // that attempt, with its id and the slots already tried, as the launch loop would have (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03).
+    const refused = prior ? undefined : this.unfinishedDispatch(key);
+    const deciding: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { ...(prior.cursor ? { launchSpec: prior.cursor.launchSpec, parameters: parseCursorSpec(prior.cursor.launchSpec)!.parameters } : {}), agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait, refused);
     if (this.stopping) return false;
+    // A continued dispatch with no later position left ends here, as the launch loop's would, and never relaunches the refused one.
+    const ended = !!refused && (!!deciding.problem || !deciding.launch.fallback?.used);
+    if (ended) { refused!.launch!.dispatchEnded = true; writeSessionRecord(this.stateDirectory, refused!); }
+    const decided: LaunchDecision = ended && !deciding.problem ? { ...deciding, problem: refused!.runs.at(-1)!.preWorkRefusal!.reason } : deciding;
     if (decided.problem) {
       this.current = undefined;
+      // The stop keeps this launch's own decision, not an earlier one's.
+      if (!prior && !refused) this.decisions.set(key, decided);
       this.recordStop(key, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [decided.problem] }]);
       return false;
     }
     this.decisions.set(key, decided);
     this.changed();
     return this.skillForDecision(key, decided);
+  }
+
+  /** The latest attempt when the provider refused it before any work and its dispatch hasn't tried its remaining positions yet (AC-ROUTE-03). */
+  private unfinishedDispatch(key: string): SessionRecord | undefined {
+    const latest = this.latestSession(key);
+    const run = latest?.runs.at(-1);
+    return latest?.launch?.decisionId && !latest.launch.dispatchEnded && run?.preWorkRefusal && run.endedAt && !run.interruptedBy ? latest : undefined;
+  }
+
+  /**
+   * Whether the latest attempt's dispatch has a position left to launch. One refused at a usage limit with none left
+   * ends here, so its activity waits for the reset, as the launch loop leaves it.
+   */
+  private async dispatchContinues(key: string): Promise<boolean> {
+    const refused = this.unfinishedDispatch(key);
+    if (!refused?.runs.at(-1)!.limitRefusal) return !!refused;
+    const next = await this.decideLaunch(key, false, refused);
+    if (!next.problem && next.launch.fallback?.used) return true;
+    if (!this.stopping) { refused.launch!.dispatchEnded = true; writeSessionRecord(this.stateDirectory, refused); }
+    return false;
   }
 
   /** One agent's usage, read for this launch and awaited up to the existing reading limit; an earlier reading is never used. */
@@ -2574,9 +2707,16 @@ export class Engine {
       const resolved = await resolveSkill({ ...skillOptions, name: PREFLIGHT_SKILL });
       if (resolved.kind !== "found") return { problem: resolved.message };
       skill = resolved.skill;
+    } else if (activityKeyKind(key) === "requirements") {
+      // Requirements work starts from the method's entry skill, which the build's own skills don't include (AC-ROUTE-05).
+      const resolved = await resolveSkill({ ...skillOptions, name: METHOD_ENTRY_SKILL, ...(key === PLAN_READ_KEY ? { cwd: this.paths.mainCheckoutPath } : {}) });
+      if (resolved.kind !== "found") return { problem: resolved.message };
     }
     if (fallback.agentId === "codex") {
-      try { await prepareCodexLaunch({ ...this.codexLaunchOptions(this.sessionFolder), choice }); }
+      // The plan is read before the run's worktree exists and without assigned repositories, so its check runs in the PRD's checkout.
+      const main = this.paths.mainCheckoutPath;
+      const options = key === PLAN_READ_KEY ? { ...this.codexLaunchOptions(main), writableRoots: [main], repositories: [], planRead: true as const } : this.codexLaunchOptions(this.sessionFolder);
+      try { await prepareCodexLaunch({ ...options, choice }); }
       catch (error) { return { problem: (error as Error).message }; }
     }
     return skill ? { skill } : {};
@@ -2589,7 +2729,7 @@ export class Engine {
     if (fallback.problem) return fallback.problem;
     const listError = this.readers[fallback.agentId].state.modelListError;
     if (listError) return listError;
-    if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
+    if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
     const spending = billing ? this.billing?.routeView(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
     if (billing && !spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
@@ -2599,6 +2739,7 @@ export class Engine {
     const kind = auditKind ?? this.auditActivity(key)?.kind;
     if (kind && this.readers[fallback.agentId].state.auditSkills?.[kind] === false) return `Enable exactly one ${kind.replace("_", "-")} skill for ${AGENT_NAMES[fallback.agentId]}.`;
     if (isPreflightKey(key) && !this.readers[fallback.agentId].state.optionalSkills?.buildPreflight && this.readers[fallback.agentId].state.optionalSkills) return `Enable exactly one ${PREFLIGHT_SKILL} skill for ${AGENT_NAMES[fallback.agentId]}.`;
+    if (activityKeyKind(key) === "requirements" && this.readers[fallback.agentId].state.entrySkill === false) return `Enable exactly one ${METHOD_ENTRY_SKILL} skill for ${AGENT_NAMES[fallback.agentId]}.`;
     return undefined;
   }
 
@@ -2704,15 +2845,11 @@ export class Engine {
   }
 
   /** The fallback facts an activity's phase detail keeps (AC-FALLBACK-03): the decision of the session that started it, or of the latest session while none has. */
-  detailsLaunchRoute(key: string): Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> | undefined {
-    const launch = (this.startedSessionOf(key) ?? this.latestSession(key))?.launch;
-    if (!launch || (!launch.fallback && !launch.claudeCodeMissing)) return;
-    return {
-      ...(launch.fallback ? { fallback: fallbackView(launch.fallback, launch.from) } : {}),
-      ...(launch.claudeCodeMissing ? { claudeCodeMissing: true } : {}),
-      ...(launch.substituteSlot ? { substituteSlot: launch.substituteSlot } : {}),
-      ...(launch.savedPrimary ? { savedPrimary: launch.savedPrimary } : {}),
-    };
+  detailsLaunchRoute(key: string): LaunchDecisionView | undefined {
+    const unlaunched = this.record.phases[key]?.unlaunchedRoute;
+    const session = this.startedSessionOf(key) ?? this.latestSession(key);
+    const decision = launchDecisionView(unlaunched ?? session?.launch);
+    return decision && (unlaunched || !session?.runs.length) ? { ...decision, unlaunched: true } : decision;
   }
 
   /**
@@ -2940,11 +3077,26 @@ export class Engine {
       return [...(current ? [{ key: current, row: this.titleOf(current) }] : unknown ? [{ key: "req-next", row: "Next stage" }] : []),
         ...plannedRowsOf(plan, state, { ...(currentKey ? { currentKey } : {}), next: false }).map(row => ({ key: `${PLANNED_STAGE_PREFIX}${row.key}`, row: row.title }))];
     }
+    return this.buildActivityKeys(false);
+  }
+
+  /**
+   * Every activity Kiln plans to run, for the checks and choices shown before it starts: at the final
+   * review the build's activities too, which Start the build checks as Start does (Kiln Cursor CLI and
+   * Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+   */
+  private plannedActivityKeys(): { key: string; row: string }[] {
+    const keys = this.unfinishedActivityKeys();
+    return this.reviewStop === "final" ? [...keys, ...this.buildActivityKeys(true)] : keys;
+  }
+
+  /** The build's unfinished activities; `startingBuild`: as Start the build will run them, with the preflight it makes due. */
+  private buildActivityKeys(startingBuild: boolean): { key: string; row: string }[] {
     const rows: { key: string; row: string }[] = [];
     const finished = (key: string) => !!this.record.phases[key]?.doneAt;
     const preflight = latestPreflight(this.record);
     if (preflight && !finished(preflightKeyOf(preflight))) rows.push({ key: preflightKeyOf(preflight), row: "the preflight" });
-    else if (!this.record.completedAt && this.readers[this.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight && (!this.isUnderway || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
+    else if (!this.record.completedAt && this.readers[this.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight && (!this.isUnderway || startingBuild || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
     for (const phase of this.shownPlan) {
       if (phase.splitInto !== undefined) continue;
       const key = this.factsKeyOf(phase.id);
@@ -2957,7 +3109,7 @@ export class Engine {
     if (!this.record.completedAt) {
       // Before Start, an audit whose limit is 0 never runs, so its agent isn't needed (Kiln Optional Implementation Steps, "A Limit of 0").
       const limits = loopSettings(this.record.settings);
-      const expected = this.isUnderway ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0 && !this.countedAtStart.some(one => one.kind === kind));
+      const expected = this.isUnderway && !startingBuild ? this.expectedAuditKinds() : (["delivery_audit", "test_audit"] as const).filter(kind => (kind === "delivery_audit" ? limits.deliveryLimit : limits.testLimit) > 0 && !this.countedAtStart.some(one => one.kind === kind));
       const open = (kind: AuditActivity["kind"]) => (this.record.completionAudits?.activities ?? []).some(a => a.kind === kind && !finished(auditKey(a)));
       for (const kind of ["delivery_audit", "test_audit"] as const) if (expected.includes(kind) && !open(kind)) rows.push({ key: PLANNED_AUDITS_KEY, row: `the ${auditLabel(kind).toLowerCase()}` });
       rows.push({ key: PR_PHASE_KEY, row: "the pull request session" });
@@ -3285,6 +3437,9 @@ export class Engine {
     this.syncNeededAgents();
     this.retryHeldPlanRead();
     void this.refreshBilling().catch(() => this.changed());
+    // Cursor's account isn't read on a schedule with no page open, so a wait moved to it asks now.
+    const waiting = this.waitingPhaseKey();
+    if (waiting !== undefined && this.waitsForOtherCursor(waiting)) this.askReading();
     this.changed();
   }
 
@@ -3299,7 +3454,7 @@ export class Engine {
       const problem = this.agentProblem(agentId);
       if (problem) return problem.startsWith("Reading ") ? problem : this.neededAgentReason(agentId, problem, need);
     }
-    for (const { key } of this.unfinishedActivityKeys()) {
+    for (const { key } of this.plannedActivityKeys()) {
       if (this.startedSessionOf(key)) continue;
       const choice = this.notStartedChoice(key);
       const preview = this.previewRoute(key);
@@ -3352,7 +3507,7 @@ export class Engine {
     if (decided?.launch.fallback?.used) return decided.problem;
     const choice = this.notStartedChoice(target);
     if (choice.problem) return choiceStopFact(choice, target, this.titleOf(target));
-    if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return "Select a qualified Cursor preset: Opus 4.8 Thinking High (300K or 1M) or Composer 2.5.";
+    if (agentId === "cursor" && !cursorParent(decided?.choice.launchSpec ?? choice.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     return undefined;
   }
   private modelsChanged(): void {
@@ -3381,6 +3536,8 @@ export class Engine {
     }
     // A plan read that waited for the agent's model list starts once it arrives.
     this.retryHeldPlanRead();
+    // A list that just loaded can add a row, as the preflight's does, before Start the build.
+    if (this.reviewStop === "final" || this.record.startedAt === undefined) this.readMissingBilling();
     this.changed();
   }
 
@@ -4617,7 +4774,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a Codex safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a ${this.cursorUnsettled(key) ? "Cursor" : "Codex"} safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -4872,6 +5029,7 @@ export class Engine {
     this.options.namedRepositories = checks.report.repositories;
     if (checks.report.plan) this.plan = checks.report.plan;
     this.setNamedRows(checks.report.named);
+    this.readMissingBilling();
     return true;
   }
 
@@ -5409,8 +5567,9 @@ export class Engine {
       if (run.cursor.settled) return;
       try {
         await stopCodexOwnedProcesses(run);
+        disarmCursorPlugin(this.stateDirectory, session);
         // Its controller died with the attempt, so an unfinished delegate was cut off with it.
-        const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, this.environment.HOME, true);
+        const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, cursorHome(this.environment), true);
         if (unresolved) throw new Error(unresolved);
         run.cursor.settled = true;
         run.endedAt ??= this.now().toISOString();
@@ -6228,7 +6387,8 @@ export class Engine {
     this.phaseFacts(key);
     // Every launch and resume checks the activity's folders first (technical design, "Gates").
     const resuming = this.pendingResume === key;
-    const started = this.latestSession(key)?.runs.some(run => run.pid !== undefined) ?? false;
+    // A refusal before any work leaves the fallbacks after it still to try, so the launch goes on from there.
+    const started = !this.unfinishedDispatch(key) && (this.latestSession(key)?.runs.some(run => run.pid !== undefined) ?? false);
     // The merge or plan push is a new activity: an exit hold stops before its launch checks, recording nothing.
     if (!resuming && !started && this.holdsHere()) return "stopped";
     const folder = resuming || !started ? await ops.folder() : undefined;
@@ -6280,9 +6440,18 @@ export class Engine {
     }
     const session = this.latestSession(key);
     const run = session?.runs.at(-1);
-    if (!session || !run) return key === MERGE_KEY ? { kind: "start_merge" } : { kind: "start_plan_push" };
+    const start: UnderwayDecision = key === MERGE_KEY ? { kind: "start_merge" } : { kind: "start_plan_push" };
+    if (!session || !run) return start;
     this.interruptedKey = key;
     await this.stopLiveProcess(session);
+    if (await this.dispatchContinues(key)) {
+      this.interruptedKey = undefined;
+      // Its own reading first, as at every restart: a person may have merged or pushed since.
+      const ops = this.afterDeliveryOps(key);
+      const read = await ops.read();
+      if (this.stopping) return { kind: "needs_you", phaseKey: key, again: false };
+      return read.done ? finished(ops.done().kind)! : start;
+    }
     const verdict = run.endedAt === undefined || run.interruptedBy !== undefined ? await this.checkInterrupted(key) : await this.judgeEndedSession(key, false);
     this.interruptedKey = undefined;
     const done = finished(verdict.kind); if (done) return done;
@@ -7476,8 +7645,11 @@ export class Engine {
    * activity on its key, or Kiln is stopping.
    */
   private async launchReadiness(nextKey: string, options: { endsWait?: boolean; beforeFirstResponse?: boolean } = {}): Promise<boolean> {
+    // This launch decides afresh, so an earlier one's decision is no longer the latest.
+    const facts = this.record.phases[nextKey];
+    if (facts?.unlaunchedRoute) { delete facts.unlaunchedRoute; this.save(); }
     const ready = await this.launchReadinessNow(nextKey, options);
-    if (!ready) { this.decisions.delete(nextKey); this.changed(); }
+    if (!ready) { this.keepUnlaunchedRoute(nextKey); this.decisions.delete(nextKey); this.changed(); }
     return ready;
   }
 
@@ -7623,6 +7795,7 @@ export class Engine {
     const report = await runStartChecks(location.location, this.options.tools, this.git.env, undefined, { uncommittedScope: "worktree" });
     this.finalStartReport = report;
     this.finalStartProblems = [...report.missingDocuments.map(m => m.name), ...report.problems];
+    this.readMissingBilling();
     return report;
   }
 
@@ -7637,6 +7810,15 @@ export class Engine {
     return state.standing.milestones.some(m => (m.name === "prd_refined" || m.name === "design_ready") && !state.reachedByKiln.includes(m.name));
   }
 
+  /**
+   * What holds Start the build on the build's own routes at the final review: a build activity with no permitted
+   * route, or a spending decision one of them still needs (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+   * Undefined when nothing does, or there is no phase plan to build from yet.
+   */
+  buildRouteHold(): string | undefined {
+    return this.reviewStop === "final" && this.requirementsBuildPlan?.ok ? this.modelsProblem ?? this.spendingHold() : undefined;
+  }
+
   async startRequirementsBuild(confirmed: boolean): Promise<CommandResult> {
     if (this.reviewStop !== "final") return refuse("Start the build is available only at the final review.");
     const dir = this.record.prdDirectory;
@@ -7645,6 +7827,11 @@ export class Engine {
     if (this.needsRefinementConfirmation && !confirmed) return { ok: false, status: 400, reason: "Confirm the documents have been through requirements refinement first." };
     const report = await this.readFinalStartChecks();
     if (!report?.plan || !startChecksPassed(report)) { this.changed(); return refuse(this.finalStartProblems.join("\n")); }
+    if (this.billing.busy) return refuse("Kiln is saving a billing approval. Press Start the build again once it’s saved.");
+    // Every build activity needs a permitted route, read fresh, as Start requires (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
+    await this.refreshBilling(true);
+    const routeHold = this.buildRouteHold();
+    if (routeHold) { this.changed(); return refuse(routeHold); }
     const pages = await reviewPagesState(this.git, this.worktreePath, dir);
     if (!pages.review.current) return refuse("The stakeholder review needs refreshing. Press Resume.");
     if (!pages.current) return refuse("The technical design overview needs refreshing. Press Resume.");
@@ -7707,14 +7894,20 @@ export class Engine {
   private planFileCache: { key: string; file: PlanFile } | undefined;
   /** This process's plan read, while it runs. */
   private planRun: Promise<void> | undefined;
+  /** The reads being prepared, one at a time, so two requests never start two reads of one plan (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03). */
+  private planPreparing: Promise<void> = Promise.resolve();
   /** The installed method the Requirements stages agent resolves for this repository, as last fingerprinted. */
   planMethod: { agentId: AgentId; fingerprint: string; updatedAt: string; folder: string; skillPath: string } | undefined;
   /** Why the method couldn't be fingerprinted, or the read can't start yet (never saved). */
   planProblem: string | undefined;
-  /** The choice a read that couldn't launch resolved, while that problem stands. */
-  private planHeldOn: string | undefined;
+  /** Where a read that couldn't launch, or waits for billing, stood: its route, the positions whose billing could launch, and what it last ran on when a provider refused it. */
+  private planHeldOn: { route: string; launchable: number[]; ranOn?: PlanRanOn } | undefined;
   /** The read waits for this PRD's billing approval on a metered route (AC-PLAN-03). */
   planWaitsForBilling = false;
+  /** The read asked for and not yet made is Read again, which a held read keeps when it starts again: it reads past a saved plan or failure. */
+  private planForced = false;
+  /** The wait for another Kiln's read of the plan, which this one makes itself when that read saved nothing. */
+  private planFollowing: Promise<void> | undefined;
 
   /**
    * Whether a plan for the method this Kiln fingerprinted is known, read by this Kiln or another;
@@ -7828,79 +8021,200 @@ export class Engine {
    * changes, and the driver doesn't wait on it.
    */
   async refreshRequirementsPlan(options: { wait?: boolean; force?: boolean } = {}): Promise<void> {
-    if (!this.requirementsOpen || this.closed) return;
-    // Only a read of a method other than the one the PRD's plan came from is waited for: Read again of that same method is not a method update.
-    const waitsFor = (fingerprint: string | undefined) => !!options.wait && fingerprint !== this.record.requirements?.planFingerprint;
-    if (this.planRun) { if (waitsFor(this.planMethod?.fingerprint)) await this.planRun; return; }
-    const choice = this.notStartedChoice(PLAN_READ_KEY);
-    const agentId = choice.agentId;
-    const found = await resolveSkill({ name: "using-the-enso-method", agent: agentId, cwd: this.paths.mainCheckoutPath, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
-    if (this.closed) return;
-    if (found.kind !== "found") { this.planMethod = undefined; this.planHeld(found.message); return; }
-    let method: ReturnType<typeof methodOf>;
-    try { method = methodOf(found.skill.path, this.options.env); }
-    catch (error) { this.planHeld(`Kiln can't read the installed method: ${(error as Error).message}`); return; }
-    this.planMethod = { agentId, ...method, skillPath: found.skill.path };
-    this.planProblem = undefined;
-    this.planHeldOn = undefined;
-    const file = this.planFile();
-    const known = findPlan(file, agentId, method.fingerprint);
-    if (known && !options.force) {
-      this.planLanded();
-      // A plan in use stays: it is dropped only after 30 days unused.
-      if (Date.now() - Date.parse(known.usedAt) > 24 * 60 * 60_000) updatePlanFile(this.planRoot, one => { const kept = one.plans[agentId]?.[method.fingerprint]; if (kept) kept.usedAt = this.now().toISOString(); }, this.now());
-      this.adoptPlan(); this.changed(); return;
-    }
-    if (findFailure(file, agentId, method.fingerprint) && !options.force) { this.changed(); return; }
-    if (file.reading?.fingerprint === method.fingerprint && file.reading.agentId === agentId && await isProcessLive(file.reading.pid, file.reading.processStartTime)) {
-      // Another Kiln reads it: the screen says so now, and the watch republishes when it lands (AC-PLAN-04).
-      this.changed();
-      if (waitsFor(method.fingerprint)) await this.waitForOtherRead(agentId, method.fingerprint);
-      return;
-    }
-    // The choice as the model list now stands: the lookup above may have outlasted a list that was loading.
-    const now = this.notStartedChoice(PLAN_READ_KEY);
-    if (now.agentId !== agentId) { void this.refreshRequirementsPlan(options); return; }
-    if (!now.model || now.problem) {
-      // A model list still loading starts the read once it arrives; any other problem is the read's failure.
-      const list = this.modelContext.lists[agentId];
-      if (!list || list.pending) { this.planProblem = "Waiting for the agent's model list before reading the plan."; this.changed(); return; }
-      this.planHeld(now.problem ?? "The Requirements stages choice has no model to read the plan on.");
-      return;
-    }
-    const run = this.startPlanRead(agentId, { model: now.model, modelName: now.modelName, ...(now.effort ? { effort: now.effort } : {}) }, this.planMethod);
-    if (waitsFor(method.fingerprint)) await run;
+    const prepared = this.planPreparing.then(() => this.preparePlanRead(options));
+    this.planPreparing = prepared.then(() => undefined, () => undefined);
+    await (await prepared).boundary?.();
   }
 
-  private async waitForOtherRead(agentId: AgentId, fingerprint: string): Promise<void> {
-    const deadline = Date.now() + 10 * 60_000;
-    while (!this.closed && Date.now() < deadline) {
-      const file = this.planFile();
-      if (findPlan(file, agentId, fingerprint) || findFailure(file, agentId, fingerprint) || file.reading?.fingerprint !== fingerprint) break;
-      if (!await isProcessLive(file.reading.pid, file.reading.processStartTime)) break;
-      await new Promise(resolve => setTimeout(resolve, 500));
+  /** One request for a read, up to its start; `boundary`: what a stage boundary waits for. */
+  private async preparePlanRead(options: { wait?: boolean; force?: boolean }): Promise<{ boundary?: () => Promise<void> }> {
+    if (!this.requirementsOpen || this.closed) return {};
+    // Only a read of a method other than the one the PRD's plan came from is waited for: Read again of that same method is not a method update.
+    const waitsFor = (fingerprint: string | undefined, boundary: () => Promise<void>) => options.wait && fingerprint !== this.record.requirements?.planFingerprint ? { boundary } : {};
+    const running = this.planRun;
+    if (running) return waitsFor(this.planMethod?.fingerprint, () => running);
+    const since = this.now().toISOString();
+    if (options.force) this.planForced = true;
+    const settled = async (method: NonNullable<Engine["planMethod"]>) => {
+      const state = await this.planSettled(method, options.force);
+      if (state !== "reading") return state && {};
+      const following = this.followOtherRead(method, { force: !!options.force, since });
+      return waitsFor(method.fingerprint, () => following);
+    };
+    // The agent whose copy of the method is looked up first: the agent that read the plan this PRD shows while it is still a
+    // position of the route, so a plan read on a fallback needs no new decision, else the first choice's.
+    let own = await this.installedMethod(this.shownPlanAgent() ?? this.notStartedChoice(PLAN_READ_KEY).agentId);
+    if (this.closed) return {};
+    // An agent whose method can't be read is left to the route, which may pass it over (AC-ROUTE-01); only the agent the route picked holds the read.
+    const first = "method" in own ? await settled(own.method) : undefined;
+    if (first) return first;
+    // A model list still loading starts the read once it arrives (the first choice's, which the route reads first).
+    const now = this.notStartedChoice(PLAN_READ_KEY);
+    const list = this.modelContext.lists[now.agentId];
+    if ((!now.model || now.problem) && (!list || list.pending)) { this.planProblem = "Waiting for the agent's model list before reading the plan."; this.changed(); return {}; }
+    // The read launches on the route the fallback policy picks, as every other session does (AC-ROUTE-01, AC-ROUTE-02).
+    const revision = settingsRevision(this.settingsPaths);
+    const decided = await this.decideLaunch(PLAN_READ_KEY, false);
+    if (this.closed) return {};
+    // Settings saved while the route was being decided are decided on instead (AC-CHOICE-01).
+    if (settingsRevision(this.settingsPaths) !== revision) return this.preparePlanRead(options);
+    if (decided.problem) { this.planBlocked(decided.problem); return {}; }
+    const issue = this.planChoiceIssue(decided);
+    if (issue) { this.planHeld(issue); return {}; }
+    // The agent the route picked reads its own copy of the method.
+    if (!("method" in own) || own.method.agentId !== decided.choice.agentId) {
+      own = await this.installedMethod(decided.choice.agentId);
+      if (this.closed) return {};
+      if (!("method" in own)) { this.planMethod = undefined; this.planHeld(own.problem); return {}; }
+      const other = await settled(own.method);
+      if (other) return other;
     }
-    this.adoptPlan();
+    const { method } = own;
+    const reviewed = await this.reviewPlanBilling(decided);
+    if (!reviewed || this.closed) return {};
+    const run = this.startPlanRead(decided, method, reviewed, { force: !!options.force, since });
+    return waitsFor(method.fingerprint, async () => { await run; await this.planFollowing; });
+  }
+
+  /** One agent's installed copy of the method, or why it can't be read. */
+  private async installedMethod(agentId: AgentId): Promise<{ method: NonNullable<Engine["planMethod"]> } | { problem: string }> {
+    const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: this.paths.mainCheckoutPath, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
+    if (found.kind !== "found") return { problem: found.message };
+    try { return { method: { agentId, ...methodOf(found.skill.path, this.options.env), skillPath: found.skill.path } }; }
+    catch (error) { return { problem: `Kiln can't read the installed method: ${(error as Error).message}` }; }
+  }
+
+  /** Whether this copy of the method needs no read now: its plan is known, its read failed, or another Kiln is reading it. Undefined when it is to be read. */
+  private async planSettled(method: NonNullable<Engine["planMethod"]>, force = false): Promise<"known" | "failed" | "reading" | undefined> {
+    const { agentId, fingerprint } = method;
+    this.planMethod = method;
+    this.planProblem = undefined;
+    if (!this.planWaitsForBilling) { this.planHeldOn = undefined; this.planForced = force; }
+    const file = this.planFile();
+    const known = findPlan(file, agentId, fingerprint);
+    if (known && !force) {
+      this.planLanded();
+      // A plan in use stays: it is dropped only after 30 days unused.
+      if (Date.now() - Date.parse(known.usedAt) > 24 * 60 * 60_000) updatePlanFile(this.planRoot, one => { const kept = one.plans[agentId]?.[fingerprint]; if (kept) kept.usedAt = this.now().toISOString(); }, this.now());
+      this.adoptPlan(); this.changed(); return "known";
+    }
+    if (findFailure(file, agentId, fingerprint) && !force) { this.changed(); return "failed"; }
+    if (file.reading?.fingerprint === fingerprint && file.reading.agentId === agentId && await isProcessLive(file.reading.pid, file.reading.processStartTime)) {
+      // Another Kiln reads it: the screen says so now, and the watch republishes when it lands (AC-PLAN-04).
+      this.changed(); return "reading";
+    }
+    return undefined;
+  }
+
+  /** Why the first choice the decision kept can't launch, as every other activity's launch checks say it (AC-MODEL-02); a fallback's checks ran in the decision. */
+  private planChoiceIssue(decided: LaunchDecision): string | undefined {
+    if (decided.launch.fallback?.used) return undefined;
+    const problem = this.agentProblem(decided.choice.agentId, true);
+    if (problem) return problem;
+    const choice = this.notStartedChoice(PLAN_READ_KEY);
+    if (choice.problem) return choiceStopFact(choice, PLAN_READ_KEY);
+    return decided.choice.agentId === "cursor" && !cursorParent(decided.choice.launchSpec) ? CURSOR_PARENT_UNQUALIFIED : undefined;
+  }
+
+  /** The agent that read the plan this PRD shows, while that agent is still a position of the plan read's route. */
+  private shownPlanAgent(): AgentId | undefined {
+    const fingerprint = this.record.requirements?.planFingerprint;
+    if (!fingerprint) return undefined;
+    const agent = (Object.entries(this.planFile().plans) as [AgentId, Record<string, RequirementsPlan>][]).find(([, plans]) => plans[fingerprint])?.[0];
+    const route = this.routesFor(PLAN_READ_KEY);
+    return agent && [route.first, ...route.alternatives].some(position => position.agentId === agent) ? agent : undefined;
   }
 
   /**
-   * Starts a plan read that waited for the agent's model list, or was held because it couldn't
-   * launch, once the choice it resolved has changed: a model list that arrived or now offers its
-   * model, or a Requirements stages row the person changed.
+   * A route the decision can't launch: a position whose only obstacle is a separate charge this PRD
+   * can approve waits for that approval, as the first choice's own does (AC-PLAN-03); anything else
+   * holds the read with the decision's reason. `refused`: what the read ran on before its provider
+   * refused it, whose reason is shown whether or not a later position could be approved.
+   */
+  private planBlocked(problem: string, refused?: { ranOn: PlanRanOn; attempted: number[]; route: string }): void {
+    const route = this.routesFor(PLAN_READ_KEY);
+    const positions = route.policy === "everything" && route.alternatives.length ? route.alternatives : refused && route.policy === "never" ? [] : [route.first, ...route.alternatives];
+    const approvable = positions.some(position => {
+      if (refused && position.slot <= Math.max(...refused.attempted) || this.fallbackReadyProblem(PLAN_READ_KEY, position, undefined, false, undefined, false)) return false;
+      const view = this.billing.routeView(this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? ""));
+      return !!view.next && !view.next.readinessError && !view.next.spending?.unavailable && view.next.spending?.charges.some(charge => charge.required === "paid" && !charge.paidId) === true;
+    });
+    if (approvable) this.planWaits(refused && problem, refused);
+    else this.planHeld(problem, refused);
+  }
+
+  /** Whether the plan file answers this request: a plan or a failure saved for the method, and for Read again one saved since it was asked. */
+  private planAnswered(file: PlanFile, { agentId, fingerprint }: { agentId: AgentId; fingerprint: string }, options: { force: boolean; since: string }): boolean {
+    const landed = findPlan(file, agentId, fingerprint)?.readAt ?? findFailure(file, agentId, fingerprint)?.at;
+    return landed !== undefined && (!options.force || landed >= options.since);
+  }
+
+  /**
+   * Waits while another Kiln reads the plan, then takes what it saved. A read that saved nothing for
+   * this method, because its provider refused it, it was held, or it moved to another agent, leaves
+   * this run with no plan and no reason, so this run then makes the read itself (AC-ROUTE-03, AC-MODEL-06).
+   */
+  private followOtherRead(method: { agentId: AgentId; fingerprint: string }, options: { force: boolean; since: string }): Promise<void> {
+    return this.planFollowing ??= (async () => {
+      try {
+        const deadline = Date.now() + 10 * 60_000;
+        while (!this.closed && Date.now() < deadline) {
+          // The holder names itself in the plan file just after it takes the lock, so the first look comes after a pause.
+          await new Promise(resolve => { setTimeout(resolve, 500).unref(); });
+          const file = this.planFile();
+          if (this.planAnswered(file, method, options) || !file.reading || !await isProcessLive(file.reading.pid, file.reading.processStartTime)) break;
+        }
+        // This run's own read may have stepped back for that one: it ends first.
+        await this.planRun;
+        if (this.closed) return;
+        this.adoptPlan();
+        if (this.planAnswered(this.planFile(), method, options)) return;
+      } finally { this.planFollowing = undefined; }
+      await this.refreshRequirementsPlan({ force: options.force });
+      await this.planRun;
+    })().catch(() => this.changed());
+  }
+
+  /**
+   * Starts a plan read that waited for the agent's model list, was held because it couldn't launch,
+   * or waits for billing approval, once what held it has changed: a model list that arrived or now
+   * offers its model, a Requirements stages row the person changed, an agent made ready, or a sign-in
+   * or billing reading that lets a position launch (AC-CHOICE-01, AC-SPEND-01).
    */
   private retryHeldPlanRead(): void {
     if (!this.requirementsOpen || this.planRun || this.closed) return;
-    const heldCleared = this.planHeldOn !== undefined && this.planHeldOn !== this.planChoiceSignature();
-    if (!this.planProblem?.startsWith("Waiting") && !heldCleared) return;
+    const waiting = this.planWaitsForBilling;
+    if (!this.planProblem?.startsWith("Waiting") && !this.planHoldCleared()) return;
     this.planProblem = undefined;
     this.planHeldOn = undefined;
-    void this.refreshRequirementsPlan().catch(() => this.changed());
+    if (waiting && this.planLanded()) { this.adoptPlan(); this.changed(); return; }
+    this.planWaitsForBilling = false;
+    this.planWaitSince = undefined;
+    void this.refreshRequirementsPlan({ force: this.planForced }).catch(() => this.changed());
   }
 
-  /** The Requirements stages choice as a plan read resolves it, so a held read starts again when it changes. */
-  private planChoiceSignature(): string {
-    const choice = this.notStartedChoice(PLAN_READ_KEY);
-    return [choice.agentId, choice.model ?? "", choice.problem ?? ""].join("|");
+  private planHoldCleared(): boolean {
+    const held = this.planHeldOn;
+    if (!held) return false;
+    const { first, alternatives } = this.routesFor(PLAN_READ_KEY);
+    // A reading under way blanks what it replaces; its end asks again.
+    if ([first, ...alternatives].some(({ agentId }) => this.installed(agentId) && this.readers[agentId].state.pending)) return false;
+    return held.route !== this.planRoute() || this.planLaunchable().some(slot => !held.launchable.includes(slot));
+  }
+
+  /** The plan read's route as it resolves now, with each position's readiness and account, so a held read starts again when any of them changes. */
+  private planRoute(): string {
+    const { policy, thresholds, first, alternatives } = this.routesFor(PLAN_READ_KEY);
+    return JSON.stringify([policy, policy === "threshold" ? thresholds : null, ...[first, ...alternatives].map(position => {
+      const { account, entrySkill } = this.readers[position.agentId].state;
+      return [position.slot, position.agentId, position.launchSpec ?? position.model ?? position.modelName, position.effort, position.problem, this.agentProblem(position.agentId, true), entrySkill === false, account?.email, account?.orgId ?? account?.accountId, account?.plan];
+    })]);
+  }
+
+  /** The positions of the plan read's route whose billing reading lets them launch. */
+  private planLaunchable(): number[] {
+    const { first, alternatives } = this.routesFor(PLAN_READ_KEY);
+    return [first, ...alternatives].filter(position => this.billing.routeView(this.billingTarget(position.agentId, position.launchSpec ?? position.model ?? "")).canLaunch).map(position => position.slot);
   }
 
   /**
@@ -7908,68 +8222,140 @@ export class Engine {
    * because nothing about the method was learned. It starts again when the choice it resolved
    * changes, and the next Kiln tries afresh (technical design, "Failure"; AC-PLAN-05).
    */
-  private planHeld(reason: string): void {
+  private planHeld(reason: string | undefined, from?: { route: string; ranOn?: PlanRanOn }): void {
     this.planProblem = reason;
-    this.planHeldOn = this.planChoiceSignature();
+    this.planWaitsForBilling = false;
+    this.planWaitSince = undefined;
+    this.planHeldOn = { route: from?.route ?? this.planRoute(), launchable: this.planLaunchable(), ...(from?.ranOn ? { ranOn: from.ranOn } : {}) };
     this.changed();
   }
 
-  /** A read that launched and failed is saved for its agent and method, and not retried until Read again or a method update. */
-  private planFailed(agentId: AgentId, fingerprint: string, reason: string): void {
-    updatePlanFile(this.planRoot, file => { (file.failures[agentId] ??= {})[fingerprint] = { reason, at: this.now().toISOString() }; }, this.now());
+  /** A read whose only obstacle is this PRD's billing approval (AC-PLAN-03); `reason`: a provider's refusal that came before it. */
+  private planWaits(reason?: string, from?: { route: string; ranOn?: PlanRanOn }): void {
+    this.planHeld(reason, from);
+    this.planWaitsForBilling = true;
+    this.planWaitSince = this.now().toISOString();
+    // Its route is read for the account's card, which offers the approval.
+    void this.refreshBilling().catch(() => this.changed());
     this.changed();
   }
 
-  private startPlanRead(agentId: AgentId, choice: { model: string; modelName: string; effort?: string }, method: NonNullable<Engine["planMethod"]>): Promise<void> {
+  /**
+   * The billing check a read's launch runs before its first model request, on every agent: on a metered
+   * route it starts once this PRD's billing approval is given, and a route that isn't permitted holds it
+   * with its reason (AC-PLAN-03, AC-SPEND-02).
+   */
+  private async reviewPlanBilling(decided: LaunchDecision): Promise<PlanBilling | undefined> {
+    const { agentId, model, launchSpec, effort } = decided.choice;
+    const target = this.billingTarget(agentId, launchSpec ?? model);
+    try {
+      const inspection = await this.billing.refresh(this.billingCwd, this.sessionEnv(), agentId === "claude_code" ? launchArguments(randomUUID(), model, effort) : [], true, target);
+      if (this.closed) return undefined;
+      const { summary } = inspection;
+      // A route Kiln can't identify has nothing to approve: its reason is the one shown.
+      const unusable = inspection.readinessError ?? summary.spending?.unavailable;
+      if (unusable) { this.planHeld(unusable); return undefined; }
+      // Only a separate charge can be approved (the Accounts card's Allow); any other route that isn't permitted holds the read.
+      if (summary.spending?.charges.some(charge => charge.required === "paid" && !charge.paidId)) { this.planWaits(); return undefined; }
+      if (!summary.spending?.permitted) { this.planHeld(this.billingRemedy(summary, "before Kiln reads the plan")); return undefined; }
+      return { env: inspection.launchEnv, summary, target };
+    } catch (error) {
+      if (!this.closed) this.planHeld(error instanceof Error ? error.message : "Billing inspection failed.");
+      return undefined;
+    }
+  }
+
+  /**
+   * Runs the read, moving to the next permitted position after a definitive pre-work refusal as
+   * `launchSession` does; with none left it is held, never saved, with the refusal's reason (AC-ROUTE-01 to 03).
+   */
+  private startPlanRead(decided: LaunchDecision, method: NonNullable<Engine["planMethod"]>, billing: PlanBilling, options: { force: boolean; since: string }): Promise<void> {
+    let from: { route: string; ranOn: PlanRanOn; attempted: number[] } | undefined;
     this.planRun = (async () => {
-      let env = this.sessionEnv();
-      if (agentId === "claude_code") {
-        // The read's launch runs the billing check; on a metered route it starts once this PRD's billing approval is given (AC-PLAN-03, AC-STAGE-04).
-        try {
-          const inspection = await this.billing.refresh(this.billingCwd, env, launchArguments(randomUUID(), choice.model, choice.effort), true);
-          if (inspection.summary.route === "metered" && !inspection.summary.approved) { this.planWaitsForBilling = true; this.planWaitSince = this.now().toISOString(); return; }
-          if (inspection.readinessError) { this.planHeld(inspection.readinessError); return; }
-          env = inspection.launchEnv;
-        } catch (error) {
+      for (;;) {
+        let route = this.planRoute();
+        const refused = await this.readPlanOn(decided, method, billing, options);
+        if (!refused || this.closed) return;
+        const next = await this.decideLaunch(PLAN_READ_KEY, false, refused);
+        if (this.closed) return;
+        // Settings saved while the provider was refusing it are decided on afresh, so nothing is held against the route they give (AC-CHOICE-01).
+        if (settingsRevision(this.settingsPaths) !== decided.launch.settingsRevision) route = "";
+        from = { route, ranOn: planRanOn(decided.choice, decided.launch), attempted: decided.launch.attemptedSlots ?? [0] };
+        if (next.problem || !next.launch.fallback?.used) { this.planBlocked(next.problem ?? refused.runs.at(-1)!.preWorkRefusal!.reason, from); return; }
+        if (next.choice.agentId !== method.agentId) {
+          const own = await this.installedMethod(next.choice.agentId);
           if (this.closed) return;
-          this.planHeld(error instanceof Error ? error.message : "Billing inspection failed.");
-          return;
+          if (!("method" in own)) { this.planHeld(own.problem, from); return; }
+          method = own.method;
+          const state = await this.planSettled(method, options.force);
+          if (state === "reading") void this.followOtherRead(method, options);
+          if (state) return;
         }
+        const reviewed = await this.reviewPlanBilling(next);
+        if (!reviewed || this.closed) return;
+        decided = next;
+        billing = reviewed;
       }
+    })().catch(error => {
+      // Nothing waits on this read, so what stopped it is its reason, never an unhandled failure.
+      if (!this.closed) this.planHeld(error instanceof Error ? error.message : "Kiln couldn't prepare the plan read.", from);
+    }).finally(() => { this.planRun = undefined; if (!this.closed) { this.adoptPlan(); this.changed(); this.retryHeldPlanRead(); } });
+    return this.planRun;
+  }
+
+  /** One attempt at the read on the decided position, under the plan lock: the session when its provider refused it before any work. */
+  private async readPlanOn(decided: LaunchDecision, method: NonNullable<Engine["planMethod"]>, billing: PlanBilling, options: { force: boolean; since: string }): Promise<SessionRecord | undefined> {
+    const { choice } = decided;
+    const { agentId } = choice;
+    const ranOn = planRanOn(choice, decided.launch);
+    const startedAt = this.now().toISOString();
+    const release = await takePlanLock(this.planRoot, { agentId, fingerprint: method.fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "", ranOn });
+    if (!release) { void this.followOtherRead(method, options); return undefined; }
+    try {
+      this.planProblem = undefined;
+      this.planHeldOn = undefined;
       this.planWaitsForBilling = false;
       this.planWaitSince = undefined;
-      const startedAt = this.now().toISOString();
-      const release = await takePlanLock(this.planRoot, { agentId, fingerprint: method.fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "" });
-      if (!release) { await this.waitForOtherRead(agentId, method.fingerprint); return; }
+      // Another Kiln may have read it while this one chose its route and waited for the lock: what it saved stands (AC-ROUTE-03).
+      if (this.planAnswered(readPlanFile(this.planRoot), method, options)) { this.planForced = false; return undefined; }
+      this.planLaunch = ranOn;
       this.planReadingSince = startedAt;
       this.changed();
-      try {
-        const result = await runPlanRead({ agentId, choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal });
-        const at = this.now().toISOString();
-        if (result.ok) updatePlanFile(this.planRoot, file => {
-          (file.plans[agentId] ??= {})[method.fingerprint] = planEntry(method, result, at);
-          delete file.failures[agentId]?.[method.fingerprint];
-        }, this.now());
-        else if (!result.stopped) updatePlanFile(this.planRoot, file => { (file.failures[agentId] ??= {})[method.fingerprint] = { reason: result.reason, at }; }, this.now());
-      } finally {
-        release();
-        this.planReadingSince = undefined;
-      }
-    })().finally(() => { this.planRun = undefined; if (!this.closed) { this.adoptPlan(); this.changed(); } });
-    return this.planRun;
+      const result = await runPlanRead({ agentId, choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
+        launch: decided.launch, billing: billing.summary, checkSpending: () => { if (!this.billing.stillPermitted(billing.summary, billing.target)) throw new Error(`The billing route changed. ${this.billingRemedy(billing.summary, "before Kiln reads the plan")}`); } });
+      if (!result.ok && result.refused) return result.refused;
+      this.planForced = false;
+      const at = this.now().toISOString();
+      if (result.ok) updatePlanFile(this.planRoot, file => {
+        (file.plans[agentId] ??= {})[method.fingerprint] = { ...planEntry(method, result, at), ranOn };
+        delete file.failures[agentId]?.[method.fingerprint];
+      }, this.now());
+      // A read that launched and failed is saved for its agent and method, and not retried until Read again or a method update.
+      else if (!result.stopped) updatePlanFile(this.planRoot, file => { (file.failures[agentId] ??= {})[method.fingerprint] = { reason: result.reason, at, ranOn }; }, this.now());
+      return undefined;
+    } finally {
+      release();
+      this.planReadingSince = undefined;
+    }
   }
 
   /** When this process's plan read started, while it runs. */
   planReadingSince: string | undefined;
+  /** What this process's latest plan read runs or ran on (AC-MODEL-06). */
+  private planLaunch: PlanRanOn | undefined;
 
   /**
    * Read again (`POST /api/requirements-plan/read`): reads the plan on request. Refused while a
-   * read runs, or while billing approval is needed and not given (technical design, "HTTP").
+   * read runs. One that waits for billing approval checks its route again first, and is refused
+   * while approval is still needed and not given (technical design, "HTTP").
    */
   async readPlanAgain(): Promise<CommandResult> {
     if (!this.requirementsOpen) return refuse("This run has no requirements plan to read.");
     if (this.planRun || this.planReadingSince) return refuse("Kiln is reading the plan now.");
-    if (this.planWaitsForBilling) return refuse("Approve billing for this PRD before Kiln reads the plan.");
+    if (this.planWaitsForBilling) {
+      await this.refreshRequirementsPlan({ force: true });
+      return this.planWaitsForBilling ? refuse("Approve billing for this PRD before Kiln reads the plan.") : { ok: true };
+    }
     void this.refreshRequirementsPlan({ force: true }).catch(() => this.changed());
     await Promise.resolve();
     return { ok: true };
@@ -8012,24 +8398,32 @@ export class Engine {
     state.planFingerprint = method.fingerprint;
     this.save();
     if (Date.now() - Date.parse(plan.usedAt) > 24 * 60 * 60_000) updatePlanFile(this.planRoot, file => { const one = file.plans[method.agentId]?.[method.fingerprint]; if (one) one.usedAt = at; }, this.now());
+    this.readMissingBilling();
   }
 
-  /** The plan read's state as the screen shows it (AC-PLAN-03 to 05). */
-  planView(): { status: "reading" | "read" | "failed" | "none"; agent: string; methodUpdatedAt?: string; readAt?: string; readingSince?: string; failure?: { reason: string; at: string }; canReadAgain: boolean; waitsForBilling?: true } {
+  /**
+   * The plan read's state as the screen shows it (AC-PLAN-03 to 05), with what that read ran on and
+   * why (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06): the read under way's while it runs, the
+   * failed read's when it failed, otherwise the one that read the plan shown, never one for another.
+   */
+  planView(): { status: "reading" | "read" | "failed" | "none"; agent: string; methodUpdatedAt?: string; readAt?: string; readingSince?: string; failure?: { reason: string; at: string }; canReadAgain: boolean; waitsForBilling?: true } & PlanReadRoute {
     const method = this.planMethod;
     const agent = AGENT_NAMES[method?.agentId ?? this.notStartedChoice(PLAN_READ_KEY).agentId];
     const file = this.planFile();
-    const reading = this.planReadingSince ?? (method && file.reading?.fingerprint === method.fingerprint && file.reading.agentId === method.agentId ? file.reading.startedAt : undefined);
+    const others = method && file.reading?.fingerprint === method.fingerprint && file.reading.agentId === method.agentId ? file.reading : undefined;
+    const reading = this.planReadingSince ?? others?.startedAt;
     const shown = this.requirementsPlan;
     const failure = method ? findFailure(file, method.agentId, method.fingerprint) : undefined;
-    const canReadAgain = !reading && !this.planRun && !this.planWaitsForBilling && !!method;
+    const held = this.planProblem && !this.planProblem.startsWith("Waiting") ? this.planProblem : undefined;
+    const canReadAgain = !reading && !this.planRun && (!!method || !!held || this.planWaitsForBilling);
     const read = shown ? { methodUpdatedAt: shown.methodUpdatedAt, readAt: shown.readAt } : method ? { methodUpdatedAt: method.updatedAt } : {};
-    if (reading) return { status: "reading", agent, readingSince: reading, ...read, canReadAgain: false };
-    if (failure) return { status: "failed", agent, failure, ...read, canReadAgain };
-    // A read that couldn't launch says why, beside the plan the PRD last showed when it has one.
-    if (this.planProblem && !this.planProblem.startsWith("Waiting")) return { status: "failed", agent, failure: { reason: this.planProblem, at: this.now().toISOString() }, ...read, canReadAgain: !this.planRun };
-    if (shown) return { status: "read", agent, ...read, canReadAgain };
-    return { status: "none", agent, ...read, canReadAgain, ...(this.planWaitsForBilling ? { waitsForBilling: true as const } : {}) };
+    if (reading) return { status: "reading", agent, readingSince: reading, ...read, canReadAgain: false, ...planReadRoute(this.planReadingSince ? this.planLaunch : others?.ranOn) };
+    const waits = this.planWaitsForBilling ? { waitsForBilling: true as const } : {};
+    // A read that couldn't launch, or that its provider refused, says why, beside the plan the PRD last showed when it has one.
+    if (held) return { status: "failed", agent, failure: { reason: held, at: this.now().toISOString() }, ...read, canReadAgain, ...waits, ...planReadRoute(this.planHeldOn?.ranOn) };
+    if (failure) return { status: "failed", agent, failure: { reason: failure.reason, at: failure.at }, ...read, canReadAgain, ...waits, ...planReadRoute(failure.ranOn) };
+    if (shown) return { status: "read", agent, ...read, canReadAgain, ...waits, ...planReadRoute(shown.ranOn) };
+    return { status: "none", agent, ...read, canReadAgain, ...waits };
   }
 
   /** The stop's review row key: the method's entry right after the one that reaches the stop when it makes a review, otherwise Kiln's (technical design, "Data Models"). */
@@ -8178,19 +8572,24 @@ export class Engine {
   /**
    * Delivers a message to the running stage or feedback session through Message Claude's path,
    * after one line naming its id. A message too long for a live message, a review session, Codex,
-   * a session without live input, or a delivery that settles as uncertain leaves it waiting, with
-   * no hold, for a feedback session (technical design, "Feedback").
+   * a session without live input, billing that changed since its launch (AC-SPEND-04), or a delivery
+   * that settles as uncertain leaves it waiting, with no hold, for a feedback session (technical design, "Feedback").
    */
   private async deliverFeedback(message: FeedbackMessage): Promise<void> {
     const session = this.current?.session;
     const run = session?.runs.at(-1);
     const control = this.control;
     if (message.text.length > LIVE_LIMIT_CHARACTERS || !this.feedbackGoesLive() || !session || !run?.live || !control?.sendMessage) return;
+    // A reading that fails outright settles nothing, so the message waits as it does for a refusal.
+    const billing = await this.messageBilling(session, run).catch(() => undefined);
+    // The stage can end while its billing is read: a feedback session then takes the message.
+    const waits = () => message.state === "waiting";
+    if (!billing || "refused" in billing || !waits() || this.current?.session !== session || this.control !== control || !this.feedbackGoesLive()) return;
     const uuid = randomUUID();
     let writing: Promise<"written" | "not_sent" | "uncertain"> | undefined;
     try {
       await withGate(run.live.gateDirectory, gate => {
-        if (gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !control.inputOpen?.()) return;
+        if (!billing.stillPermitted() || gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !control.inputOpen?.()) return;
         const inputs = gate.inputs ??= {};
         if (Object.values(inputs).filter(input => !input.terminal).length >= 32) return;
         Object.assign(message, { state: "sent", sessionId: session.sessionId, uuid, sentAt: this.now().toISOString() });
@@ -9353,7 +9752,13 @@ export class Engine {
         if (previous && previous.sessionId === priorSession?.sessionId && priorRuns === previous.runs.length) break;
         if (!previous?.launch?.decisionId || !run?.preWorkRefusal || !run.endedAt || run.interruptedBy || this.stopping || this.record.liveControl || this.record.billing?.hold || this.commands.blocked || this.startedSessionOf(phaseKey)) break;
         const next = await this.decideLaunch(phaseKey, false, previous);
-        if (next.problem || !next.launch.fallback?.used || this.stopping) break;
+        if (this.stopping) break;
+        if (next.problem || !next.launch.fallback?.used) {
+          // No later position launches in this dispatch: a restart or Resume after this decides afresh (AC-ROUTE-03).
+          previous.launch.dispatchEnded = true;
+          writeSessionRecord(this.stateDirectory, previous);
+          break;
+        }
         this.decisions.set(phaseKey, next);
         if (!await this.skillForDecision(phaseKey, next)) break;
         const audit = this.auditActivity(phaseKey);
@@ -9601,8 +10006,7 @@ export class Engine {
    */
   reopenMatchesChoice(key: string, session: SessionRecord): boolean {
     if (!this.choiceActivity(key) || this.startedSessionOf(key) || this.recoveringAttempt(key)?.sessionId === session.sessionId) return true;
-    const choice = this.notStartedChoice(key);
-    return choice.agentId === (session.agentId ?? "claude_code") && choice.model === session.model && (choice.effort ?? undefined) === (session.effort ?? undefined);
+    return ranOnChoice(session, this.standingChoice(key));
   }
 
   /**
@@ -9914,7 +10318,7 @@ export class Engine {
       await this.runCodexProcess(current, session, prompt, cause, cwd, note, started);
     } else if (session.agentId === "cursor") {
       const billing = this.billingLaunch!;
-      const target = this.billingTarget("cursor", session.cursor!.launchSpec);
+      const target = this.sessionBillingTarget(session, cause);
       const paths = cursorSkills([cwd, ...this.sessionRepositories.map(r => expandHome(r.worktreePath))], launchEnv);
       session.cursor!.skills = [...paths].flatMap(([name, sources]) => sources.size === 1 ? [{ name, path: [...sources][0]! }] : []);
       prompt = requiredBackgroundWorkPrompt(prompt);
@@ -9933,7 +10337,7 @@ export class Engine {
           liveTarget = { executionId: this.record.executionId!, activityId: liveActivity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: chatId, attemptId };
           const directory = gateDirectory(this.stateDirectory, attemptId);
           createGate(directory, liveTarget);
-          return { attemptId, agentId: "cursor" as const, gateDirectory: directory, configRoot: join(files.directory, "cursor-profile"), profile: "cursor/darwin", literalInput: true };
+          return { attemptId, agentId: "cursor" as const, gateDirectory: directory, configRoot: cursorHome(launchEnv), profile: "cursor/darwin", literalInput: true };
         },
         onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) this.observeLiveMessage(liveTarget, event, at); },
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
@@ -9956,6 +10360,7 @@ export class Engine {
         },
         changed: () => { this.observeControlDispatch(session); this.noteStart(phaseKey, session); this.changed(); },
         stopping: () => !!this.stopping,
+        beforeEnd: () => this.readSleep(false),
       });
     } else await runSessionProcess({
       claude: this.options.tools.claude,
@@ -10115,7 +10520,12 @@ export class Engine {
   private automaticAttempt(key: string, session: SessionRecord, cause: SessionRun["cause"]): { automaticAttempt?: { recovery: CodexUsageRecovery; refusalAt: string; save: () => void } } {
     if (cause !== "launch" || !session.relaunchOf || session.runs.length || this.startedSessionOf(key)) return {};
     const predecessor = this.sessionRecord(key, session.relaunchOf.sessionId);
-    if (session.relaunchOf.reason === "next_slot") return {};
+    // A later fallback of a person's or the loop's own launch isn't automatic recovery; one of the launch that ended a wait is.
+    if (session.relaunchOf.reason === "next_slot") {
+      let first = predecessor;
+      while (first?.relaunchOf?.reason === "next_slot") first = this.sessionRecord(key, first.relaunchOf.sessionId);
+      if (!first?.relaunchOf) return {};
+    }
     const refused = predecessor?.runs[session.relaunchOf.run]?.limitRefusal;
     const facts = this.record.phases[key];
     if (!refused || !facts) return {};
@@ -10711,10 +11121,7 @@ export class Engine {
    * AC-STAGE-04). A launch hold on a stage that never ran clears once billing allows the launch.
    */
   private async recheckRequirementsHold(phaseKey: string, hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>, ran: boolean): Promise<"done" | "cleared" | "still_stopped"> {
-    if (!ran) {
-      await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true);
-      if (this.billing.view.canLaunch) { delete this.record.billing!.hold; this.save(); return "cleared"; }
-    }
+    if (!ran && await this.recheckHeldSpending(hold)) { delete this.record.billing!.hold; this.save(); return "cleared"; }
     const facts = this.record.phases[phaseKey]!;
     const before = facts.stop;
     if ((await this.judgeRequirements(phaseKey, true)).kind === "done") { delete this.record.billing!.hold; this.save(); return "done"; }
@@ -10773,6 +11180,13 @@ export class Engine {
         ...(run.codex.reconciliation === "ambiguous" ? ["Codex dispatch is ambiguous; inspect authoritative history before resuming."] : []),
       ];
     });
+  }
+
+  /** Whether the activity's latest session is a Cursor attempt that has not settled, whose problem `codexSafetyProblems` then gives last. */
+  private cursorUnsettled(phaseKey: string): boolean {
+    const id = this.record.phases[phaseKey]?.sessionIds.at(-1);
+    const run = id === undefined ? undefined : this.sessionRecord(phaseKey, id)?.runs.at(-1);
+    return !!run?.cursor && !run.cursor.settled;
   }
 
   private appendProcessSafety(key: string, checks: CheckResult[]): boolean {
@@ -11103,14 +11517,26 @@ export class Engine {
     this.save();
   }
 
+  /** Keeps a pending decision on the activity's facts when it stops or is held before its session starts, so its details tell it after a restart too (AC-ROUTE-04). */
+  private keepUnlaunchedRoute(key: string): void {
+    const pending = this.decisions.get(key)?.launch;
+    if (!pending) return;
+    if (pending.fallback || pending.claudeCodeMissing) {
+      // A launch Kiln's own stop ended has nothing to tell: the next one decides afresh.
+      if (this.record.phases[key] || this.record.billing?.hold?.phaseKey === key) this.phaseFacts(key).unlaunchedRoute = pending;
+    } else delete this.record.phases[key]?.unlaunchedRoute;
+    this.save();
+  }
+
   private recordStop(phaseKey: string, kind: StopKind, checks: CheckResult[], interrupted?: PhaseStop["interrupted"], limit?: StopLimit, checkedAt?: string, locate?: SavedQuestion[], ownStep?: OwnStep): void {
     // A real stop replaces the overview with its own recovery controls.
     if (this.restartReview) { this.restartReview = undefined; this.reviewingRestart = false; }
     // A merge or push stop leaves the early-merge ledger's completion result as it was (Kiln After Delivery, "Ending").
     if (deliveryEnabled(this.record) && !isAfterDeliveryKey(phaseKey)) ledger(this.record).currentComplete = false;
-    this.decisions.delete(phaseKey);
     const at = this.now().toISOString();
     const facts = this.phaseFacts(phaseKey);
+    this.keepUnlaunchedRoute(phaseKey);
+    this.decisions.delete(phaseKey);
     const alreadyStopped = facts.stop !== undefined || this.record.billing?.hold?.phaseKey === phaseKey;
     facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}), ...(ownStep ? { ownStep } : {}) };
     this.save();
@@ -11428,12 +11854,18 @@ export class Engine {
    */
   private refusedAgainAcross(key: string, session: SessionRecord, runIndex: number): boolean {
     const run = session.runs[runIndex]!;
-    const follows = session.relaunchOf;
-    if (runIndex !== 0 || !follows || run.limitRefusal === undefined) return false;
-    const previous = this.sessionRecord(key, follows.sessionId)?.runs[follows.run]?.limitRefusal;
-    if (previous === undefined || previous.agentId === "codex") return false;
+    if (runIndex !== 0 || !session.relaunchOf || run.limitRefusal === undefined) return false;
     if (eventsOfRun(this.options.stateDirectory, session, runIndex).some((saved) => isModelResponse(saved.event))) return false;
-    return sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
+    // A later fallback of the same dispatch has waited for nothing yet, so only refusals from before the wait this dispatch ended count.
+    let waited = false;
+    for (let link: SessionRecord["relaunchOf"] = session.relaunchOf; link;) {
+      if (link.reason !== "next_slot") waited = true;
+      const earlier = this.sessionRecord(key, link.sessionId);
+      const previous = earlier?.runs[link.run]?.limitRefusal;
+      if (waited && previous && previous.agentId !== "codex" && sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
+      link = earlier?.relaunchOf;
+    }
+    return false;
   }
 
   /** Records the wait, prints its line, and only then asks for a reading. */
@@ -11639,7 +12071,11 @@ export class Engine {
     const key = this.waitingPhaseKey() ?? this.limitStopKey();
     // A wait on an activity that hasn't started reads its sessions' histories at each reading (Kiln Phase Model Tiers, "When an Activity Starts").
     if (key !== undefined && this.waitsBeforeStart(key)) { if (this.stopWaitOnUnusableChoice(key)) return; void this.readStart(key); }
-    if (key !== undefined && this.waitAgent(key) === "cursor") return;
+    if (key !== undefined && this.waitAgent(key) === "cursor") {
+      // A wait on Cursor's own refusal ends at its reset, and its reading shows the account; one whose choice became Cursor since ends on that reading.
+      void this.readAccount("cursor");
+      return;
+    }
     if (key !== undefined && this.waitAgent(key) === "codex") void this.readers.codex.refresh();
     else void this.claude?.refreshAccount();
   }
@@ -11652,7 +12088,15 @@ export class Engine {
   private cursorReadingArrived(reading: AgentAccount): void {
     if (this.folderMissing || this.record.billing?.hold || this.stopping || this.checking) return;
     const key = this.waitingPhaseKey() ?? this.limitStopKey();
-    if (key !== undefined) this.fallbackEndsWait(key, reading.startedAt);
+    if (key === undefined || this.fallbackEndsWait(key, reading.startedAt) || !this.waitsForOtherCursor(key)) return;
+    if (Date.parse(reading.startedAt) < Date.parse(this.refusedRun(key)!.refusal.at)) { this.askReading(); return; }
+    this.readingForOtherChoice(key, reading);
+  }
+
+  /** A wait on an activity that hasn't started whose choice is now a Cursor configuration other than the one refused. */
+  waitsForOtherCursor(key: string): boolean {
+    const refused = this.refusedRun(key);
+    return !!refused && this.waitsBeforeStart(key) && this.waitAgent(key) === "cursor" && !this.sameAsRefused(key, refused.session);
   }
   private lastCursorAttempt: import("../agents/metadata.js").AccountAttempt | undefined;
 
@@ -11701,7 +12145,7 @@ export class Engine {
     }
     // A wait whose activity hasn't started watches the account its current choice runs on; a
     // different choice than the one refused ends once no counted limit reads 100% (AC-PICK-07).
-    if (this.waitsBeforeStart(key) && !this.sameAsRefused(key, session)) { this.claudeReadingForOtherChoice(key, reading); return; }
+    if (this.waitsBeforeStart(key) && !this.sameAsRefused(key, session)) { this.readingForOtherChoice(key, reading); return; }
     const facts = this.record.phases[key]!;
     let changed = false;
     const account = readingAccount(reading);
@@ -11740,7 +12184,7 @@ export class Engine {
   private stopWaitOnUnusableChoice(key: string): boolean {
     const facts = this.record.phases[key];
     if (!facts?.wait || !this.waitsBeforeStart(key)) return false;
-    const choice = this.notStartedChoice(key);
+    const choice = this.standingChoice(key);
     const problem = !this.installed(choice.agentId) ? choiceStopFact({ ...choice, problem: installRemedy(choice.agentId) }, key, this.titleOf(key)) : choice.problem && !choice.problem.startsWith("Reading ") ? choiceStopFact(choice, key, this.titleOf(key)) : undefined;
     if (problem === undefined) return false;
     delete facts.wait;
@@ -11762,14 +12206,19 @@ export class Engine {
     if (this.record.phases[key]?.wait === undefined || this.waitWatch?.phaseKey !== key || !this.waitsBeforeStart(key)) return false;
     const refused = this.refusedRun(key);
     if (this.recoveringAttempt(key) || !refused || Date.parse(readingStartedAt) < Date.parse(refused.refusal.at)) return false;
-    if (!this.forecastDecision(key, true)) return false;
+    const forecast = this.forecastDecision(key, true);
+    if (!forecast) return false;
+    // Used for everything, a fallback reads no usage: one already refused waits for its own account, and only one not yet tried on these settings ends the wait.
+    if (forecast.fallback.forEverything && !this.launchedPosition(key, refused.session)) return false;
+    const tried = forecast.fallback.forEverything && !!refused.session.launch!.attemptedSlots?.includes(forecast.fallback.slot ?? 1);
+    if (tried && !this.previewRoute(key, true, undefined, undefined, new Map(refused.session.launch!.attemptedSlots!.map(slot => [slot, "Already tried."]))).fallback?.used) return false;
     this.waitWatch.readings++;
     // The launch-only checks run before the wait ends, so a launch that ends it isn't reversed onto the refused choice.
     if (this.fallbackWaitCheck === key) return true;
     this.fallbackWaitCheck = key;
-    void this.decideLaunch(key, true).then(decided => {
+    void this.decideLaunch(key, true, tried ? refused.session : undefined).then(decided => {
       if (this.fallbackWaitCheck === key) this.fallbackWaitCheck = undefined;
-      if (decided?.launch.fallback?.used && this.waitsBeforeStart(key) && this.waitWatch?.phaseKey === key && !this.stopping) void this.resumeWait(key, "limit_resume");
+      if (decided?.launch.fallback?.used && !(tried && decided.problem) && this.waitsBeforeStart(key) && this.waitWatch?.phaseKey === key && !this.stopping) void this.resumeWait(key, "limit_resume");
     }, () => { if (this.fallbackWaitCheck === key) this.fallbackWaitCheck = undefined; });
     return true;
   }
@@ -11783,22 +12232,21 @@ export class Engine {
   /** Whether the activity's current choice is the agent, model and effort the refused session ran on. */
   private sameAsRefused(key: string, session: SessionRecord): boolean {
     if (this.recoveringAttempt(key)?.sessionId === session.sessionId) return true;
-    const choice = this.notStartedChoice(key);
-    return choice.agentId === (session.agentId ?? "claude_code") && choice.model === session.model && (choice.effort ?? undefined) === (session.effort ?? undefined);
+    return ranOnChoice(session, this.standingChoice(key));
   }
 
   /**
-   * A Claude Code reading for a wait whose choice changed since the refusal (the person changed it,
+   * A Claude Code or Cursor reading for a wait whose choice changed since the refusal (the person changed it,
    * or Model defaults changed): the refusal says nothing about that choice, so the wait ends once a
    * reading shows no counted limit at 100%, or can't be read. A limit at 100% keeps the wait, with
    * a reading at that limit's reset.
    */
-  private claudeReadingForOtherChoice(key: string, reading: AccountView): void {
+  private readingForOtherChoice(key: string, reading: Pick<AgentAccount, "error" | "limitsError" | "limits">): void {
     const watch = this.waitWatch;
     if (this.record.phases[key]?.wait === undefined || watch?.phaseKey !== key) return;
     watch.readings++;
     if (this.stopWaitOnUnusableChoice(key)) return;
-    const model = this.notStartedChoice(key).model ?? "";
+    const model = this.standingChoice(key).model ?? "";
     const full = reading.error || reading.limitsError ? [] : reading.limits.filter(limit => countedFor(limit, model) && limit.percent !== undefined && limit.percent >= 100);
     if (!full.length) { void this.resumeWait(key, "limit_resume"); return; }
     const reset = full.map(limit => limit.resetsAt).filter((at): at is string => !!at).sort().at(-1);
@@ -11819,7 +12267,7 @@ export class Engine {
   private codexReadingBeforeStart(key: string, refusalAt: string, reading: AgentAccount): void {
     const facts = this.record.phases[key]!;
     if (!facts.wait || this.waitWatch?.phaseKey !== key) return;
-    const choice = this.notStartedChoice(key);
+    const choice = this.standingChoice(key);
     if (this.stopWaitOnUnusableChoice(key)) return;
     if (!choice.model) return;
     const release = activityUsageRelease(facts.codexUsageRecovery ??= { generation: 0 }, { model: choice.model, effort: choice.effort }, refusalAt, reading);
@@ -13152,6 +13600,11 @@ export class Engine {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).reduce((sum, id) => sum + (this.sessionSummary(phaseKey, id)?.runs ?? 0), 0);
   }
 
+  private cursorReopenCheck(session: SessionRecord): ReopenCheck {
+    if (!this.transcriptMissing(session)) return { state: "available" };
+    return { state: "unavailable", reason: "cursor", detail: this.codexFolderMoved(session) ? `Cursor reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : reopenSentence({ state: "unavailable", reason: "cursor" }) };
+  }
+
   /**
    * Whether the phase's latest conversation can be reopened, and why not (run restart "Whether the
    * conversation can be reopened"). Claude reads the saved file at each call; Codex reads only
@@ -13163,7 +13616,7 @@ export class Engine {
     if (session.agentId === "cursor") {
       const problems = this.codexSafetyProblems(phaseKey, false);
       if (problems.length) return { state: "safety", problems };
-      return this.transcriptMissing(session) ? { state: "unavailable", reason: "cursor" } : { state: "available" };
+      return this.cursorReopenCheck(session);
     }
     if (session.agentId === "codex") {
       const problems = this.codexSafetyProblems(phaseKey, false);
@@ -13501,25 +13954,6 @@ const RUN_COMPLETE_REASON = "The run is complete; no activity is left to change.
 
 /** What `POST /api/model` and `kiln model` change: one phase's choice, this PRD's Audits choice, its Preflight choice or its Pull request choice. */
 export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_request";
-
-/**
- * The decision a launch on the resolver's choice saves (Kiln Model Modes, "Launching"): where the
- * choice came from, whether the settings in force were the PRD's own, and, when the choice is the
- * activity's fallback used for everything, that the setting sent it there, with its first choice
- * and no limit or threshold.
- *
- *   launchRecord(choice)  // { from: "model_defaults", fallback: { used: true, forEverything: true, first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } } }
- */
-function launchRecord(choice: ActivityChoice): NonNullable<SessionRecord["launch"]> {
-  return {
-    from: choice.from,
-    ...(choice.substituteSlot ? { substituteSlot: choice.substituteSlot } : {}),
-    ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}),
-    ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
-    ...(choice.ownSettings ? { ownSettings: true as const } : {}),
-    ...(choice.everything ? { fallback: { used: true, forEverything: true as const, first: toDecisionChoice(choice.everything.first) } } : {}),
-  };
-}
 
 function codexSessionNotDispatched(session: SessionRecord | undefined): boolean {
   return session?.agentId === "codex" && session.runs.length > 0 && session.runs.every(codexNotDispatched);

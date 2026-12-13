@@ -13,6 +13,7 @@ import NeedsYou from "./NeedsYou.svelte";
 import StateHeader from "../components/StateHeader.svelte";
 import PhaseDetail from "./PhaseDetail.svelte";
 import type { PhaseView } from "../../../src/engine/snapshot.js";
+import type { ChoiceView, FallbackView } from "../../../src/engine/activity-models.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const NOTE = "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.";
@@ -25,6 +26,10 @@ function finished(after: Partial<AfterDeliveryView>, rows?: AfterDeliveryView["p
 const page = (snapshot: Snapshot) => text(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body);
 const header = (snapshot: Snapshot) => text(render(StateHeader, { props: { snapshot, connected: true, now: RUNNING_NOW } }).body);
 
+const OPUS_CHOICE: ChoiceView = { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" };
+const DECISION: FallbackView = { used: true, slot: 2, forEverything: true, from: "model_defaults", first: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" }, skipped: ["Fallback 1 (Codex): Codex isn't signed in."] };
+const WHY = "Why Fallback 2: the fallback is set to be used for everything. The first choice was Cursor CLI · Composer 2.5. Fallback 1 (Codex): Codex isn't signed in.";
+
 describe("the pull request card after delivery", () => {
   it("offers Merge with {agent} beside Open on GitHub, with its note, the conflict mark and the waiting line (state 1)", () => {
     const words = page(finished({}));
@@ -33,6 +38,10 @@ describe("the pull request card after delivery", () => {
     expect(words).toContain(NOTE);
     expect(words).toContain("New phases: Kiln can check for them once #218 has merged into develop.");
     expect(header(finished({}))).toContain("PR ready for review");
+    // What it would run on, told apart from its first choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
+    const forecast = page(finished({ mergeModel: { state: "will_run_on", choice: OPUS_CHOICE, fallback: DECISION, choices: [{ slot: 0, choice: DECISION.first!, standing: "skipped" }, { slot: 2, choice: OPUS_CHOICE, standing: "used" }] } }));
+    expect(forecast).toContain("Will run on Claude Code · Opus 5.5 · high Fallback 2");
+    expect(forecast).toContain("Cursor CLI · Composer 2.5");
   });
   it("shows a closed pull request and the reopen line, with no merge offered", () => {
     const words = page(finished({ offer: { kind: "closed", available: false, line: "Pull request #218 was closed without merging, so Kiln doesn’t offer to merge it. Reopen it on GitHub and the merge comes back." } }, [{ repository: "acme-shop", number: 218, state: "closed", readAt: "2026-10-17T19:00:00Z" }]));
@@ -151,6 +160,9 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
     const markup = render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
     expect(watch(markup)).toBe("/customer-returns/phase/merge");
     expect(text(markup)).toContain("Merge session Claude Code · Opus 5.5");
+    Object.assign(snapshot.phases.at(-1)!, { model: { state: "running_on", choice: OPUS_CHOICE, fallback: DECISION } });
+    snapshot.phases.at(-1)!.details!.fallback = DECISION;
+    expect(page(snapshot)).toContain(WHY);
     const words = detail(snapshot, "merge");
     expect(words).toContain("Session output LIVE");
     expect(words).toContain(MERGE_LIVE);
@@ -168,6 +180,8 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
     expect(watch(markup)).toBe(`/customer-returns/phase/${key}`);
     const page = text(markup);
     expect(page).toContain("Push the plan Claude Code · Opus 5.5 · pushing 1 commit to develop Watch the session");
+    const decided = { ...snapshot, phases: snapshot.phases.map(row => row.id === key ? { ...row, model: { state: "running_on" as const, choice: OPUS_CHOICE, fallback: DECISION }, details: { ...row.details!, fallback: DECISION } } : row) };
+    expect(text(render(Complete, { props: { snapshot: decided, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body)).toContain(WHY);
     expect(page).toContain(`${PUSH_LIVE} Once develop holds the documents, the build starts. If the push session stops, Kiln shows Needs you with its last message.`);
     const words = detail(snapshot, key);
     expect(words).toContain("Session output LIVE");

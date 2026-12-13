@@ -32,7 +32,7 @@ it.skipIf(process.platform !== "darwin").each(["claude_code", "codex", "cursor"]
         symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
         mkdirSync(join(root, "bin"), { recursive: true });
         Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")), claude: join(root, "missing-claude") });
-        writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } } });
+        h.env.KILN_CURSOR_FIXTURE_COMPOSER = "1"; writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } });
         writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", preparationRelease: f.release }));
       } else {
         const scenario = JSON.parse(readFileSync(h.scenarioPath, "utf8"));
@@ -84,7 +84,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
     symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
     mkdirSync(join(root, "bin"), { recursive: true });
     Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")), claude: join(root, "missing-claude") });
-    writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "claude-opus-4-8", parameters: { context: "300k", fast: false, thinking: true, effort: "high" } } });
+    h.env.KILN_CURSOR_FIXTURE_COMPOSER = "1"; writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } });
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", preparationRelease: f.release }));
     h.engine = f.make();
     await h.engine.refreshAgents();
@@ -97,7 +97,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
     await waitFor(() => existsSync(join(root, "cursor-turns.jsonl")) || h.engine.stoppedPhaseKey() !== undefined, 30_000);
     const turns = existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { model: string; prompt: string }) : [];
     const turn = turns.find(row => row.prompt.includes("phase-9-catalog.md"));
-    expect(turn?.model, JSON.stringify(h.engine.record.phases["9"]?.stop)).toBe("claude-opus-4-8[thinking=true,context=300k,effort=high,fast=false]");
+    expect(turn?.model, JSON.stringify(h.engine.record.phases["9"]?.stop)).toBe("composer-2.5[fast=false]");
     expect(h.claudeCalls()).toEqual([]);
   } finally {
     writeFileSync(f.release, "settle");

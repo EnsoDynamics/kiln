@@ -27,6 +27,7 @@
   import StateHeader from "../components/StateHeader.svelte";
   import { deliveryGroups, deliveryTime } from "../lib/delivery-history.js";
   import { addedLabel, folderShown, repositoriesLine, repositoryLabel } from "../lib/progress.js";
+  import RowModel from "../components/RowModel.svelte";
   import { agentsThatRan, mergeAgent as mergeAgentOf } from "../lib/agents.js";
 
   let { snapshot, connected, now, lastSeenAt, config }: { snapshot: Snapshot; connected: boolean; now: number; lastSeenAt: number | undefined; config?: import("../lib/api.js").PageConfig } = $props();
@@ -120,6 +121,7 @@
   {#if mergeOpen && mergeActivity}
     <div class="merge-session">
       <p class="merge-line"><span class="eyebrow">Merge session</span> {mergeAgent}{mergeRow?.details?.model ? ` · ${mergeRow.details.model}` : ""}</p>
+      {#if mergeRow?.model}<RowModel model={mergeRow.model} underway={true} unnamed={true} decision={mergeRow.launchDecision ?? mergeRow.details} {connected} label="Merge model" />{/if}
       {#if mergeActivity.startedAt}<p class="note">Started {clockTime(mergeActivity.startedAt, new Date(now), { afterWord: true })} in <span class="mono">{mergeActivity.folder}</span></p>{/if}
       {#if mergeActivity.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{resuming ? "Resuming…" : "Resume"}</button></div>
@@ -141,13 +143,15 @@
     <p class="note done-line" data-nothing-left>Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the {pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove {pullRequests.length > 1 ? "them" : "it"}.</p>
     {#if url}<div class="open"><a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
     {#if panelShown && !planPush && phasesFound}<p class="note">{offerHeading(found!)}. Continue is at the top of this page.</p>{/if}
-    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   {:else if after?.offer.note}
     <div class="open">
       <button class="button solid" type="button" disabled={!connected || !config || merging || !after.offer.available} title={after.offer.available ? undefined : after.offer.reason} onclick={pressMergeButton}>{merging ? "Starting…" : `Merge with ${mergeAgent}`}</button>
       {#if url}<a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a>{/if}
     </div>
     <p class="note">{after.offer.note}</p>
+    <!-- What the merge would run on now, told apart from its first choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). -->
+    {#if after.mergeModel}<div data-merge-model><RowModel model={after.mergeModel} underway={true} {connected} label="Merge model" /></div>{/if}
     {#if !after.offer.available && after.offer.reason}<p class="note">{after.offer.reason}</p>{/if}
     {#if mergeProblem}<p class="history-gap" role="alert">{mergeProblem}</p>{/if}
   {:else if after?.offer.line}
@@ -180,6 +184,7 @@
     <section class="pr" aria-label="Push the plan">
       <h2>Push the plan</h2>
       {#if pushRow?.file}<p class="note">{pushRow.file}</p>{/if}
+      {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} {connected} label="Push model" />{/if}
       {#if planPush.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>Resume</button></div>
         <p class="note">Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped.</p>
@@ -192,7 +197,7 @@
       {/if}
     </section>
   {/if}
-  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   {#if multi && pullRequests.length > 0}

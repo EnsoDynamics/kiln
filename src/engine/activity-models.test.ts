@@ -223,6 +223,8 @@ describe("where a stopped launch's choice came from (AC-PICK-06; Kiln Model Mode
     const fallback = { used: true, limit: { agentId: "claude_code" as const, label: "Weekly", percent: 97 }, threshold: 95 };
     expect(launchSource("2", { from: "model_defaults", fallback }, "demanding")).toBe("The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults.");
     expect(launchSource("pr", { from: "model_defaults", fallback, ownSettings: true }, "pull_request")).toBe("The fallback, from the Pull request row's Fallback column in this PRD's own settings. Change it in Model defaults, opened from this PRD's page.");
+    // So does one on a computer without Claude Code, where Codex stood in for the first choice and gave way (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06).
+    expect(launchSource("2", { from: "model_defaults", fallback: { ...fallback, slot: 2 }, claudeCodeMissing: true, substituteSlot: 1 }, "demanding")).toBe("The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults.");
     // A decision that kept the first choice names the first choice's own source.
     expect(launchSource("2", { from: "changed", fallback: { ...fallback, used: false, reason: "Codex isn't signed in." } }, "demanding")).toBe("A change for this PRD. Change it on its row in the phase plan.");
   });

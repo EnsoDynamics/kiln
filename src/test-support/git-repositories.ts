@@ -49,6 +49,8 @@ export function createSandbox(): Sandbox {
     LOCALAPPDATA: join(root, "state"),
     // Session transcripts, which the stand-in claude keeps and Stayed in the workspace reads, stay in the sandbox too.
     CLAUDE_CONFIG_DIR: join(root, "claude-config"),
+    // So does Cursor CLI's home: Kiln reads its model cache from there.
+    GROK_HOME: join(root, "grok-home"),
   };
   const skills = ["delivery-audit", "test-audit", "implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt", "phase-split"];
   for (const name of skills) {

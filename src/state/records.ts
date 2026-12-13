@@ -240,6 +240,8 @@ export interface PhaseFacts {
    * leaving out the conversation. Removed when the activity starts.
    */
   codexUsageRecovery?: CodexUsageRecovery;
+  /** The decision of the activity's latest launch when it stopped or was held before a session was created, so a restart keeps it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). Removed when a later launch passes its checks. */
+  unlaunchedRoute?: NonNullable<SessionRecord["launch"]>;
   doneAt?: string;
   finishedByPerson: boolean;
   stop?: PhaseStop;
@@ -528,8 +530,10 @@ export interface CursorRunFacts {
   promptUnsentAt?: string;
   /** Delegate transcripts with no end row when this attempt's processes were stopped: cut off, not running. */
   interruptedDelegates?: string[];
-  /** Delegate conversations whose tools this attempt admitted; each must be saved under the chat's subagents/ by settlement. */
+  /** Delegate conversations this attempt saw start or whose tools it admitted; each must be saved under the chat's subagents/ by settlement. */
   delegateChats?: string[];
+  /** Delegates whose end the CLI reported to this attempt (Cursor CLI 2.x `SubagentStop`, `StopFailure` or `StopCancelled`). */
+  delegateEnds?: string[];
   confirmedModel?: string;
   terminal?: boolean;
   settled?: boolean;
@@ -694,6 +698,8 @@ export interface SessionRecord {
     executionId?: string;
     reviewedTerms?: string[];
     attemptedSlots?: number[];
+    /** The dispatch this attempt belonged to ended, so a later launch decides afresh instead of continuing after its refusal (AC-ROUTE-03). */
+    dispatchEnded?: true;
     settingsRevision?: string;
     candidates?: (import("../models/launch-decision.js").DecisionChoice & { slot: number })[];
     substituteSlot?: number;

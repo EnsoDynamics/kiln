@@ -481,6 +481,36 @@ it.skipIf(process.platform !== "darwin")("delivers a short message live to the r
   expect(h.claudeCalls()).toHaveLength(3);
 });
 
+it.skipIf(process.platform !== "darwin")("leaves feedback waiting when the running stage's billing turned into a separate route, and delivers it when only an account reading failed (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-feedback-billing-"));
+  onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ text: "Drafting." }, { liveMessages: 1 }, { waitForFile: join(signals, "account-read") }, { write: { path: prd, content: PRD } }, { commit: "draft" },
+      report({ ran: ["prd-writing-standards"], next: "autonomous-prd-refinement", milestones: [], messages: [["m-2", "worked_in"]] }), { exit: 0 }] },
+    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+  ] });
+  h.env.KILN_STANDIN_VERSION = "2.1.311";
+  mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await waitFor(() => h.engine.feedbackGoesLive());
+  h.env.ANTHROPIC_API_KEY = "feedback-canary";
+  expect(await h.engine.addFeedback("Count crates too.")).toEqual({ ok: true, outcome: "feedback_sent" });
+  expect(feedback()[0]).toMatchObject({ id: "m-1", state: "waiting" });
+  expect(h.engine.feedbackGoesLive()).toBe(true);
+  delete h.env.ANTHROPIC_API_KEY;
+  h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-account.json");
+  writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
+  expect(await h.engine.addFeedback("Boxes can be empty.")).toEqual({ ok: true, outcome: "feedback_delivered" });
+  delete h.env.KILN_STANDIN_ACCOUNT;
+  await h.engine.refreshAgents();
+  writeFileSync(join(signals, "account-read"), "");
+  await h.engine.settled();
+  const inputs = readFileSync(`${h.scenarioPath}.live-inputs.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { message: { content: string } });
+  expect(inputs.map(input => input.message.content)).toEqual(["Kiln feedback m-2:\nBoxes can be empty."]);
+  // The message that waited went to a fresh session after the stage.
+  expect(h.claudeCalls()[1]!.prompt).toContain("Message m-1:\nCount crates too.");
+});
+
 it.skipIf(process.platform !== "darwin")("replays a recorded live message and the resulting criterion in the drafting stage's pushed PRD (AC-TALK-01)", async () => {
   const proof = JSON.parse(readFileSync(new URL("../../test/fixtures/requirements-live-feedback.json", import.meta.url), "utf8")) as {
     brief: string; prompt: string; liveInput: string; prd: string; report: object;

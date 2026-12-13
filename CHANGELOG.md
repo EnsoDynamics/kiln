@@ -86,12 +86,15 @@ section to the new version.
   You can send feedback while a stage works, and choose the model for each stage, saved for
   that PRD or for every PRD. Requirements and build commits stay on one feature branch.
 - Cursor CLI runs builds alongside Claude Code and Codex, for every activity or for chosen
-  ones. Pick a Cursor model by name or ID, with its effort, context and speed settings; Kiln
-  launches exactly that model, never Auto. Messages, Pause now, terminal takeover and
-  hand-back work with Cursor as they do with Claude Code.
+  ones. Pick a Cursor model by name or ID, with the effort and speed settings Cursor CLI offers;
+  each result names the model's context window, such as `Claude Opus 5.5 · reasoning_effort=high,
+  fast=false · 300K context`. Kiln launches exactly that model, never Auto. Messages, Pause
+  now, terminal takeover and hand-back work with Cursor as they do with Claude Code.
 - Each model row takes up to two ordered fallbacks on different agents. Kiln moves to the
   next one only when the earlier choice refuses before any work starts, and says which
-  fallback ran and why. An existing single fallback becomes Fallback 1.
+  fallback ran and why, on every activity's row, from the first requirements stage to the merge,
+  and after a restart too. The finished page says what a merge, or a push of the plan, would run
+  on before you press it. An existing single fallback becomes Fallback 1.
 - When a test audit plans its test fixes as batches, the phase plan shows a row for each batch
   as soon as the audit ends, so you can see how many fixing sessions are coming. The audit's
   row says how many test gaps it found and how many batches it planned, each batch row names
@@ -193,8 +196,31 @@ section to the new version.
   saying it is skipped. Restart any Kiln still running an earlier version: it refuses a run this
   version has opened.
 
+- Cursor sessions need Cursor CLI 2.x: on an earlier CLI, Kiln asks you to install a 2.x
+  release before it starts or resumes one. Composer 2.5 at standard speed is the Cursor model
+  Kiln runs, now that the Opus 4.8 Thinking presets are gone from Cursor's catalog. Kiln no
+  longer keeps a private Cursor profile: it uses your Cursor CLI settings as they are and
+  marks each worktree it runs in as trusted. Cursor sessions run with Cursor CLI's sandbox off,
+  as Claude Code sessions do, so they can use your GitHub credentials to push. They also run
+  in Cursor's always-approve mode, because Cursor's auto-review stops for a person on ordinary
+  commands such as a commit written with `$(…)`; Kiln's own checks still apply to each action.
+  An Always-approve tag beside Cursor CLI in the Accounts card and Model defaults explains this.
+  Your Claude Code and Cursor hook files are not loaded in Kiln's Cursor sessions. Kiln finds
+  Enso Method skills in the folders Cursor CLI 2.x reads, including `~/.grok/skills`, and no
+  longer counts `~/.codex/skills` for Cursor.
+
 ### Fixed
 
+- Reading the requirements plan, in a run and on Home, now follows your model, fallback and billing
+  settings the way every other session does. When an agent refuses the read before starting it,
+  Kiln moves to your next fallback, and it passes over a fallback that doesn't have the Enso
+  Method installed. A read that is waiting or couldn't start is tried again when you change the
+  Requirements stages choice or sign in to another account. Both screens say which model read the
+  plan, why it was that one, and the agent's own reason when a read fails, also after a restart.
+- When Kiln can't read your Claude Code, Codex or Cursor account for a moment, a stopped or paused
+  conversation still offers the command that reopens it in your own terminal, on the stopped and
+  paused pages and from `kiln handoff`, as Kiln's own Resume already did. A sign-out still withholds it,
+  and a separately billed route still needs its acceptance first.
 - After a squash or rebase merge, Home shows a phase added later as still to build instead of
   Ready to merge, and a finished PRD stays under Finished.
 - Phases closed by hand before Start no longer keep Continue unavailable when phases are added
@@ -266,9 +292,9 @@ section to the new version.
 - Cursor CLI's usage and models show again on Cursor CLI 2.x (Grok Build). The Cursor models
   pool is read with its reset time from `agent usage --json`, and Kiln no longer needs `tmux`
   to read it. Cursor CLI 2.x gives no figure for Other models, which shows as Not reported, so
-  a model from another provider run through Cursor has unknown usage. Kiln can't run
-  Cursor sessions on Cursor CLI 2.x yet: a phase that would start or resume on Cursor says so,
-  so choose another agent for that work until it can.
+  a model from another provider run through Cursor has unknown usage.
+- Kiln runs Cursor sessions on Cursor CLI 2.x (Grok Build): launch, messages, Pause now,
+  takeover in a terminal, hand-back and Resume all work as before.
 - `kiln` and `kiln new` print their version and what they are reading as soon as they start,
   so a folder of many repositories, which can take a minute or two to read before the home
   screen's address appears, no longer looks like a hang.

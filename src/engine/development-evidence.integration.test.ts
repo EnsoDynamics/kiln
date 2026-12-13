@@ -120,6 +120,8 @@ describe("independent delivery evidence and continuation", () => {
     line("Bash node development-driver.mjs prepare-merge");expect(buildSnapshot(engine).current?.deliveryActivity).toEqual({label:"Implementing"});
     line(`Bash gh pr merge 1 --repo github.com/acme/acme-shop --squash --match-head-commit ${f.head}`);
     expect(buildSnapshot(engine).current?.deliveryActivity).toEqual({label:"Merging",repository:f.checkpoint.target.repository,environment:"test-development"});
+    // Cursor names its shell tool Shell (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-02).
+    line(`Shell gh pr merge 1 --repo github.com/acme/acme-shop --squash --match-head-commit ${f.head}`);expect(buildSnapshot(engine).current?.deliveryActivity?.label).toBe("Merging");
     f.responses["repos/acme/acme-shop/deployments/11/statuses?per_page=100&page=1"]={body:[{...f.status,state:"in_progress"}]};f.save();await reconcileDelivery(f.context);
     line("Bash gh run watch 21 --repo acme/acme-shop");expect(buildSnapshot(engine).current?.deliveryActivity?.label).toBe("Deploying");
     f.responses["repos/acme/acme-shop/deployments/11/statuses?per_page=100&page=1"]={body:[f.status]};f.run.status="in_progress";f.run.conclusion="";f.jobs.jobs[1]!.status="in_progress";f.save();await reconcileDelivery(f.context);

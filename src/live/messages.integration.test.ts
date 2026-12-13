@@ -52,7 +52,7 @@ it.skipIf(process.platform !== "darwin")("preserves literal text/order and the s
   expect(inputs()).toHaveLength(2);
 });
 it.skipIf(process.platform !== "darwin")("detects a new external billing route before a live follow-up, retaining the conversation without sending text", async () => {
-  const target = await setup([{ waitForFile: "release" }, { result: "Ended the original turn." }]);
+  const target = await setup([{ liveMessages: 1 }, { waitForFile: "release" }, { result: "Ended the original turn." }]);
   try {
     h.env.ANTHROPIC_API_KEY = "offline-api-route";
     await h.engine.refreshBilling(true);
@@ -61,6 +61,14 @@ it.skipIf(process.platform !== "darwin")("detects a new external billing route b
     expect(receipt("withdrawn").message?.delivery).toBe("not_sent");
     expect(existsSync(h.scenarioPath + ".live-inputs.jsonl")).toBe(false);
     expect(h.engine.liveTarget()?.providerSessionId).toBe(target.providerSessionId);
+    // An account reading that only fails holds nothing back (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+    delete h.env.ANTHROPIC_API_KEY;
+    h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-account.json");
+    writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
+    const answer = await post("live/message", { instructionId: "unread", target, text: "Carry on" });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+    await h.engine.commands.settled();
+    expect(inputs().map(input => input.message.content)).toEqual(["Carry on"]);
   } finally { writeFileSync(join(h.sandbox.root, "release"), "done"); await h.engine.settled(); }
 });
 it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery and closes admission at 32 inputs even after assistant-only read evidence", async () => {
