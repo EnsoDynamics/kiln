@@ -10,7 +10,7 @@ import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { readLaunchCatalogue, readSkillList, type ModelEntry } from "../account/model-list.js";
 import { type AgentId } from "../state/records.js";
-import { METHOD_SKILLS, readCodexMetadata } from "./codex-metadata.js";
+import { METHOD_ENTRY_SKILL, METHOD_SKILLS, readCodexMetadata } from "./codex-metadata.js";
 import { runHelper } from "../platform/helper-process.js";
 import { belowMinimumProblem, compareToMinimum } from "./tooling-minimums.js";
 
@@ -102,6 +102,8 @@ export interface MetadataState {
    */
   optionalSkills?: { buildPreflight: boolean };
   auditSkills?: { delivery_audit: boolean; test_audit: boolean };
+  /** Whether the method's entry skill is enabled in every read launch directory, which requirements sessions and plan reads need; absent until it could be read. */
+  entrySkill?: boolean | undefined;
 }
 
 /** Whether one enabled skill of that name is listed, as `<name>` or `enso-method:<name>`. */
@@ -111,6 +113,11 @@ export function listsOneSkill(names: readonly string[], name: string): boolean {
 function auditSkills(lists: string[][]) {
   const available = (name: string) => lists.length > 0 && lists.every(list => listsOneSkill(list, name));
   return { delivery_audit: available("delivery-audit"), test_audit: available("test-audit") };
+}
+
+/** Whether every directory's enabled skills list the method's entry skill once; undefined while a list couldn't be read. */
+function entrySkill(lists: (readonly string[] | undefined)[]): boolean | undefined {
+  return lists.length === 0 || lists.some(list => !list) ? undefined : lists.every(list => listsOneSkill(list!, METHOD_ENTRY_SKILL));
 }
 
 function sameAccountContext(previous: AgentAccount, current: AgentAccount): boolean {
@@ -204,6 +211,7 @@ export class AgentInfo {
     const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all(this.contexts.map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
     if (state !== this.state || this.abort.signal.aborted) return;
     state.auditSkills = auditSkills(skills.map(result => result.ok ? result.skills : []));
+    state.entrySkill = entrySkill(skills.map(result => result.ok ? result.skills : undefined));
     state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(result => result.ok && listsOneSkill(result.skills, "build-preflight")) };
     this.changed();
   }
@@ -238,6 +246,7 @@ export class AgentInfo {
           state.blockers = METHOD_SKILLS.filter(name => installed.get(name)?.size !== 1).map(name => `Enable exactly one installed ${name} skill for Cursor in the assigned workspace.`);
           if (process.platform !== "darwin" || !findExecutable("tmux", this.options.env)) state.blockers.push("Cursor execution requires the qualified macOS native terminal and tmux.");
           state.optionalSkills = { buildPreflight: installed.get("build-preflight")?.size === 1 };
+          state.entrySkill = installed.get(METHOD_ENTRY_SKILL)?.size === 1;
           state.auditSkills = { delivery_audit: installed.get("delivery-audit")?.size === 1, test_audit: installed.get("test-audit")?.size === 1 };
         } catch (error) {
           if (state !== this.state || this.abort.signal.aborted) return;
@@ -251,7 +260,9 @@ export class AgentInfo {
         state.models = result.models; state.modelListError = result.modelListError;
         state.blockers = result.blockers;
         state.account = result.account;
-        state.auditSkills = auditSkills(result.skills.map(one => one.entries.filter(entry => entry.enabled).map(entry => entry.name)));
+        const enabled = result.skills.map(one => one.entries.filter(entry => entry.enabled).map(entry => entry.name));
+        state.auditSkills = auditSkills(enabled);
+        state.entrySkill = entrySkill(enabled);
         state.optionalSkills = { buildPreflight: result.skills.length > 0 && result.skills.every(one => one.entries.some(entry => entry.enabled && (entry.name === "build-preflight" || entry.name === "enso-method:build-preflight"))) };
       } else {
         const [, , versionBlocker] = await Promise.all([this.claude.refreshAccount(), this.claude.refreshModels?.(), claudeVersionBlocker(this.options.executable.claude, this.options.cwd, this.options.env, this.abort.signal)]);
@@ -261,6 +272,7 @@ export class AgentInfo {
         const skills = await Promise.all(cwds.map(async cwd => ({ cwd, result: await readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal }) })));
         if (this.state !== state || this.abort.signal.aborted) return;
         state.auditSkills = auditSkills(skills.map(({ result }) => result.ok ? result.skills : []));
+        state.entrySkill = entrySkill(skills.map(({ result }) => result.ok ? result.skills : undefined));
         state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(({ result }) => result.ok && listsOneSkill(result.skills, "build-preflight")) };
         for (const { cwd, result } of skills) {
           if (!result.ok) {

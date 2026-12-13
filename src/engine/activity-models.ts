@@ -2,6 +2,8 @@
 // see them (Kiln Phase Model Tiers, technical design "Resolving a Choice" and "When an Activity
 // Starts"). Every row and every launch asks here, so they can't disagree.
 
+import { toDecisionChoice } from "../models/ordered-route.js";
+import type { PlanRanOn } from "../requirements/plan.js";
 import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
 import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
@@ -101,6 +103,22 @@ export function fallbackView(saved: SavedFallback, from?: ChoiceSource): Fallbac
     ...(saved.threshold === undefined ? {} : { threshold: saved.threshold }),
     ...(saved.first ? { first: choiceView(saved.first) } : {}),
     ...(saved.reason ? { reason: saved.reason } : {}),
+  };
+}
+
+/** What a plan read ran on, as the run's plan and the home screen show it (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04). */
+export interface PlanReadRoute extends Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> { ranOnAgent?: string; ranOn?: ChoiceView }
+
+/** A read's saved decision as both screens show it; nothing for a plan an earlier Kiln saved without one. */
+export function planReadRoute(saved: PlanRanOn | undefined): PlanReadRoute {
+  if (!saved) return {};
+  return {
+    ranOnAgent: AGENT_NAMES[saved.agentId],
+    ...(saved.choice ? { ranOn: choiceView(saved.choice) } : {}),
+    ...(saved.fallback ? { fallback: fallbackView(saved.fallback, saved.from) } : {}),
+    ...(saved.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
+    ...(saved.substituteSlot ? { substituteSlot: saved.substituteSlot } : {}),
+    ...(saved.savedPrimary ? { savedPrimary: saved.savedPrimary } : {}),
   };
 }
 
@@ -452,3 +470,22 @@ export function phaseFinished(record: PrdRecord, phase: RecordedPlanPhase, key: 
 }
 
 export { countedFor } from "../models/counted-limits.js";
+
+/**
+ * The decision a launch on the resolver's choice saves (Kiln Model Modes, "Launching"): where the
+ * choice came from, whether the settings in force were the PRD's own, and, when the choice is the
+ * activity's fallback used for everything, that the setting sent it there, with its first choice
+ * and no limit or threshold.
+ *
+ *   launchRecord(choice)  // { from: "model_defaults", fallback: { used: true, forEverything: true, first: { agentId: "claude_code", model: "fable", modelName: "Fable 5.2", effort: "high" } } }
+ */
+export function launchRecord(choice: ActivityChoice): NonNullable<SessionRecord["launch"]> {
+  return {
+    from: choice.from,
+    ...(choice.substituteSlot ? { substituteSlot: choice.substituteSlot } : {}),
+    ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}),
+    ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
+    ...(choice.ownSettings ? { ownSettings: true as const } : {}),
+    ...(choice.everything ? { fallback: { used: true, forEverything: true as const, first: toDecisionChoice(choice.everything.first) } } : {}),
+  };
+}

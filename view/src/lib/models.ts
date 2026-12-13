@@ -340,17 +340,22 @@ export function fallbackStory(fallback: FallbackView | undefined, noun: string, 
   return { heading: `This ${noun} started on the fallback${position}`, body: `${limit}.${first}${finishes}${earlier}` };
 }
 
+/** What a plan read ran on, as the run's plan and the home screen's plan line carry it. */
+export type PlanReadFacts = Pick<ModelView, "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> & { ranOn?: ChoiceView; agent?: string | undefined };
+
 /**
- * Why the requirements plan was read on a fallback, or read on its first choice although a limit
- * opened the list (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06): the run's plan and the home
- * screen's plan line both say it.
+ * What the requirements plan was read on, and why when that wasn't simply its first choice: a fallback,
+ * a limit that opened the list, or Codex standing in because Claude Code isn't installed (Kiln Cursor
+ * CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04): the run's plan and the home screen's plan line both say it.
  *
- *   planReadFallbackText({ used: true, slot: 1, forEverything: true, first }, "Codex")
- *   // "This plan read started on the fallback (Fallback 1). The fallback is set to be used for everything, so the plan read began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The plan read finishes on Codex."
+ *   planReadRouteText({ agent: "Codex", ranOn, fallback: { used: true, slot: 1, forEverything: true, first } }, "read")
+ *   // "Read on Codex · GPT Sol 6.2 · high. This plan read started on the fallback (Fallback 1). The fallback is set to be used for everything, so the plan read began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The plan read finishes on Codex."
  */
-export function planReadFallbackText(fallback: FallbackView | undefined, agent: string | undefined): string | undefined {
-  const story = fallbackStory(fallback, "plan read", agent);
-  return story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(fallback);
+export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "read" | "failed" | "none"): string | undefined {
+  const verb = { reading: "Reading on", read: "Read on", failed: "The read ran on", none: "The read ran on" }[status];
+  const story = fallbackStory(facts.fallback, "plan read", facts.agent);
+  const why = story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(facts.fallback);
+  return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, codexStandInNote(facts, true), why].filter(Boolean).join(" ") || undefined;
 }
 
 /** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */

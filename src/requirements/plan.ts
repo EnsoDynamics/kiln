@@ -3,14 +3,15 @@
 // was read from. The plan is for showing; nothing that runs depends on it except which model a
 // stage starts on. Kiln holds no list of the method's stages: every entry comes from a plan read.
 
-import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, linkSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, isAbsolute, sep } from "node:path";
 import { readJson, writeJsonAtomically, ensurePrivateDirectory } from "../state/state-files.js";
 import { isProcessLive } from "../platform/process-start-time.js";
 import { claudeConfigFolder } from "../session/transcripts.js";
 import { MILESTONES, type MilestoneName, type Skill } from "./stages.js";
 import type { AgentId, SessionRecord } from "../state/records.js";
+import type { DecisionChoice } from "../models/launch-decision.js";
 
 export const PLAN_FILE = "requirements-plan.json";
 export const PLAN_LOCK = "requirements-plan.lock";
@@ -41,25 +42,35 @@ export interface RequirementsPlan {
   /** What the repository shows of each stage, saved with the rows that define it (absent on a plan read before it, or when it didn't read). */
   bindings?: PlanBindings;
   /** Why the bindings couldn't be read, so a scan doesn't read the plan again for them. */
-  bindingsFailure?: { reason: string; at: string };
-  /**
-   * When the read ran on a fallback, or kept its first choice although a limit opened the list, the agent it ran on and the
-   * decision, so every later screen can say why (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06).
-   */
+  bindingsFailure?: PlanFailure;
+  /** The choice that read it and the decision that picked that choice, so every later screen can say why (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04). */
   ranOn?: PlanRanOn;
 }
-export interface PlanRanOn { agentId: AgentId; from: NonNullable<SessionRecord["launch"]>["from"]; fallback: NonNullable<NonNullable<SessionRecord["launch"]>["fallback"]> }
+type Launch = NonNullable<SessionRecord["launch"]>;
+/**
+ * What a plan read ran on: its agent and choice, and from the launch decision, the fallback it used or the limit that opened the
+ * list, and that Codex stood in because Claude Code isn't installed. A plan an earlier Kiln saved has no `choice`.
+ */
+export interface PlanRanOn extends Pick<Launch, "from" | "fallback" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary"> { agentId: AgentId; choice?: DecisionChoice }
 
-/** The decision worth saving with a plan: one that used a fallback or read a limit at or above the threshold. */
-export function planRanOn(agentId: AgentId, launch: SessionRecord["launch"] | undefined): { ranOn: PlanRanOn } | Record<string, never> {
-  const fallback = launch?.fallback;
-  return launch && fallback && (fallback.used || fallback.limit) ? { ranOn: { agentId, from: launch.from, fallback } } : {};
+/** The choice a read ran on and its decision, as saved with its plan or its failure. */
+export function planRanOn(choice: DecisionChoice, launch: Launch): PlanRanOn {
+  const { fallback } = launch;
+  return {
+    agentId: choice.agentId, from: launch.from, choice,
+    ...(fallback && (fallback.used || fallback.limit) ? { fallback } : {}),
+    ...(launch.claudeCodeMissing ? { claudeCodeMissing: true as const } : {}),
+    ...(launch.substituteSlot ? { substituteSlot: launch.substituteSlot } : {}),
+    ...(launch.savedPrimary ? { savedPrimary: launch.savedPrimary } : {}),
+  };
 }
+/** A read that launched and failed: why, and what it ran on. */
+export interface PlanFailure { reason: string; at: string; ranOn?: PlanRanOn }
 export interface PlanFile {
   schemaVersion: 1;
   plans: Record<string, Record<string, RequirementsPlan>>;
-  reading?: { agentId: string; fingerprint: string; startedAt: string; pid: number; processStartTime: string };
-  failures: Record<string, Record<string, { reason: string; at: string }>>;
+  reading?: { agentId: string; fingerprint: string; startedAt: string; pid: number; processStartTime: string; /** What the read under way runs on, for another Kiln's screen. */ ranOn?: PlanRanOn };
+  failures: Record<string, Record<string, PlanFailure>>;
 }
 
 export const planPath = (root: string) => join(root, PLAN_FILE);
@@ -91,7 +102,7 @@ export function earlierPlan(file: PlanFile, agentId: string, fingerprint: string
   const now = plans[fingerprint];
   return Object.entries(plans).filter(([one, plan]) => one !== fingerprint && (!now || plan.readAt < now.readAt)).map(([, plan]) => plan).sort((a, b) => b.readAt.localeCompare(a.readAt))[0];
 }
-export function findFailure(file: PlanFile, agentId: string, fingerprint: string): { reason: string; at: string } | undefined { return file.failures[agentId]?.[fingerprint]; }
+export function findFailure(file: PlanFile, agentId: string, fingerprint: string): PlanFailure | undefined { return file.failures[agentId]?.[fingerprint]; }
 
 /**
  * The installed method a plan is read from (technical design, "Reading it"): the skills folder
@@ -267,31 +278,67 @@ export function remapCursor(before: PlanStage[] | undefined, after: PlanStage[],
   return 0;
 }
 
+/** How long a takeover, or a lock naming no holder, stands before it counts as left behind. */
+const LOCK_LEFT_MS = 30_000;
+
+/** Creates a lock file holding `content` whole, or nothing: false when one is already there. */
+function createLock(path: string, content: string): boolean {
+  const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  writeFileSync(temporary, content, { mode: 0o600 });
+  try { linkSync(temporary, path); return true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") return false; throw error; }
+  finally { rmSync(temporary, { force: true }); }
+}
+
+const contentOf = (path: string): string | undefined => { try { return readFileSync(path, "utf8"); } catch { return undefined; } };
+const ageOf = (path: string): number => { try { return Date.now() - statSync(path).mtimeMs; } catch { return 0; } };
+
+/** Removes the lock file holding `content`, and never one that replaced it since it was read: that one is put back. */
+function removeLeft(path: string, content: string): void {
+  const aside = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  try { renameSync(path, aside); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+  try { if (contentOf(aside) !== content) linkSync(aside, path); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  finally { rmSync(aside, { force: true }); }
+}
+
+/** Whether the lock holding `content` still belongs to a live reader: the holder it names, or for one an earlier Kiln wrote, the plan file's `reading`. */
+async function lockHeld(root: string, path: string, content: string): Promise<boolean> {
+  let named: { pid?: unknown; processStartTime?: unknown } | undefined;
+  try { named = JSON.parse(content) as typeof named; } catch { /* An earlier Kiln's lock holds its process id alone. */ }
+  if (typeof named === "object" && typeof named?.pid === "number" && typeof named.processStartTime === "string") return isProcessLive(named.pid, named.processStartTime);
+  const reading = readPlanFile(root).reading;
+  return reading ? isProcessLive(reading.pid, reading.processStartTime) : ageOf(path) < LOCK_LEFT_MS;
+}
+
 /**
  * The lock that lets one process read the plan at a time (technical design, "Reading it"),
- * created exclusively beside the plan file. A lock whose holder the plan file's `reading` names
- * and which is no longer alive is taken over. Returns a release, or undefined when another
+ * created exclusively beside the plan file and naming its holder. A lock whose holder is no longer
+ * alive is taken over by one process at a time, so two that find it can't both hold it. Returns a
+ * release, which removes the lock only while it is still this holder's, or undefined when another
  * live process holds it.
  */
 export async function takePlanLock(root: string, holder: NonNullable<PlanFile["reading"]>): Promise<(() => void) | undefined> {
   ensurePrivateDirectory(root);
   const path = join(root, PLAN_LOCK);
-  const attempt = (): boolean => {
-    try { const fd = openSync(path, "wx", 0o600); writeSync(fd, `${holder.pid}\n`); closeSync(fd); return true; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") return false; throw error; }
-  };
-  if (!attempt()) {
-    const reading = readPlanFile(root).reading;
-    if (reading && await isProcessLive(reading.pid, reading.processStartTime)) return undefined;
-    // A lock left with no live holder (a reader that died, or one that never wrote `reading`) is taken over.
-    let age = 0;
-    try { age = Date.now() - statSync(path).mtimeMs; } catch { /* Gone already. */ }
-    if (!reading && age < 30_000) return undefined;
-    rmSync(path, { force: true });
-    if (!attempt()) return undefined;
+  const own = JSON.stringify({ pid: holder.pid, processStartTime: holder.processStartTime, id: randomBytes(8).toString("hex") });
+  if (!createLock(path, own)) {
+    const found = contentOf(path);
+    if (found !== undefined && await lockHeld(root, path, found)) return undefined;
+    const takeover = `${path}.takeover`;
+    const before = contentOf(takeover);
+    if (before !== undefined && ageOf(takeover) > LOCK_LEFT_MS) removeLeft(takeover, before);
+    if (!createLock(takeover, own)) return undefined;
+    try {
+      // Read again now that no one else can take it over: the process before this one may hold it. Only a lock judged left behind is removed.
+      const left = contentOf(path);
+      if (left !== undefined) { if (await lockHeld(root, path, left)) return undefined; removeLeft(path, left); }
+      if (!createLock(path, own)) return undefined;
+    } finally { if (contentOf(takeover) === own) rmSync(takeover, { force: true }); }
   }
   updatePlanFile(root, file => { file.reading = holder; });
   return () => {
+    if (contentOf(path) !== own) return;
     try { updatePlanFile(root, file => { if (file.reading?.pid === holder.pid && file.reading.startedAt === holder.startedAt) delete file.reading; }); }
     finally { rmSync(path, { force: true }); }
   };

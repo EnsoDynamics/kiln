@@ -5,10 +5,10 @@
 // runs (Kiln Cursor CLI and Ordered Fallbacks, "Delivery and evidence"). It never starts the read
 // on a metered route: that waits for a PRD's billing approval. It belongs to no run.
 
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { AgentInfo, cursorAccountOf, type AgentAccount } from "../agents/metadata.js";
-import { readCodexMetadata } from "../agents/codex-metadata.js";
+import { METHOD_ENTRY_SKILL, readCodexMetadata } from "../agents/codex-metadata.js";
 import { readAccount } from "../account/claude-account.js";
 import { resolveSkill } from "../audit/workflow.js";
 import { codexBillingSummary } from "../billing/codex.js";
@@ -16,18 +16,18 @@ import { inspectCursor } from "../billing/cursor.js";
 import { classify, readInventory, type BillingSummary, type Inspection } from "../billing/inspection.js";
 import { codexCredential, providerTerms } from "../billing/provider-terms.js";
 import { emptySpending, reviewSpending } from "../billing/spending.js";
-import { fallbackView, installRemedy, type FallbackView } from "../engine/activity-models.js";
+import { installRemedy, launchRecord, planReadRoute, type PlanReadRoute } from "../engine/activity-models.js";
 import { cursorChoice } from "../models/cursor-choice.js";
-import { fallbackInForce, modelDefaultsPath, readModelDefaults } from "../models/model-defaults.js";
-import { chooseRoute, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
+import { fallbackInForce, modelDefaultsPath, readModelDefaults, settingsRevision } from "../models/model-defaults.js";
+import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
 import { configuredFallbacks, resolveNotStarted, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { everyThreshold } from "../models/thresholds.js";
 import { executableAvailable } from "../platform/helper-process.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
 import { launchArguments } from "../session/claude-session.js";
-import { AGENT_IDS, AGENT_NAMES, type AgentId, type SessionRecord } from "../state/records.js";
-import { bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
+import { bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 
 export interface HomePlanOptions {
@@ -40,8 +40,15 @@ export interface HomePlanOptions {
   knownOnly?: boolean;
   /** With `knownOnly`, also the plan an earlier read made on a fallback, when the first choice's agent has none, or one whose display bindings are still to be read: `kiln home list` reads no usage to pick the route with. */
   fallbackPlans?: boolean;
+  /** The route an earlier read was refused on (`refusedOn`): while it resolves the same, the provider isn't asked again. */
+  refused?: HomePlanResult;
+  /** Called as a read starts, with what it runs on. */
+  reading?: (route: HomePlanRoute) => void;
   signal: AbortSignal;
 }
+
+/** What a read ran on and why, with the agent named as the home list names it. */
+export type HomePlanRoute = Omit<PlanReadRoute, "ranOnAgent"> & { agent?: string };
 
 /** What came of it, for the home list's plan line and for tests. */
 export type HomePlanOutcome = "read" | "known" | "failed" | "metered" | "busy" | "unavailable";
@@ -49,10 +56,21 @@ export type HomePlanOutcome = "read" | "known" | "failed" | "metered" | "busy" |
 /**
  * The outcome, and for a failed read the reason saved for the agent and method this read read (AC-PLAN-05); with a plan known
  * for the repository's installed method, that plan, whose rows and bindings name each line's next step (Kiln Home Next Step).
- * `agent` and `fallback`: the agent a read ran on, and why it ran on a fallback or kept its first choice although a limit
- * opened the list (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06).
+ * A plan read again for its display bindings keeps its rows: the outcome is `known`, with why the read for them failed or waits.
+ * The route: what the read ran on, and why it ran on a fallback, kept its first choice although a limit opened the list, or ran
+ * on Codex because Claude Code isn't installed (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04).
  */
-export interface HomePlanResult { outcome: HomePlanOutcome; failure?: string; plan?: RequirementsPlan; agent?: string; fallback?: FallbackView }
+export interface HomePlanResult extends HomePlanRoute {
+  outcome: HomePlanOutcome;
+  failure?: string;
+  plan?: RequirementsPlan;
+  /** The read waits for a PRD's billing approval. */
+  waitsForBilling?: true;
+  /** No read is saved for it, so one starts once what held it changes (AC-CHOICE-01, AC-SPEND-01). */
+  held?: true;
+  /** The route as it stood when its provider refused the read. */
+  refusedOn?: string;
+}
 
 /**
  *   await readPlanForHome({ repository: "/work/acme-shop", tools, env, homeState, signal })  // { outcome: "read" }
@@ -71,7 +89,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const defaultsFile = modelDefaultsPath(env);
   const root = dirname(defaultsFile);
   const read = readModelDefaults(defaultsFile);
-  if (!read.ok) return "unavailable";
+  if (!read.ok) return { outcome: "failed", failure: read.reason, held: true };
+  const revision = settingsRevision({ defaultsPath: defaultsFile });
   const defaults = read.defaults;
   const tools = options.tools;
   const executable: Record<AgentId, string | undefined> = { claude_code: tools.claude, codex: tools.codex, cursor: tools.cursor };
@@ -89,24 +108,26 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const named = choices(Object.fromEntries(AGENT_IDS.map(agentId => [agentId, installed(agentId) ? { installed: true, pending: true } : missing(agentId)])));
   const tentative: Lookup = installed(named.resolved.agentId) ? await lookup(options, root, named.resolved.agentId) : {};
   if (options.knownOnly) {
-    const own = tentative.outcome ?? { outcome: "unavailable" };
+    const own: HomePlanResult = tentative.outcome ?? (tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
     if (!options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+    let failure: HomePlanResult | undefined = own.failure ? own : undefined;
     for (const { agentId } of named.alternatives) {
       const other = installed(agentId) ? (await lookup(options, root, agentId)).outcome : undefined;
       if (other?.fallback?.used && other.plan && (!own.plan || bindingsSettled(other.plan))) return other;
+      if (other?.fallback?.used && other.outcome === "failed") failure ??= other;
     }
-    return own;
+    return own.plan ? own : failure ?? own;
   }
-  if (tentative.outcome && tentative.outcome.outcome !== "unavailable") return tentative.outcome;
+  if (tentative.outcome) return tentative.outcome;
 
   // A plan saved before Kiln read its display bindings is read again for them, once. When that comes to nothing its rows stand,
   // and a failure is saved on the plan, so each scan doesn't read again (Kiln Home Next Step).
   let kept: KnownPlan | undefined = tentative.known;
-  // A read that couldn't launch is reported and never saved: nothing about the method was learned, so the next scan tries again (AC-PLAN-05).
-  // Only the kept plan's own agent failing marks it: another agent's failed read is saved under that agent.
-  let reader: AgentId = named.resolved.agentId;
-  const failed = (reason: string): HomePlanResult => !kept ? { outcome: "failed", failure: reason } : knownResult(reader === kept.agentId ? keepWithout(root, kept.agentId, kept.fingerprint, reason) ?? kept.plan : kept.plan);
-  const orKept = (outcome: HomePlanOutcome): HomePlanResult => kept ? knownResult(kept.plan) : { outcome };
+  // What came of that read is said beside those rows (AC-MODEL-06).
+  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan ? { ...result, outcome: "known", plan: kept.plan } : result;
+  // A read that couldn't launch, or that its provider refused, is reported and never saved: nothing about the method was learned, so it is tried again (AC-PLAN-05).
+  const held = (reason: string, refusal?: Refusal): HomePlanResult => beside({ outcome: "failed", failure: reason, held: true, ...(refusal ? { ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
+  const waits = (refusal?: Refusal): HomePlanResult => beside({ outcome: "metered", waitsForBilling: true, held: true, ...(refusal ? { failure: refusal.reason, ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const savedCursorChoices = () => [defaults.oneModel, ...Object.values(defaults.rows).flatMap(row => [row.first, ...row.fallbacks])].flatMap(value => { const one = value && cursorChoice(value); return one ? [one] : []; });
   const infos = new Map(AGENT_IDS.filter(installed).map(agentId => [agentId, new AgentInfo({ agentId, executable: tools, cwd: repository, claudeCwd: options.homeState, env, ...(agentId === "cursor" ? { savedCursorChoices } : {}) })]));
   try {
@@ -127,18 +148,25 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
       const usage = { agentId: position.agentId, model: choice.model, account: undefined as AgentAccount | undefined, models: infos.get(position.agentId)?.state.models };
       const problem = await (async (): Promise<string | undefined> => {
         if (!installed(position.agentId)) return installRemedy(position.agentId);
+        const state = infos.get(position.agentId)!.state;
+        if (position.agentId !== "claude_code" && state.blockers.length) return state.blockers.join(" ");
         if (position.problem) return position.problem;
         if (position.agentId === "cursor" && !cursorParent(position.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
         if (!position.model) return `${AGENT_NAMES[position.agentId]}'s model list doesn't offer ${position.modelName}.`;
+        // A fallback reads its own copy of the method, so one without it is passed over (AC-ROUTE-05).
+        const own = position.slot === first.slot ? undefined : await lookup(options, root, position.agentId);
+        if (own?.missing) return own.missing;
         const inspection = await inspect(options, executable, infos, position);
         const summary = inspection.summary;
         summary.spending = reviewSpending(key, emptySpending(), inspection.evidence ?? providerTerms(inspection));
         if (inspection.readinessError) return inspection.readinessError;
         // Usage is read whatever the billing says, so a first choice over its limit opens the list as a launch's does.
         if (policy === "threshold") usage.account = await usageOf(options, infos, position.agentId, inspection);
+        // A route Kiln can't identify has nothing to approve: its reason is the one shown.
+        if (summary.spending.unavailable) return summary.spending.unavailable;
         // A separate charge is approved for a PRD, which the home screen has none of; any other route that isn't permitted is refused.
-        if (summary.route === "metered" || summary.spending.charges.some(charge => charge.required === "paid")) return NEEDS_APPROVAL;
-        if (!summary.spending.permitted) return summary.spending.unavailable ?? "Check the account's billing in a PRD's Accounts card before Kiln reads the plan.";
+        if (summary.spending.charges.some(charge => charge.required === "paid")) return NEEDS_APPROVAL;
+        if (!summary.spending.permitted) return "Check the account's billing in a PRD's Accounts card before Kiln reads the plan.";
         billed.set(position.slot, { inspection, summary });
         return undefined;
       })();
@@ -146,83 +174,126 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
     };
     const candidates = await Promise.all([first, ...alternatives].map(candidate));
     if (signal.aborted) return "unavailable";
-    const route = chooseRoute(policy, thresholds, candidates[0]!, candidates.slice(1));
-    const picked = route.choice;
-    // A blocked first choice keeps its wait or stop: a billing approval it needs waits for a PRD's (AC-PLAN-03).
-    const problem = route.problem ?? (route.fallback?.used ? undefined : picked.problem);
-    if (problem) {
-      // Always with every configured fallback waiting on approval waits too; any other stop is the read's failure.
-      const exhausted = policy === "everything" && candidates.length > 1;
-      const approvals = exhausted ? candidates.slice(1).every(one => one.problem === NEEDS_APPROVAL) : picked.problem === NEEDS_APPROVAL;
-      return approvals ? orKept("metered") : failed(problem);
-    }
-    reader = picked.agentId;
-    const decided = route.fallback ? { fallback: fallbackView(route.fallback, resolved.from) } : {};
-    const shown = route.fallback && (route.fallback.used || route.fallback.limit) ? { agent: AGENT_NAMES[picked.agentId], ...decided } : {};
-    const found = picked.agentId === resolved.agentId && tentative.method ? tentative : await lookup(options, root, picked.agentId);
-    if (found.outcome) return found.outcome.plan || !kept ? found.outcome : found.outcome.failure ? failed(found.outcome.failure) : orKept(found.outcome.outcome);
-    kept = found.known ?? kept;
-    const { inspection, summary } = billed.get(picked.slot)!;
-    const launch: NonNullable<SessionRecord["launch"]> = { from: resolved.from, ...(route.fallback ? { fallback: route.fallback } : {}) };
-    const startedAt = new Date().toISOString();
-    const release = await takePlanLock(root, { agentId: picked.agentId, fingerprint: found.method!.fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "" });
-    if (!release) return orKept("busy");
-    try {
-      const result = await runPlanRead({ agentId: picked.agentId, choice: { model: picked.model, modelName: picked.modelName, ...(picked.effort ? { effort: picked.effort } : {}), ...(picked.launchSpec ? { launchSpec: picked.launchSpec } : {}) },
-        claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: found.method!.folder, signal, launch, billing: summary });
-      const at = new Date().toISOString();
-      const fingerprint = found.method!.fingerprint;
-      if (result.ok) {
-        // An upgrade attaches the bindings to the saved rows, which a run already on this method holds its cursor against;
-        // a read whose stages differ is no upgrade, so its bindings, which follow its own stages, aren't kept.
-        if (found.known) {
-          const { plan } = found.known;
-          const same = plan.stages.length === result.stages.length && plan.stages.every((stage, i) => stage.skill === result.stages[i]?.skill);
-          if (!same || !result.bindings) return failed(same ? result.bindingsProblem ?? "The plan read gave no evidence for its stages." : "The plan read again for its evidence gave different stages.");
-          const bindings = result.bindings;
-          const upgrade = (one: RequirementsPlan) => { one.bindings = bindings; delete one.bindingsFailure; delete one.ranOn; Object.assign(one, planRanOn(picked.agentId, launch)); return one; };
-          const file = updatePlanFile(root, one => { const saved = one.plans[picked.agentId]?.[fingerprint]; if (saved) upgrade(saved); });
-          return { outcome: "read", plan: findPlan(file, picked.agentId, fingerprint) ?? upgrade({ ...plan }), ...shown };
-        }
-        const entry: RequirementsPlan = { ...planEntry(found.method!, result, at), ...planRanOn(picked.agentId, launch) };
-        updatePlanFile(root, one => {
-          (one.plans[picked.agentId] ??= {})[fingerprint] = entry;
-          delete one.failures[picked.agentId]?.[fingerprint];
-        });
-        return { outcome: "read", plan: entry, ...shown };
+    const routeNow = JSON.stringify([policy, thresholds, ...candidates.map(one => [one.slot, one.agentId, one.launchSpec ?? one.model, one.effort, one.problem, billed.get(one.slot)?.inspection.identity])]);
+    const routeHash = createHash("sha256").update(routeNow).digest("hex");
+    if (options.refused?.refusedOn === routeHash) return options.refused;
+    let route = chooseRoute(policy, thresholds, candidates[0]!, candidates.slice(1));
+    const attempted: number[] = [];
+    // Each pass is one attempt; only a definitive pre-work refusal moves to the next permitted position, as a launch's does (AC-ROUTE-03).
+    for (let refusal: Refusal | undefined; ;) {
+      const picked = route.choice;
+      // A blocked first choice keeps its wait or stop: a billing approval it needs waits for a PRD's (AC-PLAN-03).
+      const problem = route.problem ?? (route.fallback?.used ? undefined : picked.problem);
+      if (problem) {
+        // A list with no position that can run waits when an untried one needs only that approval; any other stop is the read's failure.
+        const untried = refusal ? candidates.filter(one => one.slot > Math.max(...attempted)) : policy === "everything" && candidates.length > 1 ? candidates.slice(1) : [picked];
+        return untried.some(one => one.problem === NEEDS_APPROVAL) ? waits(refusal) : held(problem, refusal);
       }
-      if (result.stopped) return orKept("unavailable");
-      if (!found.known) updatePlanFile(root, one => { (one.failures[picked.agentId] ??= {})[fingerprint] = { reason: result.reason, at }; });
-      return kept ? failed(result.reason) : { outcome: "failed", failure: result.reason, ...shown };
-    } finally { release(); }
+      const found = picked.agentId === resolved.agentId && tentative.method ? tentative : await lookup(options, root, picked.agentId);
+      if (found.missing) return held(found.missing, refusal);
+      if (found.outcome) return beside(found.outcome);
+      const method = found.method!;
+      const { fingerprint } = method;
+      const { inspection, summary } = billed.get(picked.slot)!;
+      attempted.push(picked.slot);
+      const launch = { ...launchRecord(resolved), ...(route.fallback ? { fallback: route.fallback } : {}), attemptedSlots: [...attempted] };
+      if (!route.fallback) delete launch.fallback;
+      const choice = toDecisionChoice(picked);
+      const ranOn = planRanOn(choice, launch);
+      const startedAt = new Date().toISOString();
+      const release = await takePlanLock(root, { agentId: picked.agentId, fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "", ranOn });
+      if (!release) return beside({ outcome: "busy", held: true });
+      try {
+        // Another Kiln may have read it while this one chose its route and waited for the lock: what it saved stands (AC-ROUTE-03).
+        const now = readPlanFile(root);
+        const landed = savedAnswer(now, picked.agentId, fingerprint);
+        if (landed) return beside(landed);
+        const plan = findPlan(now, picked.agentId, fingerprint);
+        kept = plan ? { agentId: picked.agentId, fingerprint, plan } : kept;
+        options.reading?.(homeRoute(ranOn));
+        const result = await runPlanRead({ agentId: picked.agentId, choice, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
+        const at = new Date().toISOString();
+        const failed = (reason: string): HomePlanResult => {
+          const failure: PlanFailure = { reason, at, ranOn };
+          // Only the kept plan's own agent failing marks it: another agent's failed read is saved under that agent.
+          const file = updatePlanFile(root, one => { const own = one.plans[picked.agentId]?.[fingerprint]; if (own) own.bindingsFailure = failure; else (one.failures[picked.agentId] ??= {})[fingerprint] = failure; });
+          const own = findPlan(file, picked.agentId, fingerprint);
+          return own ? knownResult(own) : beside(failedResult(failure));
+        };
+        if (result.ok) {
+          // An upgrade attaches the bindings to the saved rows, which a run already on this method holds its cursor against;
+          // a read whose stages differ is no upgrade, so its bindings, which follow its own stages, aren't kept.
+          if (plan) {
+            const same = plan.stages.length === result.stages.length && plan.stages.every((stage, i) => stage.skill === result.stages[i]?.skill);
+            if (!same || !result.bindings) return failed(same ? result.bindingsProblem ?? "The plan read gave no evidence for its stages." : "The plan read again for its evidence gave different stages.");
+            const bindings = result.bindings;
+            const upgrade = (one: RequirementsPlan) => { one.bindings = bindings; delete one.bindingsFailure; one.ranOn = ranOn; return one; };
+            const file = updatePlanFile(root, one => { const saved = one.plans[picked.agentId]?.[fingerprint]; if (saved) upgrade(saved); });
+            return planResult("read", findPlan(file, picked.agentId, fingerprint) ?? upgrade({ ...plan }));
+          }
+          const entry: RequirementsPlan = { ...planEntry(method, result, at), ranOn };
+          updatePlanFile(root, one => {
+            (one.plans[picked.agentId] ??= {})[fingerprint] = entry;
+            delete one.failures[picked.agentId]?.[fingerprint];
+          });
+          return planResult("read", entry);
+        }
+        if (result.stopped) return beside({ outcome: "unavailable" });
+        if (!result.refused) return failed(result.reason);
+        refusal = { reason: result.reason, ranOn, route: routeHash };
+        // Settings saved since the route was chosen are decided on afresh, as a launch's are.
+        if (settingsRevision({ defaultsPath: defaultsFile }) !== revision) return held(result.reason, { ...refusal, route: "" });
+        const passed = passedOver(policy, candidates[0]!, candidates.slice(1), { slot: picked.slot, attempted, fallback: route.fallback }, result.refused.runs.at(-1)!.preWorkRefusal!);
+        if (!passed) return held(result.reason, refusal);
+        route = chooseRoute(policy, thresholds, candidates[0]!, candidates.slice(1), passed);
+      } finally { release(); }
+    }
   } catch (error) {
     if (signal.aborted) return "unavailable";
-    return failed(error instanceof Error ? error.message : "Kiln couldn't prepare the plan read.");
+    return held(error instanceof Error ? error.message : "Kiln couldn't prepare the plan read.");
   } finally { for (const info of infos.values()) info.close(); }
 }
 
 /** A plan saved for one agent's copy of the method. */
 interface KnownPlan { agentId: AgentId; fingerprint: string; plan: RequirementsPlan }
-/** `outcome` when the plan file already answers; otherwise the method to read, and the plan saved for it whose display bindings are still to be read. */
-interface Lookup { outcome?: HomePlanResult; method?: ReturnType<typeof methodOf>; skillPath?: string; known?: KnownPlan }
+/** A read its provider refused before any work: why, what it ran on, and the route it was refused on. */
+interface Refusal { reason: string; ranOn: PlanRanOn; route: string }
+/** `outcome` when the plan file already answers; `missing` when the agent has no copy of the method Kiln can read; otherwise the method to read, and the plan saved for it whose display bindings are still to be read. */
+interface Lookup { outcome?: HomePlanResult; missing?: string; method?: ReturnType<typeof methodOf>; skillPath?: string; known?: KnownPlan }
 
-/** A plan already saved. One read on a fallback still says why (AC-MODEL-06). */
-const knownResult = (plan: RequirementsPlan): HomePlanResult => ({ outcome: "known", plan, ...(plan.ranOn ? { agent: AGENT_NAMES[plan.ranOn.agentId], fallback: fallbackView(plan.ranOn.fallback, plan.ranOn.from) } : {}) });
+const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
+  const { ranOnAgent, ...route } = planReadRoute(ranOn);
+  return { ...(ranOnAgent ? { agent: ranOnAgent } : {}), ...route };
+};
+const failedResult = (failure: PlanFailure): HomePlanResult => ({ outcome: "failed", failure: failure.reason, ...homeRoute(failure.ranOn) });
+/** A plan with what read it and why; one whose display bindings couldn't be read says that read's reason too (AC-MODEL-06). */
+const planResult = (outcome: "read" | "known", plan: RequirementsPlan): HomePlanResult => {
+  const missing = plan.bindings ? undefined : plan.bindingsFailure;
+  return { outcome, plan, ...(missing ? { failure: missing.reason } : {}), ...homeRoute(missing?.ranOn ?? plan.ranOn) };
+};
+const knownResult = (plan: RequirementsPlan): HomePlanResult => planResult("known", plan);
+
+/** What the plan file already answers for one agent's copy of the method: a plan with nothing left to read, or a read that failed. */
+function savedAnswer(file: PlanFile, agentId: AgentId, fingerprint: string): HomePlanResult | undefined {
+  const plan = findPlan(file, agentId, fingerprint);
+  if (plan) return bindingsSettled(plan) ? knownResult(plan) : undefined;
+  const failure = findFailure(file, agentId, fingerprint);
+  return failure && failedResult(failure);
+}
 
 /** The method as one agent has it installed, and whether its plan is known, failed or being read already. */
 async function lookup(options: HomePlanOptions, root: string, agentId: AgentId): Promise<Lookup> {
   const { tools, env, signal, repository } = options;
-  const found = await resolveSkill({ name: "using-the-enso-method", agent: agentId, cwd: repository, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), env, signal });
-  if (found.kind !== "found") return { outcome: { outcome: "unavailable" } };
+  const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: repository, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), env, signal });
+  if (found.kind !== "found") return { missing: found.message };
   let method: ReturnType<typeof methodOf>;
-  try { method = methodOf(found.skill.path, env); } catch { return { outcome: { outcome: "unavailable" } }; }
+  try { method = methodOf(found.skill.path, env); } catch (error) { return { missing: `Kiln can't read the installed method: ${(error as Error).message}` }; }
   const file = readPlanFile(root);
+  const saved = savedAnswer(file, agentId, method.fingerprint);
+  if (saved) return { outcome: saved };
   const plan = findPlan(file, agentId, method.fingerprint);
-  if (plan && (options.knownOnly || bindingsSettled(plan))) return { outcome: knownResult(plan) };
-  if (options.knownOnly) return { outcome: { outcome: "unavailable" } };
-  const saved = findFailure(file, agentId, method.fingerprint);
-  if (saved) return { outcome: { outcome: "failed", failure: saved.reason } };
-  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: plan ? knownResult(plan) : { outcome: "busy" } };
+  if (options.knownOnly) return { outcome: plan ? knownResult(plan) : { outcome: "unavailable" } };
+  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: plan ? { ...knownResult(plan), held: true } : { outcome: "busy", held: true } };
   return { method, skillPath: found.skill.path, ...(plan ? { known: { agentId, fingerprint: method.fingerprint, plan } } : {}) };
 }
 
@@ -247,10 +318,4 @@ async function usageOf(options: HomePlanOptions, infos: Map<AgentId, AgentInfo>,
   if (agentId === "codex") { await infos.get("codex")!.refresh([options.repository]); return infos.get("codex")!.state.account; }
   const account = await readAccount({ claude: options.tools.claude, cwd: options.homeState, env: inspection.launchEnv, signal: options.signal, usageTimeoutMs: 5_000 });
   return { ...account, agentId: "claude_code" };
-}
-
-/** Saves why a known plan's bindings couldn't be read, keeping its rows, and gives the plan as saved. */
-function keepWithout(root: string, agentId: string, fingerprint: string, reason: string): RequirementsPlan | undefined {
-  const file = updatePlanFile(root, one => { const plan = one.plans[agentId]?.[fingerprint]; if (plan) plan.bindingsFailure = { reason, at: new Date().toISOString() }; });
-  return findPlan(file, agentId, fingerprint);
 }

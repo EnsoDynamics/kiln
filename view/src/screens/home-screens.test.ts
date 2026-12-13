@@ -263,3 +263,18 @@ it("says the home page's plan read ran on a fallback, which one and why (AC-MODE
   const shown = text(markup(list({ plan: { status: "read", agent: "Cursor CLI", fallback: { used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, first: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable", effort: "high" } } } as HomeList["plan"] })));
   expect(shown).toContain("This plan read started on the fallback (Fallback 1). Claude Code's weekly limit was at 97% when the plan read began, at or above your 95% threshold. The first choice was Claude Code · Fable · high. The plan read finishes on Cursor CLI.");
 });
+
+it("says what a plan read ran on, what it waits for or why it failed, keeps the stages it has, and offers Read again (AC-MODEL-06, AC-CHOICE-01, AC-ROUTE-04)", () => {
+  const plan = (value: object) => text(markup(list({ plan: value as HomeList["plan"] })));
+  const ranOn = { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "high" };
+  const waits = plan({ status: "none", waitsForBilling: true });
+  expect(waits).toContain("Kiln reads the requirements plan once billing is approved for a PRD. Read again");
+  expect(plan({ status: "none", waitsForBilling: true, kept: true, failure: "Codex refused the request." })).toContain("Kiln reads what shows each requirements stage is done once billing is approved for a PRD: Codex refused the request. Read again");
+  const kept = plan({ status: "failed", kept: true, failure: "Codex refused the request.", ranOn });
+  expect(kept).toContain("Kiln has the requirements plan's stages, but couldn't read what shows each one is done: Codex refused the request. Each PRD's stages still run. Read again");
+  expect(kept).toContain("The read ran on Codex · GPT-6.1-Sol · high.");
+  const standIn = plan({ status: "read", agent: "Codex", ranOn, claudeCodeMissing: true, substituteSlot: 2, savedPrimary: { agentId: "claude_code", family: "fable", effort: "high" } });
+  expect(standIn).toContain("Read on Codex · GPT-6.1-Sol · high.");
+  expect(standIn).toContain("Claude Code wasn't installed at launch.");
+  expect(standIn).toContain("Fallback 2");
+});

@@ -6,6 +6,8 @@ import { CodexMetadataRpc } from "./codex-metadata-rpc.js";
 
 import { belowMinimumProblem, compareToMinimum, requirement } from "./tooling-minimums.js";
 export const METHOD_SKILLS = ["implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt"];
+/** The skill every requirements session and plan read starts from; a fallback without it is passed over for that work alone (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05). */
+export const METHOD_ENTRY_SKILL = "using-the-enso-method";
 // Only the skills a build session loads. Requirements stages are read from the installed
 // method's own plan (AC-PLAN-02), so no requirements-stage skill, phase-split included, is named here.
 interface CodexModel { model: string; displayName: string; description: string; hidden?: boolean; selectable?: boolean; supportedReasoningEfforts: { reasoningEffort: string; description?: string }[]; defaultReasoningEffort?: string }

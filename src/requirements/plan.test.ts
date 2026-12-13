@@ -197,6 +197,17 @@ it("lets one process read at a time, and takes over a lock whose holder died", a
   const next = await takePlanLock(root, live);
   expect(next).toBeDefined();
   next!();
+  // Two processes that both find a dead holder's lock never both take it over, and a late release by the dead one's successor
+  // leaves the lock of whoever holds it now (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03).
+  const late = await takePlanLock(root, { ...holder, pid: 999_999, processStartTime: "gone" });
+  const both = await Promise.all([takePlanLock(root, live), takePlanLock(root, live), takePlanLock(root, live)]);
+  const held = both.filter(one => one !== undefined);
+  expect(held).toHaveLength(1);
+  late!();
+  expect(readPlanFile(root).reading).toEqual(live);
+  expect(await takePlanLock(root, live)).toBeUndefined();
+  held[0]!();
+  expect(await takePlanLock(root, live)).toBeDefined();
 });
 
 it("keeps a remembered stage choice as its model's family, or the exact model when it has none", () => {

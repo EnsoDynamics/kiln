@@ -14,8 +14,8 @@ interface Group { id: string; charged: Reading[]; joined: Reading[]; head?: Read
 const readingKey = (target: { agentId: AgentId; model: string }) => JSON.stringify([target.agentId, target.model]);
 
 export function billingCards(engine: Engine): BillingCard[] {
-  const targets = engine.spendingTargets();
-  const planned = engine.plannedChoices();
+  const targets = engine.spendingTargets(true);
+  const planned = engine.plannedChoices(true);
   const billing = engine.record.billing;
   const cards: BillingCard[] = [];
   for (const agentId of AGENT_IDS) {

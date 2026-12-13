@@ -141,3 +141,10 @@ it("tells the fallback story of a requirements stage that stopped before its ses
   expect(shown).toContain("This stage started on the fallback (Fallback 1)");
   expect(shown).toContain("The first choice was Claude Code · Fable · high.");
 });
+
+it("says a plan read waits for billing beside the plan it already has, what that plan was read on, and keeps Read again (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-02, AC-MODEL-06)", () => {
+  const shown = page(view({ plan: { status: "read", agent: "Claude Code", ranOnAgent: "Claude Code", ranOn: choice("fable"), waitsForBilling: true, methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T13:01:00Z", canReadAgain: true } }));
+  expect(shown).toContain("Kiln reads the plan again once billing is approved for this PRD.");
+  expect(shown).toContain("Read on Claude Code · Fable · high.");
+  expect(shown).toContain("Read again");
+});

@@ -1,5 +1,7 @@
 # Phase 16: Plan reads move on after a refusal, follow a changed choice, and say what happened
 
+**Closed:** 2026-12-12
+
 **Added by delivery audit:** 2026-12-12, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md
 **Technical design:** docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md — relevant sections: "Forecast, dispatch and recovery", "Spending authority"

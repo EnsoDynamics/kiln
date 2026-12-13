@@ -45,5 +45,10 @@ Line numbers are at e5841790, in `src/engine/engine.ts` unless another file is n
 - **AC-ROUTE-04, held, unlaunched and earlier work:** any activity held by billing before its first run has no `details`, so no decision shows. The decision of one stopped before its session was created lives in memory (`unlaunchedRoutes`, line 2376) and is lost on restart. A phase finished in an earlier execution shows its position with no reason in the browser.
 - **AC-MODEL-06, AC-ROUTE-04, the wrong source is named:** `launchSource` (`src/engine/activity-models.ts`, line 244) returns the Codex stand-in sentence before checking whether a fallback was used, so a stop on a Cursor fallback is explained as Codex becoming the first choice.
 
+## Carried forward from Phase 16
+- Line numbers above are at e5841790; phase 16 moved much of `src/engine/engine.ts`, so find each place by its function name.
+- After a refusal, `decideLaunch` gets the positions still open from `passedOver` (`src/models/ordered-route.ts`). `fallbackReadyProblem` and `fallbackLaunchChecks` treat a fallback without the method as unready for requirements stages and the plan read.
+- `spendingTargets`, `plannedChoices` and `plannedRoutes` take `planRead`: passing `true` adds the waiting plan read to the billing cards and refresh, and it stays out of Start's own hold.
+
 ## Phase dependencies
 16 (it settles how a missing method makes a fallback unready, which the route checks here share). Failures that predate this PRD's work are in phase 14's "Known failures, not this PRD's".

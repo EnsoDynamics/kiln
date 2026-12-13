@@ -39,8 +39,11 @@ it("reads the plan once when the home screen opens, then keeps it (AC-PLAN-03)",
 
 it("never starts the read on a metered route: it waits for a PRD's billing approval (AC-PLAN-03)", async () => {
   h = await harness();
-  h.env.ANTHROPIC_API_KEY = "home-plan-canary";
-  expect((await read(h)).outcome).toBe("metered");
+  Object.assign(h.env, { KILN_STANDIN_API_ORG: "fixture-api-org", ANTHROPIC_API_KEY: "home-plan-canary" });
+  expect(await read(h)).toEqual({ outcome: "metered", waitsForBilling: true, held: true });
+  // With no organization to name, there is nothing a PRD could approve: the reason shows instead of a wait (AC-SPEND-02, AC-MODEL-06).
+  delete h.env.KILN_STANDIN_API_ORG;
+  expect(await read(h)).toEqual({ outcome: "failed", held: true, failure: expect.stringContaining("cannot identify the billing organization") });
   expect(h.planReadCalls()).toHaveLength(0);
   expect(readPlanFile(dirname(modelDefaultsPath(h.env))).failures.claude_code ?? {}).toEqual({});
 });

@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
-import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, type HomeList } from "./home.js";
 import { sessionCommand } from "./session-command.js";
@@ -71,14 +71,14 @@ function env(): NodeJS.ProcessEnv {
 }
 
 /** `kiln` in `cwd` until `whileRunning` is done with its page, then Ctrl+C. */
-async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = [], childEnv: NodeJS.ProcessEnv = {}, options: { firstScan?: "wait" | "skip" } = {}) {
+async function home(cwd: string, whileRunning: (page: { address: string; list(): Promise<HomeList>; events(): () => string; open(id: string): Promise<{ status: number; body: { ok: boolean; address?: string; reason?: string } }>; post(route: "set-aside" | "put-back", id: string): Promise<{ status: number; body: { ok: boolean; reason?: string } }> }, out: () => string) => Promise<void>, args: string[] = [], childEnv: NodeJS.ProcessEnv = {}, options: { firstScan?: "wait" | "skip"; planRecheckMs?: number } = {}) {
   let out = "";
   let address = "";
   const signals = new EventEmitter();
   const context = { cwd, env: env(), signals, stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) }, openBrowser: async (url: string) => { address = url; return { kind: "opened" as const }; } };
   const childPorts = await reservePortRange();
   // This Kiln's own version, so a second `kiln` run here is the same build and opens it (Kiln One Home Screen AC-ONE-05).
-  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts, ...childEnv }, build: { version: VERSION } });
+  const done = args.length ? runKilnCommand(args, context) : runHome(context, { kilnCommand: [process.execPath, CLI], childEnv: { KILN_PORT_RANGE: childPorts, ...childEnv }, build: { version: VERSION }, ...(options.planRecheckMs !== undefined ? { planRecheckMs: options.planRecheckMs } : {}) });
   let code: number | undefined;
   void done.then(c => (code = c));
   try {
@@ -661,12 +661,26 @@ it("shows the reason the plan read it just made failed, never an older method's 
   const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const stages = [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }];
+  const reviewSkill = { skill: "stakeholder-review-package", title: "Stakeholder review" };
+  scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ result: "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages, reviewSkill }) + "\n```" }, { exit: 0 }] }] };
   const runEnv = env();
   const { fingerprint } = methodOf(join(skill, "SKILL.md"), runEnv);
   updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => { file.failures.claude_code = { "an-earlier-method": { reason: "The earlier method's read failed.", at: "2026-11-01T00:00:00Z" }, [fingerprint]: { reason: "This method's read failed.", at: "2026-11-27T00:00:00Z" } }; });
   await home(repo.path, async (page) => {
     await waitFor(async () => (await page.list()).plan.status === "failed", 20_000);
     expect((await page.list()).plan).toEqual({ status: "failed", failure: "This method's read failed." });
+    // Read again, on a plan whose display bindings a read couldn't give, reads past that reason (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-01, AC-MODEL-06).
+    const at = new Date().toISOString();
+    updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => {
+      delete file.failures.claude_code;
+      file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: at, readAt: at, usedAt: at, stages: stages.map(({ skill, title, reaches }) => ({ skill, title, reaches })) as never, reviewSkill, bindingsFailure: { reason: "No evidence.", at } } };
+    });
+    const origin = new URL(page.address).origin;
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
+    expect((await fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: "{}" })).status).toBe(200);
+    await waitFor(async () => (await page.list()).plan.status === "read", 30_000);
+    expect((await page.list()).plan).toMatchObject({ agent: "Claude Code", ranOn: { modelName: expect.any(String) } });
   });
 });
 
@@ -676,7 +690,7 @@ it("tells the page the plan read stayed on Claude Code at its limit because its 
   const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
-  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
   scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }] };
   // Claude Code's weekly limit at 97%, past the 95% threshold; its Codex fallback isn't installed.
   const usage = join(sandbox.root, "usage-report.jsonl");
@@ -687,6 +701,38 @@ it("tells the page the plan read stayed on Claude Code at its limit because its 
     await waitFor(async () => (await page.list()).plan.status === "read", 30_000);
     expect((await page.list()).plan).toMatchObject({ status: "read", agent: "Claude Code", fallback: { used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, reason: expect.stringContaining("Codex") } });
   });
+});
+
+it("starts a read that couldn't launch once its choice changes and once its account does, and kiln home list says what read it with no home open (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-01, AC-SPEND-01, AC-MODEL-06, AC-ROUTE-04)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const skill = join(sandbox.root, "claude-config", "skills", "using-the-enso-method");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Test method\n");
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }] };
+  const account = join(sandbox.root, "account.json");
+  const signIn = (subscriptionType: string) => writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "org-alex", email: "alex@acme-shop.dev", subscriptionType }));
+  signIn("team");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  // This computer's own Codex stays out of it.
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  const first = { agentId: "claude_code" as const, family: "fable", effort: "high" };
+  writeSettings(env(), { rows: { requirements: { first, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "everything" } });
+  await home(repo.path, async (page) => {
+    const failure = async () => (await page.list()).plan.failure;
+    await waitFor(async () => !!(await failure())?.includes("Codex is not on PATH"), 30_000);
+    // The choice changes while the page is open: the read is judged on the new one.
+    writeSettings(env(), { rows: { requirements: { first } }, fallback: { use: "never" } });
+    await waitFor(async () => !!(await failure())?.includes("personal Claude subscription"), 30_000);
+    // The person signs in to a subscription Kiln can use: nobody presses Read again.
+    signIn("max");
+    await waitFor(async () => (await page.list()).plan.status === "read", 30_000);
+    expect((await page.list()).plan).toMatchObject({ agent: "Claude Code", ranOn: { modelName: expect.stringMatching(/^Fable/), effort: "high" } });
+  }, [], {}, { planRecheckMs: 0 });
+  let out = "";
+  await runKilnCommand(["home", "list", "--json"], { cwd: repo.path, env: env(), signals: new EventEmitter(), stdout: { write: (text: string) => (out += text) }, stderr: { write: () => true }, openBrowser: async () => ({ kind: "opened" as const }) });
+  expect((JSON.parse(out) as { data: { plan: object } }).data.plan).toMatchObject({ agent: "Claude Code", ran_on: { effort: "high" } });
 });
 
 it("sets a line aside and puts it back from the page, keeps the choice in the state root, sets aside a line that needs the person, and drops the choice once a line finishes or its run works again (AC-ASIDE-01 to 04; Kiln Home Next Step AC-LINE-01)", async () => {

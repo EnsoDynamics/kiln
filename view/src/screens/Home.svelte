@@ -31,7 +31,7 @@
   import WhyPanel, { type WhyPanelState } from "../components/WhyPanel.svelte";
   import { hasWhy } from "../../../src/home/why.js";
   import type { PageConfig } from "../lib/api.js";
-  import { planReadFallbackText } from "../lib/models.js";
+  import { planReadRouteText } from "../lib/models.js";
   import { allLines, type Group } from "../../../src/home/place.js";
   import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, OPEN_GROUPS, repositoryFilters, unreachableWords } from "../lib/home.js";
 
@@ -362,12 +362,13 @@
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
     <!-- Each repository whose scan hasn't landed yet, while the lines of those that have show (Kiln Home Next Step AC-NEXT-08). -->
     {#if list.scope.scanning?.length}<p class="status" role="status" data-scanning><span class="spin small" aria-hidden="true"></span>Reading {list.scope.scanning.join(", ")}…</p>{/if}
+    {#snippet planAgain()}<button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button>{/snippet}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03). -->
     {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
-    {:else if list.plan.status === "failed"}<p class="status">Kiln couldn't read the requirements plan{#if list.plan.failure}: {list.plan.failure}{/if}. Each PRD's stages still run. <button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button></p>
-    {:else if list.plan.waitsForBilling}<p class="status">Kiln reads the requirements plan once billing is approved for a PRD.</p>{/if}
-    <!-- The choice the read ran on, when a fallback was taken or a limit opened the list (AC-MODEL-06). -->
-    {#if planReadFallbackText(list.plan.fallback, list.plan.agent)}<p class="status" data-plan-fallback>{planReadFallbackText(list.plan.fallback, list.plan.agent)}</p>{/if}
+    {:else if list.plan.status === "failed"}<p class="status" data-plan="failed">{#if list.plan.kept}Kiln has the requirements plan's stages, but couldn't read what shows each one is done{:else}Kiln couldn't read the requirements plan{/if}{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. Each PRD's stages still run. {@render planAgain()}</p>
+    {:else if list.plan.waitsForBilling}<p class="status" data-plan="waits">Kiln reads {list.plan.kept ? "what shows each requirements stage is done" : "the requirements plan"} once billing is approved for a PRD{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. {@render planAgain()}</p>{/if}
+    <!-- The choice the read ran on, and why it was that one (AC-MODEL-06, AC-ROUTE-04). -->
+    {#if planReadRouteText(list.plan, list.plan.status)}<p class="status" data-plan-fallback>{planReadRouteText(list.plan, list.plan.status)}</p>{/if}
     {#if empty}
       <!-- Each repository is named even when nothing was found in any of them (AC-HOME-09). -->
       {#if folder && list.scope.nothingFound.length}<p class="status">Nothing found in {list.scope.nothingFound.join(" or ")}</p>{/if}

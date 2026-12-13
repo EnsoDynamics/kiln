@@ -433,6 +433,7 @@ it("waits to read the plan until billing is approved on a metered route", async 
   await h.engine.refreshBilling();
   expect(await h.engine.readPlanAgain()).toEqual({ ok: true });
   await waitFor(() => h.engine.planWaitsForBilling, 20_000);
+  expect(view().plan).toMatchObject({ status: "failed", waitsForBilling: true, canReadAgain: true });
   expect(h.planReadCalls()).toHaveLength(1);
   expect(await h.engine.readPlanAgain()).toMatchObject({ ok: false });
   const post = await serve();
@@ -469,6 +470,7 @@ it("reads nothing more on billing approval once another Kiln's read gave the met
   await h.engine.refreshBilling();
   expect(await h.engine.readPlanAgain()).toEqual({ ok: true });
   await waitFor(() => h.engine.planWaitsForBilling, 20_000);
+  expect(view().plan).toMatchObject({ status: "read", waitsForBilling: true, canReadAgain: true });
   await h.engine.billingCommand("approval", { executionId: h.engine.record.executionId, readingId: h.engine.billing.view.next!.readingId, kind: "paid", approved: true });
   await waitFor(() => h.planReadCalls().length === 2, 20_000);
 });

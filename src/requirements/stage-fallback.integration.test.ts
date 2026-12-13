@@ -4,7 +4,7 @@
 // and the terminal line naming a stage that started on it. Real engine and Git; the Claude account
 // reading is set at the reader's boundary, since an account can't be brought to the threshold on
 // demand.
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -43,6 +43,19 @@ class SetClaude implements ClaudeInfoSource {
   onChange(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
 }
 const weekly = (percent: number) => signedIn([usageRow("session", 20), usageRow("weekly_all", percent)]);
+/** Codex at 10% of its limit, with its own copy of the method, which requirements work on it needs (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05). */
+function codexWithMethod(extra: Record<string, unknown> = {}): void {
+  const folder = join(codex!.home, "skills", "using-the-enso-method");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "SKILL.md"), "---\nname: using-the-enso-method\n---\n# Codex requirements method\n");
+  codex!.set({ dynamicRecord: true, stateDirectory: h!.stateDirectory, additionalSkills: ["using-the-enso-method"], usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } }, ...extra });
+}
+const claudeMethod = () => join(h!.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method");
+/** Takes the method away from both agents after they were read, so the next stage can't start on either. */
+function removeMethods(): void {
+  codexWithMethod({ additionalSkills: [] });
+  rmSync(claudeMethod(), { recursive: true });
+}
 const rows = () => buildSnapshot(h!.engine).requirements!.rows;
 
 async function retryStageFromNeedsYou(harness: Harness, phaseId: string) {
@@ -83,7 +96,7 @@ it("shows the heads-up on the requirements row Kiln launches next", async () => 
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
   codex.configureEnvironment(h.env);
-  codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } } });
+  codexWithMethod();
   // This Codex offers GPT Sol only, so the Requirements stages row falls back to it.
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } } }, { enabled: true, threshold: 95 });
   h.engine.modelChoicesChanged();
@@ -96,6 +109,10 @@ it("shows the heads-up on the requirements row Kiln launches next", async () => 
   expect(h.engine.headsUp()!.key).toBe("req-next");
   const next = rows().find(row => row.key === "kiln:next")!;
   expect(next.model?.forecast).toMatchObject({ choice: { agent: "Codex" }, limit: { agent: "Claude Code", percent: 97 }, threshold: 95 });
+  // Without its copy of the method Codex would be passed over, so it isn't promised (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
+  codexWithMethod({ additionalSkills: [] });
+  await h.engine.refreshAgents();
+  expect(h.engine.headsUp()).toBeUndefined();
 });
 
 it("keeps the heads-up on a stage stopped before it started, with its Change there, not on the stage after it", async () => {
@@ -103,7 +120,7 @@ it("keeps the heads-up on a stage stopped before it started, with its Change the
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
   codex.configureEnvironment(h.env);
-  codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } } });
+  codexWithMethod();
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } } }, { enabled: true, threshold: 95 });
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
@@ -111,17 +128,21 @@ it("keeps the heads-up on a stage stopped before it started, with its Change the
   await h.engine.refreshAgents();
   await waitFor(() => !h!.engine.readers.claude_code.state.pending && !h!.engine.readers.codex.state.pending);
   await waitFor(() => !!h!.engine.headsUp(), 20_000);
-  // The stage launches on its fallback, whose Codex copy holds no method: it stops before its session starts.
+  // Neither agent has the method any more: the fallback is passed over for it, and the first choice stops before its session starts.
+  removeMethods();
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   const stopped = h.engine.stoppedPhaseKey()!;
   expect(h.engine.record.phases[stopped]).toMatchObject({ sessionIds: [], stop: { kind: "selection" } });
+  // Codex has it again, so the stage would launch there.
+  codexWithMethod();
+  await h.engine.refreshAgents();
   // The next launch is that stage's again, so the heads-up stays on its row, which offers its Change (Phase Model Tiers AC-FALLBACK-04, AC-PICK-06).
   expect(h.engine.headsUp()!.key).toBe(stopped);
   const row = rows().find(one => one.activityId && `req-${one.activityId}` === stopped)!;
   expect(row).toMatchObject({ state: "needs_you", model: { forecast: { choice: { agent: "Codex" }, threshold: 95 }, change: { available: true } } });
   // Its details tell the fallback decision it stopped on (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
-  expect(row.stoppedFallback).toMatchObject({ used: true, slot: 1, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, first: { agent: "Claude Code" } });
+  expect(row.stoppedFallback).toMatchObject({ used: false, threshold: 95, limit: { agent: "Claude Code", percent: 97 }, reason: expect.stringContaining("using-the-enso-method") });
 });
 
 it("with a plan, keeps the heads-up on the stopped stage's row and takes a Change made there at its relaunch (AC-PICK-06)", async () => {
@@ -132,7 +153,7 @@ it("with a plan, keeps the heads-up on the stopped stage's row and takes a Chang
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
   codex.configureEnvironment(h.env);
-  codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } } });
+  codexWithMethod();
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } } }, { enabled: true, threshold: 95 });
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
@@ -141,11 +162,16 @@ it("with a plan, keeps the heads-up on the stopped stage's row and takes a Chang
   await waitFor(() => !h!.engine.readers.claude_code.state.pending && !h!.engine.readers.codex.state.pending);
   await waitFor(() => !!h!.engine.headsUp(), 20_000);
   expect(h.engine.headsUp()!.key).toBe("req-row:prd-writing-standards#1");
+  const saved = join(h.sandbox.root, "claude-method");
+  cpSync(claudeMethod(), saved, { recursive: true });
+  removeMethods();
   expect(await h.engine.start()).toMatchObject({ ok: true });
   await h.engine.settled();
   const stopped = h.engine.stoppedPhaseKey()!;
   expect(h.engine.record.phases[stopped]).toMatchObject({ sessionIds: [], stop: { kind: "selection" } });
-  // The stopped stage is the next launch: the heads-up is on its row, not on the planned stage after it.
+  codexWithMethod();
+  await h.engine.refreshAgents();
+  // Codex has the method again, and the stopped stage is the next launch: the heads-up is on its row, not on the planned stage after it.
   expect(h.engine.headsUp()!.key).toBe(stopped);
   const shown = rows();
   expect(shown.find(one => one.activityId && `req-${one.activityId}` === stopped)).toMatchObject({ key: "prd-writing-standards#1", state: "needs_you", model: { forecast: { choice: { agent: "Codex" } }, change: { available: true } } });
@@ -153,7 +179,8 @@ it("with a plan, keeps the heads-up on the stopped stage's row and takes a Chang
   // A Change made on that row, as Needs you offers it, is what the relaunch runs on.
   const activityId = stopped.slice("req-".length);
   expect(await h.engine.changeStageModel(activityId, { agentId: "claude_code", model: "opus", effort: "high" }, false)).toEqual({ ok: true });
-  // Claude Code's allowance has recovered, so the relaunch decides on the changed choice itself.
+  // Claude Code has the method again and its allowance has recovered, so the relaunch decides on the changed choice itself.
+  cpSync(saved, claudeMethod(), { recursive: true });
   claude.reading = weekly(10);
   await claude.refreshAccount();
   expect(await h.engine.checkAgain({})).toMatchObject({ ok: true });
@@ -212,7 +239,7 @@ it("with no plan, puts the heads-up on the stop's review row when the review is 
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
   codex.configureEnvironment(h.env);
-  codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } } });
+  codexWithMethod();
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } } }, { enabled: true, threshold: 95 });
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
@@ -319,7 +346,7 @@ it("keeps a started requirements stage on its original agent when the default an
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
   codex.configureEnvironment(h.env);
-  codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } } });
+  codexWithMethod();
   writeModelDefaults(h.env, { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" }, fallback: { agentId: "codex", family: "sol", effort: "high" } } }, { enabled: true, threshold: 95 });
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();

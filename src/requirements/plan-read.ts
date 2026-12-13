@@ -8,7 +8,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { SCHEMA_VERSION, writeSessionRecord, type AgentId, type SessionRecord, type SessionRun } from "../state/records.js";
+import { AGENT_NAMES, SCHEMA_VERSION, writeSessionRecord, type AgentId, type SessionRecord, type SessionRun } from "../state/records.js";
 import { ensurePrivateDirectory } from "../state/state-files.js";
 import { launchArguments, runSessionProcess, type SessionControl } from "../session/claude-session.js";
 import { runCodexSession } from "../session/codex-session.js";
@@ -41,7 +41,14 @@ export interface PlanReadOptions {
   limitMs?: number;
 }
 
-export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string; sessionId: string } | { ok: false; reason: string; sessionId?: string; /** Kiln stopped it: no failure is saved. */ stopped?: true };
+export type PlanReadResult = { ok: true; stages: PlanStage[]; reviewSkill: Skill; bindings?: PlanBindings; bindingsProblem?: string; sessionId: string } | PlanReadFailure;
+export interface PlanReadFailure {
+  ok: false; reason: string; sessionId?: string;
+  /** Kiln stopped it: no failure is saved. */
+  stopped?: true;
+  /** The provider refused before any model or tool work: the session as recorded, from which the next permitted position is decided (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03). */
+  refused?: SessionRecord;
+}
 
 /**
  *   await runPlanRead({ agentId: "claude_code", choice: { model: "claude-fable-5-2", modelName: "Fable 5.2", effort: "high" }, … })
@@ -88,9 +95,19 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
   if (timedOut) return { ok: false, reason: "The session reading the plan ran past its 10-minute limit.", sessionId };
   if (options.signal.aborted) return { ok: false, reason: "Kiln stopped while the plan was being read.", sessionId, stopped: true };
   if (run.spawnError) return { ok: false, reason: `The session reading the plan couldn't start: ${run.spawnError.message}`, sessionId };
-  // A Cursor attempt that failed reports why in its result, in place of the reply.
-  if (options.agentId === "cursor" && run.result?.isError) return { ok: false, reason: `The session reading the plan stopped: ${run.result.text}`, sessionId };
+  if (run.preWorkRefusal && !run.interruptedBy) return { ok: false, reason: run.preWorkRefusal.reason, sessionId, refused: record };
+  const failure = providerFailure(options.agentId, run);
+  // A Cursor attempt that failed reports why in place of the reply, and a Codex turn on another model or effort isn't the read Kiln asked for (AC-MODEL-02).
+  if (failure && (options.agentId === "cursor" && run.result?.isError || run.codex?.verificationFailure)) return { ok: false, reason: failure, sessionId };
   const read = readPlanBlock(run.result?.text ?? "");
-  if ("problem" in read) return { ok: false, reason: read.problem, sessionId };
+  if ("problem" in read) return { ok: false, reason: failure ?? read.problem, sessionId };
   return { ok: true, ...read, sessionId };
+}
+
+/** Why the provider ended a session that started, as it said it; undefined when it named no failure. */
+function providerFailure(agentId: AgentId, run: SessionRun): string | undefined {
+  if (run.limitRefusal) return `The session reading the plan stopped at ${AGENT_NAMES[agentId]}'s usage limit (${run.limitRefusal.label}).`;
+  const ended = run.codex?.terminal?.error as { message?: unknown } | undefined;
+  const said = run.codex ? run.codex.verificationFailure ?? (typeof ended?.message === "string" ? ended.message : run.codex.failure) : run.result?.isError ? run.result.text?.trim() : undefined;
+  return said ? `The session reading the plan stopped: ${said}` : undefined;
 }

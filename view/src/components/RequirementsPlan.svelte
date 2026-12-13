@@ -10,7 +10,7 @@
   import { readPlanAgain } from "../lib/api.js";
   import { reviewRow, rowFacts, rowLook, skillVerb, stageCount, stageMark, stageRows, stopTag } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
-  import { planReadFallbackText } from "../lib/models.js";
+  import { planReadRouteText } from "../lib/models.js";
   import { viewContext } from "../lib/view-context.js";
   import PhaseCircle from "./PhaseCircle.svelte";
   import Pill from "./Pill.svelte";
@@ -24,6 +24,7 @@
   const { config } = viewContext();
   const requirements = $derived(snapshot.requirements!);
   const plan = $derived(requirements.plan);
+  const ranOn = $derived(planReadRouteText({ ...plan, agent: plan.ranOnAgent }, plan.status));
   const underway = $derived(snapshot.feature.state !== "not_started");
   const waits = $derived(snapshot.settings.waitAtEarlyReview?.value !== false);
   const stages = $derived(stageRows(snapshot));
@@ -72,8 +73,10 @@
     <div class="source" data-plan="none"><p>{plan.waitsForBilling ? "Kiln reads the plan once billing is approved for this PRD." : "Kiln hasn't read the plan yet."}</p>{@render readButton("Read the plan")}</div>
   {/if}
 
-  <!-- The choice the read ran on, when a fallback was taken or a limit opened the list (AC-MODEL-06). -->
-  {#if planReadFallbackText(plan.fallback, plan.ranOnAgent)}<p class="why" data-plan-fallback>{planReadFallbackText(plan.fallback, plan.ranOnAgent)}</p>{/if}
+  <!-- A wait for billing is said whatever else the plan shows; with nothing else to show, it is the line above (AC-SPEND-02). -->
+  {#if plan.waitsForBilling && plan.status !== "none"}<p class="why" data-plan-waits>Kiln reads the plan again once billing is approved for this PRD.</p>{/if}
+  <!-- The choice the read ran on, and why it was that one (AC-MODEL-06, AC-ROUTE-04). -->
+  {#if ranOn}<p class="why" data-plan-fallback>{ranOn}</p>{/if}
 
   {#if plan.status === "reading" || (plan.status !== "read" && !plan.readAt)}
     <div class="holds">

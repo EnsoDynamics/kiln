@@ -180,6 +180,12 @@ section to the new version.
 
 ### Fixed
 
+- Reading the requirements plan, in a run and on Home, now follows your model, fallback and billing
+  settings the way every other session does. When an agent refuses the read before starting it,
+  Kiln moves to your next fallback, and it passes over a fallback that doesn't have the Enso
+  Method installed. A read that is waiting or couldn't start is tried again when you change the
+  Requirements stages choice or sign in to another account. Both screens say which model read the
+  plan, why it was that one, and the agent's own reason when a read fails, also after a restart.
 - When Kiln can't read your Claude Code, Codex or Cursor account for a moment, a stopped or paused
   conversation still offers the command that reopens it in your own terminal, on the stopped and
   paused pages and from `kiln handoff`, as Kiln's own Resume already did. A sign-out still withholds it,
