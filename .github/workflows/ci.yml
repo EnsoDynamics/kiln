@@ -144,6 +144,8 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      # Kiln runs Cursor builds only on macOS with tmux, which the runner image lacks, so the Cursor tests need it installed.
+      - run: brew install tmux
       - run: npm ci
       - run: npm run test:integration -- --shard=${{ matrix.shard }}/4
 
