@@ -118,6 +118,41 @@ describe("automatic completion activities", () => {
     expect(engine.latestSession(auditKey(audit()))!.cursor!.chatId).toBe(chat);
     expect(engine.record.liveControl).toBeUndefined();
   }, 120_000);
+  // AC-RUN-06: the command admitted before Pause now submits the audit report itself, so a result exists
+  // while the hold is pending; nothing advances from it until the person verifies after release.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("advances nothing from a Cursor audit report submitted under Pause now until Verify", async () => {
+    const current = await fixture(undefined, [], files, {}, true);
+    const root = current.sandbox.root; const held = join(root, "release-first");
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live: { tools: [{ command: "first", waitFor: held, reports: true }, { command: "second" }] } }));
+    expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    const live = () => current.engine.latestSession(auditKey(current.engine.record.completionAudits!.activities[0]!))?.runs.at(-1)?.live;
+    await waitFor(() => current.engine.liveView()?.input?.available === true && !!live() && Object.keys(readGate(live()!.gateDirectory).operations).length === 1);
+    const engine = current.engine; const target = engine.liveTarget()!;
+    const audit = () => engine.record.completionAudits!.activities[0]!;
+    expect(engine.commands.submit({ command_id: "audit-pause", execution_id: target.executionId, status_token: JSON.stringify(canonicalLiveTarget(target)), action: "take-over", inputs: { target } })).toMatchObject({ ok: true });
+    await engine.commands.settled();
+    writeFileSync(held, "go");
+    await engine.settled();
+    await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+    const tools = readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string });
+    expect(tools.map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
+    // The report reached the branch, yet nothing accepted it and no later activity started.
+    expect(existsSync(join(engine.worktreePath, audit().reportPath))).toBe(true);
+    // Kiln admits the report it finds (evaluation), but schedules nothing from it under the hold:
+    // no later audit starts, the PRD is not complete, and the person is asked to verify.
+    expect(audit().acceptedResult).toBeTruthy();
+    expect(engine.record.phases[auditKey(audit())]?.doneAt).toBeUndefined();
+    expect(engine.record.completionAudits!.activities).toHaveLength(1);
+    expect(engine.record.completedAt).toBeUndefined();
+    expect(buildSnapshot(engine).needsYou).toMatchObject({ kind: "done_check" });
+    expect(readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
+    // Verify applies the accepted result: the test audit follows.
+    expect(await engine.checkAgain(recoveryRequest(engine, "verify"))).toMatchObject({ ok: true });
+    await waitFor(() => engine.record.completionAudits!.activities.length === 2, 60_000);
+    expect(engine.record.completionAudits!.activities[1]!.kind).toBe("test_audit");
+    expect(engine.record.liveControl).toBeUndefined();
+  }, 120_000);
+
   it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("runs both completion audits on Cursor alone and applies the ordinary pull request check", async () => {
     const current = await fixture(undefined, [], files, {}, true);
     const root = current.sandbox.root;

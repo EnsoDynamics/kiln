@@ -33,7 +33,7 @@ afterEach(async () => { other?.kill("SIGKILL"); other = undefined; unlock?.(); u
 const SPEC = "composer-2.5[fast=false]";
 
 /** A scripted tool call, or a delegate whose own tools run under its own conversation. */
-interface Tool { command?: string; waitFor?: string; repeatPre?: true; briefPrompt?: number; runFor?: number; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
+interface Tool { command?: string; waitFor?: string; repeatPre?: true; briefPrompt?: number; runFor?: number; confirm?: true | string; menuFile?: string; confirmDelay?: number; unended?: true; landsPhase?: true; task?: { command: string; waitFor?: string; model?: string }[]; stray?: true }
 const scenario = (live: object) => writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", live }));
 /** A Cursor phase running its first command, held until `release` exists, with the live target open. */
 async function setup(live: (release: string) => { tools: Tool[]; [key: string]: unknown }): Promise<LiveTarget> {
@@ -382,6 +382,28 @@ it.skipIf(!supported)("Verify under a Pause now hold advances only once the exis
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   other.kill("SIGKILL");
   await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: true, outcome: "advanced" });
+  expect(engine.record.phases["1"]?.doneAt).toBeDefined();
+  expect(engine.record.liveControl).toBeUndefined();
+  expect(turns()).toHaveLength(1);
+});
+
+it.skipIf(!supported)("holds advancement under Pause now even when the admitted command lands the phase, until Verify", async () => {
+  // The command admitted before the press closes and pushes the phase; the turn's next step is refused.
+  const target = await setup(first => ({ tools: [{ command: "first", waitFor: first, landsPhase: true }, { command: "second" }] }));
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  writeFileSync(release, "go");
+  await engine.settled();
+  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
+  // The completion evidence is on the feature branch, yet the hold keeps the phase open and starts nothing next.
+  expect(readFileSync(join(engine.worktreePath, "docs/prds/customer-returns/phase-1-return-intake.md"), "utf8")).toContain("**Closed:** 2026-11-30");
+  expect(run()).toMatchObject({ exitCode: 0, cursor: { settled: true } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(engine.latestSession("2")).toBeUndefined();
+  expect(turns()).toHaveLength(1);
+  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  // Verify runs the existing checks on what landed and advances, still starting no session.
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: true, outcome: "advanced" });
   expect(engine.record.phases["1"]?.doneAt).toBeDefined();
   expect(engine.record.liveControl).toBeUndefined();

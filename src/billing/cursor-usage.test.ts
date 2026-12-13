@@ -19,6 +19,11 @@ describe("the usage report", () => {
     expect(parseCursorUsage(report(), at)).toEqual({ limit: { percent: 7.488305, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at });
   });
 
+  // AC-USAGE-02: 0% is a reading, distinct from no percent.
+  it("reads an explicit 0% as a percent", () => {
+    expect(parseCursorUsage(report({ usedPercent: 0 }), at)?.limit).toEqual({ percent: 0, resetsAt: "2026-12-24T16:44:36.000Z" });
+  });
+
   it("is no report when the CLI says it failed, in whole or in part", () => {
     for (const changes of [{ status: "error" }, { partialFailure: { reason: "billing" } }]) expect(parseCursorUsage(report(changes), at), JSON.stringify(changes)).toBeUndefined();
   });

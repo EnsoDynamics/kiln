@@ -1225,6 +1225,18 @@ describe.skipIf(process.platform !== "darwin")("the Cursor limit reading behind 
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });
 
+  it("reads an explicit 0% as a known reading, never as unknown", async () => {
+    const { h, spec } = await cursorFirst({}, REPORT(0));
+    const meter = phaseRoute(h)?.meter;
+    expect(meter).toMatchObject({ label: "Cursor models", percent: 0, observedAt: expect.any(String) });
+    expect(modelUsage(h, spec)).toMatchObject({ value: { label: "Cursor models", percent: 0 }, observed_at: meter!.observedAt, reason: null });
+    expect(h.engine.cursorUsage(spec)).toMatchObject({ percent: 0 });
+    const reading = h.engine.accountReadings().find(one => one.agentId === "cursor")!;
+    expect(reading.limits).toEqual([expect.objectContaining({ label: "Cursor models", percent: 0 })]);
+    expect(reading.limits[0]!.state).not.toBe("unknown");
+    expect(await decide(h)).toMatchObject({ choice: { agentId: "cursor" } });
+  });
+
   it("treats usage as unknown when another account signs in while the usage is read", async () => {
     const { h, spec } = await cursorFirst({}, REPORT(97));
     expect(phaseRoute(h)?.meter).toMatchObject({ percent: 97 });

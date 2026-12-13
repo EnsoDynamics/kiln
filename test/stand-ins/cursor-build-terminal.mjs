@@ -193,7 +193,7 @@ const box = (text, queued) => (queued ? "  ▾ Queued 1\n    #1 " + queued.split
 // native follow-up queue. A message pasted while a generation runs waits in the queue and is
 // submitted when that generation ends, as the native CLI does; Enter with text in the editor
 // submits it. `cursor-tools.jsonl` records what each tool call came to.
-//   live: { tools: [{ command, waitFor?, repeatPre?, briefPrompt?, runFor? } | { confirm: true | file, menuFile?, confirmDelay? } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
+//   live: { tools: [{ command, waitFor?, repeatPre?, briefPrompt?, runFor?, landsPhase?, reports? } | { confirm: true | file, menuFile?, confirmDelay? } | { task: [{ command, waitFor? }], unended? } | { stray: true }], afterInstruction?: [{ command }], swallowEnter?: 1, editor?: "typed", dropFollowUp?: true, delegateUnsaved?: true }
 async function live(prompt, first) {
   const record = row => appendFileSync(join(root, "cursor-tools.jsonl"), JSON.stringify({ chat, ...row }) + "\n");
   const rows = existsSync(transcript) ? readFileSync(transcript, "utf8").trim().split("\n").map(JSON.parse) : [];
@@ -211,7 +211,7 @@ async function live(prompt, first) {
     appendFileSync(join(root, "cursor-turns.jsonl"), JSON.stringify({ chat, model, prompt: text, cwd: process.cwd(), resume, ...(instruction ? { instruction: true } : {}) }) + "\n");
     rows.push(userRow(text));
     save();
-    let held = false;
+    let held = false; let reported = false;
     for (const tool of tools) {
       // Cursor's permission prompt for its file delete tool, which waits for a person. `confirm`
       // names the file, relative to the workspace or absolute; Enter on the selected Yes deletes it.
@@ -292,9 +292,17 @@ async function live(prompt, first) {
       // The native CLI saves a step's row once the step has completed.
       rows.push({ role: "assistant", message: { content: [{ type: "tool_use", name: "Shell", input: { command: tool.command } }] } }); save();
       record({ generation: id, command: tool.command, outcome: "ran", ...(after.notice ? { notice: after.notice } : {}) });
+      // The command itself completes the work: `landsPhase` lands the phase and `reports` submits the
+      // audit report, so the evidence exists even when a later step of the turn is held.
+      if (tool.landsPhase) landPhase(text);
+      if (tool.reports && scenario.audit && text.includes("Pinned CLI:")) {
+        const { auditReportFixture } = await import("./audit-report-fixture.mjs");
+        await auditReportFixture({ prompt: text, toolCall: () => randomUUID(), toolResult: () => {} });
+        reported = true;
+      }
     }
     // A turn whose step was held ends there, so it submits no audit report.
-    if (!held && scenario.audit && text.includes("Pinned CLI:")) {
+    if (!held && !reported && scenario.audit && text.includes("Pinned CLI:")) {
       const { auditReportFixture } = await import("./audit-report-fixture.mjs");
       await auditReportFixture({ prompt: text, toolCall: () => randomUUID(), toolResult: () => {} });
     }
