@@ -16,6 +16,7 @@ import { boundPort } from "../test-support/os-ports.js";
 import { createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { writeJsonAtomically } from "../state/state-files.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
 
 let h: Harness | undefined;
@@ -30,7 +31,8 @@ const stages = [
 ] as const;
 const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
 
-it("saves a Cursor model for a stage and remembers one for a skill from the page, keeps both in the catalog after Refresh, and routes design stages from Refining the design (AC-MODEL-01, AC-CHOICE-03, AC-MODEL-05, AC-CHOICE-04)", async () => {
+// Kiln runs Cursor only on macOS with tmux; elsewhere Cursor is never ready, so the route checks this test makes can't pass.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("saves a Cursor model for a stage and remembers one for a skill from the page, keeps both in the catalog after Refresh, and routes design stages from Refining the design (AC-MODEL-01, AC-CHOICE-03, AC-MODEL-05, AC-CHOICE-04)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [{ actions: [{ result: "The method's stages:\n" + plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "I need a moment." }, { exit: 0 }] }] });
   const remote = createGithubOrigin(h.sandbox, "acme", "acme-shop");
   git(h.sandbox, h.origin, "push", "-q", "--mirror", remote.bare);

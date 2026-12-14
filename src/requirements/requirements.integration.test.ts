@@ -15,6 +15,7 @@ import { buildSnapshot } from "../engine/snapshot.js";
 import { cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { inspectSource } from "./source.js";
+import { findExecutable } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 
@@ -323,7 +324,8 @@ it("preserves the requirements conversation at a usage limit without starting pr
   expect(h.claudeCalls()).toHaveLength(1);
 });
 
-it("shows the planned Preflight row just above the build on the requirements plan, and above the first phase at the final review (AC-FINAL-04)", async () => {
+// Kiln runs Cursor only on macOS with tmux; elsewhere Cursor is never ready, so the route checks this test makes can't pass.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("shows the planned Preflight row just above the build on the requirements plan, and above the first phase at the final review (AC-FINAL-04)", async () => {
   const folder = "count-boxes";
   const dir = "docs/prds/" + folder;
   const report = (skill: string, next: string, milestones: string[]) => ({ result: "```kiln-report\n" + JSON.stringify({
