@@ -10,6 +10,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { AuditRefusal } from "../audit/contracts.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { leavesOf, planStartProblems, readPhasePlan, type PhasePlan } from "../plan/phase-plan.js";
+import type { CountedByHand } from "./counted-audits.js";
 import type { NamedRepositoryRow } from "./plan-repositories.js";
 import { runHelper } from "../platform/helper-process.js";
 import type { RepositoryEntry, RepositoryKind } from "../state/records.js";
@@ -60,6 +61,13 @@ export async function readRepositoryRefs(git: GitContext, mainCheckoutPath: stri
 /** Another started PRD's feature branches in one main checkout (AC-FROM-03 row 2). */
 export interface OtherPrdBranch { mainCheckoutPath: string; branch: string; featureName: string }
 
+/** A started record's branches, no candidate for another PRD: its feature branch, its branch stem and each earlier execution's branch. Empty for a record never started. */
+export function startedBranches(record: { startedAt?: string; branchStem?: string; settings?: { featureBranch?: string }; continuation?: { executions?: { branch?: unknown }[] } }): string[] {
+  if (!record?.startedAt || typeof record.settings?.featureBranch !== "string") return [];
+  const executionBranches = (record.continuation?.executions ?? []).map(row => row.branch).filter((branch): branch is string => typeof branch === "string");
+  return [...new Set([record.settings.featureBranch, ...(record.branchStem ? [record.branchStem] : []), ...executionBranches])];
+}
+
 /**
  * Every saved record under the state root, other than this PRD's, that is started: each repository
  * entry's main checkout with its feature branch, its branch stem, and each earlier execution's branch.
@@ -77,9 +85,7 @@ export function otherStartedBranches(stateDirectory: string): OtherPrdBranch[] {
       if (comparable(directory) === comparable(stateDirectory)) continue;
       let record: { startedAt?: string; featureName?: string; branchStem?: string; settings?: { featureBranch?: string }; repositories?: { mainCheckoutPath?: string }[]; continuation?: { executions?: { branch?: unknown }[] } };
       try { record = JSON.parse(readFileSync(join(directory, "prd.json"), "utf8")); } catch { continue; }
-      if (!record?.startedAt || typeof record.settings?.featureBranch !== "string") continue;
-      const executionBranches = (record.continuation?.executions ?? []).map(row => row.branch).filter((branch): branch is string => typeof branch === "string");
-      const branches = [...new Set([record.settings.featureBranch, ...(record.branchStem ? [record.branchStem] : []), ...executionBranches])];
+      const branches = startedBranches(record);
       for (const entry of record.repositories ?? []) {
         if (typeof entry.mainCheckoutPath !== "string") continue;
         for (const branch of branches) found.push({ mainCheckoutPath: entry.mainCheckoutPath, branch, featureName: record.featureName ?? prd });
@@ -189,6 +195,8 @@ export interface PreviewRepository extends StartRepository {
   originTip?: string;
   mergeBase?: string;
   ownCommits?: number;
+  /** The local tip's commits that origin's copy lacks, or the branch's own when origin has none (Kiln Pick Up Work Built by Hand AC-PICKUP-06). */
+  aheadOfOrigin?: number;
   behind?: number;
   worktree?: { path: string; adopted: boolean; uncommittedFiles?: number; prdFiles?: string[] };
   pullRequest?: { number: number; url: string } | { unknown: string };
@@ -215,6 +223,8 @@ export interface StartPreview {
   asking?: NamedRepositoryRow[];
   /** Every repository the start commit's plan names, found or asked about, with how each was found. */
   named?: NamedRepositoryRow[];
+  /** The audits run by hand that cover the work at the start commit, whatever the loop limits (Kiln Pick Up Work Built by Hand AC-HAND-01). */
+  handRun?: CountedByHand[];
   previewId: string;
 }
 
@@ -235,6 +245,8 @@ export interface PreviewInput {
   label?: (name: string) => string;
   others: OtherPrdBranch[];
   refs?: Map<string, RepositoryRefs>;
+  /** A PRD whose requirements are unfinished: the start commit needs only its PRD file, and no phase plan is read (AC-BEGIN-04). */
+  requirements?: boolean;
 }
 
 const count = async (git: GitContext, cwd: string, range: string): Promise<number | undefined> => {
@@ -242,6 +254,14 @@ const count = async (git: GitContext, cwd: string, range: string): Promise<numbe
   return result.exitCode === 0 ? Number.parseInt(result.stdout.trim(), 10) : undefined;
 };
 
+/** A local branch's commits that origin's copy lacks, or its own beyond the base when origin has no copy; undefined when Git can't count them. */
+export async function commitsNotOnOrigin(git: GitContext, cwd: string, local: string, origin: string | undefined, baseTip: string | undefined): Promise<number | undefined> {
+  const from = origin ?? baseTip;
+  return from === undefined ? undefined : from === local ? 0 : count(git, cwd, `${from}..${local}`);
+}
+
+/** Why a branch can't be started from while its worktree holds uncommitted files of the PRD's (AC-FROM-03 row 6). */
+export const uncommittedPrdProblem = (worktree: string, files: string[]): string => `${displayPath(worktree)} has uncommitted changes in the PRD's directory: ${joinNames(files)}. Commit or discard them in that worktree first.`;
 /** Files in a worktree with uncommitted or untracked changes. */
 export async function uncommittedFiles(git: GitContext, worktree: string): Promise<string[] | undefined> {
   // A read never takes the index lock, so it can't make a catch-up's fast-forward fail (run restart AC-CURRENT-01).
@@ -290,6 +310,8 @@ async function readRepository(input: PreviewInput, repository: StartRepository, 
   const originBehind = origin && origin !== tip ? await count(git, main, `${origin}..${baseTip}`) : undefined;
   if (own === undefined || behind === undefined) return { repository: out, problem: "Kiln couldn't count the branch's commits." };
   out.ownCommits = own;
+  const ahead = !local ? 0 : await commitsNotOnOrigin(git, main, local, origin, baseTip);
+  if (ahead) out.aheadOfOrigin = ahead;
   out.behind = Math.max(behind, originBehind ?? 0);
   let clean = true;
   if (classified.kind === "worktree") {
@@ -351,7 +373,12 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     planSource = !prdRead.hasBranch ? { kind: "base", branch: prd.baseBranch, sha: prdRead.baseTip }
       : input.bringUpToDate && prdRead.qualifies ? { kind: "base_after_catch_up", branch: prd.baseBranch, sha: prdRead.baseTip }
       : { kind: "branch", branch, sha: prdRead.tip! };
-    if (problems.length === 0) {
+    if (problems.length === 0 && input.requirements) {
+      const directory = input.prdDirectoryFromRoot;
+      const prdFile = `${directory}/${posix.basename(directory)}-prd.md`;
+      const held = await runGit(git, prd.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", planSource.sha, "--", prdFile]);
+      if (held.exitCode !== 0 || !held.stdout.trim()) problems.push({ message: `${planSource.branch} at ${shortSha(planSource.sha)} doesn't have ${prdFile}.` });
+    } else if (problems.length === 0) {
       try {
         const gitRead = await readGitPlan(git, prd.mainCheckoutPath, input.prdDirectoryFromRoot, planSource.sha);
         documents = { names: directoryNames(gitRead.source.documents, input.prdDirectoryFromRoot), contents: gitRead.source.documents, unfollowed: gitRead.unfollowed.map(link => ({ from: link.from, target: link.target, reason: link.reason })) };
@@ -401,7 +428,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     else problems.push({ message: `The branch's worktrees aren't in one workspace folder: ${joinNames(worktrees.map(repository => displayPath(repository.worktree!.path)))}. Each must be <folder>/<repository name> for one folder.` });
   }
   const prdFiles = prdRead.worktree?.prdFiles;
-  if (prdFiles?.length) problems.push({ message: `${displayPath(prdRead.worktree!.path)} has uncommitted changes in the PRD's directory: ${joinNames(prdFiles)}. Commit or discard them in that worktree first.` });
+  if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles) });
   const qualifying = repositories.filter(repository => repository.qualifies);
   const catchUp: CatchUpOffer | undefined = qualifying.length ? { repositories: qualifying.map(repository => ({ name: repository.name, branch, base: repository.baseBranch, behind: repository.behind! })) } : undefined;
   const leaves = plan ? leavesOf(plan) : [];
@@ -444,6 +471,83 @@ export function newBranchPreview(branch: string, repositories: StartRepository[]
 // ---- Catching a branch up -------------------------------------------------------------------
 
 /** A repository as the catch-up reads it at the moment of use. */
+/** Why a pressed Start pauses, as the page draws it in place of the Start button (run restart "Start", AC-FROM-06). */
+export interface StartPause { headline: string; detail: string; caution: string; changed: ("branch" | "worktree" | "settings")[] }
+
+/**
+ * Whether a pressed Start pauses: `shown` is the preview the page showed (absent: the page was out
+ * of date), `now` the one just read. Only settings changed elsewhere, or an existing branch that
+ * moved or whose worktree changed, pause it; every other difference starts (AC-FROM-06).
+ *
+ *   startPause(shown, now)  // { headline: "Someone may be working on this branch", detail: "…", caution: "…", changed: ["branch"] }
+ */
+export function startPause(shown: StartPreview | undefined, now: StartPreview, label: (name: string) => string = name => name): StartPause | undefined {
+  const names = (preview: StartPreview) => preview.repositories.map(repository => repository.name).join("\n");
+  if (!shown || shown.from !== now.from || shown.branch !== now.branch || shown.bringUpToDate !== now.bringUpToDate || names(shown) !== names(now)) {
+    return { headline: "This page was out of date", detail: "The settings above changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
+  }
+  if (now.from !== "existing") return undefined;
+  const multi = now.repositories.length > 1;
+  const branch: string[] = [];
+  const worktree: string[] = [];
+  now.repositories.forEach((repository, index) => {
+    const before = shown.repositories[index]!;
+    const where = multi ? ` in ${label(repository.name)}` : "";
+    if (before.hasBranch !== repository.hasBranch) branch.push(repository.hasBranch ? `${now.branch} was created${where} after this page loaded.` : `${now.branch} is no longer there${where}.`);
+    else if (before.tip !== repository.tip) branch.push(before.tip && repository.tip ? `${now.branch}${where} changed after this page loaded: it was at ${shortSha(before.tip)} and is now at ${shortSha(repository.tip)}.` : `${now.branch}${where} changed after this page loaded.`);
+    if (before.worktree?.path === repository.worktree?.path) return;
+    worktree.push(repository.worktree
+      ? `Kiln would work in ${displayPath(repository.worktree.path)}${where}, which wasn’t this branch’s worktree when this page loaded.`
+      : `The worktree at ${displayPath(before.worktree!.path)}${where} is no longer this branch’s, so Kiln would make its own.`);
+  });
+  if (worktree.length === 0 && shown.workspaceFolder !== now.workspaceFolder) worktree.push("The folder Kiln would work in changed after this page loaded.");
+  if (branch.length === 0 && worktree.length === 0) return undefined;
+  return {
+    headline: branch.length > 0 ? "Someone may be working on this branch" : "This branch’s worktree changed",
+    detail: [...branch, ...worktree].join(" "),
+    caution: branch.length > 0 ? "Only start if those commits are yours and that work is finished. Otherwise two sessions would be pushing to the same branch." : "Only start if that folder is yours and nothing else is running there.",
+    changed: [...(branch.length > 0 ? ["branch" as const] : []), ...(worktree.length > 0 ? ["worktree" as const] : [])],
+  };
+}
+
+/**
+ * What the run's settings say Kiln started from (run restart "Start", AC-FROM-06): the commit, then
+ * what changed between the preview the page showed and the one Start used without pausing it: the
+ * PRD repository's base, the phases closed, a pull request. `commit` is a new branch's start commit
+ * in the PRD's repository; an existing branch's is its plan source.
+ *
+ *   await startedFromNote(git, shown, now, tip)  // "Started from develop at e65272a. develop got 1 commit after the page loaded (…). It doesn’t touch this PRD’s documents."
+ */
+export async function startedFromNote(git: GitContext, shown: StartPreview | undefined, now: StartPreview, commit: string | undefined): Promise<string | undefined> {
+  const prd = now.repositories[0]!;
+  const source = now.planSource;
+  const sentences: string[] = [];
+  if (now.from === "new") {
+    if (commit === undefined) return undefined;
+    // A branch an earlier Start made and left is reused at its own commit, whatever the base has had since.
+    if (source && commit !== source.sha) return `Started from ${now.branch} at ${shortSha(commit)}, the branch an earlier Start cut from ${prd.baseBranch}.`;
+    sentences.push(`Started from ${prd.baseBranch} at ${shortSha(commit)}.`);
+  }
+  else if (!source) return undefined;
+  else sentences.push(source.kind === "base_after_catch_up" ? `Started from ${now.branch}, brought up to date with ${source.branch} at ${shortSha(source.sha)}.` : `Started from ${source.branch} at ${shortSha(source.sha)}.`);
+  if (!shown || shown === now || shown.from !== now.from) return sentences.join(" ");
+  const baseTip = (preview: StartPreview) => (preview.from === "new" ? preview.planSource?.sha : preview.repositories[0]?.baseTip);
+  const from = baseTip(shown);
+  const to = baseTip(now);
+  if (from !== undefined && to !== undefined && from !== to) {
+    const commits = await count(git, prd.mainCheckoutPath, `${from}..${to}`);
+    const subject = commits === 1 ? await runGit(git, prd.mainCheckoutPath, ["log", "-1", "--format=%s", to]) : undefined;
+    const named = subject?.exitCode === 0 && subject.stdout.trim() !== "" ? ` (${subject.stdout.trim()})` : "";
+    sentences.push(commits !== undefined && commits > 0 ? `${prd.baseBranch} got ${commits} commit${commits === 1 ? "" : "s"} after the page loaded${named}.` : `${prd.baseBranch} moved from ${shortSha(from)} to ${shortSha(to)} after the page loaded.`);
+    // A new branch starts only while the base holds the documents Kiln read, which the base check has just confirmed.
+    if (now.from === "new") sentences.push(commits === 1 ? "It doesn’t touch this PRD’s documents." : "That didn’t change this PRD’s documents.");
+  }
+  if (shown.closedCount !== now.closedCount || shown.startAt?.id !== now.startAt?.id) sentences.push(now.startAt ? `The phases closed there changed after the page loaded, so Kiln starts at Phase ${now.startAt.id}.` : "The phases closed there changed after the page loaded.");
+  const pull = (preview: StartPreview) => { const read = preview.repositories[0]?.pullRequest; return read && "number" in read ? read.number : undefined; };
+  if (pull(now) !== undefined && pull(shown) !== pull(now)) sentences.push(`Pull request #${pull(now)} for the branch was opened after the page loaded, and Kiln will use it.`);
+  return sentences.join(" ");
+}
+
 export interface CatchUpTarget { name: string; /** What its messages name it by (find repositories anywhere AC-FOLDER-02); absent: its name. */ label?: string; mainCheckoutPath: string; worktreePath?: string; baseBranch: string }
 
 export interface CatchUpReading { name: string; base: string; baseTip: string; local?: string; origin?: string; ownCommits: number; behind: number; qualifies: boolean }

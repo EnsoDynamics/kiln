@@ -1,3 +1,4 @@
+import { acceptFixtureSpending } from './continuation-spending.mjs';
 // Intentional controller-death fixture. Every filesystem and Git target is disposable.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Engine } from '../../dist/engine/engine.js';
@@ -31,5 +32,6 @@ const body = { proposalId: check.result.proposal.id, commandId: `crash-${boundar
 writeFileSync(bodyPath, JSON.stringify(body));
 const result = await engine.continuationCommand('accept', body);
 if (!result.ok) throw Error(JSON.stringify(result));
+if (boundary === "provider") await acceptFixtureSpending(engine);
 await engine.settled();
 setInterval(() => {}, 1000);

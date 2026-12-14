@@ -75,6 +75,12 @@ describe("Claude Code enabled-skill readiness", () => {
     expect(readFileSync(`${scenario}.helpers.jsonl`, "utf8")).toContain('"kind":"skills"');
   });
 
+  it("requires no requirements-stage skill by name, so a method that renamed or merged phase-split still launches (Kiln Requirements Stages AC-PLAN-02)", async () => {
+    setup(["implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt"].map(name => `enso-method:${name}`));
+    await info!.refresh();
+    expect(info!.state.blockers).toEqual([]);
+  });
+
   it("continues to accept ordinary personal skills", async () => {
     setup();
     await info!.refresh();
@@ -98,7 +104,7 @@ describe("Claude Code enabled-skill readiness", () => {
     const { commandsFile, scenario } = setup(pluginSkills);
     writeFileSync(commandsFile, "invalid JSON");
     await info!.refresh();
-    expect(info!.state.blockers).toEqual([expect.stringContaining(`Could not inspect enabled Claude Code skills in ${sandbox.root}:`)]);
+    expect(info!.state.blockers).toEqual([`Could not inspect enabled Claude Code skills in ${sandbox.root}. Press Refresh in the Accounts card.`]);
     expect(info!.state.pending).toBe(false);
     expect(existsSync(`${scenario}.calls.jsonl`)).toBe(false);
     writeFileSync(commandsFile, JSON.stringify(pluginSkills));

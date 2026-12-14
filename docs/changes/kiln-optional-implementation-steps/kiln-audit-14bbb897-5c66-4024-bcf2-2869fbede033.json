@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "ac905a72-c469-49a5-9353-29fc45ea3646",
+  "activityId": "14bbb897-5c66-4024-bcf2-2869fbede033",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The test audit graded all 19 acceptance criteria. AC-STEPS-02 and AC-ZERO-02 are Adequate, and red checks confirmed their tests fail when the behavior breaks. AC-GUIDE-01 is Missing: the guide text is present but no test reads it. The other 16 are Weak, mostly because the engine paths between well-tested pieces (Codex and Cursor step display, resumed prompts, kiln status, the settings handlers) are untested. No criterion is high risk, none is unbuilt and no mapped test fails. The fixing is planned in three batches in test-audit.md.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "The live proof that the installed Enso Method honors a skip request, and that Kiln's sign tells a full deliverable review or test hardening from other use of the skill (STEPS-004), has not run. Phase 1 lists it under Pending human actions because the build computer's method copies predated the section Steps the User Can Skip.",
+      "action": "Update the Enso Method in Claude Code and Codex on the build computer to the copy with Steps the User Can Skip (5 December 2026 or later), then run the technical design's Delivery-section proof: one phase on each agent, asked to skip deliverable review and test hardening."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-GUIDE-01", "AC-SHOW-02", "AC-SHOW-05", "AC-SHOW-01"] },
+    { "criteria": ["AC-STEPS-04", "AC-ZERO-03", "AC-BOT-01", "AC-STEPS-01", "AC-STEPS-03", "AC-ZERO-01", "AC-STEPS-05"] },
+    { "criteria": ["AC-PASS-01", "AC-PASS-03", "AC-BOT-02", "AC-PASS-02", "AC-SHOW-03", "AC-SHOW-04"] }
+  ]
+}

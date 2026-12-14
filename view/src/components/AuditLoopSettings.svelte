@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Audit loops section (Kiln Deliver When Audit Loops Run Out AC-CHOICE-01, AC-CHOICE-02;
-  // mockup screen 1): Max delivery audit loops and Max test audit loops, each a whole number of 1
-  // or more with help text worked out from the values shown. Documents found saves each change
+  // mockup screen 1): Max delivery audit loops and Max test audit loops, each a whole number of 0
+  // or more (Kiln Optional Implementation Steps AC-ZERO-01) with help text worked out from the values shown. Documents found saves each change
   // into its draft; the run's settings panel changes the run's settings, as keep-awake does, with
   // each field's minimum at the runs of that audit already made (the snapshot's floor) and, once
   // the pull request session has started, a line saying a change applies to a continuation. A
@@ -19,7 +19,7 @@
   let fieldErrors = $state<Partial<Record<Limit, string>>>({});
   let reason = $state<string | undefined>(undefined);
   const shown = (field: Limit) => drafts[field] ?? String(settings[field]);
-  const floor = (field: Limit) => (field === "deliveryLimit" ? view?.delivery.floor : view?.test.floor) ?? 1;
+  const floor = (field: Limit) => (field === "deliveryLimit" ? view?.delivery.floor : view?.test.floor) ?? 0;
   // The help reads the numbers in the fields, so it follows what the person types.
   const help = $derived(loopSettingsHelp({ deliveryLimit: parsedLimit(shown("deliveryLimit")) ?? settings.deliveryLimit, testLimit: parsedLimit(shown("testLimit")) ?? settings.testLimit }, short));
 

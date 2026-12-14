@@ -1,0 +1,9 @@
+Doug's words in the Phase 10 build conversation, 2026-12-09, after live Cursor CLI 2.x runs stopped at "Needs you" on auto-review.
+
+On launching Cursor sessions in always-approve mode:
+
+Okay, well, if the Cursor CLI is going to stop you every single phase with a "needs you," it's not very useful here in this context. If you're pretty sure that that's the case, then I think we have to do the `--always-approve`. I guess go ahead with that, but try to document it in code as to why we made that decision. Presumably, at some point, the Cursor CLI will get that fixed and won't require that, and I would like to hopefully be able to revisit this at that time. I also wonder if we should put some kind of a notice somewhere in the UI that the Cursor CLI has this behavior, although I'm not sure where. I guess I would like to see a quick mockup of what that would look like in Claude Design before you do it. And it probably also needs to have some kind of a tooltip with it that gives a longer sentence or two explaining why this is the case. The entire thing, I don't think, should be in the UI right to begin with because it would be too long.
+
+On the mockup (an "Always-approve" tag with an information control beside Cursor in the Accounts card):
+
+Okay, I would say the mockups look fine. To be clear, we're not giving the user an option to change the setting. We're just stating that if you want to use the Cursor CLI, this is what you're getting into, right? That should be just noted in the requirements.

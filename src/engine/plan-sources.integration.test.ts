@@ -29,7 +29,24 @@ it("rejects reopening a completed leaf in the active plan", () => {
   const file = join(root, "plan/phase-1-catalog.md"); const original = readFileSync(file, "utf8");
   writeFileSync(file, original.replace("**Closed:** 2026-10-01", ""));
   const reopened = observePlan(root, "plan");
-  expect(completedScopeProblems(accepted, reopened)).toEqual([expect.stringContaining("Phase 1")]);
+  expect(completedScopeProblems(accepted, reopened)).toEqual(["Phase 1 (phase-1-catalog.md) was reopened."]);
+  writeFileSync(file, original + "\nFollow-up work is assigned to the next phase.\n");
+  expect(completedScopeProblems(accepted, observePlan(root, "plan"))).toEqual(["Phase 1 (phase-1-catalog.md) differs from its accepted phase document."]);
+});
+it("names the changed parent split or missing inherited repository for a completed child", () => {
+  const root = fixture();
+  const parent = join(root, "plan/phase-1-catalog.md");
+  const heading = "# Phase 1: Catalog\n\n**Repositories:** ledger\n\n## Split into\n\n| Phase | Work |\n|---|---|\n";
+  const first = "| [1a](phase-1a-search.md) | Search |\n";
+  const second = "| [1b](phase-1b-sort.md) | Sort |\n";
+  writeFileSync(parent, heading + first + second);
+  writeFileSync(join(root, "plan/phase-1a-search.md"), "# Phase 1a: Search\n\n**Closed:** 2026-10-01\n\n## Acceptance criteria covered\nAC-COMET-01\n");
+  writeFileSync(join(root, "plan/phase-1b-sort.md"), "# Phase 1b: Sort\n\n## Acceptance criteria covered\nAC-COMET-01\n");
+  const accepted = observePlan(root, "plan");
+  writeFileSync(parent, heading + second + first);
+  expect(completedScopeProblems(accepted, observePlan(root, "plan"))).toEqual([expect.stringContaining("changed split in parent Phase 1 (phase-1-catalog.md)")]);
+  writeFileSync(parent, heading.replace("**Repositories:** ledger", "") + first + second);
+  expect(completedScopeProblems(accepted, observePlan(root, "plan"))).toEqual([expect.stringContaining("repository scope: ledger")]);
 });
 it("records links it can't follow, and still rejects oversized sources and structural errors (Kiln Linked Documents AC-LINK-01, AC-LINK-02)", () => {
   const root = fixture(); const file = join(root, "plan/comet-technical-design.md");
@@ -73,11 +90,18 @@ it("keeps replacement pointers in the PRD's own documents required, and follows 
   writeFileSync(file, '# Design\n[Requirement](missing.md)\n'); writeFileSync(join(root, "plan/comet-assumptions.md"), "Replaces: AC-OLD-01 in `plan/missing.md`\n");
   expect(() => observePlan(root, "plan")).toThrow("Linked document is missing: plan/missing.md");
   rmSync(join(root, "plan/comet-assumptions.md"));
-  // A pointer inside a document Kiln reached by a link is a link like any other.
-  writeFileSync(file, '# Design\n[Earlier](earlier.md)\n'); writeFileSync(join(root, "plan/earlier.md"), "Replaces: AC-OLD-01 in `plan/gone.md`\n");
-  expect(observeActivePlan(root, "plan").unfollowed).toEqual([{ from: "plan/earlier.md", href: "plan/gone.md", target: "plan/gone.md", reason: "not in this repository" }]);
-  // Once the file exists, it is read and the plan's digest changes.
-  const before = observePlan(root, "plan").digest; writeFileSync(join(root, "plan/gone.md"), "# Earlier\n");
+  // A pointer inside a document Kiln reached by a link is not followed or recorded (AC-LINK-06).
+  writeFileSync(file, '# Design\n[Earlier](earlier.md)\n[Requirement](missing.md)\n'); writeFileSync(join(root, "plan/earlier.md"), "Replaces: AC-OLD-01 in `plan/gone.md`\n");
+  const missing = { from: "plan/comet-technical-design.md", href: "missing.md", target: "plan/missing.md", reason: "not in this repository" };
+  const before = observeActivePlan(root, "plan");
+  expect(before.unfollowed).toEqual([missing]);
+  expect(Object.keys(before.source.documents)).toContain("plan/earlier.md");
+  // A file appearing at that pointer's target is still not read.
+  writeFileSync(join(root, "plan/gone.md"), "# Earlier\n");
+  const unchanged = observeActivePlan(root, "plan");
+  expect(unchanged.unfollowed).toEqual([missing]); expect(unchanged.source.digest).toBe(before.source.digest);
+  // Once the file a seed links to exists, it is read and the plan's digest changes.
+  writeFileSync(join(root, "plan/missing.md"), "# Requirement\n");
   const after = observeActivePlan(root, "plan");
-  expect(after.unfollowed).toEqual([]); expect(after.source.digest).not.toBe(before);
+  expect(after.unfollowed).toEqual([]); expect(after.source.digest).not.toBe(before.source.digest);
 });

@@ -1,6 +1,7 @@
 // A choice saved before this change (Kiln Phase Model Tiers AC-KEEP-02, KEEP-001, KEEP-003;
 // technical design "Data Models"): the migration to schema 27 and the continuation's conversion.
 
+import { cursorChoice } from "./cursor-choice.js";
 import type { ModelChoice } from "./model-defaults.js";
 import { codexFamilyOf } from "./resolver.js";
 import { firstResponseInSavedEvents, startingSession } from "./start-line.js";
@@ -82,6 +83,42 @@ export function convertAcceptanceSettings(settings: Record<string, unknown>): vo
   settings.modelChoices = { phases: {}, ...(saved && !isCurrentDefault(saved) ? { kept: saved } : {}) } satisfies ModelChoices;
 }
 
+/**
+ * Migration to schema 28 (Kiln Model Modes, "Data Models"; AC-CARRY-01's last row): the Preflight
+ * and pull request entry starts as a copy of the Audits entry, a choice or `"default"` alike, so
+ * the preflight, the pull request session, the merge and the plan push resolve after the upgrade
+ * as they did before it. Settings that already hold the entry are left as they are.
+ *
+ *   migratePreflightPrChoice({ phases: {}, audits: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" } })
+ *   // the choices now also hold preflightPr: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }
+ */
+export function migratePreflightPrChoice(choices: ModelChoices | undefined): void {
+  const saved = choices as SavedChoices | undefined;
+  if (!saved || saved.preflightPr !== undefined || saved.preflight !== undefined || saved.pullRequest !== undefined || saved.audits === undefined) return;
+  saved.preflightPr = saved.audits === "default" ? "default" : { ...saved.audits };
+}
+
+/** Model choices as a record saved before schema 31 may hold them, with the Preflight and pull request entry. */
+type SavedChoices = ModelChoices & { preflightPr?: ModelChoice | "default" };
+
+/**
+ * Migration to schema 31 (Kiln Preflight and Pull Request Models AC-SPLIT-03): the Preflight and
+ * pull request entry becomes the Preflight entry and the Pull request entry, each a copy of it, a
+ * choice or `"default"` alike, so the preflight, the pull request session, the merge and the plan
+ * push resolve after the upgrade as they did before it.
+ *
+ *   splitPreflightPrChoice({ phases: {}, preflightPr: { agentId: "codex", model: "gpt-6.2-sol", effort: "high" } })
+ *   // the choices now hold preflight and pullRequest, each { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }, and no preflightPr
+ */
+export function splitPreflightPrChoice(choices: ModelChoices | undefined): void {
+  const saved = choices as SavedChoices | undefined;
+  if (!saved || saved.preflightPr === undefined) return;
+  const shared = saved.preflightPr;
+  delete saved.preflightPr;
+  saved.preflight ??= shared === "default" ? "default" : { ...shared };
+  saved.pullRequest ??= shared === "default" ? "default" : { ...shared };
+}
+
 /** A continuation's new settings drop a kept choice equal to Kiln's current default (KEEP-003). */
 export function continuedModelChoices(choices: ModelChoices): ModelChoices {
   const next: ModelChoices = structuredClone(choices);
@@ -92,12 +129,19 @@ export function continuedModelChoices(choices: ModelChoices): ModelChoices {
 function validChoice(value: unknown): value is ModelChoice {
   if (typeof value !== "object" || value === null) return false;
   const choice = value as Record<string, unknown>;
+  if (choice.agentId === "cursor") return cursorChoice(value) !== undefined;
   return (choice.agentId === "claude_code" || choice.agentId === "codex") && typeof choice.model === "string" && choice.model !== "" && (choice.effort === undefined || typeof choice.effort === "string" && choice.effort !== "") && Object.keys(choice).every(key => ["agentId", "model", "effort"].includes(key));
 }
 
 export function assertModelChoices(value: ModelChoices | undefined): void {
   if (!value || typeof value !== "object" || typeof value.phases !== "object" || value.phases === null) throw new Error("Malformed model choices.");
   for (const entry of Object.values(value.phases)) if (entry !== "default" && !validChoice(entry)) throw new Error("Malformed model choice for a phase.");
+  if (value.stages !== undefined) {
+    if (!value.stages || typeof value.stages !== "object" || Array.isArray(value.stages)) throw new Error("Malformed stage model choices.");
+    for (const choice of Object.values(value.stages)) if (choice !== "default" && !validChoice(choice)) throw new Error("Malformed model choice for a stage.");
+  }
   if (value.audits !== undefined && value.audits !== "default" && !validChoice(value.audits)) throw new Error("Malformed Audits model choice.");
+  if (value.preflight !== undefined && value.preflight !== "default" && !validChoice(value.preflight)) throw new Error("Malformed Preflight model choice.");
+  if (value.pullRequest !== undefined && value.pullRequest !== "default" && !validChoice(value.pullRequest)) throw new Error("Malformed Pull request model choice.");
   if (value.kept !== undefined && !validChoice(value.kept)) throw new Error("Malformed kept model choice.");
 }

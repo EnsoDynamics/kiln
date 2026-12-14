@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Setting a run up again from the Folder missing page (missing worktree recovery, Phase 2), with
 // real Git: the panel's starting points and defaults, and Start from the base branch (a fresh
 // execution on a new suffixed branch and folder) or from the run's existing feature branch (the
@@ -60,7 +61,7 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
 
     const calls = h.claudeCalls().length;
     expect(await start(h)).toEqual({ ok: true, status: 200 });
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     const record = readPrdRecord(h.stateDirectory)!;
     expect(record.executionId).not.toBe(oldExecution);
     expect(record.settings.featureBranch).toBe("feature/customer-returns-2");

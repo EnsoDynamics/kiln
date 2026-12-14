@@ -1,10 +1,16 @@
-import { readAuthStatus, type AccountStatus } from "../account/claude-account.js";
+import { cursorSkills } from "./cursor-skills.js";
+import { findExecutable } from "../platform/helper-process.js";
+import { readCursorCatalog } from "./cursor-catalog.js";
+import { NEAR_LIMIT_PERCENT, NOT_REPORTED, NOT_SIGNED_IN, readAuthStatus, type AccountStatus } from "../account/claude-account.js";
+import { readCursorAccount, type CursorAccountReading } from "../billing/cursor.js";
+import { CURSOR_USAGE_UNREADABLE } from "../billing/cursor-usage.js";
+import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
-import { readSkillList, type ModelEntry } from "../account/model-list.js";
+import { readLaunchCatalogue, readSkillList, type ModelEntry } from "../account/model-list.js";
 import { type AgentId } from "../state/records.js";
-import { METHOD_SKILLS, readCodexMetadata } from "./codex-metadata.js";
+import { METHOD_ENTRY_SKILL, METHOD_SKILLS, readCodexMetadata } from "./codex-metadata.js";
 import { runHelper } from "../platform/helper-process.js";
 import { belowMinimumProblem, compareToMinimum } from "./tooling-minimums.js";
 
@@ -20,6 +26,8 @@ async function claudeVersionBlocker(claude: string, cwd: string, env: NodeJS.Pro
 }
 
 export interface AgentAccount extends Omit<AccountView, "limits"> {
+  /** The subscription identity lookup failed without reporting a sign-out or an unsupported sign-in. */
+  accountReadFailed?: boolean;
   /** Usage is independent of auth-only readiness and retains its own reading time. */
   limitsObservedAt?: string | undefined;
   limitsStale?: boolean;
@@ -34,8 +42,52 @@ export interface AgentAccount extends Omit<AccountView, "limits"> {
   routingAccountId?: string;
   stale?: boolean;
   lastSuccessfulAt?: string;
-  limits: { scope?: { by: "model" | "surface"; name: string }; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
+  /** Cursor's on-demand setting, from its usage read (the CLI's pay-as-you-go mode). */
+  onDemand?: import("../billing/cursor-usage.js").CursorUsage["onDemand"];
+  limits: { /** A reset day with no time, shown only; no reader gives one now that Cursor gives a reset time in `resetsAt`. */ resetsOn?: string; scope?: { by: "model" | "surface"; name: string }; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
 }
+/**
+ * The latest attempt at an agent's account reading (Kiln Accounts and Usage, "Account Readings"):
+ * what it read, when it finished, whether it read, failed or found no one signed in, and the last
+ * attempt that read, kept so a failed attempt can say when the last good reading was and keep its
+ * identity and plan. A launch's own Claude Code auth check isn't an attempt; its usage reads are.
+ */
+export interface AccountAttempt {
+  account: AgentAccount;
+  at: string;
+  outcome: "read" | "failed" | "signed_out";
+  lastGood?: { at: string; account: AgentAccount };
+}
+
+/** How an attempt ended, by each reader's own rules for a sign-out and a failed read. */
+export function attemptOutcome(agentId: AgentId, account: AgentAccount): AccountAttempt["outcome"] {
+  if (agentId === "claude_code" && account.error === NOT_SIGNED_IN) return "signed_out";
+  if (agentId === "codex" && account.error?.startsWith("Sign in to Codex")) return "signed_out";
+  if (account.error || account.stale || account.limitsStale || account.accountReadFailed) return "failed";
+  if (account.limitsError && account.limitsError !== NOT_REPORTED) return "failed";
+  return "read";
+}
+
+/** Cursor's account reading as an account with its limit for Cursor's own models, scoped to Composer (`CURSOR_LIMIT_SCOPE`). */
+export function cursorAccountOf(reading: CursorAccountReading): AgentAccount {
+  const account: AgentAccount = { agentId: "cursor", startedAt: reading.startedAt, updatedAt: reading.at, limits: [] };
+  if (reading.account?.email) account.email = reading.account.email;
+  if (reading.account?.plan) account.plan = reading.account.plan;
+  if (reading.account?.id) account.accountId = reading.account.id;
+  if (reading.problem) account.error = reading.problem;
+  const usage = reading.usage;
+  if (usage) {
+    account.onDemand = usage.onDemand;
+    if (usage.limit) {
+      const { percent, resetsAt } = usage.limit;
+      account.limits = [{ kind: "monthly", label: CURSOR_LIMIT_LABEL, shortLabel: CURSOR_LIMIT_LABEL, scope: CURSOR_LIMIT_SCOPE, percent, nearLimit: percent >= NEAR_LIMIT_PERCENT, ...(resetsAt ? { resetsAt } : {}) }];
+    }
+    if (account.limits.length) account.limitsObservedAt = usage.observedAt;
+  }
+  if (!account.limits.length) account.limitsError = reading.usageProblem ?? reading.problem ?? CURSOR_USAGE_UNREADABLE;
+  return account;
+}
+
 export interface MetadataState {
   agentId: AgentId;
   generation: number;
@@ -49,12 +101,25 @@ export interface MetadataState {
    * launch directory (build preflight "Interfaces"). Absent until a read finished.
    */
   optionalSkills?: { buildPreflight: boolean };
+  auditSkills?: { delivery_audit: boolean; test_audit: boolean };
+  /** Whether the method's entry skill is enabled in every read launch directory, which requirements sessions and plan reads need; absent until it could be read. */
+  entrySkill?: boolean | undefined;
 }
 
 /** Whether one enabled skill of that name is listed, as `<name>` or `enso-method:<name>`. */
 export function listsOneSkill(names: readonly string[], name: string): boolean {
   return names.filter(one => one === name || one === `enso-method:${name}`).length === 1;
 }
+function auditSkills(lists: string[][]) {
+  const available = (name: string) => lists.length > 0 && lists.every(list => listsOneSkill(list, name));
+  return { delivery_audit: available("delivery-audit"), test_audit: available("test-audit") };
+}
+
+/** Whether every directory's enabled skills list the method's entry skill once; undefined while a list couldn't be read. */
+function entrySkill(lists: (readonly string[] | undefined)[]): boolean | undefined {
+  return lists.length === 0 || lists.some(list => !list) ? undefined : lists.every(list => listsOneSkill(list!, METHOD_ENTRY_SKILL));
+}
+
 function sameAccountContext(previous: AgentAccount, current: AgentAccount): boolean {
   if (previous.agentId === "claude_code" && current.agentId === "claude_code") {
     return !!(current.email || current.orgId) && previous.email === current.email && previous.orgId === current.orgId && previous.plan === current.plan;
@@ -75,11 +140,54 @@ export class AgentInfo {
   private timer: NodeJS.Timeout | undefined;
   private reading: Promise<void> | undefined;
   private readingContexts = "";
+  private cursorScope: string | undefined;
+  private readonly cursorGroups = new Set<string>();
+  private cursorRead: Promise<void> = Promise.resolve();
+  private cursorGeneration = 0;
+  /** The latest attempt at this agent's account reading, read by the Accounts card and `kiln account`. */
+  accountAttempt: AccountAttempt | undefined;
+  private cursorAccountRead: Promise<CursorAccountReading> | undefined;
+
+  /** Expand an actual native model in response to a picker search. Concurrent editors share the read. */
+  async cursorPresets(group: string): Promise<ModelEntry[]> {
+    if (this.state.agentId !== "cursor") return [];
+    if (this.reading) await this.reading;
+    if (!this.state.models?.some(entry => entry.cursor?.model === group)) return [];
+    const generation = this.cursorGeneration;
+    const read = async () => {
+      if (this.cursorGroups.has(group) || generation !== this.cursorGeneration) return;
+      let scope: string | undefined;
+      const models = await readCursorCatalog(this.options.executable.cursor ?? "agent", { cwd: this.options.cwd, env: this.options.env, signal: this.abort.signal }, { group, scope: value => { scope = value; } });
+      if (generation !== this.cursorGeneration || this.abort.signal.aborted) return;
+      const old = scope === this.cursorScope ? this.state.models ?? [] : [];
+      if (scope !== this.cursorScope) this.cursorGroups.clear();
+      const combined = new Map(old.filter(item => item.cursor?.model !== group).map(item => [item.value, item]));
+      for (const item of models) combined.set(item.value, item);
+      this.state.models = [...combined.values()];
+      this.cursorScope = scope;
+      this.cursorGroups.add(group);
+      this.changed();
+    };
+    const pending = this.cursorRead.then(read).catch(error => {
+      if (generation === this.cursorGeneration) {
+        this.cursorGroups.clear();
+        this.state.models = undefined;
+        this.state.modelListError = (error as Error).message;
+        this.changed();
+      }
+      throw error;
+    });
+    this.cursorRead = pending.catch(() => {});
+    await pending;
+    return this.state.models?.filter(item => item.cursor?.model === group) ?? [];
+  }
   private contexts: string[];
   private readonly abort = new AbortController();
   private offClaude;
   private lastClaudeAccount: AccountView | undefined;
-  constructor(private options: { agentId: AgentId; generation?: number; claude?: ClaudeInfoSource; executable: { claude: string; codex?: string }; cwd: string; claudeCwd: string; env: NodeJS.ProcessEnv }) {
+  /** The Claude Code reading last noted as an attempt. */
+  private notedClaude: AccountView | undefined;
+  constructor(private options: { agentId: AgentId; cursorChoices?: import("../models/cursor-choice.js").CursorChoice[]; savedCursorChoices?: () => import("../models/cursor-choice.js").CursorChoice[]; generation?: number; claude?: ClaudeInfoSource; executable: { claude: string; codex?: string; cursor?: string }; cwd: string; claudeCwd: string; env: NodeJS.ProcessEnv }) {
     this.contexts = [options.cwd];
     this.state = { agentId: options.agentId, generation: options.generation ?? 0, pending: true, blockers: [] };
     this.ownClaude = !options.claude;
@@ -92,16 +200,18 @@ export class AgentInfo {
    */
   start(needed: () => boolean = () => true): void {
     void (needed() ? this.refresh() : this.refreshModels());
-    this.timer = setInterval(() => { if (needed()) void this.refresh(); }, ACCOUNT_REFRESH_MS);
+    this.timer = setInterval(() => { if (needed() && this.state.agentId !== "cursor") void this.refresh(); }, ACCOUNT_REFRESH_MS);
     this.timer.unref();
   }
   /** The model list alone, for an agent the run doesn't need: Claude Code's catalogue, or Codex's one metadata read. */
   async refreshModels(): Promise<void> {
-    if (this.state.agentId === "codex") return this.refresh();
+    if (this.state.agentId !== "claude_code") return this.refresh();
     // The optional build-preflight skill is read too: a planned Preflight row on a finished run's Continue offer needs it.
     const state = this.state;
     const [, skills] = await Promise.all([this.refreshClaudeModels(), Promise.all(this.contexts.map(cwd => readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal })))]);
     if (state !== this.state || this.abort.signal.aborted) return;
+    state.auditSkills = auditSkills(skills.map(result => result.ok ? result.skills : []));
+    state.entrySkill = entrySkill(skills.map(result => result.ok ? result.skills : undefined));
     state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(result => result.ok && listsOneSkill(result.skills, "build-preflight")) };
     this.changed();
   }
@@ -116,12 +226,43 @@ export class AgentInfo {
     state.pending = true;
     this.changed();
     const read = async () => {
-      if (state.agentId === "codex") {
+      if (state.agentId === "cursor") {
+        this.cursorGeneration++;
+        this.cursorGroups.clear();
+        state.models = undefined;
+        try {
+          state.modelListError = undefined;
+          const models = await readCursorCatalog(this.options.executable.cursor ?? "agent", { cwd: this.options.cwd, env: this.options.env, signal: this.abort.signal }, {
+            choices: this.options.cursorChoices ?? this.options.savedCursorChoices?.() ?? [],
+            scope: key => { this.cursorScope = key; },
+            publish: entries => {
+              if (state === this.state && !this.abort.signal.aborted) { state.models = entries; this.changed(); }
+            },
+          });
+          if (state !== this.state || this.abort.signal.aborted) return;
+          state.models = models;
+          state.modelListError = undefined;
+          const installed = cursorSkills(cwds, this.options.env);
+          state.blockers = METHOD_SKILLS.filter(name => installed.get(name)?.size !== 1).map(name => `Enable exactly one installed ${name} skill for Cursor in the assigned workspace.`);
+          if (process.platform !== "darwin" || !findExecutable("tmux", this.options.env)) state.blockers.push("Cursor execution requires the qualified macOS native terminal and tmux.");
+          state.optionalSkills = { buildPreflight: installed.get("build-preflight")?.size === 1 };
+          state.entrySkill = installed.get(METHOD_ENTRY_SKILL)?.size === 1;
+          state.auditSkills = { delivery_audit: installed.get("delivery-audit")?.size === 1, test_audit: installed.get("test-audit")?.size === 1 };
+        } catch (error) {
+          if (state !== this.state || this.abort.signal.aborted) return;
+          state.models = undefined;
+          state.modelListError = error instanceof Error ? error.message : "Cursor's model catalog couldn't be read. Press Refresh in the Accounts card.";
+          state.blockers = [state.modelListError];
+        }
+      } else if (state.agentId === "codex") {
         const result = await readCodexMetadata({ executable: this.options.executable.codex, cwd: this.options.cwd, cwds, env: this.options.env, signal: this.abort.signal });
         if (this.state !== state || this.abort.signal.aborted) return;
         state.models = result.models; state.modelListError = result.modelListError;
         state.blockers = result.blockers;
         state.account = result.account;
+        const enabled = result.skills.map(one => one.entries.filter(entry => entry.enabled).map(entry => entry.name));
+        state.auditSkills = auditSkills(enabled);
+        state.entrySkill = entrySkill(enabled);
         state.optionalSkills = { buildPreflight: result.skills.length > 0 && result.skills.every(one => one.entries.some(entry => entry.enabled && (entry.name === "build-preflight" || entry.name === "enso-method:build-preflight"))) };
       } else {
         const [, , versionBlocker] = await Promise.all([this.claude.refreshAccount(), this.claude.refreshModels?.(), claudeVersionBlocker(this.options.executable.claude, this.options.cwd, this.options.env, this.abort.signal)]);
@@ -130,10 +271,12 @@ export class AgentInfo {
         this.updateClaude();
         const skills = await Promise.all(cwds.map(async cwd => ({ cwd, result: await readSkillList({ claude: this.options.executable.claude, cwd, env: this.options.env, signal: this.abort.signal }) })));
         if (this.state !== state || this.abort.signal.aborted) return;
+        state.auditSkills = auditSkills(skills.map(({ result }) => result.ok ? result.skills : []));
+        state.entrySkill = entrySkill(skills.map(({ result }) => result.ok ? result.skills : undefined));
         state.optionalSkills = { buildPreflight: skills.length > 0 && skills.every(({ result }) => result.ok && listsOneSkill(result.skills, "build-preflight")) };
         for (const { cwd, result } of skills) {
           if (!result.ok) {
-            state.blockers.push(`Could not inspect enabled Claude Code skills in ${cwd}: recheck agent information.`);
+            state.blockers.push(`Could not inspect enabled Claude Code skills in ${cwd}. Press Refresh in the Accounts card.`);
             continue;
           }
           for (const required of METHOD_SKILLS) {
@@ -152,7 +295,12 @@ export class AgentInfo {
     const pending = read().catch(() => {
       if (this.state === state) { if (state.account) { delete state.account.credits; state.account.stale = true; state.account.codexUsageStale = true; } state.models = undefined; state.modelListError = "Could not refresh agent metadata."; state.blockers = ["Could not refresh agent readiness. Check the selected agent in a terminal."]; }
     }).finally(() => {
-      if (this.state === state && !this.abort.signal.aborted) { state.pending = false; this.reading = undefined; this.changed(); }
+      if (this.state === state && !this.abort.signal.aborted) {
+        state.pending = false; this.reading = undefined;
+        // Codex's one metadata read is its account reading; Claude Code's is noted as its account arrives.
+        if (state.agentId === "codex" && state.account) this.noteAttempt(state.account);
+        this.changed();
+      }
     });
     this.reading = pending;
     return pending;
@@ -168,14 +316,15 @@ export class AgentInfo {
     this.changed();
   }
   /** Required Claude launch readiness uses the inspected auth inputs; optional usage is independent. */
-  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<AccountStatus> {
+  /** `since`: when the billing reading this sign-in read belongs to began; usage observed after it is as fresh as the reading. */
+  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, since?: string): Promise<AccountStatus & { delegateModels?: string[]; accountReadFailed?: boolean }> {
     const state = this.state;
     const startedAt = new Date().toISOString();
     let authObservedAt = startedAt;
     const [auth, , skills, versionBlocker] = await Promise.all([
       readAuthStatus({ claude: this.options.executable.claude, cwd, env, signal }).then(auth => { authObservedAt = new Date().toISOString(); return auth; }),
       this.claude.refreshModels?.(),
-      Promise.all([...new Set([cwd, ...this.contexts])].map(async directory => ({ directory, result: await readSkillList({ claude: this.options.executable.claude, cwd: directory, env: this.options.env, signal }) }))),
+      Promise.all([...new Set([cwd, ...this.contexts])].map(async directory => ({ directory, result: await readLaunchCatalogue({ claude: this.options.executable.claude, cwd: directory, env, signal }) }))),
       claudeVersionBlocker(this.options.executable.claude, cwd, env, signal),
     ]);
     // A switch to another agent before or during this read leaves that agent's catalogue and account alone.
@@ -183,11 +332,13 @@ export class AgentInfo {
     state.models = this.claude.models;
     state.modelListError = this.claude.modelListError;
     this.claudeVersionProblem = versionBlocker;
-    state.blockers = [...(versionBlocker ? [versionBlocker] : []), ...(auth.error ? [auth.error] : [])];
+    state.blockers = versionBlocker ? [versionBlocker] : [];
     for (const { result } of skills) {
-      if (!result.ok) state.blockers.push("Could not inspect enabled Claude Code skills. Recheck agent information.");
+      if (!result.ok) state.blockers.push("Could not inspect enabled Claude Code skills. Press Refresh in the Accounts card.");
       else for (const required of METHOD_SKILLS) if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code.`);
     }
+    const readinessBlocker = state.blockers.join(" ");
+    if (auth.error) state.blockers.push(auth.error);
     const previous = state.account;
     const account: AgentAccount = { ...auth, agentId: "claude_code", startedAt, updatedAt: authObservedAt, limits: [] };
     const source = this.claude.account;
@@ -198,7 +349,8 @@ export class AgentInfo {
     if (usage && !auth.error) {
       account.limits = usage.limits;
       if (usage.limitsObservedAt) account.limitsObservedAt = usage.limitsObservedAt;
-      account.limitsStale = true;
+      // Usage observed after the billing reading began, as when the one Refresh starts a full read beside it, is as fresh as this reading.
+      if (!usage.limitsObservedAt || Date.parse(usage.limitsObservedAt) < Date.parse(since ?? startedAt)) account.limitsStale = true;
       if (usage.limitsError) account.limitsError = usage.limitsError;
       if (usage.extraUsage) account.extraUsage = usage.extraUsage;
     } else account.limitsError = "Usage has not been observed for the current authenticated account.";
@@ -206,7 +358,10 @@ export class AgentInfo {
       state.account = { ...previous, error: auth.error, stale: true, limitsStale: true };
     } else state.account = account;
     this.changed();
-    return auth;
+    const delegateModels = skills.flatMap(({ result }) => result.ok ? result.delegateModels : []);
+    if (readinessBlocker) return { ...auth, error: readinessBlocker };
+    if (auth.error && auth.error !== NOT_SIGNED_IN) return { ...auth, accountReadFailed: true, delegateModels };
+    return { ...auth, delegateModels };
   }
   private claudeChanged(): void {
     if (this.state.agentId !== "claude_code" || this.state.pending || this.abort.signal.aborted) return;
@@ -226,10 +381,51 @@ export class AgentInfo {
   private updateClaude(): void {
     this.state.models = this.claude.models;
     this.state.modelListError = this.claude.modelListError;
+    const arrived = this.claude.account !== this.notedClaude;
     this.lastClaudeAccount = this.claude.account;
     this.state.account = this.claude.account ? { ...this.claude.account, agentId: "claude_code" } : undefined;
+    if (arrived && this.state.account) { this.notedClaude = this.claude.account; this.noteAttempt(this.state.account); }
     this.state.blockers = [...(this.claudeVersionProblem ? [this.claudeVersionProblem] : []), ...!this.claude.account ? ["Claude Code account is unavailable. Check claude auth login in a terminal."] : this.claude.account.error ? [this.claude.account.error] : []];
   }
+  /** Records an attempt that finished now. */
+  private noteAttempt(account: AgentAccount, outcome = attemptOutcome(this.state.agentId, account), at = new Date().toISOString()): void {
+    const lastGood = outcome === "read" ? { at, account } : outcome === "signed_out" ? undefined : this.accountAttempt?.lastGood;
+    this.accountAttempt = { account, at, outcome, ...(lastGood ? { lastGood } : {}) };
+  }
+
+  /**
+   * Cursor CLI's account reading: sign-in, plan and the whole usage report, read once whatever
+   * models the run chose. A read asked for while one runs joins it, so a Refresh takes one
+   * usage read and every Cursor target reads its pool from it.
+   */
+  readCursorAccount(): Promise<CursorAccountReading> {
+    if (this.state.agentId !== "cursor") throw new Error("Only Cursor CLI's reader takes a Cursor account reading.");
+    if (this.cursorAccountRead) return this.cursorAccountRead;
+    const read = readCursorAccount(this.options.executable.cursor ?? "agent", this.options.cwd, this.options.env, this.abort.signal)
+      .then(reading => { this.landCursorReading(reading); return reading; })
+      .finally(() => { if (this.cursorAccountRead === read) this.cursorAccountRead = undefined; });
+    this.cursorAccountRead = read;
+    return read;
+  }
+
+  /** Whether a Cursor account reading is in flight. */
+  get readingCursorAccount(): boolean { return this.cursorAccountRead !== undefined; }
+
+  /**
+   * A Cursor account reading that finished. Whichever attempt finished last is the reading. A
+   * launch's own usage read replaces it only when the signed-in account is unchanged.
+   */
+  landCursorReading(reading: CursorAccountReading, fromLaunch = false): void {
+    if (this.state.agentId !== "cursor" || this.abort.signal.aborted) return;
+    if (this.accountAttempt && Date.parse(this.accountAttempt.at) > Date.parse(reading.at)) return;
+    const held = this.state.account?.accountId;
+    if (fromLaunch && held !== undefined && reading.account?.id !== held) return;
+    const account = cursorAccountOf(reading);
+    this.state.account = account;
+    this.noteAttempt(account, reading.signedOut ? "signed_out" : reading.failed ? "failed" : "read", reading.at);
+    this.changed();
+  }
+
   onChange(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   private changed(): void { for (const listener of this.listeners) listener(); }
   close(): void { clearInterval(this.timer); this.abort.abort(); this.offClaude(); if (this.ownClaude && this.claude instanceof ClaudeInfo) this.claude.close(); }

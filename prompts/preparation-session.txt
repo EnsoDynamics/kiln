@@ -6,10 +6,8 @@ Assigned branch: {{branch}}
 Assigned repositories and immutable preparation bindings:
 {{bindings}}
 
-Use the pinned Kiln executable {{cli}} to run `preparation status`, then `preparation submit <JSON-file>`. The submission is {"executionId":"{{executionId}}","phaseId":"{{phaseId}}","bindingId":"<binding id>","references":[{"kind":"git_revision","repository":"<assigned repository>","commit":"<pinned source revision>"}]}. Submit once per binding after all listed commands have finished. Command references may identify retained commands in this preparation turn, but provider test claims never satisfy the gate.
+On recovery, reconcile any earlier command with an uncertain outcome before repeating it. If its external effects are unknown, report the blocker. After integrating the pinned revisions, run each check’s listed invocation in its assigned directory. Its Git prefix records which committed revision you tested. Investigate failures, fix and commit the prepared work within your authority, and rerun the required tests on the final prepared work. Report their results. If you cannot get a passing result, report the blocker.
 
-Use the existing provider tool controls to run each listed check once with its exact command in the assigned directory. Then read `preparation status` for retained command call IDs and include their `command` references in the binding submission. These successful provider commands establish only that current tool controls permitted the invocation; they do not satisfy Kiln's independent checkpoint verification.
-
-Return after submitting preparation. Kiln independently runs the bound project checks with the provider stopped, against one committed checkpoint. Only Kiln's later implementation turn in this same conversation authorizes dependent implementation.
+Use the pinned Kiln executable {{cli}} to run `preparation status`, then `preparation submit <JSON-file>`. The submission is {"executionId":"{{executionId}}","phaseId":"{{phaseId}}","bindingId":"<binding id>","references":[{"kind":"git_revision","repository":"<assigned repository>","commit":"<pinned source revision>"}]}. Submit once per binding after its tests pass. Return after submitting. Kiln checks Git integration and reads the results from this conversation. Its later implementation turn authorizes dependent implementation.
 
 {{recovery}}

@@ -1,4 +1,5 @@
-import type { PlannedPhase } from "../plan/phase-plan.js";
+import { writtenDirectory } from "../requirements/run-path.js";
+import { structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { readFileSync, realpathSync, lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { runGit, type GitContext } from "../engine/git-reads.js";
@@ -6,6 +7,7 @@ import { readPlanAt } from "../engine/plan-reading.js";
 import { markdownLines } from "../plan/markdown-sections.js";
 import type { PrdRecord, RepositoryEntry } from "../state/records.js";
 import { AuditRefusal, requireAudit, type AuditActivity, type CriterionSource, type FileReference, type RequirementManifest, type TestPath, type WorkSnapshot } from "./contracts.js";
+import { committedFiles, committedPlan } from "./committed-work.js";
 import { hashBytes, hashValue } from "./storage.js";
 
 export function assignedPath(repository: RepositoryEntry, path: string, label = repository.name): string {
@@ -91,7 +93,9 @@ export function phaseScope(content: string): string {
 
 /** `retainedClassification` re-reads a version-1 snapshot's test paths without re-checking their support. */
 /** `planPhases`: while a waived plan problem stops the plan from reading, the phases Normal Order uses (waivers AC-WAIVE-04). */
-export interface SnapshotContext { record: PrdRecord; activity: AuditActivity; git: GitContext; now: string; retainedClassification?: boolean; planPhases?: PlannedPhase[]; /** A repository's label, for refusal reasons (find repositories anywhere AC-FOLDER-02). Absent: its name. */ label?(name: string): string }
+export interface SnapshotContext { record: PrdRecord; activity: AuditActivity; git: GitContext; now: string; retainedClassification?: boolean; planPhases?: PlannedPhase[]; /** A repository's label, for refusal reasons (find repositories anywhere AC-FOLDER-02). Absent: its name. */ label?(name: string): string;
+  /** Read each repository's files at this commit instead of from its worktree: an audit counted from work done by hand covers committed work only. */
+  commitOf?(repository: RepositoryEntry): Promise<string> | string }
 
 export function fileInSnapshot(snapshot: WorkSnapshot, reference: FileReference): boolean {
   return !!reference && snapshot.repositories.find(r => r.repository === reference.repository)?.files[reference.path]?.blob === reference.blob;
@@ -105,24 +109,41 @@ export async function captureSnapshot(context: SnapshotContext, testPaths: TestP
   const { record, activity, git } = context;
   requireAudit(record.executionId, "Execution identity is missing.");
   const prdRepo = repositoryFor(record, record.repository.name);
-  const folder = assignedPathDirectory(prdRepo, record.prdDirectory);
-  const prds = readdirSync(folder).filter(name => name.endsWith("-prd.md"));
-  requireAudit(prds.length === 1, `Expected exactly one governing PRD in ${record.prdDirectory}.`);
-  const prdPath = `${record.prdDirectory}/${prds[0]!}`;
-  const read = readPlanAt(prdRepo.worktreePath, record.prdDirectory);
+  const directory = writtenDirectory(record);
+  const prdLabel = context.label?.(prdRepo.name) ?? prdRepo.name;
+  const prdCommit = context.commitOf ? await context.commitOf(prdRepo) : undefined;
+  const committed = prdCommit ? await committedFiles(git, prdRepo, prdCommit, prdLabel) : undefined;
+  const folderNames = committed ? [...committed.keys()].filter(path => posix.dirname(path) === directory).map(path => posix.basename(path)) : readdirSync(assignedPathDirectory(prdRepo, directory));
+  const readDocument = async (path: string) => prdCommit ? await gitText(git, prdRepo, ["show", `${prdCommit}:${path}`], prdLabel) : readFileSync(assignedPath(prdRepo, path, context.label?.(prdRepo.name)), "utf8");
+  const prds = folderNames.filter(name => name.endsWith("-prd.md"));
+  requireAudit(prds.length === 1, `Expected exactly one governing PRD in ${writtenDirectory(record)}.`);
+  const prdPath = `${writtenDirectory(record)}/${prds[0]!}`;
+  const read = committed ? await committedPlan(git, prdRepo, prdCommit!, directory, committed.keys(), prdLabel) : readPlanAt(prdRepo.worktreePath, directory);
   const plan = !read.ok && !read.unavailable && context.planPhases ? { ok: true as const, plan: { phases: context.planPhases, problems: [] } } : read;
   requireAudit(plan.ok, plan.ok ? "" : plan.problem, "inconsistent_plan");
-  const normalizedPlan = plan.plan.phases.map(p => ({ id: p.id, file: `${record.prdDirectory}/${p.fileName}`, closed: p.closed, content: phaseScope(readFileSync(assignedPath(prdRepo, `${record.prdDirectory}/${p.fileName}`, context.label?.(prdRepo.name)), "utf8")), ...(p.splitInto ? { splitInto: p.splitInto } : {}) }));
+  const normalizedPlan = await Promise.all(plan.plan.phases.map(async p => ({ id: p.id, file: `${directory}/${p.fileName}`, closed: p.closed, content: phaseScope(await readDocument(`${directory}/${p.fileName}`)), ...(p.splitInto ? { splitInto: p.splitInto } : {}) })));
+  // Cancelled phases are out of the plan; their ids let a comparison tell a cancellation from a removed phase (Kiln Home Next Step AC-READ-01).
+  const cancelled = structureOf(plan.plan).filter(p => p.cancelled).map(p => p.id);
   const repositories: WorkSnapshot["repositories"] = [];
   for (const repo of record.repositories) {
     const label = context.label?.(repo.name) ?? repo.name;
     requireAudit(repo.setupCompletedAt, `Repository ${label} setup is incomplete.`, "outside_execution");
-    const head = (await gitText(git, repo, ["rev-parse", "HEAD"], label)).trim();
+    const commit = repo === prdRepo ? prdCommit : await context.commitOf?.(repo);
+    const head = commit ?? (await gitText(git, repo, ["rev-parse", "HEAD"], label)).trim();
     const branch = (await gitText(git, repo, ["branch", "--show-current"], label)).trim();
     requireAudit(branch === record.settings.featureBranch, `${label} is not on its assigned branch.`, "outside_execution");
     const identity = (await gitText(git, repo, ["remote", "get-url", "origin"], label)).trim();
-    const tree = await gitText(git, repo, ["ls-files", "--stage", "-z"], label);
     const files: WorkSnapshot["repositories"][number]["files"] = {};
+    const ordered = () => Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
+    if (commit) {
+      for (const [path, file] of repo === prdRepo ? committed! : await committedFiles(git, repo, commit, label)) {
+        const phase = repo === prdRepo ? normalizedPlan.find(p => p.file === path) : undefined;
+        files[path] = { ...file, ...(phase ? { digest: hashBytes(phase.content) } : {}), changedAtMs: 0 };
+      }
+      repositories.push({ repository: repo.name, identity, branch, head, files: ordered() });
+      continue;
+    }
+    const tree = await gitText(git, repo, ["ls-files", "--stage", "-z"], label);
     for (const row of tree.split("\0").filter(Boolean)) {
       const match = /^(\d+) ([a-f0-9]+) 0\t([\s\S]+)$/.exec(row);
       requireAudit(match, `${label} contains an unresolved index entry.`, "stale_snapshot");
@@ -141,15 +162,15 @@ export async function captureSnapshot(context: SnapshotContext, testPaths: TestP
       const stat = lstatSync(assignedPath(repo, path, label));
       files[path] = { blob: hashGitBlob(bytes), digest: hashBytes(bytes), mode: stat.mode & 0o111 ? "100755" : "100644", changedAtMs: Math.floor(stat.ctimeMs) };
     }
-    repositories.push({ repository: repo.name, identity, branch, head, files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) });
+    repositories.push({ repository: repo.name, identity, branch, head, files: ordered() });
   }
   const source = repositories.find(r => r.repository === prdRepo.name)!.files[prdPath];
   requireAudit(source, `Governing PRD is missing: ${prdPath}`);
-  const requirements = requirementManifest(prdRepo.name, prdPath, source.blob, readFileSync(assignedPath(prdRepo, prdPath, context.label?.(prdRepo.name)), "utf8"));
-  const snapshot: WorkSnapshot = { id: "", executionId: record.executionId, activityId: activity.activityId, createdAt: context.now, requirements, documents: [], plan: normalizedPlan, repositories, testPaths, evidencePaths: [], deliveryFingerprint: "", testFingerprint: "" };
+  const requirements = requirementManifest(prdRepo.name, prdPath, source.blob, await readDocument(prdPath));
+  const snapshot: WorkSnapshot = { id: "", executionId: record.executionId, activityId: activity.activityId, createdAt: context.now, requirements, documents: [], plan: normalizedPlan, ...(cancelled.length ? { cancelled } : {}), repositories, testPaths, evidencePaths: [], deliveryFingerprint: "", testFingerprint: "" };
   // The governing documents Kiln itself reads; method documents are neither required nor traversed (AC-NEUTRAL-02).
   const required = new Set([prdPath, ...normalizedPlan.map(p => p.file)]);
-  for (const name of readdirSync(folder)) if (/assumptions|technical-design/.test(name) && name.endsWith(".md")) required.add(`${record.prdDirectory}/${name}`);
+  for (const name of folderNames) if (/assumptions|technical-design/.test(name) && name.endsWith(".md")) required.add(`${writtenDirectory(record)}/${name}`);
   for (const path of required) {
     const file = repositories.find(r => r.repository === prdRepo.name)!.files[path]; requireAudit(file, `Missing required document ${path}`, "missing_evidence");
     snapshot.documents.push({ repository: prdRepo.name, path, blob: file.blob });
@@ -216,7 +237,9 @@ export function snapshotChanges(record: PrdRecord, checked: WorkSnapshot, curren
   }
   if (checked.requirements.id !== current.requirements.id) delivery("Changed governing acceptance criteria");
   // Appended phases are admitted against the activity's first snapshot; existing phases must keep their scope.
-  checked.plan.forEach((phase, index) => {
+  // A phase cancelled since the check is out of the plan, not removed: a cancellation alone leaves the audit current (AC-READ-01).
+  const cancelledNow = new Set(current.cancelled ?? []);
+  checked.plan.filter(phase => !cancelledNow.has(phase.id)).forEach((phase, index) => {
     const now = current.plan[index];
     if (!now || now.id !== phase.id || now.file !== phase.file) delivery(`Removed or reordered phase ${phase.id}: ${label(record.repository.name)}/${phase.file}`);
     else if (now.content !== phase.content || hashValue(now.splitInto ?? []) !== hashValue(phase.splitInto ?? [])) delivery(`Changed phase scope: ${label(record.repository.name)}/${phase.file}`);

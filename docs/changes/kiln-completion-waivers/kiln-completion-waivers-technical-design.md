@@ -90,6 +90,8 @@ Mark complete is offered, from one predicate used by the snapshot, the CLI and t
 
 ## The Waiver Record (AC-WAIVE-08)
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (Check again and Mark complete) (`activityKind` also takes `requirements`).
+
 ```
 PrdRecord.waivers: Waiver[]      — append-only; Kiln never edits or removes an entry
 
@@ -135,6 +137,8 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Mark Complete (at a **Nothing holds the run** stop the offer is Continue anyway with effect `continued`, even after a pull request session ran, so waiving it never completes the run).
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (Check again and Mark complete) (a requirements stage completes through its own judgement, pushing the feature branch unless the push was waived, not through `recordDone`).
+
 Under the exclusive checking boundary, held from admission until the record write or refusal:
 
 1. Refuse unless the offered predicate holds and the request's `checkRunId` is the stop's latest run (`mark_complete_not_offered`, `stale_check_run`).
@@ -163,6 +167,8 @@ Completion on a waiver, by activity kind:
 The sentence above the button comes from the offered predicate's preview, the same data the CLI prints: the count of failing checks, that they will show as **Waived**, the next activity Kiln would choose with the waiver in place, and the activity's resulting label. It adds the missing-from-the-final-pull-request clause (AC-WAIVE-03) when any item is `repository_work`, and for an audit without a usable report, the no-report warning first.
 
 The next activity is a forecast computed inside the offered predicate from the saved record and the latest run, never by the live next-activity choice, the audit scheduler or audit allocation, so offering Mark complete writes nothing. For a phase, it is the first leaf of the recorded plan not closed, closed or skipped by waiver, or done, counting the stopped phase as closed; with none left, the completion audits. For an audit, any open completion phase it appended, otherwise the step its counted outcome gives (AC-WAIVE-12). For final delivery, Complete. For a **Continue in normal order** stop or a stop on an already-complete activity, there is none. The browser sentence names Complete and audit kinds and otherwise says "moves to the next step", as the mockup does; the CLI names the phase. Kiln's actual choice after the write is still made by the next-activity choice.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit after the current step (while the home screen that started the run waits to exit, or while a run waits on its own Exit after the current step, a saved waiver starts no next activity).
 
 ## Audits Marked Complete (AC-WAIVE-12)
 
@@ -200,6 +206,8 @@ A waived `known_problem` carries forward while its text is unchanged, whichever 
 - **Completion audit readiness.** When `auditNext` or audit allocation fails with covered text, take the step the saved audit record gives (AC-WAIVE-04): the scheduler's own decision from the last settled audits' effective results, read without the step that failed, so a `continue_test` outcome gives a test continuation and completion phases an audit gave run before a fresh delivery audit. Only where the record cannot tell, because reading it is what fails, take the next of delivery audit, test audit, final delivery after the last settled audit. When the step is an audit that cannot be started for that covered reason, allocate its activity without a session and complete it at once on the same waiver with `report: none`, so it carries both warnings and counts as passed. While a waived plan problem stops the documents from reading, audit allocation and work snapshots read the phases Normal Order uses, so the audits can run.
 
 A skipped phase is not built and its document is not closed, but it counts as closed as AC-WAIVE-04 has it, so audits can pass.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit after the current step (while the home screen that started the run waits to exit, or while a run waits on its own Exit after the current step, a saved waiver starts no next activity).
 
 ## Interfaces
 

@@ -6,6 +6,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import StartAgainCard from "./StartAgainCard.svelte";
 import CarryOnCard from "./CarryOnCard.svelte";
+import { reopenSentence } from "../../../src/engine/reopen-check.js";
 
 const html = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim();
@@ -28,6 +29,10 @@ describe("busy feedback on slow buttons", () => {
     expect(text(page)).not.toContain("Launching");
   });
 
+  it("says why a Cursor conversation can't be reopened", () => {
+    const props = { agent: "Cursor", activity: "Phase 2", work, reopen: { state: "unavailable", reason: "cursor" } as const, control: { available: true }, pending: false, checking: false, disabled: false, onpress: () => {}, oncheck: () => {} };
+    expect(html(render(CarryOnCard, { props }).body)).toContain(reopenSentence(props.reopen));
+  });
   it("names the agent being launched when the person sends a reply and continues", () => {
     const page = html(render(CarryOnCard, { props: { agent: "Codex", activity: "Phase 2", work, reopen: { state: "unavailable", reason: "missing" }, control: { available: true }, pending: true, checking: false, disabled: true, onpress: () => {}, oncheck: () => {} } }).body);
     expect(button(page, "Starting…")).toContain('aria-busy="true"');

@@ -184,7 +184,7 @@ In "Ran … to …", each end follows the rule on its own, and a day shared by b
 | Problem | Its line |
 |---|---|
 | A phase to implement cites no acceptance criteria | "docs/prds/gift-cards/phase-3-returns.md cites no acceptance criteria." |
-| Uncommitted changes in the checkout | "The checkout ~/devel/acme-shop has uncommitted changes in 5 files: README.md, src/cart.ts, src/gift-card.ts and 2 more." (the first three files `git status` lists) |
+| Uncommitted changes in the checkout | "The checkout ~/devel/acme-shop has uncommitted changes in 5 files: README.md, src/cart.ts, src/gift-card.ts and 2 more." (the first three files `git status` lists). Superseded by AC-DIRTY-01 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md`: before a start the line names the PRD's folder and only its files. |
 | A dependency on a later phase | "phase-2-refunds.md depends on phase 3, which comes later in the plan." |
 | A dependency on a phase with no document | "phase-2-refunds.md depends on phase 5, which has no phase document." |
 | A plan that doesn't read | "phase-2-refunds.md lists 2c, which has no file." |
@@ -202,6 +202,8 @@ When documents are also missing, the drawn lines come first and these follow, be
 | Build, Deliverable review, Test hardening, Refactor pass | **"<skill> skill started"**, as drawn: "implement-from-requirements skill started" | the time and **"skill call"**, as drawn: "10:58 · skill call" |
 | Commit | **"first git commit seen"** | the time and **"Bash call"** |
 | Push | **"git push seen"** | the time and **"Bash call"** |
+
+Superseded in part by: AC-PROG-01 in `docs/changes/kiln-phase-progress-steps/kiln-phase-progress-steps-prd.md` (the Commit row is now Test & commit, whose line is "git commit after test hardening seen"; the other rows remain).
 
 **This changes one drawn line.** The mockup's Deliverable review reads "deliverable-review skill started; its reviewer subagent is reading the changed files". Kiln shows **"deliverable-review skill started; its reviewer subagent is working"**, and adds that clause **only while** the session is running, Deliverable review is the current step, and the reviewer the session started in that step hasn't finished yet. Otherwise the line is "deliverable-review skill started".
 

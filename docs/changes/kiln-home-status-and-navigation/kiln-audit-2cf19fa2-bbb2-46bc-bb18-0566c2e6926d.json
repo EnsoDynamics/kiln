@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "2cf19fa2-bbb2-46bc-bb18-0566c2e6926d",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "Fixing batch 5, the last, of the whole PRD's test audit raised its two Weak rows to Adequate, each confirmed by a fresh re-grader. All 46 criteria are now Adequate and the audit is done. AC-BILL-04: a new test proves a Cursor launch records the billing it used on Cursor CLI's card, saved across a restart, and runs in CI's macOS job without tmux. AC-GROUP-05: a new test proves a Kiln restarted on an unreleased Pause now is under Working now, Pausing, until the pause releases. The first re-grade read the criterion as asking a restarted Kiln to answer, as working, while it finished the setup Start began. `kiln run` finishes that setup before it answers, as the Kiln v1 technical design's startup order requires, so the audit amended the criterion to match that design, after a conflict check, and a second fresh re-grade graded it Adequate. Every new test was seen red against a deliberate break. The suite passed (1783 unit tests; 2713 integration tests, 2 skipped) apart from one tmux-only Cursor live-control timing flake that passes alone, and apart from the dependency audit step, which a new upstream cross-spawn advisory now fails. No whole-PRD delivery audit has come back clean, and completion phases 10 and 11 were built after the last one, so the test-audit skill's next step is a whole-PRD delivery audit before the pull request.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "kind": "other",
+      "problem": "No delivery audit of the whole PRD has come back clean, and completion phases 10 and 11 were built after the last one (activity 558a6694). The test-audit skill hands off to a whole-PRD delivery audit before the pull request.",
+      "action": "Run a whole-PRD delivery audit before the pull request merges."
+    },
+    {
+      "kind": "other",
+      "problem": "`npm run audit` (scripts/audit-dependencies.mjs), which CI runs in `verify:development`, now fails on a new high-severity advisory against cross-spawn 7.0.6 (GHSA-w3gc-668g-rf8f, Windows command injection), pulled in through @anthropic-ai/claude-agent-sdk and eslint. CI will fail on this branch and on develop until the dependency is updated. This audit did not cause it.",
+      "action": "Update the dependency (for example a newer @anthropic-ai/claude-agent-sdk or an override to a fixed cross-spawn) in a separate change, so CI passes before the pull request merges."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false
+}

@@ -139,3 +139,19 @@ describe("kiln run's line and kiln status's progress words (AC-PAUSE-05)", () =>
     expect(statusPause(null)).toBeUndefined();
   });
 });
+
+describe("a Cursor conversation is named as Cursor (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-06)", () => {
+  const base = { running: [], stopped: false, agent: "Cursor" as const };
+  it("names Cursor in each pausing row and the paused sentence, and reads a Shell command by its input", () => {
+    expect(pausingRow(base).title).toBe("Pausing — Cursor isn't running a command; Kiln stops it before its next one.");
+    expect(pausingRow({ ...base, stopped: true }).title).toBe("Pausing — Cursor has stopped; Kiln is checking nothing is still running.");
+    expect(pausingRow({ ...base, background: [{ pid: 7, command: "npm run dev" }] }).title).toBe("Pausing — waiting for a process Cursor started to end:");
+    expect(pausingRow({ ...base, running: [{ tool: "Shell", input: "npm test" }] })).toMatchObject({ kind: "command", lines: ["Shell(npm test)"] });
+    expect(pausedSentence({ agent: "Cursor" })).toBe("Kiln stopped before Cursor's next command. Nothing is running.");
+    expect(pausedSentence({ agent: "Cursor", lastCommand: { tool: "Shell", input: "npm test" } })).toBe("Kiln stopped after npm test finished. Nothing is running.");
+  });
+  it("keeps Claude's words for a state saved without an agent", () => {
+    expect(pausingRow({ running: [], stopped: true }).title).toBe("Pausing — Claude has stopped; Kiln is checking nothing is still running.");
+    expect(pausedSentence({})).toBe("Kiln stopped before Claude's next command. Nothing is running.");
+  });
+});

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, test } from 'node:test';
 import { parse } from 'yaml';
-import { checkRelease, compareVersions, installHooks, metadata, overrideDecision, overrideNote, packageName, prepareRelease, publishedVersions, publishingReadiness, releaseNotes, versionParts } from './release.mjs';
+import { checkRelease, compareVersions, installHooks, metadata, overrideDecision, overrideNote, packageName, prepareRelease, publishedVersions, publishingReadiness, releaseHighlights, releaseNotes, versionParts } from './release.mjs';
 
 const sourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const cleanups = [];
@@ -39,13 +39,14 @@ test('workflow policy keeps development cheap and gates release jobs and the exa
   const developmentPackage = ci.jobs.build.steps.find(step => step.run === 'npm run test:package');
   assert.ok(ci.jobs.build.steps.some(step => step.run === 'npm run verify:development' && !step.if), 'every build runs everything but the integration suite');
   assert.ok(developmentPackage);
-  for (const [name, runner, full] of [['integration', 'ubuntu-latest', 'false'], ['macos-integration', 'macos-latest', 'true']]) {
+  // Ubuntu cuts the suite in four; macOS, slower and the only runner for the Cursor tests that need tmux, in eight.
+  for (const [name, runner, full, count] of [['integration', 'ubuntu-latest', 'false', 4], ['macos-integration', 'macos-latest', 'true', 8]]) {
     const job = ci.jobs[name];
     assert.equal(job['runs-on'], runner);
     assert.equal(evaluate(job.if, { needs: { preflight: { outputs: { full } } } }), true, 'development runs the integration suite on Ubuntu; main keeps it on macOS');
-    assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
+    assert.deepEqual(job.strategy.matrix.shard, Array.from({ length: count }, (_, i) => i + 1));
     assert.equal(job.strategy['fail-fast'], false);
-    assert.ok(job.steps.some(step => step.run === 'npm run test:integration -- --shard=${{ matrix.shard }}/4'), 'the shards together run every integration file');
+    assert.ok(job.steps.some(step => step.run === `npm run test:integration -- --shard=\${{ matrix.shard }}/${count}`), 'the shards together run every integration file');
   }
   for (const full of ['false', 'true']) {
     const context = { needs: { preflight: { outputs: { full } } } };
@@ -138,7 +139,7 @@ function git(root, ...args) {
   return result.stdout.trim();
 }
 
-function writeVersion(root, version, notes = `What changed in ${version}.`, unreleased = '') {
+function writeVersion(root, version, notes = `### Highlights\n\n- What changed in ${version}.`, unreleased = '') {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: packageName, version, publishConfig: { access: 'public' }, repository: { url: 'git+https://github.com/EnsoDynamics/kiln.git' } }));
   writeFileSync(join(root, 'package-lock.json'), JSON.stringify({ name: packageName, version, lockfileVersion: 3, packages: { '': { name: packageName, version } } }));
   if (notes === null) return ['package.json', 'package-lock.json'];
@@ -245,7 +246,24 @@ test('rejects a version with no changelog section or an empty one before consult
   writeVersion(f.root, '1.0.1');
   await assert.rejects(checkRelease({ root: f.root, base: f.base, registryUrl: (await registry()).url }), /no written release notes/);
   const done = fixture(); done.save('1.0.1');
-  assert.equal((await checkRelease({ root: done.root, base: done.base, registryUrl: (await registry({ body: { name: packageName, versions: { '1.0.0': {} } } })).url })).notes, 'What changed in 1.0.1.');
+  assert.equal((await checkRelease({ root: done.root, base: done.base, registryUrl: (await registry({ body: { name: packageName, versions: { '1.0.0': {} } } })).url })).notes, '### Highlights\n\n- What changed in 1.0.1.');
+});
+
+// ensomethod.org shows only each release's highlights, so a release can't go out without them.
+test('rejects a version whose notes have no highlights before consulting the registry', async () => {
+  for (const notes of ['### Fixed\n\n- A fix.', '### Highlights\n\n### Fixed\n\n- A fix.', 'A summary.\n\n- A fix outside any highlights.']) {
+    const f = fixture(); f.save('1.0.1', notes);
+    const npm = await registry({ body: { name: packageName, versions: { '1.0.0': {} } } });
+    await assert.rejects(checkRelease({ root: f.root, base: f.base, registryUrl: npm.url }), /Release 1\.0\.1's notes have no highlights\. Open its section in CHANGELOG\.md with a "### Highlights" list/);
+    assert.equal(npm.requests(), 0);
+  }
+});
+
+test('a release\'s highlights are the bullets under its Highlights heading, wrapped lines joined', () => {
+  const notes = 'A summary.\n\n### Highlights\n\n- **Pause now** stops after\n  the current command.\n- Faster starts.\n\n### Fixed\n\n- A fix.';
+  assert.deepEqual(releaseHighlights(notes), ['**Pause now** stops after the current command.', 'Faster starts.']);
+  assert.deepEqual(releaseHighlights('### Fixed\n\n- A fix.'), []);
+  assert.deepEqual(releaseHighlights('### Highlights\n\n- Last section.'), ['Last section.']);
 });
 
 test('a release\'s notes are its changelog section, up to the next one', () => {
@@ -269,7 +287,10 @@ test('the release workflow publishes the changelog section instead of generating
   const checkout = steps.findIndex(step => step.uses?.startsWith('actions/checkout@'));
   assert.ok(checkout >= 0 && checkout < steps.indexOf(write) && steps.indexOf(write) < steps.indexOf(create), 'the notes are read from the release commit checked out before the release is created');
   const changelog = readFileSync(join(sourceRoot, 'CHANGELOG.md'), 'utf8');
-  for (const version of ['1.0.0', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.1.4', '1.1.6']) assert.ok(releaseNotes(changelog, version), version);
+  for (const version of ['1.0.0', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.1.4', '1.1.6', '1.2.2', '1.3.0', '1.4.0', '1.5.1']) {
+    assert.ok(releaseNotes(changelog, version), version);
+    assert.ok(releaseHighlights(releaseNotes(changelog, version)).length, `${version} has highlights`);
+  }
   assert.match(changelog, /^## \[Unreleased\]$/m);
 });
 
@@ -278,7 +299,7 @@ test('the notes command prints a version\'s section and refuses a missing one', 
   const script = join(sourceRoot, 'scripts', 'release.mjs');
   const printed = spawnSync(process.execPath, [script, 'notes', '1.0.0'], { cwd: f.root, encoding: 'utf8', timeout: 10_000 });
   assert.equal(printed.status, 0, printed.stderr);
-  assert.equal(printed.stdout, 'What changed in 1.0.0.\n');
+  assert.equal(printed.stdout, '### Highlights\n\n- What changed in 1.0.0.\n');
   const missing = spawnSync(process.execPath, [script, 'notes', '1.0.1'], { cwd: f.root, encoding: 'utf8', timeout: 10_000 });
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /no section for 1\.0\.1/);

@@ -1,25 +1,38 @@
-// `kiln model-defaults` (Kiln Phase Model Tiers AC-DEFAULT-05, "Command line"): prints Model
-// defaults and changes them for every PRD on this computer, through the same module as the page
-// and with the same refusals. It changes a computer setting, not a run, so it needs no PRD path,
-// no controller and neither safety flag. Each installed agent's model list and readiness are read
+// `kiln model-defaults` (Kiln Phase Model Tiers AC-DEFAULT-05; Kiln Model Modes AC-CLI-01; Kiln
+// Accounts and Usage "Command line"): prints Model defaults and changes them for every PRD on this
+// computer, or with `--prd` prints the settings in force for one PRD and saves for that PRD only,
+// through the same module as the page and with the same refusals, so a PRD whose settings come to
+// match the defaults follows them again. It changes a settings file, not a run, so it needs no
+// controller and neither safety flag. The one exception is a `--prd` save that returns the PRD's
+// audits to the Audits row: that changes the PRD's record, which only its running Kiln does, so
+// the save goes to its live controller. Each installed agent's model list and readiness are read
 // on demand, as the page reads them.
 
+import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
+import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
-import { editModelDefaults, modelDefaultsView, ROW_NAMES, type DefaultsChange, type DefaultsSideView, type ModelDefaultsView } from "../models/model-defaults-edit.js";
-import { DEFAULTS_ROWS, modelDefaultsPath, type DefaultsRow, type FamilyChoice } from "../models/model-defaults.js";
+import { holdsAuditsChoice, namesAuditsFirstChoice } from "../models/audits-row.js";
+import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
+import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
-import { executableAvailable, findExecutable } from "../platform/helper-process.js";
-import { AGENT_IDS, type AgentId } from "../state/records.js";
+import { type SettingsChange } from "../models/settings-change.js";
+import { findExecutable } from "../platform/helper-process.js";
+import { featureNameFor } from "../prd-location.js";
+import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
+import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
+import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 
 /** Each installed agent's model list and readiness, read now. */
-async function readAgents(env: NodeJS.ProcessEnv, cwd: string): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
+async function readAgents(env: NodeJS.ProcessEnv, cwd: string, cursorChoices: CursorChoice[]): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
   const claude = findExecutable("claude", env); const codex = findExecutable("codex", env);
-  const installed = AGENT_IDS.filter(id => id === "claude_code" ? !!claude && executableAvailable(claude, env) : !!codex && executableAvailable(codex, env));
-  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}) };
-  const readers = installed.map(agentId => new AgentInfo({ agentId, executable, cwd, claudeCwd: stateRoot(env), env }));
+  const cursor = findExecutable("agent", env);
+  const programs = { claude_code: claude, codex, cursor };
+  const installed = AGENT_IDS.filter(id => programs[id] !== undefined);
+  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}) };
+  const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd: stateRoot(env), env }));
   try {
     await Promise.all(readers.map(reader => reader.refresh()));
     const lists: Partial<Record<AgentId, ModelList>> = {};
@@ -34,63 +47,218 @@ function sideLine(side: DefaultsSideView): string {
 }
 
 /**
- * The text `kiln model-defaults` prints before its result.
+ * The fallback setting in the page's words (AC-WHEN-01): the one threshold while every agent has
+ * the same, otherwise each agent's, which the next line lists (Kiln Accounts and Usage AC-CLI-01).
  *
- *   Model defaults, for every PRD on this computer
- *   Demanding: Claude Code · Fable · high (Fable 5.2), Kiln's default; fallback Codex · GPT Astra · high (GPT-6-Astra), Kiln's default
- *   …
- *   Fallback when usage is nearly out: off (threshold 95%)
+ *   fallbackWords({ use: "threshold", threshold: 95, … })  // "when the first choice's usage reaches 95% of a limit"
+ *   fallbackWords({ use: "threshold", thresholds: { … cursor: { percent: 80 } } … })  // "when a choice's usage reaches its agent's threshold"
  */
-export function modelDefaultsText(view: ModelDefaultsView): string {
-  return ["Model defaults, for every PRD on this computer",
-    ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}; fallback ${sideLine(view.rows[row].fallback)}`),
-    `Fallback when usage is nearly out: ${view.fallback.enabled ? "on" : "off"} (threshold ${view.fallback.threshold}%)`].join("\n");
+function fallbackWords(fallback: ModelDefaultsView["fallback"]): string {
+  if (fallback.use === "threshold") return fallback.threshold === undefined ? "when a choice's usage reaches its agent's threshold" : `when the first choice's usage reaches ${fallback.threshold}% of a limit`;
+  return `${fallback.use === "everything" ? "for everything, until you change this" : "never"}${fallback.threshold === undefined ? "" : ` (threshold ${fallback.threshold}%)`}`;
 }
 
-/** A side from `--first-agent`, `--first-model`, `--first-effort` (or the fallback's): agent and model go together. */
-function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback"): FamilyChoice | undefined {
-  const agent = flags[`${side}-agent`]; const model = flags[`${side}-model`]; const effort = flags[`${side}-effort`];
-  if (agent === undefined && model === undefined && effort === undefined) return undefined;
-  if (typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", `--${side}-agent and --${side}-model go together.`, 2);
-  if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", `--${side}-agent takes claude_code or codex.`, 2);
-  return { agentId: agent, family: model, ...(typeof effort === "string" ? { effort } : {}) };
-}
-
-/** The change a `set`, `restore` or `fallback` subcommand asks for. */
-function changeOf(parsed: ParsedCommand): DefaultsChange {
-  const [, sub] = parsed.contract.path; const flags = parsed.flags;
-  if (sub === "restore") return { restore: true };
-  if (sub === "fallback") {
-    if (flags.on && flags.off) throw new ControlFailure("invalid_input", "Give --on or --off, not both.", 2);
-    const threshold = flags.threshold;
-    if (threshold !== undefined && !/^\d+$/.test(String(threshold))) throw new ControlFailure("invalid_input", "--threshold takes a whole-number percent from 1 to 100.", 2);
-    if (!flags.on && !flags.off && threshold === undefined) throw new ControlFailure("invalid_input", "Give --on, --off or --threshold.", 2);
-    return { fallback: { ...(flags.on ? { enabled: true } : flags.off ? { enabled: false } : {}), ...(threshold === undefined ? {} : { threshold: Number(threshold) }) } };
-  }
-  const row = flags.row;
-  if (!DEFAULTS_ROWS.includes(row as DefaultsRow)) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical or audits.", 2);
-  const first = sideFlags(flags, "first"); const fallback = sideFlags(flags, "fallback");
-  if (!first && !fallback) throw new ControlFailure("invalid_input", "Give the first choice, the fallback or both: --first-agent with --first-model, or --fallback-agent with --fallback-model.", 2);
-  return { set: { row: row as DefaultsRow, ...(first ? { first } : {}), ...(fallback ? { fallback } : {}) } };
+/** "Claude Code 95% · Codex 95% · Cursor CLI 80%", with each one the file doesn't hold marked as Kiln's. */
+function thresholdsLine(fallback: ModelDefaultsView["fallback"]): string {
+  return THRESHOLD_AGENTS.map(agentId => `${AGENT_NAMES[agentId]} ${fallback.thresholds[agentId].percent}%${fallback.thresholds[agentId].set ? "" : " (Kiln's default)"}`).join(" · ");
 }
 
 /**
- * Runs a `kiln model-defaults` command and returns its result with the text that leads it.
+ * The text `kiln model-defaults` prints before its result: what the page shows, for the defaults
+ * or for one PRD (AC-CLI-01). Both ways of picking models keep their settings, so both print, and
+ * the first lines say which is in force.
  *
- *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--on"]), env, cwd)
- *   // { answer: { ok: true, data: { rows: …, fallback: { enabled: true, threshold: 95 }, … } }, lead: "Model defaults, …" }
+ *   Model defaults, for every PRD on this computer
+ *   How Kiln picks a model: Model for each kind of work
+ *   Demanding: Claude Code · Fable · high (Fable 5.2), Kiln's default; fallback Codex · GPT Astra · high (GPT-6-Astra), Kiln's default
+ *   …
+ *   Use the fallback: never (threshold 95%)
+ *   Fallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default)
+ *   One model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default
  */
-export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.ProcessEnv, cwd: string): Promise<{ answer: Result; lead?: string }> {
-  const path = modelDefaultsPath(env);
-  const change = parsed.contract.path.length > 1 ? changeOf(parsed) : undefined;
-  const { lists, agents } = await readAgents(env, cwd);
-  let notice: string | undefined;
-  if (change) {
-    const edited = editModelDefaults(path, change, lists);
-    if (!edited.ok) return { answer: result({ path }, [errorFact(edited.status === 409 ? "state_unavailable" : "invalid_input", edited.reason)]) };
-    if (edited.fallbackTurnedOff) notice = "Kiln's defaults are restored, and the fallback is now off.";
+export function modelDefaultsText(view: ModelDefaultsView): string {
+  const oneModel = view.mode === "one_model";
+  const heading = view.prd === undefined ? "Model defaults, for every PRD on this computer"
+    : view.source === "prd" ? `Models for ${view.prd}: this PRD has its own settings. Every other PRD keeps your defaults.`
+      : `Models for ${view.prd}: it follows Model defaults, for every PRD on this computer.`;
+  return [heading,
+    ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}${one.modelName ? ` (${one.modelName})` : ""}`),
+    `How Kiln picks a model: ${oneModel ? "One model for everything" : "Model for each kind of work"}`,
+    ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Model for each kind of work, and not used while one model runs everything:"] : []),
+    ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
+    `Use the fallback: ${fallbackWords(view.fallback)}`,
+    `Fallback threshold for each agent: ${thresholdsLine(view.fallback)}`,
+    ...(oneModel ? [] : [`One model for everything, not selected: ${sideLine(view.oneModel)}`])].join("\n");
+}
+
+/** A side from `--first-agent`, `--first-model`, `--first-effort` (or the fallback's, or the one model's unprefixed flags): agent and model go together. */
+function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "fallback-2" | undefined): FamilyChoice | undefined {
+  const name = (flag: string) => side ? `${side}-${flag}` : flag;
+  const agent = flags[name("agent")]; const model = flags[name("model")]; const effort = flags[name("effort")];
+  if (agent === undefined && model === undefined && effort === undefined) return undefined;
+  if (typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", `--${name("agent")} and --${name("model")} go together.`, 2);
+  if (agent === "cursor") {
+    const choice = parseCursorSpec(model);
+    if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
+    return choice;
   }
-  const view = modelDefaultsView(path, lists, agents);
-  if (!view.ok) return { answer: result({ path, can_restore: view.canRestore }, [errorFact("state_unavailable", view.reason, view.canRestore ? ["kiln", "model-defaults", "restore"] : null)]) };
-  return { answer: result({ path, data: view.view, ...(notice ? { notice } : {}) }), lead: [notice, modelDefaultsText(view.view)].filter(Boolean).join("\n") };
+  if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", `--${name("agent")} takes claude_code, codex or cursor.`, 2);
+  return { agentId: agent, family: model, ...(typeof effort === "string" ? { effort } : {}) };
+}
+
+/** `--row`'s value as a row: the flag spells rows with a hyphen, `pull-request` and `refining-design`. */
+function rowOfFlag(value: string): DefaultsRow { return (value === "pull-request" ? "pull_request" : value === "refining-design" ? "refining_design" : value) as DefaultsRow; }
+
+const USE_FLAGS = { never: "never", "at-threshold": "threshold", "for-everything": "everything", on: "threshold", off: "never" } as const;
+
+/**
+ * The changes a `set`, `mode`, `one-model`, `fallback` or `restore` subcommand asks for, before what the page
+ * would send with them is added (`carried`). `--on` is `--at-threshold` and `--off` is `--never`,
+ * so the commands that existed before the third setting keep their meaning (AC-CLI-01).
+ *
+ *   kiln model-defaults fallback --for-everything   // { fallback: { use: "everything" } }
+ *   kiln model-defaults fallback --threshold 80 --agent cursor   // { fallback: { thresholds: { cursor: 80 } } }
+ *   kiln model-defaults mode --one-model            // { mode: "one_model" }
+ *   kiln model-defaults mode --each-kind-of-work    // { mode: "recommended" }, as its second spelling --recommended is
+ *   kiln model-defaults one-model --agent codex --model sol   // { oneModel: { agentId: "codex", family: "sol" } }
+ */
+function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
+  const [, sub] = parsed.contract.path; const flags = parsed.flags;
+  if (sub === "restore") return { restore: true };
+  if (sub === "forget") {
+    if (typeof flags.skill !== "string" || !flags.skill.trim()) throw new ControlFailure("invalid_input", "--skill names the skill whose saved choice to forget.", 2);
+    return { forget: { skill: flags.skill } };
+  }
+  if (sub === "remember") {
+    // A family is kept as the newest version each launch; anything else is an exact model value (AC-MODEL-03).
+    const { skill, agent, model, effort } = flags;
+    if (typeof skill !== "string" || !skill.trim() || typeof agent !== "string" || typeof model !== "string") throw new ControlFailure("invalid_input", "Give --skill, --agent and --model.", 2);
+    // Cursor takes the quoted complete preset, as `set` does (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-03).
+    if (agent === "cursor") {
+      const choice = parseCursorSpec(model);
+      if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
+      return { remember: { skill, choice } };
+    }
+    if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
+    const family = /^[a-z]+$/.test(model);
+    const extra = typeof effort === "string" ? { effort } : {};
+    return { remember: { skill, choice: family ? { agentId: agent, family: model, ...extra } : rememberedForm({ agentId: agent, model, ...extra }) } };
+  }
+  if (sub === "mode") {
+    const oneModel = sideFlags(flags, undefined);
+    // Model for each kind of work is stored as `recommended`, and --recommended stays as the option's second spelling (Kiln Accounts and Usage AC-NAME-01).
+    const eachKind = flags["each-kind-of-work"] || flags.recommended;
+    if (eachKind && oneModel) throw new ControlFailure("invalid_input", "--agent, --model and --effort go with --one-model.", 2);
+    return eachKind ? { mode: "recommended" } : { mode: "one_model", ...(oneModel ? { oneModel } : {}) };
+  }
+  // The one model alone: how Kiln picks a model stays as it is (AC-CLI-01), as the page saves an edited one model.
+  if (sub === "one-model") return { oneModel: sideFlags(flags, undefined)! };
+  if (sub === "fallback") {
+    const given = (Object.keys(USE_FLAGS) as (keyof typeof USE_FLAGS)[]).filter(flag => flags[flag]);
+    if (given.length > 1) throw new ControlFailure("invalid_input", "Give one of --never, --at-threshold, --for-everything, --on and --off.", 2);
+    const threshold = flags.threshold; const agent = flags.agent;
+    if (threshold !== undefined && !/^\d+$/.test(String(threshold))) throw new ControlFailure("invalid_input", "--threshold takes a whole-number percent from 1 to 100.", 2);
+    // `--agent` names whose threshold `--threshold` sets, installed or not (Kiln Accounts and Usage, "Command line").
+    if (agent !== undefined && threshold === undefined) throw new ControlFailure("invalid_input", "--agent goes with --threshold: give the percent to set for that agent.", 2);
+    if (agent !== undefined && !THRESHOLD_AGENTS.includes(agent as AgentId)) throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
+    if (!given.length && threshold === undefined) throw new ControlFailure("invalid_input", "Give --never, --at-threshold, --for-everything or --threshold.", 2);
+    const percent = threshold === undefined ? {} : agent === undefined ? { threshold: Number(threshold) } : { thresholds: { [agent as AgentId]: Number(threshold) } };
+    return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...percent } };
+  }
+  const row = flags.row;
+  // The row the Preflight and Pull request rows replaced (Kiln Preflight and Pull Request Models AC-SPLIT-02).
+  if (row === "preflight-pr") throw new ControlFailure("removed_command", REMOVED_PREFLIGHT_PR_ROW, 2);
+  if (typeof row !== "string" || !DEFAULTS_ROWS.includes(rowOfFlag(row))) throw new ControlFailure("invalid_input", "--row takes demanding, standard, mechanical, audits, preflight, pull-request, requirements or refining-design.", 2);
+  const first = sideFlags(flags, "first"); const fallback = sideFlags(flags, "fallback");
+  const fallback2 = sideFlags(flags, "fallback-2");
+  const remove = flags["remove-fallback"];
+  if (remove !== undefined && remove !== "1" && remove !== "2" && remove !== "all") throw new ControlFailure("invalid_input", "--remove-fallback takes 1, 2 or all.", 2);
+  if (remove === "all" && (fallback || fallback2)) throw new ControlFailure("invalid_input", "Remove all fallbacks or set a fallback position.", 2);
+  if (!first && !fallback && !fallback2 && !remove) throw new ControlFailure("invalid_input", "Give the first choice, the fallback or both: --first-agent with --first-model, or --fallback-agent with --fallback-model.", 2);
+  return { rows: { [rowOfFlag(row)]: { ...(first ? { first } : {}), ...(fallback ? { fallback } : {}), ...(fallback2 ? { fallback2 } : {}), ...(remove === "all" ? { fallbacks: [] } : remove ? { removeFallback: remove === "1" ? 1 : 2 } : {}) } } };
+}
+
+/**
+ * Kiln's record of the PRD `--prd` names, which holds its own settings: the limit the page has,
+ * since a PRD has a record only once Kiln has opened it (Kiln Model Modes, "Command line").
+ */
+async function recordedPrd(path: string, cwd: string, env: NodeJS.ProcessEnv): Promise<SavedWork> {
+  try { return await targetWork(path, cwd, env); }
+  catch (error) {
+    if (error instanceof ControlFailure && error.code === "target_not_found") throw new ControlFailure("target_not_found", "Kiln has no record of this PRD, so it has no settings of its own to read or save. Open it once with kiln run <PRD-path>.", 2);
+    throw error;
+  }
+}
+
+/** What a `--prd` save says when it left the PRD following the defaults (Kiln Accounts and Usage AC-VIEW-07). */
+const FOLLOWS_TEXT: Record<Followed, string> = {
+  again: "Saved. This PRD's settings now match Model defaults, so it follows the defaults again.",
+  still: "Saved. This PRD's settings match Model defaults, so it still follows the defaults.",
+};
+
+/** Sends a save for one PRD to that PRD's live controller, which runs the page's save, and returns its result. */
+export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promise<Result>;
+
+/**
+ * Runs a `kiln model-defaults` command and returns its result with the text that leads it.
+ * Without `--prd` it reads or changes Model defaults and no PRD's own settings; with it, the
+ * settings in force for that PRD, saving for that PRD only, which gives it settings of its own
+ * when it has none and removes them when they come to match Model defaults.
+ *
+ * A `--prd` save that names the Audits row's first position (`set --row audits` with a first
+ * choice, or `restore`) while the PRD's saved record holds a choice for the audits goes to
+ * `controllerSave`, since only a running Kiln changes a PRD's record (AC-MODELS-03).
+ *
+ *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd, controllerSave)
+ *   // { answer: { ok: true, source: "prd", data: { rows: …, fallback: { use: "everything", thresholds: { claude_code: { percent: 95, set: false }, … }, threshold: 95, enabled: true }, … } }, lead: "Models for Returns: this PRD has its own settings. …" }
+ */
+export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.ProcessEnv, cwd: string, controllerSave: ControllerSave): Promise<{ answer: Result; lead?: string }> {
+  const [, sub] = parsed.contract.path;
+  const prdFlag = typeof parsed.flags.prd === "string" ? parsed.flags.prd : undefined;
+  // The flags are read before anything is looked up, so a malformed command changes nothing and reads nothing.
+  const asked = sub && sub !== "use-defaults" ? changeOf(parsed) : undefined;
+  const work = prdFlag === undefined ? undefined : await recordedPrd(prdFlag, cwd, env);
+  const paths: SettingsPaths = { defaultsPath: modelDefaultsPath(env), ...(work ? { settingsPath: prdSettingsPath(work.directory) } : {}) };
+  const current = settingsInForce(paths).read;
+  const settingsAsked = asked && !("remember" in asked) && !("forget" in asked) ? asked : undefined;
+  const choices = [settingsAsked?.oneModel, ...Object.values(settingsAsked?.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []]), ...(asked && "remember" in asked ? [asked.remember.choice] : [])];
+  if (current.ok) choices.push(current.defaults.oneModel, ...Object.values(current.defaults.rows).flatMap(row => [row.first, ...row.fallbacks]));
+  // Remembered skill choices live in Model defaults even when a PRD has its own settings, and the view lists them.
+  const remembered = readModelDefaults(paths.defaultsPath);
+  if (remembered.ok) choices.push(...Object.values(remembered.defaults.skills));
+  const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }));
+  const context = { ...(work ? { prd: work.record.prdDirectory ? featureNameFor(basename(work.record.prdDirectory)) : work.record.featureName } : {}), lists, agents };
+  const facts = (path: string) => ({ path, ...(work ? { prd_path: work.canonical } : {}) });
+  /** A refusal as the command reports it: a file that can't be read names its one allowed write as the next step. */
+  const refused = (refusal: Refusal): { answer: Result } => {
+    // A save with --prd goes to the PRD's own settings, so that is the file a refused save was for.
+    if (refusal.status !== 409) return { answer: result({ ...facts(paths.settingsPath ?? paths.defaultsPath), ...(refusal.committed ? { committed: true, transactionId: refusal.transactionId } : {}) }, [errorFact(refusal.status === 500 ? "state_unavailable" : "invalid_input", refusal.reason)]) };
+    const next = !refusal.canRestore ? null : refusal.source === "prd" ? ["kiln", "model-defaults", "use-defaults", "--prd", work!.canonical] : ["kiln", "model-defaults", "restore"];
+    return { answer: result({ ...facts(refusal.path ?? paths.defaultsPath), source: refusal.source, can_restore: refusal.canRestore }, [errorFact("state_unavailable", refusal.reason, next)]) };
+  };
+
+  let notice: string | undefined;
+  let follows: Followed | undefined;
+  if (work && settingsAsked && namesAuditsFirstChoice(settingsAsked) && holdsAuditsChoice(work.record.settings?.modelChoices)) {
+    const sent = await controllerSave(work, settingsAsked);
+    if (!sent.ok) return { answer: sent };
+    const saved = (sent.data as { saved?: { followsAgain?: true }; follows?: boolean } | undefined);
+    follows = saved?.saved?.followsAgain ? "again" : saved?.follows ? "still" : undefined;
+  } else if (sub === "use-defaults") {
+    const used = useDefaults(paths);
+    if (!used.ok) return refused(used);
+  } else if (asked && ("remember" in asked || "forget" in asked)) {
+    const saved = editSkillChoice(paths.defaultsPath, asked, lists);
+    if (!saved.ok) return refused(saved);
+  } else if (asked) {
+    // A change goes with what the page shows under the choice it changes: the one model with the mode, the threshold with the threshold setting.
+    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true);
+    if (!saved.ok) return refused(saved);
+    notice = saved.notice;
+    follows = saved.follows;
+  }
+  const view = settingsView(paths, context);
+  if (!view.ok) return refused(view);
+  const path = view.view.source === "prd" ? paths.settingsPath! : paths.defaultsPath;
+  return { answer: result({ ...facts(path), source: view.view.source, data: view.view, ...(notice ? { notice } : {}) }), lead: [notice, follows && FOLLOWS_TEXT[follows], modelDefaultsText(view.view)].filter(Boolean).join("\n") };
 }

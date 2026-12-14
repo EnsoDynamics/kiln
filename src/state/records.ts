@@ -1,3 +1,4 @@
+import { writtenDirectory } from "../requirements/run-path.js";
 import { assertPreparationState } from "../engine/preparation-state.js";
 import { assertContinuationState } from "../engine/continuation-state.js";
 import { validLiveTarget } from "../live/target.js";
@@ -22,15 +23,18 @@ import { AuditStore } from "../audit/storage.js";
 import { assertPreflightState } from "../engine/preflight.js";
 import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
-import { migrateModelChoices, assertModelChoices } from "../models/keep.js";
+import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
+import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
 import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
 
-export const SCHEMA_VERSION = 27;
+import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
+
+// Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
+export const SCHEMA_VERSION = 33;
 
 export type Effort = string;
-export type AgentId = "claude_code" | "codex";
-export const AGENT_NAMES: Record<AgentId, string> = { claude_code: "Claude Code", codex: "Codex" };
-export const AGENT_IDS: readonly AgentId[] = ["claude_code", "codex"];
+import type { AgentId } from "./agent-ids.js";
+export { AGENT_IDS, AGENT_NAMES, type AgentId } from "./agent-ids.js";
 export interface AgentChoice { model: string; effort?: string }
 export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -48,22 +52,29 @@ export interface Settings {
   bases: Record<string, string>;
   /** Each activity's model choice where the person set one, and a choice kept from before schema 27 (Kiln Phase Model Tiers, "Data Models"). */
   modelChoices: ModelChoices;
+  waitAtEarlyReview?: boolean;
   keepAwake: boolean;
   /** Wait out a usage limit and resume by itself (usage-limit recovery AC-AUTO-04). */
   resumeAfterUsageLimit: boolean;
   /** Max delivery audit loops and Max test audit loops (Kiln Deliver When Audit Loops Run Out AC-CHOICE-01). */
   auditLoops?: AuditLoopSettings;
+  /** The optional steps turned off for this PRD; absent or empty, every step is on (Kiln Optional Implementation Steps AC-STEPS-02). */
+  stepsOff?: OptionalStep[];
 }
 
 /**
- * A PRD's model choices (Kiln Phase Model Tiers, "Resolving a Choice"): a phase's own entry, by
- * phase id; the PRD's one Audits entry, for the preflight, every audit and the pull request
- * session; and `kept`, the one choice a PRD saved before schema 27 keeps (AC-KEEP-02), written
- * only by the migration. `"default"` is Use the default over a kept choice.
+ * A PRD's model choices (Kiln Phase Model Tiers, "Resolving a Choice"; Kiln Model Modes, "Data
+ * Models"): a phase's own entry, by phase id; the PRD's Audits entry, for every audit; its
+ * Preflight entry, for the preflight, and its Pull request entry, for the pull request session,
+ * the merge and the plan push (Kiln Preflight and Pull Request Models AC-SPLIT-01); and `kept`, the one choice a PRD saved before schema 27 keeps
+ * (AC-KEEP-02), written only by the migration. `"default"` is Use the default over a kept choice.
  */
 export interface ModelChoices {
+  stages?: Record<string, ModelChoice | "default">;
   phases: Record<string, ModelChoice | "default">;
   audits?: ModelChoice | "default";
+  preflight?: ModelChoice | "default";
+  pullRequest?: ModelChoice | "default";
   kept?: ModelChoice;
 }
 
@@ -73,7 +84,7 @@ export function agentSettings(settings: Omit<Settings, "modelChoices"> & { model
 }
 
 export function assertAgent(agent: unknown): asserts agent is AgentId {
-  if (agent !== "claude_code" && agent !== "codex") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
+  if (agent !== "claude_code" && agent !== "codex" && agent !== "cursor") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
 }
 
 /** `preflight`: a preflight that reported items stops on its key (build preflight "The Preflight Stop"). */
@@ -141,7 +152,16 @@ export interface PhaseStop {
   holdLeadsTo?: "pull_request_session" | "complete";
   /** Each question the stop asks about a repository Kiln couldn't place (find repositories anywhere AC-ASK-07; schema 26). */
   locate?: SavedQuestion[];
+  /**
+   * A step Kiln takes itself that failed after the session reported its work finished and everything
+   * was committed: its push of the feature branch, with what Git said (Kiln Home Status and Navigation
+   * AC-WHY-01, "Why Kiln Stopped"). Absent on every stop written before it, which keeps today's heading.
+   */
+  ownStep?: OwnStep;
 }
+
+/** Kiln's own step that stopped a requirements stage. */
+export interface OwnStep { step: "push"; detail: string }
 
 /**
  * A question a stop saves whole (find repositories anywhere, "Data Models"): `phaseFile` on the
@@ -220,6 +240,8 @@ export interface PhaseFacts {
    * leaving out the conversation. Removed when the activity starts.
    */
   codexUsageRecovery?: CodexUsageRecovery;
+  /** The decision of the activity's latest launch when it stopped or was held before a session was created, so a restart keeps it (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). Removed when a later launch passes its checks. */
+  unlaunchedRoute?: NonNullable<SessionRecord["launch"]>;
   doneAt?: string;
   finishedByPerson: boolean;
   stop?: PhaseStop;
@@ -231,6 +253,12 @@ export interface PhaseFacts {
   repositories: Record<string, RepositoryPhaseFacts>;
   /** The waiver this activity was marked complete on (AC-WAIVE-08). */
   waiverId?: string;
+  /**
+   * An implementation phase's skip request, written once before its first prompt while it has no
+   * session, and the steps a session ran though asked to skip them (Kiln Optional Implementation
+   * Steps, "Data Models"). Absent with a session: launched before that change, asked nothing.
+   */
+  steps?: PhaseSteps;
   /** The completing check run, kept when any check in it was met only by a carried waiver (AC-WAIVE-10). */
   completionChecks?: CheckResult[];
   /** Skipped under a waived plan problem: the waiver that covered it (AC-WAIVE-04). */
@@ -374,7 +402,8 @@ export interface CompatibilityNotice {
 }
 
 /** The `settings` receipt's echo; the loop fields are absent on a receipt saved before them. */
-export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number }
+/** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
+export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
 export interface PrdRecord {
   /** The audit loop ledger, append-only (Kiln Deliver When Audit Loops Run Out, "Loops and the Ledger"); absent before Start. */
@@ -384,6 +413,11 @@ export interface PrdRecord {
   pendingContinuationAuthority?: string;
   preparation?: import("../engine/preparation-state.js").PreparationState;
   continuation?: import("../engine/continuation-state.js").ContinuationState;
+  /**
+   * What a person chose under Start from on a finished run's page (Kiln Pick Up Work Built by Hand
+   * AC-PICKUP-06, schema 33): it holds while the page offers it, and a continued run doesn't carry it.
+   */
+  continuationStartFrom?: import("../engine/finished-start-from.js").StartFromChoice;
   completedPlanCheck?: import("../engine/completed-plan-discovery.js").CompletedPlanCheck;
   /** What GitHub last showed of a finished run's pull requests (schema 25; Kiln After Delivery "The Delivery Reading"). */
   afterDelivery?: import("../engine/delivery-reading.js").AfterDeliveryState;
@@ -407,7 +441,9 @@ export interface PrdRecord {
   developmentDelivery?: DevelopmentLedger;
   schemaVersion: number;
   repository: { mainCheckoutPath: string; name: string; github: string };
-  prdDirectory: string;
+  origin?: RequirementsOrigin;
+  requirements?: RequirementsState;
+  prdDirectory?: string;
   featureName: string;
   token: string;
   settings: Settings;
@@ -438,6 +474,8 @@ export interface PrdRecord {
    * absent means computed at each preview; on a started record, absent reads as `new`.
    */
   start?: { from: "new" | "existing"; bringUpToDate: boolean };
+  /** The commit Kiln started from, and what changed since Documents found was drawn (run restart AC-FROM-06). */
+  startedFrom?: string;
   /** Each catch-up Kiln made (run restart AC-CURRENT-01). */
   branchCatchUps?: BranchCatchUp[];
   /** The build preflight's mark and activities (schema 23; build preflight "Data Models"). */
@@ -447,13 +485,15 @@ export interface PrdRecord {
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
 
 /**
- * A Claude attempt eligible for live control (technical design, Live control eligibility).
+ * An attempt eligible for live control (technical design, Live control eligibility).
  * `profile` is `claude-code-<version>/darwin` for new attempts, recorded for diagnostics and
  * never compared; older values stay as saved. The contracts are additive: a record without
  * them reads as unproven.
  */
 export interface LiveRunFacts {
   attemptId: string; gateDirectory: string; configRoot: string; profile: string;
+  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter. */
+  agentId?: "cursor";
   /** The message contract was offered at launch (`--replay-user-messages`). */
   literalInput?: boolean;
   /** Claude Code's `--version` as reported, or `unrecognised`; notices name it. */
@@ -465,7 +505,43 @@ export interface LiveRunFacts {
 }
 export type LiveContract = "unproven" | "unrecognised";
 
+export interface CursorRunFacts {
+  commands?: import("./development-delivery.js").CommandEvidence[];
+  attemptId: string;
+  processOwner: string;
+  ownedProcesses?: { pid: number; startTime: string }[];
+  /** The generation admitted last; `generations` lists every one this attempt admitted. */
+  generation?: string;
+  generations?: string[];
+  /**
+   * Live instructions for this attempt's terminal, in the order Kiln accepted them (technical
+   * design, "Delivering a literal instruction"). The text stays in the command journal: `digest`
+   * is of the single-line JSON written. `generation` is the one that answers it, once known,
+   * and `workedAt` when that generation was first seen at work.
+   */
+  inputs?: { id: string; digest: string; attemptedAt: string; generation?: string; workedAt?: string; writtenAt?: string; outcome?: "not_sent" | "uncertain"; seenAt?: string; answeredAt?: string; endedAt?: string }[];
+  outstanding: Record<string, string>;
+  delegates: number;
+  previousDelegates?: string[];
+  priorMessages?: number;
+  priorDigest?: string;
+  inputAttemptedAt?: string;
+  /** A fresh launch whose prompt Cursor kept unsent in its editor, with no saved conversation: nothing reached the model. */
+  promptUnsentAt?: string;
+  /** Delegate transcripts with no end row when this attempt's processes were stopped: cut off, not running. */
+  interruptedDelegates?: string[];
+  /** Delegate conversations this attempt saw start or whose tools it admitted; each must be saved under the chat's subagents/ by settlement. */
+  delegateChats?: string[];
+  /** Delegates whose end the CLI reported to this attempt (Cursor CLI 2.x `SubagentStop`, `StopFailure` or `StopCancelled`). */
+  delegateEnds?: string[];
+  confirmedModel?: string;
+  terminal?: boolean;
+  settled?: boolean;
+  failure?: string;
+}
+
 export interface SessionRun {
+  cursor?: CursorRunFacts;
   live?: LiveRunFacts;
   control?: { operationId: string; attemptId: string; submitted?: boolean; promptDigest: string; delivered?: boolean };
   billing?: BillingSummary;
@@ -485,6 +561,7 @@ export interface SessionRun {
   cause: "launch" | "resume" | "person_resume" | "limit_resume";
   /** Set at the run's end when a usage limit refused it (AC-AUTO-01). */
   limitRefusal?: LimitRefusal;
+  preWorkRefusal?: { kind: "quota" | "selection"; reason: string };
   /** The account the reading just before a resume found signed in. */
   account?: AccountIdentity;
   /** The note the person sent with Resume, trimmed, as the session got it (AC-RESUME-03). */
@@ -493,7 +570,10 @@ export interface SessionRun {
   interruptedAt?: string;
   /** Result sidecars retain per-result cost deltas; this is the final cumulative observation, never their sum. */
   claudeResults?: { count: number; cumulativeCostUsd?: number };
-  result?: { subtype: string; isError: boolean; text?: string };
+  /** Why a hook, not Kiln's pause, ended a Claude session that gave no final message, as its output says. */
+  hookStop?: string;
+  /** `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. */
+  result?: { subtype: string; isError: boolean; text?: string; terminalReason?: string };
 }
 
 export interface CodexAccountProvenance {
@@ -565,7 +645,22 @@ export interface StepStart {
 export const STEP_NAMES = ["Build", "Deliverable review", "Test hardening", "Commit", "Refactor pass", "Push"] as const;
 export type StepName = (typeof STEP_NAMES)[number];
 
+/**
+ * The name each step is shown by. The stored `Commit` step is shown as Test & commit: before the
+ * phase closes the session runs the full test suite, then commits (Kiln Phase Progress Steps
+ * AC-PROG-01). Saved records keep `Commit`, so no saved data changes.
+ */
+export const STEP_LABELS: Record<StepName, string> = {
+  Build: "Build",
+  "Deliverable review": "Deliverable review",
+  "Test hardening": "Test hardening",
+  Commit: "Test & commit",
+  "Refactor pass": "Refactor pass",
+  Push: "Push",
+};
+
 export interface SessionRecord {
+  cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };
   /** Changes before any replacement of saved output; ordinary appends retain the generation. */
   outputGeneration?: string;
   /** Explicit binding for inspection; older records require retained controller migration evidence. */
@@ -578,7 +673,7 @@ export interface SessionRecord {
   schemaVersion: number;
   sessionId: string;
   phaseId: string;
-  kind: "phase" | "pull_request" | "delivery_audit" | "test_audit" | "preflight" | "merge" | "plan_push";
+  kind: "requirements" | "phase" | "pull_request" | "delivery_audit" | "test_audit" | "preflight" | "merge" | "plan_push";
   createdAt: string;
   /** The chosen alias, as passed to --model. */
   model: string;
@@ -587,16 +682,29 @@ export interface SessionRecord {
   /** When the session got its first response from the model (Kiln Phase Model Tiers, "When an Activity Starts"). */
   firstResponseAt?: string;
   /** The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before the Start"). */
-  relaunchOf?: { sessionId: string; run: number };
+  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" };
   /**
    * The launch decision this session was launched on (Kiln Phase Model Tiers, "The launch
-   * decision"), saved before its process starts: where the choice came from and, with the usage
-   * fallback on and a limit at or above the threshold, whether the fallback was used.
+   * decision"; Kiln Model Modes, "Data Models"), saved before its process starts: where the choice
+   * came from, whether the settings in force were the PRD's own, and whether the fallback was
+   * used: with the threshold setting, on a limit at or above the threshold; with the fallback used
+   * for everything, because of that setting, with no limit or threshold.
    */
   launch?: {
-    from: "model_defaults" | "changed";
+    from: "model_defaults" | "changed" | "one_model" | "saved";
     claudeCodeMissing?: true;
-    fallback?: { used: boolean; limit: { agentId: AgentId; label: string; percent?: number }; threshold: number; first?: { agentId: AgentId; model: string; modelName: string; effort?: string }; reason?: string };
+    ownSettings?: true;
+    decisionId?: string;
+    executionId?: string;
+    reviewedTerms?: string[];
+    attemptedSlots?: number[];
+    /** The dispatch this attempt belonged to ended, so a later launch decides afresh instead of continuing after its refusal (AC-ROUTE-03). */
+    dispatchEnded?: true;
+    settingsRevision?: string;
+    candidates?: (import("../models/launch-decision.js").DecisionChoice & { slot: number })[];
+    substituteSlot?: number;
+    savedPrimary?: import("../models/model-defaults.js").FamilyChoice;
+    fallback?: { slot?: number; skipped?: string[]; used: boolean; forEverything?: true; limit?: { agentId: AgentId; label: string; percent?: number }; threshold?: number; first?: { agentId: AgentId; model: string; modelName: string; effort?: string }; reason?: string };
   };
   modelDisplayName: string;
   /** The --effort Kiln passed; absent when it passed none. */
@@ -691,7 +799,7 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
     if (reconciliation.check && (!["accepted", "failed"].includes(reconciliation.check.status) || !Number.isFinite(Date.parse(reconciliation.check.attemptedAt)) || reconciliation.check.status === "failed" && typeof reconciliation.check.problem !== "string")) throw new Error("Malformed plan reconciliation check.");
   }
   if (record.schemaVersion > SCHEMA_VERSION) throw new NewerSchemaError("Update Kiln to read this newer record.");
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27].includes(record.schemaVersion)) throw new NewerSchemaError("Unrecognized Kiln record schema.");
+  if (!Number.isInteger(record.schemaVersion) || record.schemaVersion < 1) throw new NewerSchemaError("Unrecognized Kiln record schema.");
   if (record.schemaVersion >= 5 && record.schemaVersion < 9) {
     // A missing legacy environment is corruption, never a new branch-wide grant.
     for (const grant of record.developmentAuthorization?.grants ?? []) normalizeTarget(grant.target);
@@ -720,6 +828,11 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.schemaVersion < 8) record.billing = newBillingState(record.executionId ??= randomUUID());
   // Schema 27: one choice for the PRD becomes each activity's (Kiln Phase Model Tiers, "Migration to schema 27").
   if (record.schemaVersion < 27) migrateModelChoices(record, stateDirectory);
+  // Schema 28: the preflight, the pull request session, the merge and the plan push get an entry of their own, filled from the Audits entry (Kiln Model Modes AC-CARRY-01).
+  if (record.schemaVersion < 28 || record.schemaVersion === 28 && record.requirements) migratePreflightPrChoice(record.settings.modelChoices);
+  if (record.schemaVersion < 30 && record.billing) delete record.billing.approval;
+  // Schema 31: the Preflight and pull request entry becomes the Preflight and Pull request entries, each a copy of it (Kiln Preflight and Pull Request Models AC-SPLIT-03).
+  if (record.schemaVersion < 31) splitPreflightPrChoice(record.settings.modelChoices);
   assertBillingState(record.billing, record.executionId);
   assertModelChoices(record.settings.modelChoices);
   // Retire only the old confinement predicate; keep every independent recovery obligation.
@@ -754,6 +867,9 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.schemaVersion < 24) migrateLoops(record);
   assertAuditLoopSettings(record.settings.auditLoops);
   assertLedger(record.auditLoops);
+  // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
+  assertStepsOff(record.settings.stepsOff);
+  for (const facts of Object.values(record.phases)) assertPhaseSteps(facts.steps);
   // Schema 25: a check result saved under the old rules is dropped, so no stale "Plan needs reconciliation"
   // or waiting panel renders before the first new check (Kiln After Delivery "Data Models and Upgrade").
   if (record.schemaVersion < 25) delete record.completedPlanCheck;
@@ -769,7 +885,7 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   }
   const old = record as PrdRecord & { baseCommit?: string; createdBranch?: CreatedBranch; pullRequest?: Omit<PullRequestFacts, "repository"> };
   const name = record.repository.name;
-  record.settings.workspaceFolder ??= defaultWorkspaceFolder(record.repository.mainCheckoutPath, record.prdDirectory);
+  record.settings.workspaceFolder ??= defaultWorkspaceFolder(record.repository.mainCheckoutPath, writtenDirectory(record));
   record.settings.bases ??= {};
   record.repositories = [];
   if (record.startedAt !== undefined || old.createdBranch !== undefined) {

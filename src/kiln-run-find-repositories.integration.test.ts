@@ -1,3 +1,4 @@
+import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // `kiln run` on a PRD whose phase documents name repositories by the path in their remote
 // address (find repositories anywhere, Phase 1): found by origin wherever the search reaches,
 // asked about on Documents found when Kiln can't tell, the answer remembered on this computer,
@@ -6,7 +7,7 @@
 
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Snapshot } from "./engine/snapshot.js";
 import { displayPath } from "./engine/worktree-setup.js";
@@ -16,7 +17,7 @@ import { forgetLocation, readRememberedLocation } from "./state/repository-locat
 import { prdStateDirectory, readJsonLines, stateRoot } from "./state/state-files.js";
 import { waitFor } from "./test-support/engine-harness.js";
 import { FOLDER, prdDirectoryFiles } from "./test-support/fixture-documents.js";
-import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installKiln, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installKiln, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 
 let PORTS = "";
@@ -60,7 +61,7 @@ function createFeature(lines: Record<string, string>, code: Record<string, strin
   const env = {
     ...base,
     HOME: home,
-    PATH: [bin, sandbox.env.PATH ?? sandbox.env.Path ?? ""].join(delimiter),
+    PATH: fixtureAgentPath(sandbox.env, bin),
     KILN_STANDIN_SCENARIO: scenarioPath,
     KILN_STANDIN_GH_STATE: join(sandbox.root, "gh-state.json"),
     KILN_PORT_RANGE: PORTS,
@@ -92,6 +93,7 @@ async function api(address: string, token: string, method: string, path: string,
   if (method === "POST" && path === "/api/start") {
     await waitFor(async () => ((await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot).agents.every((agent) => !agent.pending));
   }
+  if (method === "POST" && path === "/api/start") await acceptFixtureWarning(address, token);
   const origin = new URL(address).origin;
   const response = await fetch(`${origin}${path}`, {
     method,
@@ -124,6 +126,12 @@ async function connectOnce(address: string, token: string): Promise<Snapshot> {
 }
 
 const snapshotOf = async (address: string, token: string) => (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
+/**
+ * Waits until no field check runs. A reload starts none while one runs, and the running one shows what it read
+ * when it began, so a test changes what Kiln will find, or reads what a reload found, only once the page has settled.
+ * It can be awaited straight after a reload: the server marks that reload's check as running before it sends the first snapshot.
+ */
+const checksSettled = (address: string, token: string) => waitFor(async () => { const now = await snapshotOf(address, token); return now.settings.baseCheck !== "checking" && now.repositories.every((row) => row.baseCheck !== "checking"); });
 const recordOf = (f: Feature): PrdRecord => readPrdRecord(prdStateDirectory(stateRoot(f.env), f.product, "product", `docs/prds/${FOLDER}`))!;
 
 describe("kiln run on a plan that names repositories by their address path", () => {
@@ -321,7 +329,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(phases.find((phase) => phase.id === "3")!.repositories).toEqual(["acme/admin"]);
     // The PRD's repository shares its short name with other/product, so it is shown by its address path.
     expect(snapshot.feature).toMatchObject({ repositoryName: "product", repositoryLabel: "acme/product" });
-    expect(snapshot.documents!.checks.map((check) => check.name)).toContain("Working tree of acme/product is clean");
+    expect(snapshot.documents!.checks.map((check) => check.name)).toContain("This PRD’s documents are committed");
     kiln.signals.emit("SIGINT");
     await kiln.done;
   }, 90_000);
@@ -381,14 +389,14 @@ describe("kiln run on a plan that names repositories by their address path", () 
 
   it("reports another start check that fails as today, and asks only once it passes (AC-ASK-01)", async () => {
     const f = createFeature({ "phase-3-returns-dashboard.md": "**Repositories:** acme-labs/storefront" }, { "acme-labs/storefront": "volumes/work/storefront" });
-    writeFileSync(join(f.product, "notes.txt"), "work in progress\n");
+    writeFileSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"), "work in progress\n");
     const kiln = startKiln(f);
     expect(await kiln.done).toBe(1);
-    expect(kiln.lines().some((line) => line.includes("has uncommitted changes in 1 file: notes.txt"))).toBe(true);
+    expect(kiln.lines().some((line) => line.includes("has uncommitted changes in 1 file: notes.md"))).toBe(true);
     expect(kiln.lines().join("\n")).not.toContain("to locate");
     // Once the other check passes, Kiln asks.
     const { rmSync } = await import("node:fs");
-    rmSync(join(f.product, "notes.txt"));
+    rmSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"));
     const again = startKiln(f);
     await again.address;
     await waitFor(() => again.lines().length >= 1);
@@ -405,12 +413,12 @@ describe("kiln run on a plan that names repositories by their address path", () 
     const address = await kiln.address;
     const token = await tokenOf(address);
     expect(await api(address, token, "POST", "/api/repository-location", { repository: "acme-labs/storefront", folder: storefront })).toMatchObject({ status: 200 });
-    await waitFor(async () => { const now = await snapshotOf(address, token); return now.settings.baseCheck !== "checking" && now.repositories.every((row) => row.baseCheck !== "checking"); });
+    await checksSettled(address, token);
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 200, body: { ok: true } });
     await waitFor(async () => (await snapshotOf(address, token)).reset?.available === true, 60_000);
 
     // Another start check fails after the reset: an uncommitted file in the PRD's checkout.
-    writeFileSync(join(f.product, "notes.txt"), "work in progress\n");
+    writeFileSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"), "work in progress\n");
     const before = await snapshotOf(address, token);
     const reset = await fetch(`${new URL(address).origin}/api/reset`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: new URL(address).origin, "X-Kiln-Status": before.controlToken!, "X-Kiln-Command-Id": "reset-ask-01" } });
     expect(reset.status, await reset.clone().text()).toBe(200);
@@ -419,6 +427,8 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(await api(address, token, "POST", "/api/repository-location/change", { repository: "acme-labs/storefront" })).toEqual({ status: 409, body: { ok: false, reason: "Fix what failed, then reload." } });
 
     // Kiln no longer remembers the answer, so a reload's checks would ask; the failed check still holds the question.
+    // The reset's own check found the repository by that answer: it is let finish first, so the reload starts a check that reads without it.
+    await checksSettled(address, token);
     forgetLocation(f.env, "acme-labs/storefront");
     await connectOnce(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).repositories.find((row) => row.name === "storefront")!.checkoutFolder === undefined, 30_000);
@@ -427,7 +437,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.feature.state).toBe("not_started");
     expect(snapshot.documents!.checksFailed).toBe(true);
-    expect(snapshot.documents!.checks.some((check) => !check.passed && check.name.includes("notes.txt"))).toBe(true);
+    expect(snapshot.documents!.checks.some((check) => !check.passed && check.name.includes("notes.md"))).toBe(true);
     expect(snapshot.documents!.checks.some((check) => check.locate || / to locate$/.test(check.name))).toBe(false);
     expect(snapshot.repositories.find((row) => row.name === "storefront")).toMatchObject({ addressPath: "acme-labs/storefront" });
     expect(snapshot.repositories.some((row) => row.question !== undefined)).toBe(false);
@@ -437,8 +447,10 @@ describe("kiln run on a plan that names repositories by their address path", () 
     expect(readRememberedLocation(f.env, "acme-labs/storefront")).toEqual({ kind: "none" });
 
     // Fixed, a reload finds every check passing, and the row asks.
-    rmSync(join(f.product, "notes.txt"));
+    await checksSettled(address, token);
+    rmSync(join(f.product, `docs/prds/${FOLDER}`, "notes.md"));
     await connectOnce(address, token);
+    await checksSettled(address, token);
     await waitFor(async () => (await snapshotOf(address, token)).documents!.checksFailed === undefined, 30_000);
     snapshot = await snapshotOf(address, token);
     expect(snapshot.documents!.checks.filter((check) => !check.passed)).toEqual([]);

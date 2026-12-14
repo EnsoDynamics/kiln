@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "32bd2024-15c7-48c0-9be8-d6437911b69c",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Delivery audit of the whole PRD: 14 of 46 criteria are not fully built. Phase 5 completes the home screen's lines and Exit Kiln (AC-BRANCH-02, AC-TRACK-03, AC-GROUP-03, AC-GROUP-04, AC-GROUP-05, AC-DONE-01, AC-ASIDE-04, AC-EXIT-04, AC-EXIT-07, AC-EXIT-08). Phase 6 completes the billing cards and the Audits row's choices (AC-BILL-03, AC-BILL-04, AC-BILL-05, AC-BILL-06). AC-EXIT-04 was amended to match the technical design: when a usage-limit wait ends with the build preflight due, a run waiting to exit holds before the preflight. The pointer pairs to the usage-limit recovery PRD were added. Four rounds ran, confirming 7, 2, 3 and 6 new gaps, so new gaps were still turning up when the fourth round ended.",
+  "completionPhases": ["5", "6"],
+  "needsYou": [],
+  "settled": []
+}

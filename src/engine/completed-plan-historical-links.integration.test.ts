@@ -41,11 +41,12 @@ async function completedWithDanglingLink() {
   writePrdRecord(h.stateDirectory, record);
   return revision;
 }
-it("reads any revision past a dangling link, recording it, and finds the new phase (Kiln Linked Documents AC-LINK-01)", async () => {
+it("reads any revision whose linked document holds a dangling link, and finds the new phase (Kiln Linked Documents AC-LINK-01, AC-LINK-06)", async () => {
   const revision = await completedWithDanglingLink();
   const context = { git: h.tools.git, env: h.env };
   const { source: historical, unfollowed } = await readGitPlan(context, h.repository, directory, revision);
-  expect(unfollowed).toEqual([expect.objectContaining({ target: "source-material/snapshot/PRD.md", reason: "not in this repository" })]);
+  // The snapshot is read; its own dangling link is not followed, so it is not recorded (AC-LINK-06).
+  expect(unfollowed).toEqual([]);
   expect(Object.keys(historical.documents)).toContain("source-material/snapshot/DESIGN.md");
   expect(Object.keys(historical.documents)).not.toContain("source-material/snapshot/PRD.md");
 

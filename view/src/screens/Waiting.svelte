@@ -1,7 +1,8 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import ModelChanges from "../components/ModelChanges.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   // Waiting for usage (docs/changes/kiln-usage-limit-recovery/mockups/kiln-screen-waiting-for-usage.html):
   // the limit the session stopped at and its reset, counting down (usage-limit recovery
   // AC-LIMIT-01), how the session ended (v1 AC-STOP-02), how to go sooner on another account with
@@ -10,7 +11,6 @@
   // person, so it is styled as Paused is. It is the screen alone, as Needs you is: no plan or
   // Claude account panel, no Check again, terminal hand-back or pause (AC-LIMIT-04).
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import ExitKiln from "../components/ExitKiln.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import Icon from "../components/Icon.svelte";
@@ -108,11 +108,11 @@
             <span class="number">2</span>
             <div class="step">
               <span class="step-title">Then press Resume now</span>
-              <p>It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks {reads} first, then {waiting.newSession ? `starts a new ${next.agent} session, since this activity never got a response` : "picks up the same session"}. If you don’t, Kiln resumes by itself {next.agentId === "codex" ? "when fresh provider permission allows an attempt" : "at the first reading that shows usage left"}.</p>
+              <p>It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks {reads} first, then {waiting.newSession ? `starts a new ${next.agent} session, since this activity never got a response` : "picks up the same session"}. If you don’t, Kiln resumes by itself {next.agentId === "codex" ? "when fresh provider permission allows an attempt" : next.agentId === "cursor" && waiting.limit.resetsAt !== undefined ? "when the limit resets" : "at the first reading that shows usage left"}.</p>
               <LimitAccount limit={waiting.limit} footnote={copy.footnote} />
               <div class="actions">
                 <!-- The amber line never holds Resume now (AC-LIMIT-03); a resume or check under way does. -->
-                <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={pressing || waiting.checking === true || billingHolds(snapshot, next.agentId)} onclick={pressResumeNow}><Icon name="play" size={15} />Resume now</button>
+                <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={pressing || waiting.checking === true || billingHolds(snapshot, next.agentId, waiting.phaseId)} onclick={pressResumeNow}><Icon name="play" size={15} />Resume now</button>
                 {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
               </div>
               {#if pressing}<BusyStatus text={waiting.newSession ? `Checking ${reads}, then starting a new ${next.agent} session.` : `Checking ${reads}, then resuming the same ${next.agent} session.`} />{/if}
@@ -134,7 +134,7 @@
           <label class="toggle"><input type="checkbox" checked={settings.keepAwake} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
         </div>
         <div class="setting next">
-          <div class="words"><span class="term">Resume after a usage limit</span><span class="help wide">Switch off to finish the phase yourself; Needs you then shows how.</span></div>
+          <div class="words"><span class="term">Resume after a usage limit</span><span class="help wide">Switch off to finish the {snapshot.waiting?.phaseId.startsWith("req-") ? "stage" : "phase"} yourself; Needs you then shows how.</span></div>
           <label class="toggle"><input type="checkbox" checked={settings.resumeAfterUsageLimit} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
         </div>
         {#if settingReason}<span class="reason">{settingReason}</span>{/if}
@@ -142,10 +142,10 @@
     </div>
   </div>
   <ModelChanges {snapshot} phaseId={snapshot.waiting?.phaseId} connected={connection?.connected ?? false} />
-  <!-- A merge or push session waiting for usage on a finished run also offers Exit Kiln (Kiln After Delivery AC-EXIT-01). -->
-  {#if snapshot.exit}<section class="exit-row" aria-label="Exit Kiln"><ExitKiln {snapshot} connected={connection?.connected ?? false} /></section>{/if}
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
-  <BillingPanels {snapshot} />
+  <AccountsCard {snapshot} connected={connection?.connected ?? false} {now} />
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
 </main>
 
 <style>

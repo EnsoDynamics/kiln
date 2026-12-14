@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d2e263a0-337b-4f25-9a3d-7533ede707f0",
+  "activityId": "cc57595d-d11f-4ac9-bfc7-66c42dd6968b",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "All 13 phases are closed. Of 59 criteria, 25 are Adequate and 34 are Weak. Phase 13 proves a fresh retry on the current model for the same stage. Ten deliberate regressions were detected twice each and the seven distinct restored tests passed. Five test-fix batches remain, including one outstanding red check.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "Earlier audits lost assessors when checkpoint admission timed out. One gate file reached 16.7 MB. The current code still reads and rewrites the entire file under a five-second admission deadline.",
+      "action": "Investigate gate file growth and the five-second admission deadline in src/live/gate.ts."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-MODEL-06",
+      "problem": "The fresh retry works. Tests still miss the actual stopped choice and remedy on Needs you and the fallback explanation on the current-stage card.",
+      "action": "If this row is still Weak after its planned test fixes, decide whether the remaining gap is acceptable."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-FINAL-04",
+      "problem": "Tests leave the first build commit on the same branch, preflight launch and starting with a visible count of unconfirmed assumptions unproven.",
+      "action": "If this row is still Weak after its planned test fixes, decide whether the remaining gap is acceptable."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-BEGIN-04",
+      "problem": "The hand-started run tests script the next stage and leave the refusal guidance only partly checked. A repeated paid stage could go unnoticed.",
+      "action": "If this row is still Weak after its planned test fixes, decide whether the remaining gap is acceptable."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-FINAL-06",
+      "problem": "The controller refuses a build without phase documents. The disabled screen control, its explanation and the command for writing the plan still need assertions.",
+      "action": "If this row is still Weak after its planned test fixes, decide whether the remaining gap is acceptable."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-BEGIN-07",
+      "problem": "The no-work-before-Start behavior is covered, but the tests do not pin the source documents, their commit and the proposed branch on the start screen.",
+      "action": "If this row is still Weak after its planned test fixes, decide whether the remaining gap is acceptable."
+    }
+  ],
+  "settled": [
+    {
+      "id": "item-7",
+      "how": "Phase 13 tests exercise exits before and after initialization, then verify a fresh session on the changed model, no --resume, and the same stage. The initialized case went red twice when the retry state was misclassified and passed after restoration. The separate model-display gaps remain listed."
+    }
+  ],
+  "changedImplementation": false,
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-STAGE-02",
+        "AC-MODEL-06",
+        "AC-FINAL-04",
+        "AC-BEGIN-04",
+        "AC-FINAL-06",
+        "AC-BEGIN-07"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-FINAL-02",
+        "AC-EARLY-02",
+        "AC-EARLY-03",
+        "AC-FINAL-03",
+        "AC-FINAL-05",
+        "AC-EARLY-04",
+        "AC-EARLY-05"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-BEGIN-06",
+        "AC-BEGIN-01",
+        "AC-BEGIN-03",
+        "AC-BEGIN-02",
+        "AC-PLAN-01",
+        "AC-PLAN-06",
+        "AC-PLAN-07"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-STAGE-05",
+        "AC-STAGE-03",
+        "AC-TALK-01",
+        "AC-STAGE-01",
+        "AC-TALK-04",
+        "AC-NOTE-01"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-HOME-02",
+        "AC-HOME-06",
+        "AC-HOME-13",
+        "AC-HOME-11",
+        "AC-HOME-04",
+        "AC-HOME-12",
+        "AC-HOME-09",
+        "AC-HOME-07",
+        "AC-HOME-10"
+      ]
+    }
+  ],
+  "afterDeliveryActions": [
+    "After the audits close and the pull request merges, add the Unreleased changelog entries for source-material starts, requirements stages, both reviews, feedback, and Home opening by default. Release Kiln as a minor version."
+  ]
+}

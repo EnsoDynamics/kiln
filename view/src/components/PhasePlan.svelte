@@ -2,12 +2,17 @@
   // The phase plan: every phase in plan order, all at one level, with its number, file name,
   // title word for word and state, and a Details section for each phase that has run (PRD
   // AC-WATCH-01, AC-LOOK-03). The pull-request session is its last row once every leaf is
-  // closed (AC-PR-05). An audit row that is a loop says which (loop 2 of 4), with no mark for the
+  // closed (AC-PR-05). An audit row that is a loop says which, with its maximum (loop 2 · max 4), with no mark for the
   // last loop; phase rows and sessions of test fixes carry none (Kiln Deliver When Audit Loops Run
   // Out AC-STOP-05). For a multi-repository PRD a Done row counts the repositories it pushed to,
   // its Details list them, and the pull-request row counts the pull requests (multi-repo AC-PRS-03).
+  // Each implementation row says what it skipped, is skipping or will skip, and any step it ran
+  // though asked to skip (Kiln Optional Implementation Steps AC-SHOW-03, mockups 3 to 5); an audit
+  // at a limit of 0 says it is skipped for this PRD in place of its model, with no Change (AC-ZERO-03).
+  // An audit counted from work done by hand says so in place of its model (Kiln Pick Up Work Built by Hand AC-HAND-02, mockup state 2).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { detailRows, openedLabel, preflightPill, rowFacts, rowPill, rowState, withPlannedPreflight, type RowState } from "../lib/progress.js";
+  import { rowModelTarget } from "../lib/models.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
   import DetailsList from "./DetailsList.svelte";
@@ -18,6 +23,10 @@
   import Pill, { type PillTone } from "./Pill.svelte";
   import TierTag from "./TierTag.svelte";
   import RowModel from "./RowModel.svelte";
+  import RequirementsPlan from "./RequirementsPlan.svelte";
+  import { byHandText } from "../../../src/audit/audit-names.js";
+  import { rowSkipsLine } from "../../../src/state/optional-steps.js";
+  import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const opened = $derived(openedLabel(snapshot));
@@ -28,7 +37,6 @@
   const underway = $derived(snapshot.feature.state !== "not_started");
   const { config, router } = viewContext();
   // What a row's Change changes: a phase its own choice, a Delivery audit or Test audit row this PRD's Audits choice (AC-PICK-03, AC-OTHER-01).
-  const modelTarget = (row: (typeof rows)[number]): { phase: string } | "audits" | undefined => row.kind === "delivery_audit" || row.kind === "test_audit" ? "audits" : (row.kind === undefined || row.kind === "implementation") && !row.plannedActivity ? { phase: row.id } : undefined;
 
   const LOOKS: Record<RowState, { circle: CircleTone; pill: PillTone; icon?: IconName }> = {
     done: { circle: "done", pill: "green-tint", icon: "check" },
@@ -44,6 +52,9 @@
   };
 </script>
 
+{#if snapshot.requirements}
+<RequirementsPlan {snapshot} {connected} {now} />
+{:else}
 <section class="plan" class:restart-review={!!snapshot.restartReview} aria-labelledby="plan-h">
   <div class="head"><h2 id="plan-h" class="eyebrow">Phase plan</h2><span class="count">{snapshot.feature.phasesDone} of {snapshot.feature.phasesTotal} done</span></div>
   <ol>
@@ -52,14 +63,14 @@
       {@const pill = preflightPill(row)}
       {@const look = pill?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const } : LOOKS[state]}
       {@const facts = rowFacts(row, state, now)}
-      {@const accessible = Boolean(row.details) || snapshot.current?.phaseId === row.id || ((snapshot.needsYou?.sessionId || snapshot.waiting?.sessionId) && (snapshot.needsYou?.phaseId === row.id || snapshot.waiting?.phaseId === row.id))}
+      {@const accessible = Boolean(row.details || row.byHand) || snapshot.current?.phaseId === row.id || ((snapshot.needsYou?.sessionId || snapshot.waiting?.sessionId) && (snapshot.needsYou?.phaseId === row.id || snapshot.waiting?.phaseId === row.id))}
       {@const link = phasePath(config.base, row.id)}
       {@const details = row.details ? detailRows(row.details, new Date(now)) : []}
       <li data-phase={row.id}>
         {#snippet title()}{#if accessible}<a class="title phase-link" href={link} onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={state === "planned"}>{row.title}</span>{/if}{/snippet}
         <div class="row">
           <PhaseCircle id={circleId(row)} tone={look.circle} />
-          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{#if row.tier}<TierTag tier={row.tier} />{/if}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.model}<RowModel model={row.model} {underway} target={modelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} />{/if}</span>
+          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.byHand}<span class="by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} decision={row.details ? undefined : row.launchDecision ?? (row.model.state === "ran_on" ? row.model : undefined)} unnamed={row.kind === "merge" || row.kind === "plan_push"} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
           <span class="state">
             {#if facts}<span class="facts">{facts}</span>{/if}
             <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened)}</Pill>
@@ -73,6 +84,7 @@
     {/each}
   </ol>
 </section>
+{/if}
 
 <style>
   .plan { display: flex; flex-direction: column; gap: 6px; }
@@ -81,16 +93,22 @@
   ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   li { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--line); }
   li:last-child { border-bottom: 0; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-  .names { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  /* The circle and the state line up with the title, not the middle of a tall row. */
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+  .names { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 5px; }
   .title { font-size: 16px; font-weight: 500; color: var(--text); }
-  .title.quiet { color: var(--dim); }
+  .title.quiet { color: var(--muted); }
   .phase-link { text-decoration: none; }
   .phase-link:hover { color: var(--red); text-decoration: underline; }
   .phase-link > span::after { content: " ›"; color: var(--red); }
-  .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  /* Inline, so the tier tag follows a long title's last word; with the word space between them, about 10px apart. The space keeps the words apart in the page's text. */
+  .title-line { display: block; }
+  .title-line > :global(*:not(:last-child)) { margin-right: 6px; }
   .file { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
-  .state { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
+  .by-hand { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .skipped-model { font-size: 13.5px; color: var(--muted); }
+  .skips { font-size: 12.5px; color: var(--dim); }
+  .state { flex: 0 0 auto; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
   .restart-review .state { max-width: 100%; }
   .restart-review .facts { white-space: normal; overflow-wrap: anywhere; }
   .facts { font-size: 13px; color: var(--dim); white-space: nowrap; }

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "40dfe48d-21ab-4f94-8d97-3ff74c9aa13c",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Fixing batch 3 of the whole PRD's test audit raised all 10 of its rows from Weak to Adequate, each confirmed by a fresh re-grader: AC-EXIT-08 (high risk; a kiln run run's own Exit after the current step is now driven through a usage-limit wait and through the preflight Kiln's own resume brings due, and Keep Kiln open is pressed from the run page's banner), AC-TRACK-01 to 04, AC-GROUP-01, 02 and 04, AC-DONE-02 and AC-BRANCH-02. The re-graders named three more stated gaps, which this session also closed. Every new test was seen red against a deliberate break, and the full suite passed (1777 unit tests; 2710 integration tests, 2 skipped). Ten Weak rows remain, none high risk and none Missing or failing, in fixing batch 4.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [
+    {"id": "item-5", "how": "AC-EXIT-08 is now Adequate (17 of 17 stated parts), confirmed by a fresh re-grader: exit-hold.integration.test.ts drives a run's own Exit after the current step through a usage-limit wait and through a preflight brought due by Kiln's own resume, and home-exit.integration.test.ts presses Keep Kiln open from the run page's banner. Each was seen red."}
+  ],
+  "changedImplementation": false,
+  "raised": ["AC-EXIT-08", "AC-TRACK-02", "AC-TRACK-01", "AC-DONE-02", "AC-BRANCH-02", "AC-GROUP-04", "AC-TRACK-03", "AC-TRACK-04", "AC-GROUP-01", "AC-GROUP-02"],
+  "fixBatches": [
+    {"criteria": ["AC-GROUP-03", "AC-GROUP-05", "AC-CLI-02", "AC-ASIDE-03", "AC-ASIDE-01", "AC-ASIDE-02", "AC-DONE-01", "AC-WHY-01", "AC-BILL-04", "AC-BILL-06"]}
+  ]
+}

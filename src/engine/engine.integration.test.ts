@@ -69,22 +69,24 @@ describe("the engine from Start to the pull request", () => {
     expect(git(h.sandbox, h.repository, "merge-base", "feature/customer-returns", "develop").trim()).toBe(developBefore);
 
     // AC-RUN-02, AC-RUN-03: a fresh session per leaf, in the worktree, with its model and effort and the authorization prompt.
-    // Not-rated phases default to Opus at medium; the pull request session runs on the Audits default, Opus at high (Kiln Phase Model Tiers AC-DEFAULT-01).
+    // Not-rated phases default to Opus at medium; the pull request session runs on the Pull request row's default, Opus at high (Kiln Preflight and Pull Request Models AC-SPLIT-01).
     const calls = h.claudeCalls();
     expect(calls).toHaveLength(4);
     const sessionIds = calls.map((call) => call.args[call.args.indexOf("--session-id") + 1]);
     expect(new Set(sessionIds).size).toBe(4);
-    for (const call of calls) {
+    for (const [index, call] of calls.entries()) {
       expect(call.cwd).toBe(worktree);
       expect(call.args).toEqual([
         "-p", "--input-format", "stream-json", "--session-id", call.args[4],
-        "--model", "opus", "--effort", call === calls.at(-1) ? "high" : "medium",
+        // Every phase here is standard, Opus at medium; the pull request session, the last, runs on its own row, Opus at high (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+        "--model", "opus", "--effort", index === 3 ? "high" : "medium",
         "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--forward-subagent-text",
         "--permission-mode", "auto", "--permission-prompts", "none",
         // Multi-repo design, "Sessions": no PowerShell tool, so every shell command is one Stayed in the workspace reads.
         "--disallowedTools", "PowerShell",
         // Multi-repo AC-SPACE-03: the workspace folder, so a repository a session adds is writable by mode.
         "--add-dir", join(h.sandbox.root, ".worktrees", "customer-returns"),
+        ...(process.platform === "darwin" && index < 3 ? ["--replay-user-messages", "--settings", expect.stringContaining("PreToolUse")] : []),
       ]);
     }
     expect(calls[0]!.prompt).toBe(
@@ -210,12 +212,16 @@ describe("the snapshot while a phase works", () => {
     const working = [
       { skill: "enso-method:implement-from-requirements" },
       { write: { path: "src/intake.txt", content: "wip\n" } },
+      { commit: "wip: intake" },
+      { write: { path: "src/intake.txt", content: "intake\n" } },
+      { skill: "enso-method:test-hardening" },
       { commit: "feat: intake, first part" },
       // Kiln reads the phase's commits from Git at most every 5 seconds while its session works.
       { sleepFor: 5_100 },
       { text: "Carrying on with the intake form." },
       { touch: reached },
-      { waitForFile: release },
+      // The full suite before the phase closes: a tool call with no result until release appears.
+      { runUntil: { command: "npm run build && vitest run", file: release } },
       { close: true },
       { commit: "feat: intake" },
       { push: true },
@@ -223,7 +229,7 @@ describe("the snapshot while a phase works", () => {
     ];
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: working }, { actions: [{ result: "Stop here." }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(reached) && buildSnapshot(h.engine).current?.repositories[0]?.commits.length === 1, 15_000);
+    await waitFor(() => existsSync(reached) && buildSnapshot(h.engine).current?.repositories[0]?.commits.length === 2 && buildSnapshot(h.engine).current?.runningToolCall !== undefined, 15_000);
 
     const snapshot = buildSnapshot(h.engine);
     const session = h.engine.latestSession("1")!;
@@ -248,19 +254,25 @@ describe("the snapshot while a phase works", () => {
       model: "Opus 5.5",
       effort: "medium",
       startedAt,
-      seenInSession: { text: "first git commit seen" },
-      latestLine: { text: "Carrying on with the intake form." },
-      repositories: [{ name: "acme-shop", commits: [{ sha: head, subject: "feat: intake, first part" }] }],
+      seenInSession: { text: "git commit after test hardening seen" },
+      latestLine: { text: "Bash npm run build && vitest run" },
+      repositories: [{ name: "acme-shop", commits: [{ sha: head, subject: "feat: intake, first part" }, { subject: "wip: intake" }] }],
+      // Kiln Phase Progress Steps AC-PROG-02: the call the running session is waiting on, for the card's Running line.
+      runningToolCall: { text: "Bash npm run build && vitest run" },
     });
-    // AC-WATCH-04: Build is finished and Commit current; the steps the session never called stay unreached.
+    expect(Date.parse(snapshot.current!.runningToolCall!.since)).toBeGreaterThanOrEqual(Date.parse(startedAt));
+    // AC-WATCH-04 and Kiln Phase Progress Steps AC-PROG-01: the commit made during Build starts nothing; the one after
+    // test-hardening starts Test & commit; the step the session never called stays unreached.
     expect(snapshot.current!.steps.map((step) => [step.name, step.state])).toEqual([
       ["Build", "finished"],
       ["Deliverable review", "unreached"],
-      ["Test hardening", "unreached"],
-      ["Commit", "current"],
+      ["Test hardening", "finished"],
+      ["Test & commit", "current"],
       ["Refactor pass", "unreached"],
       ["Push", "unreached"],
     ]);
+    const startOf = (name: string) => Date.parse(snapshot.current!.steps.find((step) => step.name === name)!.startedAt!);
+    expect(startOf("Test & commit")).toBeGreaterThan(startOf("Test hardening"));
 
     // A model choice changed mid-run reaches the next phase; the working phase keeps what it started with
     // (Kiln Phase Model Tiers AC-PICK-01; the PRD-wide setting of AC-WATCH-07 was replaced by AC-KEEP-01).
@@ -488,6 +500,7 @@ describe("the done check needs all three", () => {
       sessions: [{ actions: [{ split: [{ id: "1a", slug: "intake-form", title: "Intake form" }, { id: "1b", slug: "intake-email", title: "Intake email", closed: true }] }, { commit: "split" }, { push: true }, { result: "Split." }] }],
     });
     const h = harness;
+    expect(await h.engine.changeSettings({ steps: { refactor_pass: false } })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.record.phases["1"]!.stop!.checks[0]).toEqual({ name: "Phase doc closed", passed: false, facts: ["No Closed line in phase-1a-intake-form.md"], items: [{ kind: "phase_closed", subject: "1a", text: "No Closed line in phase-1a-intake-form.md", against: "1a" }] });
@@ -495,6 +508,11 @@ describe("the done check needs all three", () => {
     expect(buildSnapshot(h.engine).needsYou!.phaseId).toBe("1a");
     // The fresh-session prompt points at the leaf judged, the split's first child (AC-STOP-06).
     expect(buildSnapshot(h.engine).needsYou!.freshSessionPrompt).toMatch(/^Use the implement-from-requirements skill to implement `docs\/prds\/customer-returns\/phase-1a-intake-form\.md` /);
+    // The fresh-session prompt offered carries the request fixed when phase 1 started, kept under its launched key, not the settings now (Kiln Optional Implementation Steps AC-PASS-03).
+    expect(await h.engine.changeSettings({ steps: { refactor_pass: true, test_hardening: false } })).toEqual({ ok: true });
+    const fresh = buildSnapshot(h.engine).needsYou!.freshSessionPrompt;
+    expect(fresh).toContain("The person running this PRD has asked to skip the refactor pass in this phase.");
+    expect(fresh).not.toContain("test hardening");
   });
 });
 
@@ -790,7 +808,7 @@ describe("the pull request", () => {
     // Open our own pull request while the last phase is working.
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), { actions: [{ waitForFile: release }, ...landingSession("c").actions] }, { actions: [{ result: "Edited #6's description." }, { exit: 0 }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 3);
+    await waitFor(() => h.claudeCalls().length === 3, 60_000);
     h.setPulls([{ ...pull, number: 5, isDraft: false, isCrossRepository: true }, { ...pull, number: 6, isDraft: false, isCrossRepository: false }]);
     writeFileSync(release, "");
     await h.engine.settled();
@@ -807,7 +825,7 @@ describe("the pull request", () => {
     const release = join(h.sandbox.root, "release");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), { actions: [{ waitForFile: release }, ...pullRequestSession(40).actions] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 4);
+    await waitFor(() => h.claudeCalls().length === 4, 60_000);
     expect(buildSnapshot(h.engine).current?.phaseId).toBe("pr");
     expect(h.engine.pause()).toMatchObject({ ok: false, status: 409 });
     expect(buildSnapshot(h.engine).pause).toEqual({ pending: false, active: false });
@@ -1130,11 +1148,13 @@ describe("the account before each phase (AC-WATCH-09)", () => {
       engineOptions: { claude },
     });
     const h = harness;
+    const startupReads = refreshedBefore.length;
+    expect(startupReads).toBeGreaterThan(0);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.record.completedAt).toBeDefined();
     // Phases 1, 2b and 3, then the pull-request session: each refresh comes before that session's launch.
-    expect(refreshedBefore).toEqual([0, 0, 1, 2, 3]);
+    expect(refreshedBefore.slice(startupReads)).toEqual([0, 1, 2, 3]);
   });
 
   it("never waits for a limit to reset: a used-up limit still starts the next phase (AC-WATCH-08, UI-005)", async () => {

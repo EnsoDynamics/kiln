@@ -1,4 +1,5 @@
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { reviewSwitchedClaudeAccount } from "../test-support/model-choices.js";
 // Waiting out a usage limit (usage-limit recovery PRD AC-AUTO-01 to 05, AC-LIMIT-01 to 05),
 // through the engine against real Git with the stand-in claude replaying a refusal as the Agent
 // SDK types it, a scripted account reader and a clock the test moves: Kiln waits instead of
@@ -64,7 +65,8 @@ interface Setup {
 /** The account reader for a test: the reading Kiln asks for as phase 1 starts, before any refusal, answered. */
 function scriptedClaude(clock: ReturnType<typeof testClock>): ScriptedClaude {
   const claude = new ScriptedClaude(clock.now);
-  claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+  const initial = signedIn([usageRow("session", 40)]);
+  claude.queue(initial, initial, initial);
   return claude;
 }
 
@@ -165,6 +167,26 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     expect(s.h.engine.waitingPhaseKey()).toBe("1");
     expect(buildSnapshot(s.h.engine).waiting!.limit.automaticResume!.at).toBe(new Date(Date.parse(weekly) + 60_000).toISOString());
     expect(s.h.claudeCalls()).toHaveLength(1);
+  });
+
+  it("resumes on the account signed in now with the skip request phase 1 started with, though the steps changed during the wait (Kiln Optional Implementation Steps AC-PASS-03)", async () => {
+    const s = await setup(reset => [refusedSession({ rateLimitType: "seven_day", resetsAt: reset }), landingSession("src/intake.txt")]);
+    expect(await s.h.engine.changeSettings({ steps: { test_hardening: false } })).toEqual({ ok: true });
+    await startToWait(s);
+    expect(await s.h.engine.changeSettings({ steps: { test_hardening: true, refactor_pass: false } })).toEqual({ ok: true });
+    s.claude.deliver(signedIn([usageRow("weekly_all", 100, resetIso(s.reset))]));
+    s.clock.advance(s.reset * 1000 + 61_000 - s.clock.now().getTime());
+    // Another account is signed in by the time the wait ends: the session moves to it.
+    const moved = signedIn([usageRow("weekly_all", 0)], { email: "new@example.test", orgId: "new-org" });
+    s.claude.queue(moved, moved);
+    void s.claude.refreshAccount();
+    await untilSettled(s.h.engine, () => s.h.engine.isPhaseDone("1"));
+    expect(s.h.engine.latestSession("1")!.runs[1]!.cause).toBe("limit_resume");
+    const resumed = s.h.claudeCalls()[1]!;
+    expect(resumed.args).toContain("--resume");
+    expect(resumed.prompt).toContain("Kiln has resumed it on the Claude account signed in now.");
+    expect(resumed.prompt).toContain("The person running this PRD has asked to skip test hardening in this phase.");
+    expect(resumed.prompt).not.toContain("refactor pass");
   });
 
   it("replaces the old weekly deadline with the switched account's five-hour deadline", async () => {
@@ -352,10 +374,15 @@ describe("a usage limit with no reset time (AC-AUTO-02)", () => {
     const { h, claude } = s;
     await startToWait(s);
     claude.deliver(signedIn([usageRow("session", 100)]));
+    // A read already underway before the refusal is ignored. Finish the post-refusal observation before restarting.
+    await waitFor(() => claude.waiting || !!h.engine.latestSession("1")!.runs[0]!.limitRefusal!.account);
+    if (claude.waiting) claude.deliver(signedIn([usageRow("session", 100)]));
+    expect(h.engine.latestSession("1")!.runs[0]!.limitRefusal!.account?.orgId).toBe("org-alex");
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     expect((await engine.decide()).kind).toBe("waiting");
     const sam = signedIn([usageRow("session", 5)], { email: "sam@acme-shop.dev", orgId: "org-sam" });
+    await reviewSwitchedClaudeAccount(engine, h.env, sam);
     claude.queue(sam, sam);
     await engine.continue();
     await untilSettled(engine, () => engine.isPhaseDone("1"));
@@ -459,6 +486,7 @@ describe("Kiln's own resume refused again (AC-AUTO-05)", () => {
     claude.deliver(signedIn([usageRow("session", 100)]));
     // The person signs in to sam's account; the next reading shows usage left.
     const sam = signedIn([usageRow("session", 0)], { email: "sam@acme-shop.dev", orgId: "org-sam" });
+    await reviewSwitchedClaudeAccount(h.engine, h.env, sam);
     claude.queue(sam, sam);
     void claude.refreshAccount();
     await untilSettled(h.engine, () => h.engine.latestSession("1")!.runs.length === 2 && h.engine.waitingPhaseKey() !== undefined);
@@ -788,5 +816,78 @@ describe("a pending pause through a wait (AC-LIMIT-04)", () => {
     await untilSettled(h.engine, () => h.engine.isPhaseDone("1"));
     expect(h.engine.record.pause.activeSince).toBeDefined();
     expect(h.claudeCalls()).toHaveLength(2);
+  });
+});
+
+describe("a phase cancelled during its wait (Kiln Home Next Step AC-READ-01)", () => {
+  it("resumes nothing of it at Resume now, clears the wait and starts the next eligible leaf", async () => {
+    const s = await setup((reset) => [refusedSession({ rateLimitType: "five_hour", resetsAt: reset }), landingSession("src/credit.txt")]);
+    const { h, claude } = s;
+    await startToWait(s);
+    // The person running the PRD cancels phase 1 on the run's branch while it waits.
+    const worktree = h.engine.worktreePath;
+    writeFileSync(join(worktree, PHASE_1), readFileSync(join(worktree, PHASE_1), "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — intake dropped\n"));
+    git(h.sandbox, worktree, "commit", "-qm", "docs(customer-returns): cancel phase 1", "--", PHASE_1);
+    git(h.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+    // The reading asked for at the refusal, still at the limit.
+    claude.deliver(signedIn([usageRow("session", 100)]));
+    claude.queue(signedIn([usageRow("session", 2)]), signedIn([usageRow("session", 2)]), signedIn([usageRow("session", 2)]));
+
+    // Resume now through the command: it reports the run moved on, never a resumed session.
+    const submitted = h.engine.commands.submit({ command_id: "resume-cancelled", execution_id: h.engine.record.executionId, status_token: h.engine.controlView().token, action: "resume", inputs: {} });
+    expect(submitted.ok, JSON.stringify(submitted)).toBe(true);
+    await h.engine.commands.settled();
+    expect(h.engine.record.controlApplied).toMatchObject({ outcome: "advanced" });
+    await waitFor(() => phaseEvents(h).includes("2b done"));
+    await h.engine.settled();
+
+    // Every later session is a fresh one for the next leaves; phase 1's conversation is never resumed.
+    expect(h.claudeCalls().slice(1).some(call => call.args.includes("--resume"))).toBe(false);
+    expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(h.engine.record.phases["1"]!.wait).toBeUndefined();
+    expect(h.engine.waitingPhaseKey()).toBeUndefined();
+    expect(phaseEvents(h).filter(event => event.startsWith("1 "))).toEqual(["1 started", "1 waiting"]);
+  });
+});
+
+/** Phase 1 cancelled on the run's branch during its wait, committing only its document, as the person running the PRD would. */
+function cancelPhaseOne(h: Harness): void {
+  const worktree = h.engine.worktreePath;
+  const doc = join(worktree, PHASE_1);
+  writeFileSync(doc, readFileSync(doc, "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — intake dropped\n"));
+  git(h.sandbox, worktree, "commit", "-q", "-m", "docs(customer-returns): cancel phase 1", "--", PHASE_1);
+  git(h.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+}
+
+// Catches a wait that resumes, or reports done, a phase cancelled while it waited (Kiln Home Next Step AC-READ-01).
+describe("a phase cancelled during its usage wait (Kiln Home Next Step AC-READ-01)", () => {
+  it("resumes nothing when the wait clears by itself, and starts the next eligible leaf", async () => {
+    const s = await setup((reset) => [refusedSession({ rateLimitType: "five_hour", resetsAt: reset }), landingSession("src/credit.txt")]);
+    const { h, claude } = s;
+    await startToWait(s);
+    cancelPhaseOne(h);
+
+    claude.deliver(signedIn([usageRow("session", 2)]));
+    claude.queue(signedIn([usageRow("session", 2)]));
+    await waitFor(() => h.claudeCalls().length === 2);
+    await h.engine.settled();
+    expect(h.claudeCalls()[1]!.args).not.toContain("--resume");
+    expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    expect(h.engine.record.phases["1"]!.wait).toBeUndefined();
+    expect(phaseEvents(h).filter(event => /^\d/.test(event)).slice(0, 3)).toEqual(["1 started", "1 waiting", "2b started"]);
+  });
+
+  it("resumes nothing when Kiln restarts to find the wait, and starts the next eligible leaf", async () => {
+    const s = await setup((reset) => [refusedSession({ rateLimitType: "five_hour", resetsAt: reset })]);
+    const { h } = s;
+    await startToWait(s);
+    await h.engine.stop("sigint");
+    cancelPhaseOne(h);
+
+    const engine = h.reopenFromDisk();
+    expect(await engine.decide()).toEqual({ kind: "start_phase", phaseId: "2b" });
+    expect(engine.record.phases["1"]!.doneAt).toBeUndefined();
+    expect(engine.waitingPhaseKey()).toBeUndefined();
   });
 });

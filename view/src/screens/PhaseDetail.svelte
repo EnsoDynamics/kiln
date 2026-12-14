@@ -27,8 +27,9 @@
   import WaivedStatus from "../components/WaivedStatus.svelte";
   import { addedLabel, capitalized, commitsByRepository, headerState, modelAndEffort, phaseName, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
   import { routedClick } from "../lib/router.svelte.js";
-  import { fallbackNotUsedNote, fallbackStory } from "../lib/models.js";
+  import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
   import { clockTime, elapsed, timingText } from "../lib/time.js";
+  import { byHandText } from "../../../src/audit/audit-names.js";
   import { viewContext } from "../lib/view-context.js";
   import { inUseAgent } from "../lib/agents.js";
 
@@ -46,9 +47,11 @@
   const pushRunning = $derived(row?.kind === "plan_push" && snapshot.afterDelivery?.planPush?.key === phaseId && snapshot.afterDelivery.planPush.state === "running");
   const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected);
   const isAudit = $derived(row?.kind === "delivery_audit" || row?.kind === "test_audit");
-  // An audit's line, as its row shows it: "Loop 2 of 4", "From test audit loop 1 · session 2" (Kiln After Delivery AC-AUDIT-01).
+  // An audit's line, as its row shows it: "Loop 2 · max 4", "From test audit loop 1 · session 2" (Kiln After Delivery AC-AUDIT-01).
   const loopLabel = $derived(isAudit && row?.file ? row.file : undefined);
   const isPreflight = $derived(row?.kind === "preflight");
+  // An audit counted from work done by hand has no session of Kiln's: its page says who ran it, and leaves out what a session would show (Kiln Pick Up Work Built by Hand AC-HAND-02).
+  const byHand = $derived(!current && !stopped && !row?.details ? row?.byHand : undefined);
   const donePill = $derived(row ? preflightPill(row) : undefined);
   // Both clocks stop when the view loses Kiln; while stopped, only waiting advances.
   const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
@@ -73,19 +76,25 @@
   const pausingState = $derived(pausing ? headerState(snapshot, connected, new Date(shownNow)) : undefined);
   const pausingHeader = $derived(pausingState && /^(Last known: )?Pausing /.test(pausingState.label) ? pausingState : undefined);
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
-  const decision = $derived(row?.details?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined));
-  const story = $derived(fallbackStory(decision, isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? identity?.agent));
-  const notUsed = $derived(fallbackNotUsedNote(decision));
+  // A requirements stage stopped or waiting keeps the fallback story its own row carries (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
+  const stageRow = $derived(snapshot.requirements?.rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
+  const decision = $derived(row?.details?.fallback ?? row?.launchDecision?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined) ?? stageRow?.launchDecision?.fallback ?? stageRow?.model?.fallback);
+  // A launch held or stopped before its session started nothing, so it has no story of where the activity began.
+  const told = $derived(row?.details ?? row?.launchDecision ?? stageRow?.launchDecision);
+  const chosen = $derived(told?.unlaunched ? launchDecisionNote(told, true) : undefined);
+  const story = $derived(chosen ? undefined : fallbackStory(decision, stageRow ? "stage" : isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? stageRow?.model?.choice?.agent ?? identity?.agent));
+  const standIn = $derived(chosen ? undefined : codexStandInNote(told, true));
+  const notUsed = $derived(chosen ? undefined : fallbackNotUsedNote(decision));
 </script>
 
 <main class="page-main detail-page">
   {#if pausingHeader}
-    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} name={snapshot.feature.name} layout="detail">
+    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="detail">
       <Pill tone="amber-outline" icon={connected ? "spinner" : undefined} spin={connected}>{pausingHeader.label}</Pill>
       {#each pausingHeader.facts as fact, index (index)}{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}<span class="header-fact">{fact}</span>{/each}
     </FeatureHeader>
   {:else}
-    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} name={snapshot.feature.name} layout="detail" />
+    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="detail" />
   {/if}
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} phaseClause={phaseName(phaseId, snapshot)} {now} />{/if}
   <section class="phase">
@@ -95,18 +104,20 @@
       <h2>{isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2>
       {#if paused}<Pill tone="strong-outline" icon="pause">Paused</Pill>{:else if pausing && connected}<Pill tone="amber-outline" icon="spinner" spin>Pausing</Pill>{:else if pausing}<Pill tone="amber-outline">Last known: Pausing</Pill>{:else if waiting && connected}<Pill tone="strong-outline" icon="clock">Waiting for usage</Pill>{:else if waiting}<Pill tone="amber-outline">Last known: Waiting for usage</Pill>{:else if stopped}<Pill tone="amber" icon="warning">Needs you</Pill>{:else if live}<Pill tone="red" icon="spinner" spin>{isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if current && !connected}<Pill tone="amber-outline">Last known: {isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if row?.state === "done" && donePill?.warning}<Pill tone="amber-outline" icon="warning">{donePill.text}</Pill>{#if row.waivedChecks}<WaivedStatus {row} />{/if}{:else if row?.state === "done"}<Pill tone="green-tint" icon="check">{donePill?.text ?? (row.waivedChecks ? "Complete" : "Done")}</Pill>{#if row.waivedChecks || row.warnings?.length}<WaivedStatus {row} />{/if}{:else}<Pill tone="amber-outline">Interrupted</Pill>{/if}
     </div>
-    <div class="facts"><span>{capitalized(phaseOfTotal(snapshot, phaseId))}</span>{#if loopLabel}<span class="dot" aria-hidden="true">·</span><span class="loop">{loopLabel}</span>{/if}<span class="dot" aria-hidden="true">·</span><span>{identity?.agent ?? row?.model?.choice?.agent ?? inUseAgent(snapshot)?.agent}</span>{#if session.startedAt}<span class="dot" aria-hidden="true">·</span><span>Started {started(true)}</span>{/if}</div>
+    <div class="facts"><span>{capitalized(phaseOfTotal(snapshot, phaseId))}</span>{#if loopLabel}<span class="dot" aria-hidden="true">·</span><span class="loop">{loopLabel}</span>{/if}<span class="dot" aria-hidden="true">·</span><span>{byHand ? byHandText(byHand) : identity?.agent ?? row?.model?.choice?.agent ?? inUseAgent(snapshot)?.agent}</span>{#if session.startedAt}<span class="dot" aria-hidden="true">·</span><span>Started {started(true)}</span>{/if}</div>
+    {#if chosen}<p class="fallback-note" data-launch-decision>{chosen}</p>{/if}
+    {#if standIn}<p class="fallback-note">{standIn}</p>{/if}
     {#if story}<div class="fallback" data-fallback-story><strong>{story.heading}</strong><p>{story.body}</p></div>{/if}
     {#if notUsed}<p class="fallback-note" data-fallback-not-used>{notUsed}</p>{/if}
   </section>
-  {#key session.id}<SessionOutput sessionId={session.id} {live} {connected} recent={live && !stopped} total={session.total} {now} executionId={row?.executionId} />{/key}
+  {#if !byHand}{#key session.id}<SessionOutput sessionId={session.id} {live} {connected} recent={live && !stopped} total={session.total} {now} executionId={row?.executionId} />{/key}{/if}
   {#if mergeRunning}<section class="card"><p>{MERGE_LIVE_REASON}</p></section>{/if}
   {#if pushRunning}<section class="card"><p>{PLAN_PUSH_LIVE_REASON}</p></section>{/if}
   {#if current}
-    {#if isPr}<section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude phases and audits.</p></section>
+    {#if isPr}<section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude and Cursor phases and audits.</p></section>
     {:else if isPreflight}<section class="card"><p>{PREFLIGHT_LIVE_REASON}</p></section>
     {:else if snapshot.liveControl && snapshot.liveControl.target.sessionId === session.id}<LiveComposer view={snapshot.liveControl} {connected} />
-    {:else}<section class="card"><p>Live messages and Pause now are available for supported Claude phase and audit attempts.</p></section>{/if}
+    {:else}<section class="card"><p>Live messages and Pause now are available for supported Claude and Cursor phase and audit attempts.</p></section>{/if}
   {/if}
   {#if session.id}<LiveMessages sessionId={session.id} {connected} view={snapshot.liveControl?.target.sessionId === session.id ? snapshot.liveControl : undefined} />{/if}
   {#if (current || pausing) && !isPr && !isPreflight}<PausePanel {snapshot} {connected} />{/if}
@@ -115,7 +126,7 @@
       <h3>{row.title}{#if row.file} · {row.file}{/if}</h3>
       {#if row.audit.outcome}<p>Outcome: {({ passed: "nothing left", completion_phases: "added phases", continue_test: "more test work", needs_you: "needs you", blocked: "blocked" } as Record<string, string>)[row.audit.outcome] ?? row.audit.outcome}</p>{/if}
       {#if row.audit.summary}<p>{row.audit.summary}</p>{/if}
-      {#each row.audit.repositories as repository}<p class="mono">{repository.label ?? repository.name}: {repository.revision}</p>{/each}
+      {#each row.audit.repositories as repository}<p class="mono revision">{repository.label ?? repository.name}: {repository.revision}</p>{/each}
       {#each row.audit.criteria as criterion}<p>{criterion.key}: {criterion.status}</p>{#each criterion.findings as finding}<p>{finding}</p>{/each}{/each}
       {#each row.audit.checks.filter(c => !c.passed) as check}<p>{check.name}: {check.facts.join(" ")}</p>{/each}
       {#if row.audit.personItems}<p>{row.audit.personItems.waiting ? "For your review while Kiln builds the work. Every later audit must settle each item or list it again:" : "Listed for you while Kiln built the work; a later audit accounted for each:"}</p>{/if}
@@ -125,8 +136,9 @@
     </section>
   {/if}
   {#if row?.waivedCompletion && row.state === "done"}<WaivedCompletion {snapshot} {row} />{/if}
+  {#if !byHand}
   <div class="columns-main">
-    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={session.steps} followUp={current?.followUp} {live} reviewerWorking={current?.reviewerWorking === true} {now} /></div>{/if}
+    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={session.steps} followUp={current?.followUp} {live} reviewerWorking={current?.reviewerWorking === true} phaseStarted={row?.skips?.when !== "will_skip"} {now} /></div>{/if}
     <div class="column-side">
       <aside class="card side">
         <span class="eyebrow">Session</span>
@@ -162,6 +174,7 @@
       {/if}
     </div>
   </div>
+  {/if}
   <DevelopmentDelivery {snapshot} {config} {connected} />
 </main>
 
@@ -170,6 +183,7 @@
 {/snippet}
 
 <style>
+  .revision { overflow-wrap: anywhere; }
   .fallback { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
   .fallback strong { font-size: 14px; color: var(--text); }
   .fallback p, .fallback-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }

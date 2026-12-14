@@ -1,0 +1,9 @@
+Source: Kiln stakeholder, direct feedback in the Kiln Cursor CLI requirements conversation, 2026-11-28. Reply to the first billing amendment of the change PRD.
+
+Okay, well, not exactly following. It sounds like you're saying that even for Claude, it's not working how I described that I think it should work: you should have to explicitly okay the fact that it should be able to continue with API credits. I'm not sure by what method, actually, but it should do that, and it should do it for all of them.
+
+Obviously, we have to make sure that we can reliably do that. This is the kind of thing that we can't really test that well because it would require an account that is basically already exhausted or something like that, or near exhausted, in order to properly test (which is a condition that is very hard to replicate). We are not going to be able to test it thoroughly or test it hardly at all, but we should at least be able to very confidently implement it, assuming that that functionality exists.
+
+If we see up front that we can't do it with one of them, then we have to make a decision as to how to handle that, because the whole point of Kiln is that it autonomously handles this stuff and goes forward without you. If it's stopping left and right to ask you stupid questions, it's not really accomplishing what its whole purpose is to accomplish.
+
+It's the kind of thing that, up front, we should be able to know. If there's no way to prevent it from going beyond the subscription, then it should make sure that the user has checked off some sort of warning up front on that and has been given instructions on how to configure their account so that it doesn't go over. In some expand, collapse, or tooltip, or whatever is the most appropriate UI way to do that, is my thought. This should be the case, really, with all three.

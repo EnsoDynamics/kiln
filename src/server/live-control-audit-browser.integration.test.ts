@@ -1,4 +1,4 @@
-import { inUse } from "../test-support/sample-snapshots.js";
+import { inUse, withBillingCards } from "../test-support/sample-snapshots.js";
 // Whole-PRD test audit: complete visible contracts at the built-browser boundary.
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { runningSnapshot, pausedSnapshot, needsYouMessageSnapshot, PHASE_DETAIL_LINES } from "../test-support/sample-snapshots.js";
@@ -21,7 +21,7 @@ it.each(cases)("pins the paused page's header, eyebrow, last command and last me
   const snapshot = needsYouMessageSnapshot(); const stop = snapshot.needsYou!;
   const audit = kind !== "implementation";
   const round = kind === "delivery_audit" ? 3 : 2;
-  // An audit's row carries its title and loop apart, as the plan does: "Delivery audit", Loop 3 of 4 (Kiln After Delivery AC-AUDIT-01).
+  // An audit's row carries its title and loop apart, as the plan does: "Delivery audit", Loop 3 · max 4 (Kiln After Delivery AC-AUDIT-01).
   // Only the held audit is stopped; the fixture's own stopped phase 2b is otherwise unfinished, as it would be.
   if (audit) snapshot.phases = snapshot.phases.map(p => p.id === "2b" ? { ...p, state: "planned" } : p);
   if (audit) snapshot.activities = [...snapshot.phases, { ...snapshot.phases.find(p => p.id === "2b")!, id: key, kind, round, loops: [{ kind: kind === "delivery_audit" ? "delivery" as const : "test" as const, number: round, limit: 4 }], title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", state: "needs_you" }];
@@ -123,6 +123,7 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
   const snapshot = pausedHoldSnapshot();
   const launch = { agentId: "claude_code", route: "subscription", sources: [], email: "alex@acme-shop.dev", observedAt: "2026-10-17T15:40:00Z", diagnostics: [], approved: false } as const;
   inUse(snapshot).billing = { executionId: "e", selectionGeneration: 0, pending: false, lastLaunch: launch, next: { ...launch, readingId: "r", canApprove: false, canClear: false }, canLaunch: true } as unknown as NonNullable<import("../engine/snapshot.js").AgentView["billing"]>;
+  withBillingCards(snapshot);
   snapshot.reset = { available: true };
   const target = snapshot.needsYou!.phaseRecovery!.target;
   const resume = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Resume phase 2b')`;
@@ -130,7 +131,7 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
   let server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: restricted });
   let page = await chrome.open(server.address, { width, height: 1400 });
   try {
-    await page.waitFor(`document.querySelector('.paused-card') && document.body.innerText.includes('Billing follows your Claude account settings.')`);
+    await page.waitFor(`document.querySelector('.paused-card') && document.querySelector('main [data-accounts] [data-account^="claude_code:"]')?.innerText.includes('Claude subscription.')`);
     expect(await page.evaluate(`${resume}.disabled`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 
@@ -145,9 +146,11 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
     const [carry, take] = await page.evaluate<{ top: number; bottom: number; left: number; right: number }[]>(`["Let Kiln carry on", "Or take it over yourself"].map(label => { const r = document.querySelector('.paused-card section[aria-label="' + label + '"]').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })`);
     if (width === 1200) { expect(carry!.top).toBe(take!.top); expect(carry!.right).toBeLessThanOrEqual(take!.left); }
     else expect(carry!.bottom).toBeLessThanOrEqual(take!.top);
-    // The full session output link, then the billing and development delivery panels, and the reset line, stay.
+    // The full session output link, then the Accounts card with the account's billing (Kiln Accounts and Usage
+    // AC-ACCT-01, in place of the billing panel) and the development delivery panel, and the reset line, stay.
+    expect(await page.evaluate(`!!document.querySelector('main [data-accounts] [data-account^="claude_code:"]')`)).toBe(true);
     const body = await page.evaluate<string>("document.body.innerText");
-    const at = ["Full session output", "Billing follows your Claude account settings.", "Reset makes Kiln forget its progress on this PRD"].map(words => body.indexOf(words));
+    const at = ["Full session output", "Claude subscription.", "Reset makes Kiln forget its progress on this PRD"].map(words => body.indexOf(words));
     expect(at.every(index => index >= 0), body).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(await page.evaluate(`!!document.querySelector('main section.delivery[aria-label="Early merges"]')`)).toBe(true);
 

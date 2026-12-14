@@ -47,6 +47,8 @@ All recovery submissions share the engine’s existing exclusive checking/dispat
 
 ### Evaluate, then act
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (How a stage ends, checking committed work and review freshness before advancing).
+
 Superseded in part by: [Kiln Continue Added Phases — active handback](../kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md#active-execution-handback), Phase 1 (active-plan reconciliation before handback advancement).
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Mark Complete (a third intent, Mark complete, after a failed Verify).
@@ -70,6 +72,8 @@ Acceptance publishes Done, clears a stop/hold and permits subsequent dispatch on
 After a real resumed phase completes, normal completion acceptance and automatic continuation remain unchanged. The next activity may be implementation, an audit or final delivery. The new complete-choice branch applies only to the two manual phase-resume actions, including a billing-held phase; Resume now during automatic usage waiting and automatic restart recovery keep their current rules.
 
 Replaces in part: [usage-limit recovery design](../kiln-usage-limit-recovery/technical-design.md), §Resume (manual implementation-phase passing precheck and skipped-note behavior only); [Codex design](../../prds/kiln-codex-support/kiln-codex-support-technical-design.md), §Local API and snapshot changes (manual implementation-phase resumption only); [billing safeguards design](../kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md), §Holds and recovery (manual phase Resume requires an explicit already-complete choice; completion acceptance still needs no billing approval).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit after the current step (while the home screen that started the run waits to exit, or while a run waits on its own Exit after the current step, an advance starts no next activity).
 
 ## Local Interfaces
 

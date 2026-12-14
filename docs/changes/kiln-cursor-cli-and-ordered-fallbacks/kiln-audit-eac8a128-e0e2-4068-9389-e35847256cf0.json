@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "eac8a128-e0e2-4068-9389-e35847256cf0",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Repair audit after Phases 7 and 8. It re-read the 19 criteria those phases completed or whose code they changed. Every other criterion keeps the status the earlier whole-PRD audit gave it. Phases 7 and 8 delivered AC-MODEL-05, AC-ROUTE-01, AC-ROUTE-04, AC-SPEND-04 and AC-RUN-04, and nothing they changed broke another criterion. AC-RUN-07 is still incomplete. The Cursor validation note labels Claude Code cloud credentials as getting a warning and a choice, although Kiln refuses those routes. It also leaves some test-plan cases with no evidence label: the Claude Code and Codex subscription cases, several ordered-routing cases and several up-front-warning cases. Phase 9 was added to correct the note. Two assessment rounds ran, and the second found nothing new. The Cursor Pause now decision is still open.",
+  "completionPhases": ["9"],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running (SIGTERM, then SIGKILL). For Claude Code it waits for such a process to end. Kiln also closes a paused Cursor terminal 45 seconds after refusing its first tool, while Claude Code's adapter waits until nothing is unsettled. Only the technical design's \"Phase 5 control qualification\" records this, and no assumption entry or PRD amendment covers it. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes and close a paused terminal after 45 seconds. Record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does."
+    }
+  ],
+  "settled": []
+}

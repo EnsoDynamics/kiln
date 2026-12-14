@@ -21,7 +21,6 @@ import { git } from "../test-support/git-repositories.js";
 import { createHarness, landingSession, waitFor } from "../test-support/engine-harness.js";
 import { startLocalServer } from "./local-server.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
-import { tierCountsLine } from "../../view/src/lib/models.js";
 import {
   completeRepositoriesSnapshot,
   completeSnapshot,
@@ -96,6 +95,22 @@ const AT_A_STOP = `(() => {
   const finish = [...document.querySelectorAll("p")].find((e) => e.textContent.includes("Kiln only looks at the"));
   if (finish) finish.textContent = finish.textContent.replace(/ Kiln only looks at the (three|four) checks on the right, so it doesn’t matter how/, " It doesn’t matter how");
   return true;
+})()`;
+/**
+ * Documents found's passed check as Kiln Start Uncommitted Files AC-DIRTY-03 words it, in the place
+ * and style the mockup draws "Working tree is clean" or "Working tree of product is clean".
+ */
+const COMMITTED_ROW = `(() => {
+  const words = "This PRD’s documents are committed";
+  // The innermost span with those words: the one around them, not the row that also holds the check mark.
+  const named = [...document.querySelectorAll("span")].filter((e) => e.textContent.trim() === "Working tree of product is clean").at(-1);
+  // Beside its check mark, as the single-repository mockup draws it: the row names no repository now.
+  if (named) { named.replaceWith(document.createTextNode(words)); return true; }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.data.trim() === "Working tree is clean") { node.data = node.data.replace("Working tree is clean", words); return true; }
+  }
+  return false;
 })()`;
 /** Two additions to a mockup, in order. */
 const both = (first: string, second: string) => `(${first}) && (${second})`;
@@ -368,49 +383,33 @@ const WITH_AGENT_METADATA = `(() => {
     select.innerHTML = '<option>Claude Code</option><option>Codex</option>';
     field.insertBefore(select, agent);
     const note = Object.assign(document.createElement('span'), {textContent: 'Listed models do not guarantee account access.', style: 'font-size: 12.5px; font-weight: 400; color: #8c8577; line-height: 1.55'});
-    const refresh = Object.assign(document.createElement('button'), {textContent: 'Refresh agent information', style: 'display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: Inter, sans-serif; font-size: 14.5px; font-weight: 600; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.28); box-sizing: border-box'});
-    pair.after(note, refresh);
+    // Kiln Accounts and Usage AC-ACCT-06 replaces Refresh agent information with the Accounts card's one Refresh.
+    pair.after(note);
   }
   for (const node of document.querySelectorAll('dd')) if (node.textContent.trim() === 'Claude Code' && node.parentElement.querySelector('dt')?.textContent === 'Model and effort') node.textContent = 'Claude Code · Agent fixed for this PRD.';
   return true;
 })()`;
 
 // Kiln Phase Model Tiers AC-KEEP-01 replaces the PRD-wide Agent, Model and Effort controls
-// with the model lines (AC-DEFAULT-02, AC-OTHER-01, AC-FALLBACK-01): Models with the Model
-// defaults link, the Audits choice with its Change, and the fallback line, in Documents found's
-// delivery panel and in the run's settings. Adapt only those regions of the earlier reference;
-// every other text box is compared as drawn.
-const withModelTiers = (tierLine: string | undefined) => `(() => {
+// with the Models card in Documents found's delivery panel and in the run's settings (Kiln Accounts
+// and Usage AC-MODELS-01). Adapt only those regions of the earlier reference; every other text box
+// is compared as drawn.
+const withModelTiers = `(() => {
   const el = (tag, text, style) => Object.assign(document.createElement(tag), { ...(text === undefined ? {} : { textContent: text }), style });
   const HELP = 'font-size: 12.5px; font-weight: 400; color: #8c8577; line-height: 1.55';
-  const SETTINGS_HELP = 'font-size: 12.5px; font-weight: 400; color: #8c8577; line-height: 1.5';
-  const LINK = 'color: #ede8dd; text-underline-offset: 3px';
-  const modelLines = (settings, underway, counts) => {
-    const label = settings ? 'font-size: 12.5px; font-weight: 400; color: #8c8577' : 'font-size: 13px; font-weight: 500; color: #bdb6a8';
-    const help = settings ? SETTINGS_HELP : HELP;
-    const value = 'font-size: 14.5px; color: #ede8dd';
-    const line = (...children) => { const div = el('div', undefined, 'display: flex; flex-direction: column; gap: 3px'); div.append(...children); return div; };
-    const withLink = (before, after) => { const span = el('span', undefined, help); span.append(before, el('a', 'Model defaults', LINK), after); return span; };
-    const model = el('span', undefined, 'display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-top: 4px');
-    model.append(el('span', 'Claude Code · Opus 5.5 · high', 'font-size: 13.5px; color: #bdb6a8'), el('button', 'Change', 'padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: #ede8dd; text-decoration: underline; text-underline-offset: 3px'));
-    const lines = el('div', undefined, 'display: flex; flex-direction: column; gap: 14px');
-    lines.append(
-      line(el('span', 'Models', label), el('span', 'Chosen for each phase', value), ...(counts ? [el('span', counts, help)] : []), withLink(underway ? "Change any phase that hasn't started, in the phase plan. " : 'Change any phase in the phase plan. ', '')),
-      line(el('span', 'Audits', label), model, el('span', 'The preflight and the pull request session use it too.', help)),
-      line(el('span', 'If usage is nearly out', label), el('span', 'Wait for the limit', value), withLink('No fallback is switched on. Set one up in ', '.')),
-    );
-    return lines;
-  };
+  // Kiln Accounts and Usage AC-MODELS-01 replaces these lines with the Models card, drawn by that
+  // change's mockups 1 and 10 E and F and proved in models-card-browser.integration.test.ts: an
+  // empty box holds its place here, and the view's card is emptied the same way before the layouts
+  // are compared.
+  const modelLines = () => el('div', undefined, 'display: flex; flex-direction: column');
   const model = document.querySelector('#model');
   if (model) {
     const pair = model.closest('div[style*="grid"]');
-    const account = pair.firstElementChild.lastElementChild;
-    for (const node of [...account.childNodes]) if (node.nodeType === 3) node.remove();
+    // Kiln Accounts and Usage AC-ACCT-01 and AC-ACCT-06 move the account lines and Refresh agent
+    // information into the Accounts card, which ACCOUNTS_CARD_APART sets aside.
     const field = el('div', undefined, 'display: flex; flex-direction: column; gap: 6px');
-    field.append(modelLines(false, false, ${JSON.stringify(tierLine ?? "")}), account, el('span', 'Listed models do not guarantee account access.', HELP));
-    const refresh = el('button', 'Refresh agent information', 'display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 999px; font-family: Inter, sans-serif; font-size: 14.5px; font-weight: 600; background: transparent; color: #ede8dd; border: 1px solid rgba(237,232,221,0.28); box-sizing: border-box');
+    field.append(modelLines(), el('span', 'Listed models do not guarantee account access.', HELP));
     pair.replaceWith(field);
-    field.after(refresh);
     [...document.querySelectorAll('fieldset')].find(set => set.querySelector('legend')?.textContent === 'Effort')?.remove();
   }
   for (const node of document.querySelectorAll('span')) {
@@ -420,19 +419,88 @@ const withModelTiers = (tierLine: string | undefined) => `(() => {
   const term = [...document.querySelectorAll('dt')].find(dt => dt.textContent === 'Model and effort');
   if (term) {
     const setting = term.parentElement.parentElement;
-    setting.replaceChildren(modelLines(true, true, ''));
+    setting.replaceChildren(modelLines());
+  }
+  return true;
+})()`;
+
+/**
+ * Kiln Accounts and Usage AC-ACCT-01 replaces the run pages' Claude account panel, and Documents
+ * found's account lines, with the Accounts card, and supersedes these mockups' layout there. To
+ * compare the rest as drawn, the reference's account panel and the view's card are both set aside.
+ * The card is drawn from that change's mockups and proved in view/src/components/AccountsCard.test.ts
+ * and view/src/screens/accounts-card-screens.test.ts; its words on these screens are in SCREENS' copy.
+ */
+const ACCOUNTS_CARD_APART = `(() => {
+  document.querySelector('section[aria-labelledby="acct-h"]')?.remove();
+  document.querySelectorAll('[data-accounts]').forEach((element) => element.remove());
+  return true;
+})()`;
+
+/**
+ * The header's Exit Kiln, which every page carries (Kiln Home Status and Navigation AC-EXIT-01), as
+ * that change's prototype draws it: a button after The Enso Method, in the header's row.
+ */
+const WITH_EXIT_KILN = `(() => {
+  const enso = [...document.querySelectorAll("a")].find((e) => e.textContent.trim() === "The Enso Method");
+  if (!enso) return true;
+  const exit = document.createElement("a");
+  exit.textContent = "Exit Kiln";
+  exit.style.cssText = "display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(237, 232, 221, 0.24); color: #ede8dd; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; box-sizing: border-box";
+  enso.after(exit);
+  return true;
+})()`;
+
+/**
+ * The phase plan's rows as the view now lays them out, which these mockups predate: a long phase
+ * name wraps beside its number instead of dropping below it. On Documents found the number keeps a
+ * column of its own and the name, its notes and its repositories sit beside it, a little lower, with
+ * the rows further apart; on the run's pages the number and the state line up with the phase name
+ * instead of the middle of the row, and a planned phase's name is a little brighter. Every text is
+ * still compared where this puts it.
+ */
+const PHASE_PLAN_ROWS = `(() => {
+  const circle = (element) => element?.tagName === "SPAN" && element.style.width === "28px";
+  for (const row of [...document.querySelectorAll("li, span")].filter((element) => element.style.display === "flex" && circle(element.firstElementChild))) {
+    const [number, ...rest] = row.children;
+    const repositories = rest.filter((element) => element.style.marginLeft === "auto");
+    const named = rest.filter((element) => !repositories.includes(element));
+    const name = Object.assign(document.createElement("span"), { style: "flex: 1 1 auto; min-width: 0" });
+    named.forEach((element, index) => {
+      if (index > 0) name.append(" ");
+      if (index < named.length - 1) element.style.marginRight = "8px";
+      name.append(element);
+    });
+    const head = Object.assign(document.createElement("span"), { style: "display: flex; align-items: baseline; gap: 4px 12px" });
+    head.append(name, ...repositories);
+    const body = Object.assign(document.createElement("span"), { style: "display: flex; flex-direction: column; min-width: 0; padding-top: 3px" });
+    body.append(head);
+    row.replaceChildren(number, body);
+    row.style.cssText += "; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; align-items: start";
+    row.closest("ol").style.gap = "14px";
+  }
+  for (const line of document.querySelectorAll('section[aria-labelledby="plan-h"] ol > li > div:first-child')) {
+    const [, names, state] = line.children;
+    line.style.alignItems = "flex-start";
+    names.style.paddingTop = "5px";
+    state.style.marginTop = "3px";
+    const title = names.firstElementChild;
+    if (title.style.color === "rgb(140, 133, 119)") title.style.color = "#bdb6a8";
   }
   return true;
 })()`;
 
 /** The text layout of a mockup, drawn with the view's fonts, after any `addition` to it runs. */
-async function mockupLayout(mockup: string, clock: number, addition?: string, tierLine?: string): Promise<TextBox[]> {
+async function mockupLayout(mockup: string, clock: number, addition?: string): Promise<TextBox[]> {
   const drawn = await chrome.open(new URL(mockup, MOCKUPS).href, { clock, timeZone: TIME_ZONE });
   try {
     await drawn.waitFor(`document.readyState === "complete"`);
     if (addition) await drawn.evaluate(addition);
-    await drawn.evaluate(withModelTiers(tierLine));
+    await drawn.evaluate(PHASE_PLAN_ROWS);
+    await drawn.evaluate(WITH_EXIT_KILN);
+    await drawn.evaluate(withModelTiers);
     await drawn.evaluate(WITH_AGENT_METADATA);
+    await drawn.evaluate(ACCOUNTS_CARD_APART);
     await drawn.evaluate(USE_VIEW_FONTS);
     return await drawn.evaluate<TextBox[]>(TEXT_LAYOUT);
   } finally {
@@ -466,7 +534,19 @@ function layoutDifferences(mockup: TextBox[], view: TextBox[]): string[] {
   return differences;
 }
 
-/** Opens the Details under a phase plan row, as a mockup draws them open. */
+/**
+ * Kiln Home Status and Navigation AC-WHY-02 moves a standard Needs you page's failing rows from the
+ * side panel into the main card, before the session's last message, and supersedes these mockups'
+ * layout in part. To compare the rest as drawn, the rows go back to the top of the side panel. Where
+ * they now show is proved in view/src/screens/home-navigation-screens.test.ts.
+ */
+const REASONS_IN_SIDE_PANEL = `(() => {
+  const why = document.querySelector("[data-why-stopped]");
+  const side = document.querySelector("aside.card.side");
+  if (why && side) { side.prepend(...why.childNodes); why.remove(); }
+  return true;
+})()`;
+
 const openDetails = (page: BrowserPage, phaseId: string) => page.evaluate(`document.querySelector('li[data-phase="${phaseId}"] summary').click()`);
 
 // AC-LIVE-03/04 replace only these regions. Their full layout is checked by
@@ -532,12 +612,14 @@ const SCREENS: {
       pair.replaceWith(field);
       field.append(pair, Object.assign(document.createElement("span"), { style: "font-size: 12.5px; color: #8c8577", textContent: ${JSON.stringify(SESSIONS_ADD)} }));
       return true;
-    })() && ${WITH_LIMIT_CHECKBOX}`,
+    })() && ${WITH_LIMIT_CHECKBOX} && ${COMMITTED_ROW}`,
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
-      "Every phase cites its criteria Dependencies point backward Working tree is clean",
-      `${SESSIONS_ADD} Models Chosen for each phase 4 not rated. Change any phase in the phase plan. Model defaults Audits Claude Code · Opus 5.5 · high Change The preflight and the pull request session use it too. If usage is nearly out Wait for the limit No fallback is switched on. Set one up in Model defaults.`,
+      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
+      `${SESSIONS_ADD} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
+      // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Keep this computer awake while a session works or Kiln waits Stops idle sleep only.",
       `Kiln picks up where it left off afterwards. ${LIMIT_SETTING.label} ${LIMIT_SETTING.help}`,
       "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start",
@@ -549,15 +631,18 @@ const SCREENS: {
     snapshot: documentsFoundRepositoriesSnapshot,
     // Find repositories anywhere AC-SEE-01, AC-SEE-04: each row gains its address path and checkout
     // folder, and the passed check its new words, as that change's mockup state 1 draws them.
-    addition: `${WITH_LIMIT_CHECKBOX} && ${ROWS_WITH_ADDRESS}`,
+    // Kiln Start Uncommitted Files AC-DIRTY-03: the passed check says what Kiln checked, and names no repository.
+    addition: `${WITH_LIMIT_CHECKBOX} && ${ROWS_WITH_ADDRESS} && ${COMMITTED_ROW}`,
     copy: [
       "Repository product PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "Phase plan 6 phase docs 5 phases to implement, in this order 1 Return intake returns-api 2 Refund routing split into 2a and 2b returns-api 2a Card refunds returns-api 2b Store credit returns-api · storefront 3 Returns dashboard storefront 4 Restock check-in returns-api",
-      "Every phase cites its criteria Dependencies point backward Repositories found on this computer Working tree of product is clean",
+      "Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed",
       "Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn.",
       "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
-      `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Chosen for each phase 4 not rated. Change any phase in the phase plan. Model defaults Audits Claude Code · Opus 5.5 · high Change The preflight and the pull request session use it too. If usage is nearly out Wait for the limit No fallback is switched on. Set one up in Model defaults.`,
+      `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
       "Pushes After every phase Ends at One PR in each repository that changed, ready for review. Kiln won’t merge.",
+      // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Starting lets Kiln In each repository, commit and push to feature/customer-returns In each repository, open one pull request into its base branch once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, push this PRD’s documents to main only when you press Continue on the finished page Never deploy or touch other branches Start",
     ],
   },
@@ -571,12 +656,13 @@ const SCREENS: {
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Implementing phase 2b 2 of 5 phases done",
       "2b Now implementing · phase 2b of 5 Store credit Claude Code · Opus 5.5 · high effort Started 10:58 AM · 49 min",
-      "Build Deliverable review Test hardening Commit Refactor pass Push",
+      "Build Deliverable review Test hardening Test & commit Refactor pass Push",
       "Seen in the session: deliverable-review skill started · 2 min ago Control live session",
       "● The credit multiplier is applied before rounding; checking that against… · reviewer Details",
       "Phase plan 2 of 5 done 1 Return intake phase-1-return-intake.md 52m · pushed a1c4e09 Done Details 2 Refund routing phase-2-refund-routing.md Split into 2a, 2b 2a Card refunds phase-2a-card-refunds.md 48m · pushed 5d81b37 Done Details 2b Store credit phase-2b-store-credit.md 49m Implementing 3 Returns dashboard phase-3-returns-dashboard.md Planned 4 Restock check-in phase-4-restock-check-in.md Planned",
-      "Claude account alex@acme-shop.dev Max plan · usage updated 2 min ago 5-hour window 82% Resets in 1h 12m Close to the limit. Pause after this phase to switch accounts. Weekly 41% Resets in 4d Weekly · Fable 6% Resets in 4d",
-      "Settings for this PRD A phase that has started keeps the model it started with. Models Chosen for each phase Change any phase that hasn't started, in the phase plan. Model defaults Audits Claude Code · Opus 5.5 · high Change The preflight and the pull request session use it too. If usage is nearly out Wait for the limit No fallback is switched on. Set one up in Model defaults. Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how. On The same for every phase Worktree, feature branch, and one PR into develop, set before the first phase. Each phase builds on the one before, so they can’t change.",
+      // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Pause after this phase to switch accounts. Claude subscription. Details",
+      "Settings for this PRD A phase that has started keeps the model it started with. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how. On The same for every phase Worktree, feature branch, and one PR into develop, set before the first phase. Each phase builds on the one before, so they can’t change.",
       "Pause Now Stops after the command it is running, usually within seconds. Phase 2b stays open. Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command. Pause now",
       "After phase 2b Lets the phase finish. Kiln commits, pushes and runs the completion checks, then waits before starting phase 3. Pause after phase 2b",
       "Kiln Connected Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
@@ -593,8 +679,9 @@ const SCREENS: {
       "Customer returns Paused 2 of 5 phases done",
       "Paused after phase 2a Next: phase 2b, Store credit Phase 2a finished. Paused before the next activity. Phase 2a, Card refunds, finished with its commit and push at 10:57 AM. Nothing is running. Change the model or effort first if you want; they apply to phase 2b. Start phase 2b",
       "2b Store credit phase-2b-store-credit.md Next",
-      "Close to the limit. Switch accounts before you start the next phase.",
-      "To switch accounts, run claude auth login in another terminal, then press Start. The next phase uses whichever account is signed in.",
+      // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01).
+      "Accounts Read 2 min ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Switch accounts before you start the next phase.",
+      "To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in. claude auth login Copy command",
       "Settings for this PRD A phase that has started keeps the model it started with.",
       "Kiln Connected Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.",
     ],
@@ -608,14 +695,17 @@ const SCREENS: {
     addition: both(EMPTY_NOTE, AT_A_STOP),
     copy: [
       "Customer returns Needs you Phase 2b · Store credit · Stopped 11:52 AM",
-      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended. exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
+      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
       "Last message from Claude Code Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
       "Full session output · 612 lines",
       "Let Kiln carry on Reply and continue in Kiln Kiln checks Git first. If the phase isn’t done, it picks up the same session, with its full history, and sends your reply before continuing with Phase 2b. Then the plan continues as usual. Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume Uses whichever Claude account is signed in now. Close the session first if you opened it in a terminal.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command Full history, right where it stopped. Kiln stays out of it.",
       "2 Finish the phase with Claude, the way you normally would Finish it however you like. It doesn’t matter how the phase gets closed, committed and pushed.",
       "3 Come back and check again Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase. Session can’t be opened? Copy a prompt for a fresh session instead",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
     ],
   },
   {
@@ -627,14 +717,17 @@ const SCREENS: {
     addition: AT_A_STOP,
     copy: [
       "Customer returns Needs you Phase 2b · Store credit · Stopped 2:28 PM",
-      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
+      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
       "Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
       "Two ways to carry on 1 Wait for the reset The 5-hour usage limit resets at 3:40 PM, in 1h 12m. Come back after that and press Resume.",
       "2 Or switch to another Claude account now In another terminal, sign in with an account that has usage left, then press Resume. The session picks up on that account. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
       "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. Close the session first if you opened it in a terminal.",
       "Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
     ],
   },
   {
@@ -662,10 +755,13 @@ const SCREENS: {
     addition: both(withResumeCard("Phase 3"), AT_A_STOP),
     copy: [
       "Needs you Phase 3 · Returns dashboard · Stopped 1:21 PM",
-      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote. exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
+      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote.",
+      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
+      "exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
       "13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1",
       "Full session output · 2,031 lines",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
+      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet",
+      "Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
     ],
   },
   {
@@ -766,7 +862,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
     it(`lays out ${screen.name} as drawn: each text where the mockup puts it, in its color, type and panel (AC-LOOK-01)`, async () => {
       const clock = screen.clock ?? RUNNING_NOW;
       const changedPause = ["running", "paused"].includes(screen.name);
-      const mockup = await mockupLayout(screen.mockup, clock, changedPause ? `${screen.addition};${LEGACY_PAUSE_LAYOUT}` : screen.addition, tierCountsLine(screen.snapshot().settings.models.tiers));
+      const mockup = await mockupLayout(screen.mockup, clock, changedPause ? `${screen.addition};${LEGACY_PAUSE_LAYOUT}` : screen.addition);
       const { server, page } = await openScreen(screen.snapshot(), screen.path ?? "", clock);
       try {
         await page.waitFor(`document.body.innerText.includes(${JSON.stringify(screen.copy[0]!.split(" ").slice(-3).join(" "))})`);
@@ -778,6 +874,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         }
         await page.evaluate(FONTS_LOADED);
         if (changedPause) await page.evaluate(LEGACY_PAUSE_LAYOUT);
+        await page.evaluate(REASONS_IN_SIDE_PANEL);
         // Continue Added Phases AC-FIND-01/02 supersede the old Complete layout by
         // adding the live check above delivery. Compare the retained history against
         // these legacy drawings; the actual panel is exercised with real Git/Chrome
@@ -787,8 +884,12 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         }
         // Kiln Audit Loop Limits AC-LOOP-01 and AC-EFFORT-01 supersede these layouts in part by adding
         // the Audit loops section and the effort note; the rest of each layout is compared as drawn.
-        // The added sections are covered in view/src/screens/audit-loops-screens.test.ts.
-        await page.evaluate("document.querySelectorAll('fieldset.loops, .effort-default').forEach(element => element.remove())");
+        // The added sections are covered in view/src/screens/audit-loops-screens.test.ts. Kiln Optional
+        // Implementation Steps AC-STEPS-01 adds Each implementation phase runs above Audit loops, drawn by
+        // that change's mockups and covered in view/src/screens/optional-steps-screens.test.ts.
+        await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings, .effort-default').forEach(element => element.remove())");
+        await page.evaluate("document.querySelectorAll('[data-models-card]').forEach(element => element.replaceChildren())");
+        await page.evaluate(ACCOUNTS_CARD_APART);
         const decided = mockup.map((box) => ({ ...box, text: screen.decided?.[box.text] ?? box.text }));
         expect(layoutDifferences(decided, await page.evaluate<TextBox[]>(TEXT_LAYOUT))).toEqual([]);
       } finally {
@@ -811,7 +912,13 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
       await openDetails(page, "2a");
       await page.evaluate(FONTS_LOADED);
       // The settings panel's Audit loops section is Kiln Audit Loop Limits' addition (AC-LOOP-01); the rest is compared as drawn.
-      await page.evaluate("document.querySelectorAll('fieldset.loops').forEach(element => element.remove())");
+      // So is Each implementation phase runs, Kiln Optional Implementation Steps' (AC-STEPS-01).
+      await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings').forEach(element => element.remove())");
+      // The Models card is Kiln Accounts and Usage's (AC-MODELS-01), emptied here as the mockup's region is.
+      await page.evaluate("document.querySelectorAll('[data-models-card]').forEach(element => element.replaceChildren())");
+      // The Accounts card stays while disconnected, its Refresh disabled (Kiln Accounts and Usage
+      // technical design, Refresh); the mockup drew no account panel. Its region is set aside as drawn.
+      await page.evaluate(ACCOUNTS_CARD_APART);
       expect(layoutDifferences(mockup, await page.evaluate<TextBox[]>(TEXT_LAYOUT))).toEqual([]);
     } finally {
       await page.close();
@@ -839,10 +946,10 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
       await page.waitFor(`document.querySelector('[role="meter"]')`);
-      const widths = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > div')].map((fill) => (fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width).toFixed(2))`);
+      const widths = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > .fill')].map((fill) => (fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width).toFixed(2))`);
       expect(widths).toEqual(["0.82", "0.41", "0.06"]);
       // The near limit is amber; the others are drawn in the muted tone (UI-001).
-      const colors = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > div')].map((fill) => getComputedStyle(fill).backgroundColor)`);
+      const colors = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="meter"] > .fill')].map((fill) => getComputedStyle(fill).backgroundColor)`);
       expect(colors).toEqual(["rgb(230, 180, 80)", "rgb(189, 182, 168)", "rgb(189, 182, 168)"]);
       expect(page.problems).toEqual([]);
     } finally {
@@ -890,11 +997,12 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       expect(await largestText(page)).toBe("Customer returns");
       // Panels that are only a control or live data are hidden; controls that inform are disabled in place.
       expect(lost).not.toContain(flat("Pause Now Stops after the command it is running"));
-      expect(lost).not.toContain(flat("Claude account"));
+      // The Accounts card informs, so it stays with its Refresh disabled in place (Kiln Accounts and Usage technical design, Refresh).
+      expect(await page.evaluate<boolean>(`document.querySelector("[data-accounts] button[data-refresh]").disabled`)).toBe(true);
       expect(lost).not.toContain(flat("Control live session"));
-      // The settings have no Change button since models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01).
-      // The Audits line's Change (Kiln Phase Model Tiers AC-OTHER-01) is disabled in place.
-      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter((b) => ["Change"].includes(b.textContent.trim())).map((b) => b.disabled)`)).toEqual([true]);
+      // The settings have no Change button since models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01), and the
+      // Models card has no Audits line or other control of its own (Kiln Accounts and Usage AC-MODELS-01).
+      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter((b) => ["Change"].includes(b.textContent.trim())).map((b) => b.disabled)`)).toEqual([]);
       expect(await page.evaluate<boolean>(`document.querySelector('input[type="checkbox"]').disabled`)).toBe(true);
 
       server = await serveViewFixture({ port: thePort, folder: "customer-returns", snapshot: runningSnapshot(), heartbeatMs: 500 });
@@ -1522,14 +1630,15 @@ describe("the controls, in a real browser", () => {
     }
   });
 
-  // The Change editor for the run's model and effort is gone (Kiln Phase Model Tiers AC-KEEP-01 replaces AC-VIEW-08's model and effort): the only
-  // Change left in the settings is the Audits line's (AC-OTHER-01); keep-awake still saves at once.
-  it("shows models as chosen for each phase with only the Audits line's Change, and saves keep-awake with its checkbox at once (AC-VIEW-08, UI-009)", async () => {
+  // The Change editor for the run's model and effort is gone (Kiln Phase Model Tiers AC-KEEP-01 replaces AC-VIEW-08's model and effort), and
+  // the Models card has no Audits line or other control (Kiln Accounts and Usage AC-MODELS-01): no Change is left in the settings; keep-awake
+  // still saves at once.
+  it("shows how models are picked with no Change in the settings, and saves keep-awake with its checkbox at once (AC-VIEW-08, UI-009)", async () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
-      await page.waitFor(`document.body.innerText.includes("Chosen for each phase")`);
-      expect(await words(page)).toContain(flat("Models Chosen for each phase Change any phase that hasn't started, in the phase plan. Model defaults"));
-      expect(await page.evaluate(`[...document.querySelectorAll("button")].filter(button => button.textContent.trim() === "Change").map(button => button.closest(".line")?.textContent.includes("Audits"))`)).toEqual([true]);
+      await page.waitFor(`document.body.innerText.includes("Model for each kind of work")`);
+      expect(await words(page)).toContain(flat("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults"));
+      expect(await page.evaluate(`[...document.querySelectorAll("button")].filter(button => button.textContent.trim() === "Change").length`)).toBe(0);
       await page.evaluate(`document.querySelector('input[type="checkbox"]').click()`);
       await waitUntil(() => server.commands.length === 1);
       expect(server.commands).toEqual(['POST /api/settings {"keepAwake":false}']);
@@ -1816,6 +1925,112 @@ describe("the view against Kiln's own server and engine (AC-VIEW-04, AC-VIEW-06)
   });
 });
 
+describe("the question before deliverable review is skipped, in a real browser against Kiln's engine (Kiln Optional Implementation Steps AC-STEPS-04)", () => {
+  it("asks on unticking Deliverable review and saves only on Skip it; Keep it on or another step closes it; ticking it again saves at once", async () => {
+    const harness = await createHarness({ sessions: [] });
+    const server = await startLocalServer({ engine: harness.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
+    const page = await chrome.open(server.address, { timeZone: TIME_ZONE });
+    const box = (key: string) => `document.querySelector("#step-${key}")`;
+    const asking = `document.querySelector('fieldset.steps-settings [role="alertdialog"]') !== null`;
+    const off = () => harness.engine.record.settings.stepsOff ?? [];
+    try {
+      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && ${box("deliverableReview")} && !${box("deliverableReview")}.disabled`);
+      expect(await page.evaluate<boolean>(asking)).toBe(false);
+
+      // Unticking asks in place, the box stays ticked, and nothing is saved.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.waitFor(asking);
+      expect(flat(await page.evaluate<string>(`document.querySelector('fieldset.steps-settings [role="alertdialog"]').innerText`))).toBe(flat("Skip deliverable review?\nIt is the only check inside a phase that the build does what the requirements ask. Without it, a missed criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase.\nSkip it\nKeep it on"));
+      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(off()).toEqual([]);
+
+      // Keep it on closes the question and leaves deliverable review on.
+      await click(page, "Keep it on");
+      await page.waitFor(`!(${asking})`);
+      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(off()).toEqual([]);
+
+      // Changing another step while it asks closes it, saving only that step.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.waitFor(asking);
+      await page.evaluate(`${box("testHardening")}.click()`);
+      await waitFor(() => off().includes("test_hardening"));
+      await page.waitFor(`!(${asking}) && ${box("testHardening")}.checked === false`);
+      expect(off()).toEqual(["test_hardening"]);
+      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+
+      // Skip it turns deliverable review off.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.waitFor(asking);
+      await click(page, "Skip it");
+      await waitFor(() => off().includes("deliverable_review"));
+      await page.waitFor(`!(${asking}) && ${box("deliverableReview")}.checked === false`);
+      expect([...off()].sort()).toEqual(["deliverable_review", "test_hardening"]);
+
+      // Ticking it again takes effect at once, with no question.
+      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await waitFor(() => !off().includes("deliverable_review"));
+      expect(await page.evaluate<boolean>(asking)).toBe(false);
+      expect(off()).toEqual(["test_hardening"]);
+      expect(page.problems).toEqual([]);
+    } finally {
+      await page.close();
+      await server.close();
+      await harness.cleanup();
+    }
+  });
+});
+
+describe("a loop limit of 0 set on the page, in a real browser against Kiln's engine (Kiln Optional Implementation Steps AC-ZERO-01, AC-ZERO-03)", () => {
+  it("saves 0 typed on Documents found and in a run's settings at once, asking nothing, and says the audit is skipped", async () => {
+    const harness = await createHarness({ sessions: [] });
+    const release = join(harness.sandbox.root, "release");
+    writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession().actions] }] }));
+    const server = await startLocalServer({ engine: harness.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
+    const page = await chrome.open(server.address, { timeZone: TIME_ZONE });
+    const type = (field: string, value: string) => page.evaluate(`(() => { const box = document.querySelector("#loops-${field}"); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event("input", { bubbles: true })); box.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    const questions = `document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]').length`;
+    const loops = () => harness.engine.record.settings.auditLoops;
+    try {
+      // Documents found, before Start.
+      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && document.querySelector("#loops-deliveryLimit") && !document.querySelector("#loops-deliveryLimit").disabled`);
+      await type("deliveryLimit", "0");
+      await waitFor(() => loops()?.deliveryLimit === 0);
+      expect(await page.evaluate<number>(questions)).toBe(0);
+      await page.waitFor(`document.querySelector("fieldset.loops").innerText.includes("At 0 the delivery audit is skipped")`);
+      expect(loops()).toEqual({ deliveryLimit: 0, testLimit: 4 });
+
+      // The run's settings, while phase 1 works and no test audit has run.
+      await harness.engine.start({ refinementConfirmed: true });
+      await waitFor(() => harness.claudeCalls().length === 1);
+      // The page sends the status token of the last snapshot it saw, and Kiln refuses a change made
+      // against an older one. The token moves while the phase's session comes up (which controls
+      // are offered depends on the computer), so wait until the settings control is offered and
+      // the token has held still for a second, as a person sees the page settle before typing.
+      let token = "";
+      let since = Date.now();
+      await waitFor(() => {
+        const view = harness.engine.controlView();
+        if (view.token !== token) { token = view.token; since = Date.now(); }
+        return view.controls.find(control => control.name === "settings")?.available === true && Date.now() - since >= 1000;
+      });
+      await page.waitFor(`document.body.innerText.includes("Implementing phase 1") && document.querySelector("#loops-testLimit") && !document.querySelector("#loops-testLimit").disabled`);
+      await type("testLimit", "0");
+      await waitFor(() => loops()?.testLimit === 0);
+      expect(await page.evaluate<number>(questions)).toBe(0);
+      expect(loops()).toEqual({ deliveryLimit: 0, testLimit: 0 });
+      await page.waitFor(`document.querySelector("fieldset.loops").innerText.includes("the test audit is skipped")`);
+      expect(page.problems).toEqual([]);
+    } finally {
+      await page.close();
+      await server.close();
+      writeFileSync(release, "");
+      await harness.engine.settled();
+      await harness.cleanup();
+    }
+  });
+});
+
 describe("follow-up progress in a real browser", () => {
   it("keeps Push history separate from Follow-up and shows running and waiting in both views", async () => {
     const snapshot = runningSnapshot();
@@ -1898,11 +2113,15 @@ describe("optional Claude five-hour meter in a real browser", () => {
     const snapshot = runningSnapshot();
     inUse(snapshot).account!.limits = inUse(snapshot).account!.limits.filter(row => row.kind !== "session");
     inUse(snapshot).account!.limitsObservedAt = inUse(snapshot).account!.updatedAt;
+    // The Accounts card's entry for that reading: a Claude reading with no 5-hour row gets one Not reported (technical design, Limit names).
+    const entry = snapshot.accounts.entries[0]!;
+    entry.limits = [{ label: "5-hour", state: "not_reported", near: false }, ...entry.limits.filter(limit => limit.label !== "5-hour")];
+    delete entry.next;
     const { server, page } = await openScreen(snapshot);
     try {
-      await page.waitFor(`document.body.innerText.includes("5-hour: N/A (not reported)")`);
-      expect(await page.evaluate<string>(`document.querySelector("section.account").innerText`)).toContain("Weekly");
-      expect(await page.evaluate<number>(`document.querySelectorAll('[role="meter"][aria-label="5-hour window used"]').length`)).toBe(0);
+      await page.waitFor(`document.querySelector('[data-accounts] [data-limit="5-hour"][data-state="not_reported"]')?.innerText.includes("Not reported")`);
+      expect(await page.evaluate<string>(`document.querySelector("[data-accounts]").innerText`)).toContain("Weekly");
+      expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-accounts] [role="meter"]')].map(meter => meter.getAttribute("aria-label"))`)).toEqual(["Weekly used", "Weekly · Fable used"]);
       expect(page.problems).toEqual([]);
       const folder = process.env.KILN_SCREENSHOTS;
       if (folder) {

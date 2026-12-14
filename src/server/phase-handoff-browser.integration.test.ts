@@ -1,4 +1,4 @@
-import { inUse, useAgent } from "../test-support/sample-snapshots.js";
+import { inUse, useAgent, withBillingCards } from "../test-support/sample-snapshots.js";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { needsYouMessageSnapshot, PHASE_DETAIL_LINES } from "../test-support/sample-snapshots.js";
@@ -22,7 +22,7 @@ function fixture(agent: "Claude Code" | "Codex") {
   stop.resumeCommand = agent === "Codex" ? "cd '/saved worktree' && codex resume 'saved-thread'" : "cd '/saved worktree' && claude --resume 'saved-session'";
   useAgent(snapshot, stop.agentId ?? "claude_code");
   inUse(snapshot).billing = { executionId: "fixture", pending: false, canLaunch: true, lastLaunch: { agentId: stop.agentId, route: "subscription", email: "fixture@example.test", observedAt: stop.stoppedAt, approved: true, sources: [], diagnostics: [] } };
-  return snapshot;
+  return withBillingCards(snapshot);
 }
 
 it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates payloads, focuses completion choice and retries Verify", async agent => {
@@ -33,7 +33,7 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
   const page = await chrome.open(server.address, { width: 1200, height: 1000 });
   try {
     await words(page, "Reply here and let Kiln finish");
-    expect(await page.evaluate("!!(document.querySelector('.return').compareDocumentPosition(document.querySelector('.billing')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
+    expect(await page.evaluate("!!(document.querySelector('.return').compareDocumentPosition(document.querySelector('[data-accounts]')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
     writeFileSync(`/tmp/kiln-handoff-${agent === "Codex" ? "codex" : "claude"}-desktop.png`, await page.screenshot());
     expect(await page.evaluate("document.querySelector('.message .final').textContent")).toContain("Should I keep <optional> exactly as written?");
     const labels = await page.evaluate<string[]>("[...document.querySelectorAll('main h2, main h3')].map(e => e.textContent)");
@@ -54,7 +54,7 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
     await page.evaluate("document.querySelector('.handoff details').open = false");
     const output = await page.evaluate<string>("[...document.querySelectorAll('a')].find(e => e.textContent.includes('Full session output')).textContent");
     await click(page, output.trim()); await words(page, "Session output");
-    await page.evaluate("history.back()"); await words(page, "Reply here and let Kiln finish");
+    await page.navigate("history.back()"); await words(page, "Reply here and let Kiln finish");
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
     await click(page, `Have Kiln resume Phase ${stop.phaseId}`); await words(page, "already complete");
     expect(JSON.parse(server.commands.at(-1)!.split(" /api/resume ")[1]!)).toEqual({ target, bringUpToDate: false });
@@ -65,6 +65,12 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
     const previousTime = await page.evaluate<string>("document.querySelector('.return .between [role=status]').textContent");
     failed = true;
+    for (const label of [`Send reply & resume Phase ${stop.phaseId}`, `Have Kiln resume Phase ${stop.phaseId}`]) {
+      await click(page, label);
+      await page.waitFor(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).closest('section').innerText.includes('Repository unavailable')`);
+      expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
+      expect(await page.evaluate("document.body.innerText.split('Repository unavailable').length - 1")).toBe(1);
+    }
     await click(page, `Check Phase ${stop.phaseId} again`); await words(page, "Repository unavailable");
     expect(JSON.parse(server.commands.at(-1)!.split(" /api/check-again ")[1]!)).toEqual({ target, intent: "verify" });
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
@@ -122,7 +128,7 @@ it.each(["Claude Code", "Codex"] as const)("stacks %s choices on narrow screens 
   const page = await chrome.open(server.address, { width: 390, height: 844 });
   try {
     await words(page, `Is Phase ${stop.phaseId} already done?`);
-    expect(await page.evaluate("!!(document.querySelector('.return').compareDocumentPosition(document.querySelector('.billing')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
+    expect(await page.evaluate("!!(document.querySelector('.return').compareDocumentPosition(document.querySelector('[data-accounts]')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     const positions = await page.evaluate<number[]>("[...document.querySelector('.peer-choices').children].map(e => e.getBoundingClientRect().top)");
     expect(positions[1]!).toBeGreaterThan(positions[0]!);
@@ -147,6 +153,7 @@ it("reuses the same browser instruction after an accepted response is lost and t
   const requests: { id: string; token: string }[] = []; const effects = new Set<string>();
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async (_command, _body, headers) => {
     const request = { id: String(headers["x-kiln-command-id"]), token: String(headers["x-kiln-status"]) }; requests.push(request); effects.add(request.id);
+    if (requests.length === 2) return { status: 409, body: { ok: false, code: "operation_indeterminate", reason: "The original instruction still has an unknown outcome." } };
     return { status: 200, body: { ok: true, outcome: "already_complete", target: snapshot.needsYou!.phaseRecovery!.target } };
   } });
   const page = await chrome.open(server.address);
@@ -155,9 +162,10 @@ it("reuses the same browser instruction after an accepted response is lost and t
     await page.evaluate(`(() => { const original = window.fetch; let dropped = false; window.fetch = async (...args) => { const response = await original(...args); if (args[0] === '/api/resume' && !dropped) { dropped = true; throw new Error('Simulated lost response after acceptance'); } return response; }; })()`);
     await click(page, `Send reply & resume Phase ${snapshot.needsYou!.phaseId}`); await words(page, "may have been accepted");
     snapshot.controlToken = "execution:new-token"; snapshot.needsYou!.finalMessage = "Refreshed observation"; server.send("snapshot", snapshot); await words(page, "Refreshed observation");
+    await click(page, `Send reply & resume Phase ${snapshot.needsYou!.phaseId}`); await words(page, "still has an unknown outcome");
     await click(page, `Send reply & resume Phase ${snapshot.needsYou!.phaseId}`); await words(page, "already complete");
-    expect(requests).toHaveLength(2); expect(requests[1]).toEqual(requests[0]); expect(requests[0]!.token).toBe("execution:original-token"); expect(requests[0]!.id).toMatch(/^[a-f0-9-]{36}$/); expect(effects.size).toBe(1);
-  } finally { await server.close(); }
+    expect(requests).toEqual([requests[0], requests[0], requests[0]]); expect(requests[0]!.token).toBe("execution:original-token"); expect(requests[0]!.id).toMatch(/^[a-f0-9-]{36}$/); expect(effects.size).toBe(1);
+  } finally { await page.close(); await server.close(); }
 });
 
 it("shows no workspace controls in either recovery layout", async () => {
@@ -190,7 +198,7 @@ it("advances without creating a persistent verification success notice", async (
     await page.waitFor("!document.querySelector('.return .actions button').disabled");
     expect(server.commands).toHaveLength(1);
     expect(await page.evaluate("document.body.innerText")).not.toContain("verified and accepted");
-    expect(await page.evaluate("document.querySelector('.command-notice')?.textContent ?? ''")).not.toContain("Dismiss");
+    expect(await page.evaluate("document.querySelector('.command-notice button.dismiss')")).toBeNull();
     expect(page.problems).toEqual([]);
   } finally { await page.close(); await server.close(); }
 });

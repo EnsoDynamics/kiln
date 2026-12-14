@@ -1,13 +1,16 @@
 // The view's client-side routes beneath its one address (technical design, "HTTP API"): the
 // progress view at `/<PRD folder name>`, and Phase detail or Full session output at
-// `/<PRD folder name>/phase/<id>`, and Model defaults at `/<PRD folder name>/model-defaults`.
+// `/<PRD folder name>/phase/<id>`, Model defaults at `/<PRD folder name>/model-defaults`, and the
+// exit page at `/<PRD folder name>/exit`, or the home screen's at `/home/exit` (Kiln Home Status and
+// Navigation, "A run's own Exit Kiln", "The exit page").
 
-export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string } | { screen: "model-defaults" };
+export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string } | { screen: "model-defaults" } | { screen: "exit" };
 
 /** The route for a path under the view's base. */
 export function routeOf(path: string, base: string): Route {
   const rest = path.startsWith(base) ? path.slice(base.length) : "";
   if (/^\/model-defaults\/?$/.test(rest)) return { screen: "model-defaults" };
+  if (/^\/exit\/?$/.test(rest)) return { screen: "exit" };
   const match = /^\/phase\/([^/]+)\/?$/.exec(rest);
   return match ? { screen: "phase", phaseId: decodeURIComponent(match[1]!) } : { screen: "progress" };
 }
@@ -26,12 +29,31 @@ export class Router {
 
   constructor(private readonly base: string) {}
 
+  /**
+   * Set by a screen that settles something before a link Kiln routes itself leaves it: answers
+   * whether to go ahead. Model defaults saves a threshold being typed first and stays when that
+   * save is refused (Kiln Accounts and Usage AC-VIEW-03).
+   *
+   *   router.beforeLeaving = async () => await settled();  // false keeps the page where it is
+   */
+  beforeLeaving: (() => Promise<boolean>) | undefined = undefined;
+
   /** Reads the address now, and follows the browser's back and forward buttons. */
   start(location: Location): () => void {
     this.route = routeOf(location.pathname, this.base);
     const onPop = () => (this.route = routeOf(window.location.pathname, this.base));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }
+
+  /**
+   * Goes to a path once the screen has settled what it holds (`beforeLeaving`), or stays.
+   *
+   *   await router.leave(config.base)
+   */
+  async leave(path: string): Promise<void> {
+    if (this.beforeLeaving && !(await this.beforeLeaving())) return;
+    this.go(path);
   }
 
   go(path: string): void {
@@ -50,5 +72,5 @@ export class Router {
 export function routedClick(event: MouseEvent, router: Router | undefined, path: string): void {
   if (!router || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  router.go(path);
+  void router.leave(path);
 }

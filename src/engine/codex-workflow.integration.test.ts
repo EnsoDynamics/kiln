@@ -2,7 +2,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // Real engine, private process pipes, saved provider-shaped history, Git and browser.
 // The deterministic peer covers failures beside the separate real Codex workflow proof.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { git } from "../test-support/git-repositories.js";
@@ -11,6 +11,9 @@ import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine } from "./engine.js";
 import { buildSnapshot, codexResumeCommand } from "./snapshot.js";
+import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import { readPrdRecord, readSessionRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
@@ -19,6 +22,7 @@ import { sessionFiles } from "../session/claude-session.js";
 import { appendJsonLine } from "../state/state-files.js";
 import { CodexOutputReader } from "../session/codex-output.js";
 import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
+import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 
 let h: Harness;
 let f: ReturnType<typeof codexWorkFixture>;
@@ -26,8 +30,8 @@ let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
 afterEach(async () => { await chrome?.close(); chrome = undefined; await server?.close(); server = undefined; await h?.cleanup(); await f?.sandbox.cleanup(); });
 
-async function setup(value: Record<string, unknown> = {}, engineOptions: Partial<EngineOptions> = {}) {
-  h = await createHarness({ sessions: [], claude: join("missing", "claude") });
+async function setup(value: Record<string, unknown> = {}, engineOptions: Partial<EngineOptions> = {}, files?: Record<string, string>) {
+  h = await createHarness({ sessions: [], claude: join("missing", "claude"), ...(files ? { files } : {}) });
   f = codexWorkFixture();
   Object.assign(h.tools, { codex: f.options.executable });
   f.configureEnvironment(h.env);
@@ -66,7 +70,7 @@ it("shows a refused first launch at Needs you without scanning nonexistent histo
   expect(h.engine.record.phases["1"]!.sessionIds).toEqual([session.sessionId, retried.sessionId]);
   expect(retried.runs[0]?.codex?.terminal?.status).toBe("completed");
   expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
-  expect(buildSnapshot(h.engine).needsYou?.checks.some(check => check.name === "Codex process cleanup and dispatch")).toBe(false);
+  expect(buildSnapshot(h.engine).needsYou?.checks.some(check => check.name === "Agent process cleanup and dispatch")).toBe(false);
 });
 
 it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an older rejected launch receipt safely after restart: %s", async mode => {
@@ -102,6 +106,10 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
 it("starts with only Codex, streams/saves native output, fixes the agent, and resumes the original pair after restart", async () => {
   const usage = { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimitsByLimitId: { codex: { credits: { balance: "50", hasCredits: true, unlimited: false } } } };
   await setup({ deltas: true, usage });
+  const initial = h.engine.billing.forTarget({ agentId: "codex", model: "" });
+  expect(initial.canLaunch).toBe(true);
+  expect(initial.next?.spending?.charges[0]?.required).toBe("subscription");
+  expect(initial.decisions).toEqual([]);
   const partials: string[] = [];
   h.engine.onPartial((_id, partial) => partials.push(partial.text));
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
@@ -127,6 +135,9 @@ it("starts with only Codex, streams/saves native output, fixes the agent, and re
   expect(buildSnapshot(h.engine).agents.find(entry => entry.inUse)?.billing?.lastLaunch?.email).toBe("proof@example.invalid");
   expect(buildSnapshot(h.engine).agents.find(entry => entry.inUse)?.billing?.next?.email).toBe("next@example.test");
   expect((await h.engine.decide()).kind).toBe("needs_you");
+  const replacement = h.engine.billing.forTarget({ agentId: "codex", model: "" });
+  expect(replacement.next?.spending?.charges[0]).toMatchObject({ payer: "next@example.test", required: "subscription" });
+  expect(replacement.decisions).toEqual([]);
   expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "Keep the saved context." })).toMatchObject({ ok: true }); await h.engine.settled();
   const resumed = h.engine.latestSession("1")!;
   expect(resumed.sessionId).toBe(session.sessionId);
@@ -141,6 +152,55 @@ it("starts with only Codex, streams/saves native output, fixes the agent, and re
   expect(JSON.stringify(dispatches[1]?.params?.input)).toMatch(/Keep the saved context.*carry on/is);
   expect(codexResumeCommand("/tmp/with a ' quote", resumed)).toContain("codex resume");
   expect(codexResumeCommand("C:\\with ' quote", resumed, "win32")).toContain("with '' quote");
+});
+
+it("resumes a saved Codex thread after restart when both servers cannot read the account", async () => {
+  await setup();
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  const original = h.engine.latestSession("1")!;
+  set({ accountReadError: true, stallFirstWorkAccountRead: true });
+  h.reopenFromDisk();
+  await h.engine.refreshAgents();
+  // The terminal resume is offered as Kiln's own Resume is, though the account can't be read (AC-SPEND-04).
+  await h.engine.refreshBilling();
+  expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(false);
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(original.conversation!.threadId);
+  // So does kiln handoff, with Kiln running and with Kiln not running. Its history read runs the `codex` on the
+  // terminal's PATH, here the stand-in, and starts a server of its own, whose account read the stall would hold.
+  set({ accountReadError: true });
+  const work = () => readWork(stateRoot(h.env), h.stateDirectory);
+  const terminal = { ...h.env, PATH: dirname(f.options.executable) + delimiter + (h.env.PATH ?? "") };
+  expect((await handoffProjection(work(), original.sessionId, terminal, h.engine)).data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(original.conversation!.threadId!) });
+  cacheSnapshot(h.engine, inspectionSnapshot(h.engine));
+  expect((await handoffProjection(work(), original.sessionId, terminal)).data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(original.conversation!.threadId!) });
+  // A Codex sign-out still withholds it.
+  set({ signedOut: true });
+  await h.engine.refreshBilling();
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
+  set({ accountReadError: true });
+  await h.engine.refreshBilling();
+  expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(original.conversation!.threadId);
+  set({ accountReadError: true, stallFirstWorkAccountRead: true });
+  expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const resumed = h.engine.latestSession("1")!;
+  expect(resumed.sessionId).toBe(original.sessionId);
+  expect(resumed.runs[0]?.billing?.email).toBe("proof@example.invalid");
+  expect(resumed.runs[1]?.billing?.email).toBeUndefined();
+  expect(resumed.runs[1]?.codex?.terminal?.status).toBe("completed");
+  expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(false);
+  const turns = f.calls().filter(call => call.method === "turn/start");
+  expect(turns.map(turn => turn.params?.threadId)).toEqual([original.conversation!.threadId, original.conversation!.threadId]);
+
+  // Metadata still sees ChatGPT, but the process about to submit sees API-key authentication.
+  set({ workApiKey: true });
+  expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+  await h.engine.settled();
+  const refused = h.engine.latestSession("1")!;
+  expect(refused.conversation?.threadId).toBe(original.conversation!.threadId);
+  expect(refused.runs.at(-1)?.codex?.failure).toContain("Sign in to Codex with ChatGPT");
+  expect(f.calls().filter(call => call.method === "turn/start")).toEqual(turns);
 });
 
 it("permits explicit resume without a confinement audit obligation", async () => {
@@ -186,6 +246,12 @@ it("refreshes terminal recovery messages and separate observed settings on Check
   chrome = await launchChrome();
   const page = await chrome.open(server.address + "/phase/1", { width: 360 });
   await page.waitFor(`document.body.textContent.includes('Saved child review.')`);
+  const visible = () => page.evaluate<string>(`document.body.innerText`);
+  expect(await visible()).toContain("Codex conversation details");
+  expect(await visible()).not.toContain("Observed recovery turn manual-turn");
+  expect(await visible()).toContain("Independently detached");
+  await page.evaluate(`document.querySelector(".codex-facts summary").click()`);
+  await page.waitFor(`document.body.innerText.includes("Observed recovery turn manual-turn")`);
   const text = await page.evaluate<string>(`document.body.textContent`);
   for (const expected of ["Codex conversation", "Requested:", "Effective configuration:", "Observed turn", "Observed recovery turn manual-turn", "Manual recovery work is saved.", "browser-child", "[turn time]", "[recovered now; item time unavailable]", "Unobserved — no reliable activity evidence", "Activity observed; completion unobserved", "Independently detached"]) expect(text).toContain(expected);
   expect(text).not.toContain("Last message from Claude");
@@ -229,8 +295,16 @@ it("keeps the note that Claude Code isn't installed on a row while its launch is
   // Codex runs the turn and the model issues nothing, so Phase 1's session runs with no response yet.
   await setup({ hang: true });
   // Phase 1 is not changed for this PRD, so the Standard row's Claude Code first choice gives way to its Codex Fallback column choice.
-  // The Audits line names a choice the stand-in's Codex offers, as Start checks it too.
-  delete h.engine.record.settings.modelChoices.kept; h.engine.record.settings.modelChoices.audits = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" }; h.engine.modelChoicesChanged();
+  // The Audits line and the Preflight row name a choice the stand-in's Codex offers, as Start checks them too (the Preflight
+  // row's own Codex choice is GPT Sol · medium, an effort the stand-in's GPT Sol doesn't offer; the Pull request row's is
+  // GPT Sol · high, which it does; Kiln Preflight and Pull Request Models AC-SPLIT-01).
+  const offered = { agentId: "codex" as const, model: "gpt-6.1-sol", effort: "high" };
+  delete h.engine.record.settings.modelChoices.kept;
+  h.engine.modelChoicesChanged();
+  expect(buildSnapshot(h.engine).settings.models.audits).toMatchObject({
+    claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "opus", effort: "high" },
+  });
+  h.engine.record.settings.modelChoices.audits = { ...offered }; h.engine.record.settings.modelChoices.preflight = { ...offered }; h.engine.modelChoicesChanged();
   // The row as it reads the moment the launch decision is saved, before its session exists.
   const decisions = (h.engine as unknown as { decisions: Map<string, unknown> }).decisions;
   let decided: unknown;
@@ -245,7 +319,11 @@ it("keeps the note that Claude Code isn't installed on a row while its launch is
   expect(h.engine.startedSessionOf("1")).toBeUndefined();
   const phase = buildSnapshot(h.engine).phases.find(row => row.id === "1")!;
   expect(phase.model).toMatchObject({ state: "will_run_on", claudeCodeMissing: true, from: "model_defaults", choice: { agentId: "codex" } });
+  const savedRoute = { claudeCodeMissing: true, substituteSlot: 1, savedPrimary: { agentId: "claude_code", family: "opus", effort: "medium" } };
+  expect(phase.details).toMatchObject(savedRoute);
   await h.engine.stop("sigint"); await starting.catch(() => undefined); await h.engine.settled();
+  h.reopenFromDisk();
+  expect(buildSnapshot(h.engine).phases.find(row => row.id === "1")?.details).toMatchObject(savedRoute);
 });
 
 it("interrupts a live Codex turn and checks before automatically resuming the same conversation", async () => {
@@ -325,7 +403,7 @@ it("follows a phase's own split through fresh Codex conversations and the final 
 });
 
 // AC-MODEL-01/03: schema-valid provider refusal, not an actual entitlement/quota proof.
-it("shows model access refusal without substituting a model, and launches the reply in a new session on the changed choice", async () => {
+it("keeps a submitted turn's conversation and model for a reply after an access refusal", async () => {
   const error = { message: "The requested model is unavailable on this account.", codexErrorInfo: "unauthorized", additionalDetails: null };
   await setup({ terminalError: error }); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   const original = h.engine.latestSession("1")!;
@@ -334,17 +412,17 @@ it("shows model access refusal without substituting a model, and launches the re
   expect(h.engine.outputLines(original).some(line => line.source === "exit" && line.text.includes(error.message))).toBe(true);
   await runPrdOn(h.engine, { ...CODEX_CHOICE, effort: "low" }); writePrdRecord(h.stateDirectory, h.engine.record);
   h.reopenFromDisk(); await h.engine.refreshAgents();
-  // Refused before any response, the phase hasn't started: Resume with a reply launches a new
-  // session on its current choice and gives it the reply (Kiln Phase Model Tiers AC-PICK-07).
+  // The server accepted turn/start. Its later authorization error does not establish zero work.
   expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "Keep the original requested model." })).toMatchObject({ ok: true }); await h.engine.settled();
   const relaunched = h.engine.latestSession("1")!;
   expect(buildSnapshot(h.engine).feature.state).toBe("needs_you");
-  expect(relaunched.sessionId).not.toBe(original.sessionId);
-  expect(relaunched.conversation?.threadId).not.toBe(original.conversation?.threadId);
-  expect(relaunched.runs[0]).toMatchObject({ cause: "launch", codex: { terminal: { status: "failed", error } } });
-  expect([original, relaunched].map(one => one.runs[0]?.codex?.requested)).toEqual([{ model: "gpt-6.1-sol", effort: "high" }, { model: "gpt-6.1-sol", effort: "low" }]);
-  expect(f.calls().filter(call => call.method === "thread/start")).toHaveLength(2);
-  expect(f.calls().filter(call => call.method === "turn/start").map(call => [call.params?.model, call.params?.effort])).toEqual([["gpt-6.1-sol", "high"], ["gpt-6.1-sol", "low"]]);
+  expect(relaunched.sessionId).toBe(original.sessionId);
+  expect(relaunched.conversation?.threadId).toBe(original.conversation?.threadId);
+  expect(relaunched.runs).toHaveLength(2);
+  expect(relaunched.runs[1]).toMatchObject({ cause: "person_resume", codex: { terminal: { status: "failed", error } } });
+  expect(f.calls().filter(call => call.method === "thread/start")).toHaveLength(1);
+  expect(f.calls().filter(call => call.method === "thread/resume")).toHaveLength(1);
+  expect(f.calls().filter(call => call.method === "turn/start").map(call => [call.params?.model, call.params?.effort])).toEqual([["gpt-6.1-sol", "high"], ["gpt-6.1-sol", "high"]]);
   expect(JSON.stringify(f.calls().filter(call => call.method === "turn/start").at(-1)?.params)).toContain("Keep the original requested model.");
   expect(h.claudeCalls()).toEqual([]);
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
@@ -454,4 +532,69 @@ it("finishes already-merged Codex work before a final conversation, but never ex
   expect(h.engine.record.mergedBranches?.[0]?.repository).toBe("acme-shop");
   expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(count);
   h.engine.record.phases.pr!.sessionIds.push("missing-recorded-final-session");
+});
+
+// AC-SPEND-01 and AC-RUN-07: a controlled paid transition on the ChatGPT subscription. After the
+// first turn the account reloads credits and can draw them; the next activities dispatch on
+// the subscription with no Kiln spending decision or hold.
+it("dispatches every later Codex activity with no new acknowledgement after the account reloads credits", async () => {
+  const usage = (credits: Record<string, unknown>) => ({ accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 40, windowDurationMins: 300 }, credits } } });
+  const program = `
+    const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
+    const fixture=JSON.parse(fs.readFileSync(process.env.KILN_CODEX_WORK_FIXTURE,'utf8'));
+    const prd=JSON.parse(fs.readFileSync(path.join(fixture.stateDirectory,'prd.json'),'utf8'));
+    const [key]=Object.entries(prd.phases).reverse().find(([key,facts])=>facts.sessionIds.length && !facts.doneAt);
+    const dir='docs/prds/customer-returns';
+    if(key==='pr') {
+      fs.writeFileSync(process.env.KILN_STANDIN_GH_STATE,JSON.stringify({pulls:[{repo:'acme/acme-shop',number:220,title:'Codex credits',url:'https://github.com/acme/acme-shop/pull/220',isDraft:false,isCrossRepository:false,headRefName:prd.settings.featureBranch,baseRefName:'develop',additions:4,deletions:0,commits:[{oid:'proof'}]}]}));
+    } else {
+      const name=path.join(dir,fs.readdirSync(dir).find(name=>name.startsWith('phase-'+key+'-')));
+      fs.writeFileSync(name,fs.readFileSync(name,'utf8').replace(/^(#.*)\\n/,'$1\\n**Closed:** 2026-10-23\\n'));
+      const run=(...args)=>cp.execFileSync('git',args,{encoding:'utf8'});
+      run('add',name);run('commit','-m','feat(proof): land '+key);run('push','-u','origin',prd.settings.featureBranch);
+    }
+  `;
+  const command = `${JSON.stringify(process.execPath)} -e '${program.replaceAll("'", "'\\''")}'`;
+  await setup({ command, delayMs: 250, usage: usage({ hasCredits: false, balance: "0" }) });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await waitFor(() => f.calls().some(call => call.method === "turn/start"));
+  set({ command, delayMs: 250, usage: usage({ hasCredits: true, balance: "25" }) });
+  await h.engine.settled();
+  expect(buildSnapshot(h.engine).feature.state).toBe("complete");
+  const sessions = ["1", "2b", "3", "pr"].map(key => h.engine.latestSession(key)!);
+  expect(sessions.every(session => session.agentId === "codex")).toBe(true);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(4);
+  // The later launches read the reloaded balance, and still needed nothing from the person.
+  expect(h.engine.record.billing?.lastLaunch?.codex).toMatchObject({ route: "subscription", approved: true, credits: [{ balance: "25", hasCredits: true }], spending: { permitted: true, charges: [{ required: "subscription", route: "ChatGPT personal credits" }] } });
+  expect(h.engine.record.billing?.spending?.decisions ?? []).toEqual([]);
+  expect(h.engine.record.billing?.hold).toBeUndefined();
+});
+
+// Catches a Codex run starting a conversation for a phase cancelled in its plan (Kiln Home Next Step AC-READ-01, AC-WORK-01).
+it("starts no Codex conversation for a cancelled leaf, and builds the eligible ones through to the pull request", async () => {
+  const files = prdDirectoryFiles();
+  await setup({}, {}, { ...files, "phase-2b-store-credit.md": files["phase-2b-store-credit.md"]!.replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — store credit dropped\n") });
+  const program = `
+    const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
+    const fixture=JSON.parse(fs.readFileSync(process.env.KILN_CODEX_WORK_FIXTURE,'utf8'));
+    const prd=JSON.parse(fs.readFileSync(path.join(fixture.stateDirectory,'prd.json'),'utf8'));
+    const [key]=Object.entries(prd.phases).reverse().find(([key,facts])=>facts.sessionIds.length && !facts.doneAt);
+    const dir='docs/prds/customer-returns';
+    if(key==='pr') {
+      fs.writeFileSync(process.env.KILN_STANDIN_GH_STATE,JSON.stringify({pulls:[{repo:'acme/acme-shop',number:220,title:'Codex workflow',url:'https://github.com/acme/acme-shop/pull/220',isDraft:false,isCrossRepository:false,headRefName:prd.settings.featureBranch,baseRefName:'develop',additions:4,deletions:0,commits:[{oid:'proof'}]}]}));
+    } else {
+      const file=path.join(dir,fs.readdirSync(dir).find(name=>name.startsWith('phase-'+key+'-')));
+      fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^(#.*)\\n/,'$1\\n**Closed:** 2026-10-23\\n'));
+      const run=(...args)=>cp.execFileSync('git',args,{encoding:'utf8'});
+      run('add',file);run('commit','-m','feat(proof): land '+key);run('push','-u','origin',prd.settings.featureBranch);
+    }
+  `;
+  set({ command: `${JSON.stringify(process.execPath)} -e '${program.replaceAll("'", "'\\''")}'`, delayMs: 250 });
+  expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+  await h.engine.settled();
+  expect(buildSnapshot(h.engine).feature.state).toBe("complete");
+  expect(h.engine.latestSession("2b")).toBeUndefined();
+  expect(["1", "3", "pr"].map(key => h.engine.latestSession(key)?.agentId)).toEqual(["codex", "codex", "codex"]);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(3);
+  expect(h.claudeCalls()).toEqual([]);
 });

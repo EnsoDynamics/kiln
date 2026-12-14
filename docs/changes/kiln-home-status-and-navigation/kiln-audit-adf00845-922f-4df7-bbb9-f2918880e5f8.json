@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "adf00845-922f-4df7-bbb9-f2918880e5f8",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Re-audit of the whole PRD's tests after completion phase 11, re-assessing 36 criteria (the rows below the target, the rows whose tests, code or shared test helpers changed since they were graded, and AC-GUIDE-01, never graded before). AC-EXIT-04 is now Adequate on every part: phase 11's settled resume command at a held preflight was seen red. Three rows dropped from Adequate to Weak on a closer read: AC-EXIT-08 (high risk; a run's own Exit after the current step is never driven through a usage-limit wait or a preflight Kiln's own resume brought due), AC-CLI-02 (the exit controls' reasons with a home running are unpinned) and AC-BILL-04 (Cursor's billing line is shown only by a platform-gated test). Eight red checks went red, including AC-EXIT-05 once a break really kept Keep Kiln open from reaching the runs. 20 Weak rows are left, none Missing and no test failing, planned as fixing batches 3 and 4.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "kind": "test",
+      "problem": "AC-EXIT-08, a high-risk criterion, is Weak: no test drives a run started with kiln run, under its own Exit after the current step, through a usage-limit wait or a build preflight that Kiln's own resume brought due.",
+      "action": "Nothing yet: fixing batch 3 takes this row first. Look at it only if it is still Weak at delivery.",
+      "criterion": "AC-EXIT-08"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    {"criteria": ["AC-EXIT-08", "AC-TRACK-02", "AC-TRACK-01", "AC-DONE-02", "AC-BRANCH-02", "AC-GROUP-04", "AC-TRACK-03", "AC-TRACK-04", "AC-GROUP-01", "AC-GROUP-02"]},
+    {"criteria": ["AC-GROUP-03", "AC-GROUP-05", "AC-CLI-02", "AC-ASIDE-03", "AC-ASIDE-01", "AC-ASIDE-02", "AC-DONE-01", "AC-WHY-01", "AC-BILL-04", "AC-BILL-06"]}
+  ]
+}

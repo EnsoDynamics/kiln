@@ -11,6 +11,8 @@ export interface OperationLabel { tool: string; input?: string }
 
 export interface PauseNowView {
   phase: "pausing" | "paused";
+  /** Whose conversation is pausing. Absent from a state saved by an earlier Kiln, which reads as Claude. */
+  agent?: "Claude" | "Cursor";
   /** The running header's key for the activity: the leaf a split phase is working on ("2b" for launched "2"), or the audit's key. */
   activityKey: string;
   /** The running header's name for the activity at that time: "phase 2b", "delivery audit loop 2". */
@@ -44,7 +46,7 @@ export const ALREADY_PAUSED = "Kiln had already paused. Press Resume once it’s
 /** `Bash(npm test -- src/refunds)`, or the bare tool name with no input. */
 export const operationText = (label: OperationLabel): string => label.input ? `${label.tool}(${label.input})` : label.tool;
 /** A Bash command by its input alone, any other tool as `Tool(input)` (the paused card's sentence). */
-export const commandText = (label: OperationLabel): string => label.tool === "Bash" && label.input ? label.input : operationText(label);
+export const commandText = (label: OperationLabel): string => (label.tool === "Bash" || label.tool === "Shell") && label.input ? label.input : operationText(label);
 /** "npm run dev (process 48213)", the command alone with no pid, or "process 48213" alone with no command. */
 export const backgroundText = (entry: { pid?: number; command?: string }): string => entry.command && entry.pid ? `${entry.command} (process ${entry.pid})` : entry.command ?? `process ${entry.pid}`;
 
@@ -62,13 +64,14 @@ export interface PausingRow {
 }
 
 /** The pause panel's row while pausing (AC-PAUSE-03), in the design's precedence. */
-export function pausingRow(view: Pick<PauseNowView, "running" | "background" | "stopped" | "waitingSeconds" | "obstacle">): PausingRow {
+export function pausingRow(view: Pick<PauseNowView, "running" | "background" | "stopped" | "waitingSeconds" | "obstacle" | "agent">): PausingRow {
+  const agent = view.agent ?? "Claude";
   const waiting = view.waitingSeconds !== undefined && view.waitingSeconds >= 30 ? { waiting: `Waiting ${view.waitingSeconds} seconds since the last observed activity.` } : {};
   if (view.obstacle) return { kind: "obstacle", title: "Pausing", lines: [], lid: false, ...waiting };
   if (view.running.length) return { kind: "command", title: "Pausing — finishing the command it is running.", lines: view.running.map(operationText), lid: true, ...waiting };
-  if (view.background?.length) return { kind: "background", title: "Pausing — waiting for a process Claude started to end:", lines: view.background.map(backgroundText), lid: false, note: BACKGROUND_NOTE, ...waiting };
-  if (view.stopped) return { kind: "stopped", title: "Pausing — Claude has stopped; Kiln is checking nothing is still running.", lines: [], lid: true, ...waiting };
-  return { kind: "before_next", title: "Pausing — Claude isn't running a command; Kiln stops it before its next one.", lines: [], lid: true, ...waiting };
+  if (view.background?.length) return { kind: "background", title: `Pausing — waiting for a process ${agent} started to end:`, lines: view.background.map(backgroundText), lid: false, note: BACKGROUND_NOTE, ...waiting };
+  if (view.stopped) return { kind: "stopped", title: `Pausing — ${agent} has stopped; Kiln is checking nothing is still running.`, lines: [], lid: true, ...waiting };
+  return { kind: "before_next", title: `Pausing — ${agent} isn't running a command; Kiln stops it before its next one.`, lines: [], lid: true, ...waiting };
 }
 
 /** The command row's sentence after the command: "Kiln starts no more work after it." then the lid sentence. */
@@ -82,7 +85,7 @@ export function pausingStatusText(view: PauseNowView): string {
 }
 
 /** The paused card's sentence (AC-PAUSE-05). */
-export function pausedSentence(view: Pick<PauseNowView, "lastCommand" | "gateless">): string {
+export function pausedSentence(view: Pick<PauseNowView, "lastCommand" | "gateless" | "agent">): string {
   if (view.gateless) return "The session ended on its own. Nothing is running.";
-  return view.lastCommand ? `Kiln stopped after ${commandText(view.lastCommand)} finished. Nothing is running.` : "Kiln stopped before Claude's next command. Nothing is running.";
+  return view.lastCommand ? `Kiln stopped after ${commandText(view.lastCommand)} finished. Nothing is running.` : `Kiln stopped before ${view.agent ?? "Claude"}'s next command. Nothing is running.`;
 }

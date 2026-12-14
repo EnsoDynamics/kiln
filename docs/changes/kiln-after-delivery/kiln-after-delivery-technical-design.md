@@ -44,6 +44,8 @@ No new service, store, timer or background watcher. The foreground engine and it
 
 ## After-Delivery Activities (AC-MERGE-05, AC-MERGE-06)
 
+Superseded in part by: [Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#spending-authority) for supplied subscriptions and execution-scoped acceptance of separate metered routes, including recovery and delivery.
+
 Both sessions are activities of the finished execution, keyed and typed so nothing takes them for a plan phase, an audit or the pull request session.
 
 | | Merge | Push the plan |
@@ -86,6 +88,8 @@ A pull request closed on GitHub is not done, so it never closes the merge activi
 **Keys, and once per delivery.** A push activity's key is `plan-push-<operationId>`, where `<operationId>` is the receipt id of the press that opened the push. `activityKeyKind` gains `merge` (exact match) and the `plan-push-` prefix. Every press opens a new key, so a push never reuses an earlier push's facts or sessions. An execution has at most one merge activity and may have several push activities, at most one of them open. Once the merge activity exists, Merge with {agent} is never offered again for that execution.
 
 ## The Delivery Reading (AC-MERGE-04, AC-MERGE-07, AC-WAIT-01)
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Data Models (a `merged` reading without its head commit is read once more).
 
 One engine operation reads each of the delivery's pull requests from GitHub and saves the result. The delivery's pull requests are the ones the run recorded at completion; repositories recorded as already merged then are shown as today.
 
@@ -176,6 +180,8 @@ A resumed session gets `resume-carry-on-merge.txt`, the same rules with the curr
 
 ## The Plan Check on a Finished Run (AC-WAIT-01 to AC-WAIT-03, AC-BACK-01, AC-BACK-03, AC-BACK-04)
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §The Plan Check on a Finished Run (a branch holding later work is a third source, chosen under Start from; a leaf closed on that branch is listed and not built; such an offer shows with none left, and with no phase added when the branch changed the phase plan; a confirmed merge proves every phase in the run's completion record, not only those the finished execution completed).
+
 The check runs in this order and stops at the first step that answers.
 
 **1. Waiting.** While the delivery waits (§The Delivery Reading) the result is `awaiting_merge` and no plan is read, whatever the base branch or the main checkout holds. When GitHub cannot be read and the pull request is not already known to be merged, the result is a failed check giving the reading's failure, which for a main checkout that is not found is step 2's text.
@@ -227,6 +233,8 @@ Phases completed outside the run are still listed with their evidence, but they 
 
 ## Continue and the Push Session (AC-BACK-05)
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Continue on a Branch (an offer from a branch opens no push).
+
 An offer read from the main checkout is ready on the same readiness results as any other, although its documents are not in the remote base yet. Its proposal records that source and the commits the checkout's base branch holds beyond the remote, each marked as touching only this PRD's documents or not. This PRD's documents are as §The Plan Check defines them, taken from the plan read at the checkout's tip.
 
 Accepting such an offer, from the page or with `kiln continue-with-phases`, does not create the acceptance yet. It opens a new push activity under its own key (§After-Delivery Activities, "Keys"), bound to the offer's ordered unfinished phases with each phase's own scope digest (`phaseScopeDigest`), and the receipt completes as `plan_push_started`.
@@ -259,7 +267,11 @@ In order: the receipt completes and is flushed; the caller gets its answer; ever
 
 A page that receives `exited` shows the Kiln has exited state from the event and stops reconnecting, so it never shows the disconnected banner. Exit writes nothing but its receipt (AC-EXIT-02). An abandoned check saves nothing to the record. Files a part-way check may already have written, content-addressed baseline or proposal files and a pending approval marked superseded, are what Ctrl+C at the same moment leaves today, and the next check writes them again; they stay within AC-EXIT-02.
 
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Exit Kiln, including §A run's own Exit Kiln and §After an exit (the header's Exit Kiln takes the place of the finished page's own on every run; on a run no live home started it is offered at any time, with its modes and exit page; it is unavailable on a run a live home started; the `exited` event names what exited and may carry the home's notice).
+
 ## Closing-Audit Names (AC-AUDIT-01)
+
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the line beneath an audit, the name of a batch, and the status-line and loops-used text joining the module).
 
 One function, in a module the page can import, gives every audit activity its row title, the line beneath it and a sentence form for prose.
 
@@ -274,6 +286,10 @@ _n_ is the loop the ledger counted for the audit. A session of test fixes takes 
 The function replaces every place a person reads an audit's name: the phase-plan row and the session page's heading; the terminal's audit lines, including the line that starts an audit; the live-control label, the pause label and the pause sentences built from it; the paused-partway page's eyebrow and the pause panel's activity name; the "was marked complete" check row; the `kiln status` progress rows, title and line both, and the waiver labels; and the "listed by" and "settled by" names in the session page and the pull request description. The audit prompt's own round and continuation numbers are not a person's reading and stay.
 
 ## Interfaces (AC-BOT-01, AC-BOT-02)
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Interfaces (`continue-with-phases` takes `--branch` or `--new-branch`, and `--proposal` is then optional; the check result's `source` gains `branch`, with the Start from choice, the phases listed and the audits counted by hand).
+
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Interfaces (`fixing` gains `batch`; rows for batches that have not started).
 
 **Command line.**
 
@@ -318,6 +334,8 @@ continuation.check.result          — gains:
 ```
 
 Audit rows carry the title and line of §Closing-Audit Names, and a session of test fixes carries `fixing: { loop, session }`. The numeric `round` and `continuation_index` stay in JSON as identifiers. `kiln status` text prints the states of AC-BOT-02 in the page's words. In `kiln status` JSON the check is `continuation`, with `check`, `summary` (the terminal's sentence for the answer), `waiting` (the pull request the card names, while the delivery waits), `answer` (`source`, `notRead`, `uncommitted`, `origin` and the unfinished `phases`) and `proposal`; `after_delivery` is the saved reading without `headSha`. `interrupted` is an activity held at the restart review (§After-Delivery Activities), and wins over `waiting` while the review holds; `kiln status` prints it as "merging, interrupted" (or "pushing the plan, interrupted") and lists `continue` as the control that resumes it. `accepting` is a push activity past Done whose plan check has not yet decided (§Continue and the Push Session); its row and header are §Display Contract's.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API and A run's snapshot, and §Command line (`kiln exit`'s modes and `kiln cancel-exit`; `kiln exit` refused for a run a live home started; `exit` in the snapshot).
 
 ## Display Contract
 

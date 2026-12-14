@@ -1,0 +1,49 @@
+// The status `line` while a Pause now hold waits for its release after the session's process has
+// ended (Kiln Home Status and Navigation AC-GROUP-03; technical design, "What a working line
+// says"): the engine's facts a live run gives, its snapshot as the projection builds it. Reaching
+// that moment through a real session needs a process that ends while its terminal still holds the
+// conversation; the run line itself only maps these facts, which this checks.
+
+import { expect, it } from "vitest";
+import type { Engine } from "../engine/engine.js";
+import type { Snapshot } from "../engine/snapshot.js";
+import { runLine } from "./run-line.js";
+
+const pausing = { feature: { state: "implementing", currentPhaseId: "3" }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "planned" }], liveControl: { pauseNow: { activityKey: "3", phase: "pausing" } } } as unknown as Snapshot;
+const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit: false, exitHoldBy: undefined, record: { startedAt: "2026-11-20T09:00:00Z" }, current,
+  latestSession: (key: string) => key === "3" ? { runs: [{ startedAt: "2026-12-03T10:00:00Z" }, { startedAt: "2026-12-04T08:15:00Z" }] } : undefined }) as unknown as Engine;
+
+// Catches a "Pausing phase 3" line with no time once the session's process ended.
+it("gives a Pausing line the start of the paused activity's latest session run once its process has ended", () => {
+  expect(runLine(engine(undefined), pausing)).toEqual({ working: true, held: false, paused: false, next: "phase 4", doing: { text: "Pausing phase 3", since: "2026-12-04T08:15:00Z" },
+    current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } });
+  // While the process runs, its own run's start.
+  const running = { phaseKey: "3", session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
+  expect(runLine(engine(running), pausing).doing).toEqual({ text: "Pausing phase 3", since: "2026-12-04T08:20:00Z" });
+});
+
+// Catches a usage-limit wait's line without the limit, its reset or the time it began (AC-GROUP-03).
+it("gives a run waiting for usage the limit it waits for, when that resets and when the wait began", () => {
+  const waiting = { feature: { state: "waiting", currentPhaseId: "3" }, phases: [{ id: "3", state: "waiting" }, { id: "4", state: "planned" }],
+    waiting: { phaseId: "3", since: "2026-12-04T09:30:00Z", limit: { label: "5-hour limit", resetsAt: "2026-12-04T12:00:00Z" } } } as unknown as Snapshot;
+  expect(runLine(engine(undefined), waiting)).toMatchObject({ working: true, doing: { text: "Waiting for usage", since: "2026-12-04T09:30:00Z" }, limit: { label: "5-hour limit", resets_at: "2026-12-04T12:00:00Z" } });
+  // The step the wait interrupted, and what follows it (Kiln Home Next Step AC-NEXT-04).
+  expect(runLine(engine(undefined), waiting)).toMatchObject({ current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4" } });
+});
+
+// Catches a working line that names its stage by the run's words with no skill, or names the build after it without one (Kiln Home Next Step AC-NEXT-04).
+it("names a running requirements stage by its skill and title, then the stage after it, and the build after the last", () => {
+  const stage = (rows: object[]) => ({ feature: { state: "implementing" }, phases: [], settings: {}, requirements: { rows, plan: { status: "read", readAt: "2026-12-01T00:00:00Z" } } }) as unknown as Snapshot;
+  const refining = stage([{ key: "a#1", title: "Write the PRD", skill: "prd-writing-standards", state: "done" }, { key: "b#1", title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement", state: "running" },
+    { key: "c#1", title: "Phase plan", skill: "phase-split", state: "planned" }, { key: "build", title: "Build", state: "planned" }]);
+  expect(runLine(engine(undefined), refining)).toMatchObject({ current: { title: "Pass 2 of the technical design refinement", skill: "autonomous-design-refinement" }, following: { title: "Phase plan", skill: "phase-split" } });
+  const planning = stage([{ key: "c#1", title: "Phase plan", skill: "phase-split", state: "running" }, { key: "build", title: "Build", state: "planned" }]);
+  expect(runLine(engine(undefined), planning).following).toEqual({ title: "Build", skill: "implement-from-requirements" });
+});
+
+// Catches a run carrying on its setup after Start that isn't working, or that says something else (AC-GROUP-05).
+it("counts a run setting up after Start as working, saying so since Start", () => {
+  const settingUp = { ...engine(undefined), settingUp: true } as unknown as Engine;
+  const view = { feature: { state: "not_started" }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
+  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
+});

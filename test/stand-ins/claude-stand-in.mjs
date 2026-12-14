@@ -5,7 +5,7 @@
 //
 // KILN_STANDIN_SCENARIO names a JSON file: { "sessions": [ { "actions": [ … ] }, … ] }; each
 // launch takes the next session. Audit launches take `auditSessions` and build preflight launches
-// `preflightSessions` in the same way, each with its own count. Every launch is logged, with its arguments and prompt, to
+// `preflightSessions` in the same way, and a requirements plan read `planSessions`, each with its own count. Every launch is logged, with its arguments and prompt, to
 // <scenario>.calls.jsonl, with its PATH. Actions:
 //   { "skill": "enso-method:implement-from-requirements" }   a top-level Skill call
 //   { "text": "Building phase 1." }                           an assistant text block
@@ -38,6 +38,9 @@
 //                                                             a request refused by a usage limit, as the Agent SDK types it:
 //                                                             the rejected rate_limit_event, the synthetic assistant message
 //                                                             with error "rate_limit", and an error result; a null field is left out
+//   { "killSelf": "SIGKILL" }                                 flushes its output, then ends on that signal, as a lost process does
+//   { "lingeringChild": 3000 }                                 leaves a silent child in its process group for that many
+//                                                             milliseconds after it exits, so the attempt has not settled
 // { "liveMessages": <n>, "malformedUuids": true } answers live inputs with user_message_uuids as one string, not a list.
 // A session may also say { "noInit": true }: a resume whose transcript is gone, as proof gate 1
 // recorded it (no init, one error result, the same line on stderr, exit 1), and
@@ -62,7 +65,7 @@ import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 // Billing contract qualification is passive and never consumes a scenario.
-if (args[0] === "--version") { while (process.env.KILN_STANDIN_VERSION_WAIT && !existsSync(process.env.KILN_STANDIN_VERSION_WAIT)) await new Promise(resolve => setTimeout(resolve, 25)); if (process.env.KILN_STANDIN_VERSION_FAILS) { process.stderr.write("version unavailable\n"); process.exit(1); } process.stdout.write(`${process.env.KILN_STANDIN_VERSION ?? "stand-in"}\n`); process.exit(0); }
+if (args[0] === "--version") { while (process.env.KILN_STANDIN_VERSION_WAIT && !existsSync(process.env.KILN_STANDIN_VERSION_WAIT)) await new Promise(resolve => setTimeout(resolve, 25)); if (process.env.KILN_STANDIN_VERSION_FAILS) { process.stderr.write("version unavailable\n"); process.exit(1); } process.stdout.write(`${process.env.KILN_STANDIN_VERSION ?? "2.1.332 (Claude Code)"}\n`); process.exit(0); }
 const scenarioPath = process.env.KILN_STANDIN_SCENARIO;
 // A waiting stand-in gives up once the test's sandbox is gone, or once the Kiln that launched
 // it is: a test run killed before its cleanup leaves the sandbox behind, and would otherwise
@@ -91,7 +94,8 @@ if (args[0] === "auth" && args[1] === "status") {
   while (authWait && !existsSync(authWait)) await new Promise(resolve => setTimeout(resolve, 25));
   if (process.env.KILN_STANDIN_AUTH_OBSERVED) writeFileSync(process.env.KILN_STANDIN_AUTH_OBSERVED, new Date().toISOString());
   const account = process.env.KILN_STANDIN_ACCOUNT;
-  process.stdout.write(account ? readFileSync(account, "utf8") : JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "alex@acme-shop.dev", subscriptionType: "max" }));
+  const api = process.env.KILN_STANDIN_API_ORG && (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  process.stdout.write(account ? readFileSync(account, "utf8") : api ? JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: process.env.KILN_STANDIN_API_ORG }) : JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "org-alex", email: "alex@acme-shop.dev", subscriptionType: "max" }));
   process.stdout.write("", () => process.exit(0));
   await new Promise(() => {});
 }
@@ -125,7 +129,7 @@ if (!isSession && args.includes("--input-format")) {
       if (message?.type === "control_request" && message.request?.subtype === "initialize") {
         const supplied = process.env.KILN_STANDIN_COMMANDS ? JSON.parse(readFileSync(process.env.KILN_STANDIN_COMMANDS, "utf8")) : undefined;
         const names = supplied ? (Array.isArray(supplied) ? supplied : supplied[process.cwd()] ?? []) : readdirSync(join(process.env.CLAUDE_CONFIG_DIR, "skills"));
-        const response = { commands: names.map(name => ({ name, description: "Kiln test skill", argumentHint: "" })), agents: [], output_style: "default", available_output_styles: ["default"], models: answer.models, account: {} };
+        const response = { commands: names.map(name => ({ name, description: "Kiln test skill", argumentHint: "" })), agents: answer.agents ?? [], output_style: "default", available_output_styles: ["default"], models: answer.models, account: {} };
         process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })}\n`);
       }
     }
@@ -175,12 +179,16 @@ const keepRecord = (type, message) => {
 // Each hook call is logged to <scenario>.hooks.jsonl. KILN_STANDIN_HOOK_MUTATION changes what
 // Kiln reads: "no-tool-use-id" leaves tool_use_id out of every hook input, "no-post-tool-use-id"
 // out of PostToolUse only; "post-tool-use-fails" makes PostToolUse exit 2 without running Kiln's
-// hook, as a hook that crashed or timed out does.
+// hook, as a hook that crashed or timed out does; "batch-other-session" names another conversation
+// in PostToolBatch, which Kiln's hook refuses. PostToolBatch carries the batch's tool calls with
+// their results, and a PostToolBatch hook that fails (exit 2) stops the session, as Claude Code's
+// does: its result has no text and `terminal_reason: hook_stopped`.
 const hookSettings = (() => { const value = flag("--settings"); return value ? JSON.parse(value).hooks ?? {} : {}; })();
 const runHooks = (eventName, fields) => (hookSettings[eventName] ?? []).flatMap(group => (group.hooks ?? []).map(hook => {
   const mutation = process.env.KILN_STANDIN_HOOK_MUTATION;
   const input = { session_id: sessionId, hook_event_name: eventName, ...fields };
   if (mutation === "no-tool-use-id" || mutation === "no-post-tool-use-id" && eventName === "PostToolUse") delete input.tool_use_id;
+  if (mutation === "batch-other-session" && eventName === "PostToolBatch") input.session_id = "another-conversation";
   // Under the test runner Kiln names its hook beside its TypeScript source; the packaged hook is
   // the built one (npm run test:integration builds first), as the hook's own tests use.
   const hookArgs = (hook.args ?? []).map(arg => /[\\/]src[\\/]live[\\/]checkpoint-hook\.js$/.test(arg) && !existsSync(arg) ? arg.replace(/([\\/])src([\\/]live[\\/]checkpoint-hook\.js)$/, "$1dist$2") : arg);
@@ -193,14 +201,17 @@ const runHooks = (eventName, fields) => (hookSettings[eventName] ?? []).flatMap(
   return { status: run.status, output: run.status === 0 && run.stdout.trim() ? JSON.parse(run.stdout) : undefined };
 }));
 const toolNames = new Map();
+const toolInputs = new Map();
 const deniedTools = new Set();
-let turnStopped = false;
+/** `continue`: a PostToolBatch hook answered continue: false; `failed`: one exited 2. */
+let turnStopped;
 const toolCall = (name, input) => {
   const id = `toolu_stand_in_${process.pid}_${++toolId}`;
   const message = { model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input }] };
   keepRecord("assistant", message);
   emit({ type: "assistant", parent_tool_use_id: null, message });
   toolNames.set(id, name);
+  toolInputs.set(id, input);
   if (runHooks("PreToolUse", { tool_name: name, tool_use_id: id, tool_input: input }).some(answer => answer.status === 2 || answer.output?.hookSpecificOutput?.permissionDecision === "deny")) deniedTools.add(id);
   return id;
 };
@@ -213,7 +224,9 @@ const toolResult = (id, content, isError = false, rejection) => {
   if (!denied) runHooks(isError ? "PostToolUseFailure" : "PostToolUse", { tool_name: toolNames.get(id), tool_use_id: id, ...(isError ? { error: content } : { tool_response: content }) });
   keepRecord("user", message);
   emit({ type: "user", parent_tool_use_id: null, message, ...(rejection ? { tool_result_meta: [{ id, ...rejection }] } : {}) });
-  if (runHooks("PostToolBatch", {}).some(answer => answer.output?.continue === false)) turnStopped = true;
+  const batch = runHooks("PostToolBatch", { tool_calls: [{ tool_name: toolNames.get(id), tool_input: toolInputs.get(id), tool_use_id: id, tool_response: content }] });
+  if (batch.some(answer => answer.output?.continue === false)) turnStopped = "continue";
+  else if (batch.some(answer => answer.status === 2)) turnStopped = "failed";
 };
 
 let stdinText = "";
@@ -257,17 +270,21 @@ process.on("SIGINT", () => interrupt("sigint"));
 
 const inputLine = await firstLine;
 if (!inputLine) process.exit(0); // Empty-stdin pre-dispatch refusal has no model turn.
+// A supported installation has a session registry that Kiln can inspect after the process exits.
+if (process.env.CLAUDE_CONFIG_DIR) mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, "sessions"), { recursive: true });
 const message = JSON.parse(inputLine);
 const prompt = message?.message?.content ?? "";
 const isAudit = /^Run (Delivery audit|Test audit) on the whole governing PRD/.test(prompt) || /Carry on with the assigned (Delivery audit|Test audit),/.test(prompt);
 // A build preflight's launch or Kiln's resume of one takes the next of `preflightSessions`; with none, it reports ready.
 const isPreflight = /^Run the Enso Method's build preflight/.test(prompt) || /Carry on with the build preflight/.test(prompt);
-const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : ""}count`;
+// A requirements plan read takes the next of `planSessions`; with none, it returns no plan, so the read fails and is not retried.
+const isPlanRead = /^Read the installed Enso Method's requirements plan/.test(prompt);
+const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : isPlanRead ? "plan-" : ""}count`;
 const index = existsSync(counterPath) ? Number(readFileSync(counterPath, "utf8")) : 0;
 writeFileSync(counterPath, String(index + 1));
 appendFileSync(`${scenarioPath}.calls.jsonl`, `${JSON.stringify({ args, cwd: process.cwd(), prompt, path: process.env.PATH ?? process.env.Path })}\n`);
 const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
-session = (isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
+session = (isPlanRead ? scenario.planSessions?.[index] ?? { actions: [{ result: "No plan in this scenario." }, { exit: 0 }] } : isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
 
 if (session.noInit) {
   const error = `No conversation found with session ID: ${sessionId}`;
@@ -297,7 +314,7 @@ function currentBranch() {
 
 // An alias resolves to its concrete model, as in proof gate 1's model list.
 const concrete = { opus: "claude-opus-5-5", fable: "claude-fable-5-1", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
-emit({ type: "system", subtype: "init", model: concrete[model] ?? model, permissionMode: "auto", claude_code_version: process.env.KILN_STANDIN_VERSION ?? "stand-in" });
+emit({ type: "system", subtype: "init", model: concrete[model] ?? model, permissionMode: "auto", claude_code_version: process.env.KILN_STANDIN_VERSION ?? "2.1.332 (Claude Code)" });
 // Claude Code records the prompt as the session's first record, so every session that started has a transcript.
 keepRecord("user", { role: "user", content: prompt });
 
@@ -313,7 +330,7 @@ const endInterrupted = (toolUseId) => {
 for (const action of session.actions) {
   if (interruptBy !== undefined) await endInterrupted();
   // A PostToolBatch hook answered continue: false: the turn ends there, as Claude Code's does.
-  if (turnStopped) { emit({ type: "result", subtype: "success", is_error: false, result: "Stopped by a hook." }); resultSent = true; break; }
+  if (turnStopped) { emit({ type: "result", subtype: "success", is_error: false, terminal_reason: "hook_stopped", result: turnStopped === "failed" ? "" : "Stopped by a hook." }); resultSent = true; break; }
   if (action.work) {
     const id = toolCall("Bash", { command: action.work });
     // The running tool is a real child process, as Claude Code's Bash tool is; its PID is
@@ -343,6 +360,10 @@ for (const action of session.actions) {
   } else if (action.skill) {
     const id = toolCall("Skill", { skill: action.skill });
     toolResult(id, `Launching skill: ${action.skill}`);
+  } else if (action.agent) {
+    // A subagent call, such as a reviewer sent to a skill's own file: { agent: { prompt, description? } }.
+    const id = toolCall("Agent", { description: action.agent.description ?? "Reviewer", prompt: action.agent.prompt, subagent_type: "general-purpose" });
+    toolResult(id, action.agent.result ?? "Review complete.");
   } else if (action.partial) {
     emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: action.partial } } });
   } else if (action.text) {
@@ -421,9 +442,12 @@ for (const action of session.actions) {
     writeFileSync(statePath, JSON.stringify(state));
     toolResult(toolCall("Bash", { command: `gh pr create --repo github.com/${repo} --head ${branch} --base ${base}` }), state.pulls.at(-1).url);
   } else if (action.bash) {
+    const folder = process.cwd();
+    process.chdir(worktreeOf(action.repository));
     const id = toolCall("Bash", { command: action.bash });
-    const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8" });
+    const run = deniedTools.has(id) ? { stdout: "", stderr: "", status: 1 } : spawnSync("sh", ["-c", action.bash], { cwd: process.cwd(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     toolResult(id, `${run.stdout ?? ""}${run.stderr ?? ""}`, run.status !== 0);
+    process.chdir(folder);
   } else if (action.rejected) {
     toolResult(toolCall("Bash", { command: action.rejected.command }), "Error: Permission for this action was denied.", true, action.rejected.meta);
   } else if (action.powershell) {
@@ -471,10 +495,13 @@ for (const action of session.actions) {
     const info = Object.fromEntries(Object.entries({ status: "rejected", ...action.refuse }).filter(([, value]) => value !== null));
     emit({ type: "rate_limit_event", rate_limit_info: info });
     emit({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } });
-    emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit" });
+    const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    emit({ type: "result", subtype: "success", is_error: true, result: "You've hit your limit",
+      ...(action.zeroUsage ? { usage, total_cost_usd: 0 } : {}) });
     resultSent = true;
   } else if (action.liveMessages) {
-    const until = Date.now() + 15000;
+    // Each live input now includes its own provider account and spending check.
+    const until = Date.now() + 15000 + action.liveMessages * 1500;
     while (liveInputs.length < action.liveMessages && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
     if (liveInputs.length < action.liveMessages) throw new Error("Live fixture did not receive its expected inputs.");
     const inputs = liveInputs.splice(0, action.liveMessages);
@@ -495,13 +522,19 @@ for (const action of session.actions) {
     resultSent = true;
   } else if (action.rawEvent) {
     process.stdout.write(JSON.stringify({ session_id: sessionId, ...action.rawEvent }) + (action.withNewline ? "\n" : ""));
+  } else if (action.killSelf) {
+    await new Promise((resolve) => process.stdout.write("", () => process.stderr.write("", resolve)));
+    process.kill(process.pid, action.killSelf);
+    await new Promise(() => {});
+  } else if (action.lingeringChild) {
+    spawn(process.execPath, ["-e", `setTimeout(() => {}, ${Number(action.lingeringChild)})`], { stdio: "ignore" }).unref();
   } else if (action.exitNow !== undefined) {
     await exitAfterFlush(action.exitNow);
   } else if (action.exit !== undefined) {
     exitCode = action.exit;
   }
 }
-if (turnStopped && !resultSent) { emit({ type: "result", subtype: "success", is_error: false, result: "Stopped by a hook." }); resultSent = true; }
+if (turnStopped && !resultSent) { emit({ type: "result", subtype: "success", is_error: false, terminal_reason: "hook_stopped", result: turnStopped === "failed" ? "" : "Stopped by a hook." }); resultSent = true; }
 // Claude Code keeps reading its input after a result; Kiln closes stdin and then it exits.
 if (resultSent && !stdinClosed) await stdinEnd;
 await exitAfterFlush(exitCode);

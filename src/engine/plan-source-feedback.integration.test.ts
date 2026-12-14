@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 /** Phase 7: real saved/Git, CLI/HTTP and browser regression boundaries. */
 import { EventEmitter } from "node:events";
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -166,7 +167,7 @@ it.skipIf(process.platform !== "darwin")("retains the exact target grant across 
   f.write("phase-9-catalog.md", cometPhase(9) + `\n## Phase dependencies\n8.\n\n## Phase-specific notes\nFirst step: merge Phase 8. Merge branch \`wt/catalog-accessibility\` at \`${revision}\` into branch \`develop\` before building.\n\nVerify before building: run \`./validate\`.\n`);
   git(h.sandbox, h.repository, "add", COMET_DIRECTORY); git(h.sandbox, h.repository, "commit", "-qm", "test: target preparation"); f.publish();
   const path = join(h.repository, COMET_DIRECTORY, "phase-10-catalog.md"); writeFileSync(path, readFileSync(path, "utf8").replace("Catalog capability", "**Catalog** capability"));
-  const blocked = await h.engine.checkCompletedPlan(); expect(blocked.result!.proposal!.grantEligible).toBe(true);
+  const blocked = await h.engine.checkCompletedPlan(); expect(blocked.result!.proposal!.grantEligible, JSON.stringify(blocked.result!.proposal)).toBe(true);
   // The main checkout's uncommitted edit is named and never read (Kiln After Delivery AC-BACK-03).
   expect(blocked.result!.source.kind).toBe("remote_base"); expect(blocked.result!.uncommitted).toEqual([`${COMET_DIRECTORY}/phase-10-catalog.md`]);
   const grant = { ...request(blocked.result!.proposal!.id, "equivalent-source-grant"), authorizationRevision: 0, target: { repository: "github.com/fictional/comet-library", baseBranch: "develop" } };
@@ -193,6 +194,7 @@ it.skipIf(process.platform !== "darwin")("retains the exact target grant across 
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ result: "Preparation awaits review." }, { exit: 0 }] }] }));
   const proposal = again.record.completedPlanCheck!.result!.proposal!;
   expect(await again.continuationCommand("accept", request(proposal.id, "equivalent-source-continue"))).toMatchObject({ ok: true }); await again.settled();
+  await reviewContinuationSpending(again);
   expect(again.record.executionId).toBe(authority.executionId); expect(readPendingAuthority(h.stateDirectory, again.record)!.state).toBe("adopted"); expect(h.claudeCalls()).toHaveLength(1);
 });
 
@@ -247,6 +249,8 @@ it("checks external completed children's original split order before accepting t
   const { COMET_PRD } = await import("../test-support/comet-continuation-fixture.js");
   f.write("library-catalog-prd.md", COMET_PRD + `\n## External completion evidence\nPhase 8a: repository \`comet-library\` at commit \`${revision}\`.\n\nPhase 8b: repository \`comet-library\` at commit \`${revision}\`.\n`);
   git(h.sandbox, h.repository, "add", COMET_DIRECTORY); git(h.sandbox, h.repository, "commit", "-qm", "test: reordered external split"); f.publish();
+  // The branch that built the split holds its own copy of it, so it is offered first; this is the offer from the base.
+  h.engine.record.continuationStartFrom = { newFromBase: true };
   const blocked = await h.engine.checkCompletedPlan();
   const external = blocked.result!.leaves!.filter(row => ["8a", "8b"].includes(row.id));
   expect(external.map(row => row.classification)).toEqual(["externally_unverified", "externally_unverified"]);

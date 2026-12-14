@@ -1,3 +1,4 @@
+import { writtenDirectory } from "../requirements/run-path.js";
 /**
  * The check for new phases on a finished run (Kiln After Delivery technical design, "The Plan Check
  * on a Finished Run"): is the delivery still waiting to merge, which one copy of the plan to read,
@@ -19,12 +20,19 @@ import { accountCompletedLeaves, retainCompletionAccounting, type AccountedLeaf 
 import type { ContinuationInputObservation } from "./continuation-authority.js";
 import type { AwaitingMerge } from "./awaiting-merge.js";
 import { findMainCheckout } from "./delivery-reading.js";
+import type { CountedByHand } from "./counted-audits.js";
+import { changedPhasesOn, chooseStartFrom, countedOnBranch, readBranchSource, readFinishedBranches, requireTipsUnmoved, type BranchSource, type ChangedPhase, type FinishedBranchInput, type FinishedBranches, type FinishedStartFrom, type StartFromChoice } from "./finished-start-from.js";
+import { offersContinue } from "./new-phases-wording.js";
+import type { OtherPrdBranch } from "./start-from.js";
+import { limitOf, loopSettings } from "../state/audit-loops.js";
 
 export interface DiscoveredPhase { id: string; title: string; file: string }
+/** What Continue does first once the preflight is ready: the phases left, or the step after them (Kiln Pick Up Work Built by Hand AC-PICKUP-03). */
+export type ContinueLabel = { kind: "phases"; count: number } | { kind: "step"; step: "delivery_audit" | "test_audit" | "pull_request" };
 export interface CompletedPlanResult {
   baselineId: string;
   candidateId: string;
-  /** The one copy of the plan read (AC-BACK-03): the remote base, or the main checkout's tip commit. */
+  /** The one copy of the plan read (AC-BACK-03): the remote base, the main checkout's tip commit, or the tip of a branch that holds later work. */
   source: ProposalSource;
   /** The main checkout was not read because it is on another branch. */
   notRead?: { reason: "other_branch"; branch: string };
@@ -33,6 +41,16 @@ export interface CompletedPlanResult {
   /** Where the unfinished phases came from (AC-BACK-04). */
   origin?: { kind: "commit"; revision: string; committedAt: string; subject: string } | { kind: "unpushed" };
   added: DiscoveredPhase[];
+  /** The choices under Start from, when a branch holds later work (Kiln Pick Up Work Built by Hand AC-PICKUP-06). */
+  startFrom?: FinishedStartFrom;
+  /** A branch source: every phase added since the run, with the branch it is closed on. */
+  addedSinceRun?: (DiscoveredPhase & { closedOn?: string })[];
+  /** A branch source that added no phase: the phase documents it changed. */
+  changedPhases?: ChangedPhase[];
+  /** A branch source: the audits run by hand that Continue counts as done. */
+  countedByHand?: CountedByHand[];
+  /** Present with an offer. */
+  continueLabel?: ContinueLabel;
   problems: string[];
   /** Immutable classification evidence; absent on legacy observations. Not a proposal. */
   proposal?: ContinuationProposal;
@@ -62,9 +80,15 @@ export interface DeliveryDecision {
   awaiting?: AwaitingMerge;
   failure?: string;
   merged: Record<string, string>;
+  /** The commits each merged pull request delivered: its head, and the run's last push. */
+  heads?: Record<string, string[]>;
   closed: { repository: string; number: number }[];
 }
-export interface DiscoveryContext { /** The agent a continuation's preparation turn runs on (Kiln Phase Model Tiers AC-AGENTS-04). */ agentId: import("../state/records.js").AgentId; codex?: string | undefined; record: PrdRecord; directory: string; shared: string; git: GitContext; attemptedAt: string; delivery: DeliveryDecision; observeInput?: (observation: ContinuationInputObservation) => void; /** What a repository is shown by (find repositories anywhere AC-FOLDER-02). */ label?: (name: string) => string }
+export interface DiscoveryContext { record: PrdRecord; directory: string; shared: string; git: GitContext; attemptedAt: string; delivery: DeliveryDecision; observeInput?: (observation: ContinuationInputObservation) => void; /** What a repository is shown by (find repositories anywhere AC-FOLDER-02). */ label?: (name: string) => string;
+  /** GitHub's command, and the branches other PRDs' runs started: without them the base alone is read. */
+  branches?: { gh: string; others: OtherPrdBranch[] };
+  /** The start to read, when it isn't the page's own: an accepted one is checked again whatever is selected since. */
+  select?: StartFromChoice }
 export class DiscoveryWriteFailure extends Error {}
 function retainDiscoveryBaseline(directory: string, value: Omit<PlanBaseline, "id">): PlanBaseline {
   try { return retainBaseline(directory, value); }
@@ -78,14 +102,14 @@ const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(valu
 /** Today's source is never used as yesterday's baseline. */
 async function completedBaseline(context: DiscoveryContext): Promise<PlanBaseline> {
   const { record, directory, shared, git } = context;
-  if (record.planReconciliation?.baselineId) return comparisonBaseline(directory, record.planReconciliation.baselineId, { repositoryName: record.repository.name, read: revision => observeGitPlan(git, shared, record.prdDirectory, revision) });
+  if (record.planReconciliation?.baselineId) return comparisonBaseline(directory, record.planReconciliation.baselineId, { repositoryName: record.repository.name, read: revision => observeGitPlan(git, shared, writtenDirectory(record), revision) });
   const revision = record.phases.pr?.repositories[record.repository.name]?.pushedSha
     ?? record.mergedBranches?.find(r => r.repository === record.repository.name)?.featureCommit
     // Final delivery completed on waived work: the plan at its waived head, from the local repository (waivers "Continuation executions").
     ?? record.phases.pr?.repositories[record.repository.name]?.waivedHead;
   if (!revision || !record.plan?.length) throw new Error("baseline_unavailable: No retained accepted plan or recorded completion revision. Restore the original completion record and its Git revision, then check again; today's checkout cannot prove the earlier scope.");
   let source: PlanSource;
-  try { source = await observeGitPlan(git, shared, record.prdDirectory, revision); }
+  try { source = await observeGitPlan(git, shared, writtenDirectory(record), revision); }
   catch (error) { if (error instanceof PlanCapacityError) throw error; throw new Error(`baseline_unavailable: Restore the recorded completion revision ${revision} and required documents, then check again. ${(error as Error).message}`, { cause: error }); }
   if (JSON.stringify(planStructure(recordedPlan(source.plan))) !== JSON.stringify(planStructure(record.plan))) throw new Error(`baseline_unavailable: Plan at recorded completion revision ${revision} does not match saved phase identities, closure and structure. Restore the matching completion record/revision and check again.`);
   const completions: PlanBaseline["completions"] = {};
@@ -98,11 +122,11 @@ async function completedBaseline(context: DiscoveryContext): Promise<PlanBaselin
   }
   for (const [id, completion] of Object.entries(completions)) {
     const workRevision = completion.repositories?.[record.repository.name]?.revision ?? completion.revision!;
-    const historical = workRevision === revision ? source : await observeGitPlan(git, shared, record.prdDirectory, workRevision);
+    const historical = workRevision === revision ? source : await observeGitPlan(git, shared, writtenDirectory(record), workRevision);
     if (!historical.plan.phases.some(phase => phase.id === id && (phase.closed || completion.waiverId) && !phase.splitInto) || !completedPhaseScopeUnchanged(historical, source, id)) throw new Error(`baseline_unavailable: Phase ${id} differs from its original completion revision ${workRevision}. Restore its matching receipt and check again.`);
     completion.scopeRepositories = phaseRepositories(historical, id);
   }
-  return retainDiscoveryBaseline(directory, { formatVersion: 1, normalizerVersion: PLAN_NORMALIZER_VERSION, prdDirectory: record.prdDirectory, active: source, sources: [], completions });
+  return retainDiscoveryBaseline(directory, { formatVersion: 1, normalizerVersion: PLAN_NORMALIZER_VERSION, prdDirectory: writtenDirectory(record), active: source, sources: [], completions });
 }
 
 
@@ -175,6 +199,13 @@ async function currentBranch(git: GitContext, path: string): Promise<string | un
   throw new Error(`Could not read the main checkout's branch: ${gitError(result)}`);
 }
 
+function continueLabel(record: PrdRecord, unfinished: number, counted: readonly CountedByHand[]): ContinueLabel {
+  if (unfinished) return { kind: "phases", count: unfinished };
+  const limits = loopSettings(record.settings);
+  for (const [kind, limited] of [["delivery_audit", "delivery"], ["test_audit", "test"]] as const) if (limitOf(limits, limited) > 0 && !counted.some(one => one.kind === kind)) return { kind: "step", step: kind };
+  return { kind: "step", step: "pull_request" };
+}
+
 export async function discoverCompletedPlan(context: DiscoveryContext): Promise<CompletedPlanCheck> {
   const { record, shared, git, directory, attemptedAt, delivery } = context;
   context.observeInput?.({ kind: "settings", digest: hash(record.settings) });
@@ -202,54 +233,76 @@ export async function discoverCompletedPlan(context: DiscoveryContext): Promise<
   const branch = repo?.baseBranch ?? record.settings.baseBranch;
   try {
     const revision = await remoteBase(git, shared, branch, true, observed => context.observeInput?.({ kind: "base", repository: record.repository.name, branch, revision: observed }));
-    const remote = await observeGitPlan(git, shared, record.prdDirectory, revision);
+    // With a branch to start from, a base that never held this plan only means there is nothing to start from it. One too large to read is refused before anything else reads it.
+    let baseProblem: Error | undefined;
+    const remote = await observeGitPlan(git, shared, writtenDirectory(record), revision).catch((error: Error) => { if (error instanceof PlanCapacityError) throw error; baseProblem = error; return undefined; });
+    const finishedInput: FinishedBranchInput | undefined = context.branches && { record, stateDirectory: directory, shared, git, gh: context.branches.gh, others: context.branches.others, ...(context.label ? { label: context.label } : {}) };
+    const branches: FinishedBranches | undefined = finishedInput && await readFinishedBranches(finishedInput);
+    if (baseProblem && !branches) throw baseProblem;
     const baseline = await completedBaseline(context);
     // 3. What is finished: the run's completion record, whatever a finished phase's document now says (AC-BACK-01).
     const completions = completionRecord(record, baseline);
+    const unfinishedOn = (plan: PlanSource) => leavesOf(plan.plan).some(leaf => !leaf.closed && !completions[leaf.id]);
     const checkout = await currentBranch(git, shared);
-    let selected: PlanSource = remote;
+    let selected: PlanSource | undefined = remote;
     let source: ProposalSource = { kind: "remote_base", branch, revision };
     let notRead: CompletedPlanResult["notRead"];
-    if (checkout === branch) {
+    if (checkout === branch && remote) {
       const tip = (await gitRead(git, shared, ["rev-parse", "HEAD"])).trim();
       const ahead = tip === revision ? 0 : Number((await gitRead(git, shared, ["rev-list", "--count", `${revision}..${tip}`])).trim());
       if (ahead > 0) {
-        const local = await observeGitPlan(git, shared, record.prdDirectory, tip);
-        const remoteIds = new Set(remote.plan.phases.map(phase => phase.id));
-        if (leavesOf(local.plan).some(leaf => !leaf.closed && !completions[leaf.id] && !remoteIds.has(leaf.id))) { selected = local; source = { kind: "main_checkout", branch, revision: tip }; }
+        // Nor does a plan on this machine's base that doesn't read yet, such as a phase that needs one only the branch holds: the base just can't be started from.
+        const local = await observeGitPlan(git, shared, writtenDirectory(record), tip).catch((error: Error) => { if (error instanceof PlanCapacityError) throw error; baseProblem = error; return undefined; });
+        const remoteIds = new Set(remote?.plan.phases.map(phase => phase.id));
+        if (!local) selected = undefined;
+        else if (leavesOf(local.plan).some(leaf => !leaf.closed && !completions[leaf.id] && !remoteIds.has(leaf.id))) { selected = local; source = { kind: "main_checkout", branch, revision: tip }; }
       }
     } else notRead = { reason: "other_branch", branch: checkout ?? "a detached HEAD" };
+    // Where Continue starts (Kiln Pick Up Work Built by Hand AC-PICKUP-06): a branch that holds later work, or the base as above.
+    const startFrom = branches && chooseStartFrom(branches, !!selected && unfinishedOn(selected), record.continuationStartFrom, context.select);
+    let onBranch: BranchSource | undefined;
+    if (startFrom && "branch" in startFrom.selected) {
+      onBranch = await readBranchSource(finishedInput!, branches, startFrom.selected.branch);
+      selected = await observeGitPlan(git, shared, writtenDirectory(record), onBranch.tip);
+      source = { kind: "branch", branch: onBranch.branch, revision: onBranch.tip };
+      notRead = undefined;
+    }
+    if (!selected) throw baseProblem!;
     context.observeInput?.({ kind: "candidate", digest: selected.digest });
-    const uncommitted = await uncommittedDocuments(git, shared, record.prdDirectory, Object.keys(selected.documents));
-    const commits = source.kind === "main_checkout" ? await unpushedCommits(git, shared, revision, source.revision, record.prdDirectory, Object.keys(selected.documents)) : undefined;
+    const uncommitted = onBranch ? [] : await uncommittedDocuments(git, shared, writtenDirectory(record), Object.keys(selected.documents));
+    const commits = source.kind === "main_checkout" ? await unpushedCommits(git, shared, revision, source.revision, writtenDirectory(record), Object.keys(selected.documents)) : undefined;
     const finished: PlanBaseline = { ...baseline, completions };
-    const accounting = await accountCompletedLeaves({ record, baseline: finished, candidate: selected, git, shared, verifiedAt: attemptedAt, ...(context.observeInput ? { observeInput: context.observeInput } : {}), ...(context.label ? { label: context.label } : {}) });
-    // The phases this execution itself completed: a confirmed merge of its pull request proves their work is in the base (step 4).
-    const executionFinished = new Set(Object.entries(record.phases).flatMap(([key, facts]) => activityKeyKind(key) === "phase" && facts.doneAt ? [judgedPhase(record.plan ?? [], key)?.id].filter((id): id is string => !!id) : []));
-    const proposal = await evaluateContinuationReadiness({ record, baseline: finished, candidate: selected, accounting, git, shared, directory, problems: [], source, ...(commits ? { commits } : {}), delivery: { merged: delivery.merged, closed: delivery.closed, executionFinished }, agentId: context.agentId, codex: context.codex, ...(context.observeInput ? { observeInput: context.observeInput } : {}) });
+    const accounting = await accountCompletedLeaves({ record, baseline: finished, candidate: selected, git, shared, verifiedAt: attemptedAt, ...(onBranch ? { onBranch: true } : {}), ...(context.observeInput ? { observeInput: context.observeInput } : {}), ...(context.label ? { label: context.label } : {}) });
+    const proposal = await evaluateContinuationReadiness({ record, baseline: finished, candidate: selected, accounting, git, shared, directory, problems: onBranch?.problems ?? [], source, ...(onBranch ? { onBranch } : {}), ...(commits ? { commits } : {}), delivery: { merged: delivery.merged, heads: delivery.heads ?? {}, closed: delivery.closed }, ...(context.observeInput ? { observeInput: context.observeInput } : {}) });
     const added = accounting.leaves.filter(p => p.classification === "new_unfinished").map(({ id, title, file }) => ({ id, title, file }));
     // Where the phases came from (AC-BACK-04): the most recent commit that added one of their documents.
     let origin: CompletedPlanResult["origin"];
-    if (added.length && source.kind === "main_checkout") origin = { kind: "unpushed" };
+    if (onBranch) origin = undefined;
+    else if (added.length && source.kind === "main_checkout") origin = { kind: "unpushed" };
     else if (added.length) {
       const row = (await gitRead(git, shared, ["log", "-1", "--diff-filter=A", "--format=%H%x1f%cI%x1f%s", revision, "--", ...added.map(phase => phase.file)])).trim();
       const [commit, committedAt, subject] = row.split("\x1f");
       if (commit && committedAt) origin = { kind: "commit", revision: commit, committedAt, subject: subject ?? "" };
     }
-    // The final guard against a moving source compares commits, never files.
-    const currentRevision = await remoteBase(git, shared, branch, false);
+    const addedSinceRun = onBranch && accounting.leaves.filter(leaf => leaf.classification === "new_unfinished" || leaf.classification === "closed_on_branch").map(({ id, title, file, classification }) => ({ id, title, file, ...(classification === "closed_on_branch" ? { closedOn: onBranch.branch } : {}) }));
+    const changedPhases = onBranch && !addedSinceRun!.length ? await changedPhasesOn(finishedInput!, branches!, onBranch.tip, selected) : [];
+    const countedByHand = onBranch && !added.length ? await countedOnBranch(finishedInput!, branches!, onBranch) : [];
+    // The final guard against a moving source compares commits, never files. A branch offer stands on the branch's tips, so new commits on the base don't fail it.
+    if (onBranch) await requireTipsUnmoved(git, onBranch);
+    const currentRevision = onBranch ? revision : await remoteBase(git, shared, branch, false);
     context.observeInput?.({ kind: "base", repository: record.repository.name, branch, revision: currentRevision });
     if (currentRevision !== revision) throw new Error("source_changed: The delivery base changed during this check. Check for new phases again.");
     if (source.kind === "main_checkout" && (await currentBranch(git, shared) !== branch || (await gitRead(git, shared, ["rev-parse", "HEAD"])).trim() !== source.revision)) throw new Error("source_changed: The main checkout's base branch moved during this check. Check for new phases again.");
     git.signal?.throwIfAborted();
-    const candidate = retainDiscoveryBaseline(directory, { formatVersion: 1, normalizerVersion: PLAN_NORMALIZER_VERSION, prdDirectory: record.prdDirectory, active: selected, sources: [], completions });
+    const candidate = retainDiscoveryBaseline(directory, { formatVersion: 1, normalizerVersion: PLAN_NORMALIZER_VERSION, prdDirectory: writtenDirectory(record), active: selected, sources: [], completions });
     let retained;
     try { retained = retainCompletionAccounting(directory, accounting); retainContinuationProposal(directory, proposal); }
     catch (error) { if (error instanceof PlanCapacityError) throw error; throw new DiscoveryWriteFailure(`Completion evidence could not be durably retained. Restart Kiln before changing work: ${(error as Error).message}`, { cause: error }); }
     const problems = [...new Set(proposal.problems)];
-    check.result = { baselineId: baseline.id, candidateId: candidate.id, source, ...(notRead ? { notRead } : {}), uncommitted, ...(origin ? { origin } : {}), added, problems, accountingId: retained.id, leaves: retained.leaves, proposal };
+    check.result = { baselineId: baseline.id, candidateId: candidate.id, source, ...(notRead ? { notRead } : {}), uncommitted, ...(origin ? { origin } : {}), added, ...(startFrom ? { startFrom } : {}), ...(addedSinceRun ? { addedSinceRun } : {}), ...(changedPhases.length ? { changedPhases } : {}), ...(countedByHand.length ? { countedByHand } : {}), problems, accountingId: retained.id, leaves: retained.leaves, proposal };
+    if (offersContinue(check.result)) check.result.continueLabel = continueLabel(record, added.length, countedByHand);
     // Phases closed outside the run no longer change the status when nothing is unfinished.
-    check.status = !added.length ? "unchanged" : problems.length ? "blocked" : "available";
+    check.status = !offersContinue(check.result) ? "unchanged" : problems.length ? "blocked" : "available";
     check.lastSuccessfulAt = attemptedAt;
     delete check.earlierResult;
     return check;

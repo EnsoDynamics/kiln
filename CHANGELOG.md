@@ -1,7 +1,9 @@
 # Changelog
 
 What changed in each Kiln release, newest first. Each release's GitHub Release shows its
-section, and the newer version notice in Kiln's top bar links here.
+section, and the newer version notice in Kiln's top bar links here. Each section opens with its
+highlights, which [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
+shows.
 
 Work merged since the last release goes under Unreleased. Preparing a release renames that
 section to the new version.
@@ -10,11 +12,332 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
+### Highlights
+
+- Kiln now runs the requirements stages too: start from a brief or an intake record, and Kiln
+  drafts and refines the PRD and the technical design, then waits for you to choose **Start the
+  build**.
+- Home shows every piece of work across your repositories, grouped by who acts next, with each
+  line's next step and how far it has come.
+- Cursor CLI runs builds alongside Claude Code and Codex, and each model choice can fall back to
+  up to two others on different agents.
+- Work you did by hand counts: phases built, audits run and PRDs carried on outside Kiln are
+  picked up, so Kiln builds only what is left.
+- A PRD's settings can turn off deliverable review, test hardening or the refactor pass for its
+  phases.
+
+### Added
+
+- Kiln picks up a finished PRD where you carried on by hand. When a branch that hasn't merged adds
+  or changes the PRD's phases, the finished page offers to continue on that branch as it stands,
+  with nothing merged into the base branch first. It lists the phases closed there, builds only
+  what is left, runs the audits still owed and opens the branch's pull request. **Start from**
+  selects the branch Home reads and lets you choose another, or a new branch from the base.
+  `kiln status` reports the same, and `kiln continue-with-phases` takes `--branch` or
+  `--new-branch`.
+- A delivery audit or test audit you ran by hand counts when you press Start or Continue, while it
+  still covers the work, so Kiln goes on to the next step instead of running it again. Its row says
+  **Run by hand** with the commit that recorded it, and so do the finished page, the pull request's
+  description and `kiln status`.
+- Home lines under Idle, Ready to start and Not ready yet have a **Why is this here?** button.
+  It opens a panel under the line that says why Kiln put it in that group, lists the facts
+  Kiln read for it, such as its branch, which phases have a Closed line and whether the branch
+  is merged, and says what would show it elsewhere. If you think the work is already done or
+  further along, the panel copies a prompt for a new Claude Code, Codex or Cursor session: the
+  agent checks the documents, the git history and every branch, says where the work really
+  stands, and proposes what to change in the repository, changing nothing until you agree.
+
+- The final review links the technical design overview beside the stakeholder review, each
+  opening in a new tab: one page for what will be built, one for how. Feedback on either page
+  goes in the same box, and Kiln refreshes the overview as well as the review whenever the
+  technical design changes, before it shows you the final review.
+- Home shows where every piece of work stands. Each unfinished line leads with its next step,
+  and under it a track runs from Source material to Merge, with PRD, Technical design, Review &
+  plan, Build and Audits between, each cut into its steps. A done step is filled and the next
+  one outlined, in green while Kiln works on it. Point at any piece, or move to it with the
+  keyboard, to see its step, the skill it runs and whether it is done, next, to come or skipped.
+  While a phase is next, Build says how many are built, as in "Build · 4 of 7 phases". Under
+  each line's title its Summary is cut to one line, with More to read the rest and see the
+  line's branch, documents folder and last change. Lines are grouped by who acts next: Needs
+  you, drawn as panels that stand out, Working now, Idle, Ready to start and Not ready yet. Finished work and work you set aside fold away. A PRD built in one session,
+  without phases, counts as finished once its PRD carries a `**Closed:**` line and is merged. Lines under Needs
+  you can be set aside too; set aside is remembered on this
+  machine and can be put back.
+- Home lists a folder under `source-material/` that Kiln can't start from, because nothing in
+  it is named as a brief or intake record, under Not ready yet instead of skipping it. Its line
+  says in amber what's wrong, and **See what to fix** opens a panel under it with the folder's
+  files, a command to open Claude Code or Codex there and a complete prompt that has your own
+  session finish bringing the folder in. Feedback folders stay off the home screen, and
+  **Bring in something new** now says so.
+- Kiln fetches each repository's origin whenever Home is shown, and the top line says what it
+  read. It never pulls or changes anything local, and an origin it can't reach doesn't hold the
+  list back.
+- **Exit Kiln** is on every page. It lists the runs it would interrupt and offers **Exit after
+  the current step** or **Exit now**. A run started with `kiln run` exits the same way.
+- Set aside, Put back, Fetch and the exit choices have terminal commands, and a command lists
+  Home's lines with what each allows now.
+- Kiln runs the requirements stages, not just the build. Running `kiln` opens Home, where you
+  start from a committed brief, an intake record or a planned PRD, or pick up a PRD started by
+  hand. Kiln reads the stages from the installed Enso Method and runs each in a fresh session:
+  the PRD draft and its refinement, an early review before technical design, the design and
+  its refinement, and a final review where you ask for changes or choose **Start the build**.
+  You can send feedback while a stage works, and choose the model for each stage, saved for
+  that PRD or for every PRD. Requirements and build commits stay on one feature branch.
+- Cursor CLI runs builds alongside Claude Code and Codex, for every activity or for chosen
+  ones. Pick a Cursor model by name or ID, with the effort and speed settings Cursor CLI offers;
+  each result names the model's context window, such as `Claude Opus 5.5 · reasoning_effort=high,
+  fast=false · 300K context`. Kiln launches exactly that model, never Auto. Messages, Pause
+  now, terminal takeover and hand-back work with Cursor as they do with Claude Code.
+- Each model row takes up to two ordered fallbacks on different agents. Kiln moves to the
+  next one only when the earlier choice refuses before any work starts, and says which
+  fallback ran and why, on every activity's row, from the first requirements stage to the merge,
+  and after a restart too. The finished page says what a merge, or a push of the plan, would run
+  on before you press it. An existing single fallback becomes Fallback 1.
+- When a test audit plans its test fixes as batches, the phase plan shows a row for each batch
+  as soon as the audit ends, so you can see how many fixing sessions are coming. The audit's
+  row says how many test gaps it found and how many batches it planned, each batch row names
+  its batch and its number of gaps.
+- A PRD's settings have a section, **Each implementation phase runs**, where you can turn off
+  deliverable review, test hardening or the refactor pass for the PRD's phases. Every step is on
+  until you turn it off. A requirements run shows it, with the audit loop limits, before Start
+  and at the final review, so both can be set before the build begins. A phase is asked to skip
+  what is off when it starts; a change made during a phase applies from the next phase.
+  Skipped steps show on the phase's card, on the plan and in the pull request. `kiln settings` changes them with `--deliverable-review`,
+  `--test-hardening` and `--refactor-pass`. Skipping needs the Enso Method from 5 December 2026
+  or later in each agent.
+- Every unfinished line on Home leads with its next step: the skill the next session would run and, beside it, the step in plain words, such as
+  `autonomous-prd-refinement` "Refine the PRD". For work done by hand, Kiln reads the step from the
+  files and commits the installed method says each stage leaves. A build names its next phase and
+  its place in the plan, or the audit left; a line waiting for you says what to do, such as the
+  merge. A working line says **Running now** or **Waiting for usage**, the step it is on and the
+  skill that follows. Where Kiln can't settle the step, the line says **Next step unknown**, the
+  last thing it could establish and why. A slow check shows **Checking next step…** on its own line
+  while the rest of Home stays usable, and settles without a reload. Home opens before every
+  repository is read: in a folder of repositories, each one's lines show as soon as that
+  repository is read, on the first visit and each time the list refreshes, and the page names the
+  repositories still being read.
+
+### Changed
+
+- Running `kiln` where an older Kiln's home screen is already open now replaces it with the
+  newer one, at the same address, instead of opening the old one. Every run keeps going,
+  including the runs the older home screen started; an open page moves to the new one by itself.
+  A home screen waiting to exit after the current step is left alone. When `kiln` opens a home
+  screen that is already running, it now says which Kiln that is, when it started, and which
+  terminal, tmux session and process it runs in. Home screens from before this version, and
+  home screens on Windows, can't be replaced this way: exit them once nothing they started is
+  working.
+- Bringing source material in takes less typing. On Home, the panel's first step now gives a
+  command to copy that changes to the repository and starts Claude Code there, when Kiln was run
+  in one repository. The prompt in its second step names the Enso Method's `requirements-intake`
+  skill and ends with a line for you to finish, saying what you have and where it is.
+
+- One **Accounts** card on a run's pages replaces the separate account and billing cards. It
+  lists every signed-in Claude Code, Codex and Cursor CLI account, tagged with its place in the
+  run (In use now, First choice, Fallback, Used later or Not used by this run), with its plan,
+  each limit's percent used and reset, and one billing line. **Details** holds the rest, and
+  **Refresh** rereads everything. Cursor CLI's two usage pools show as limits, and
+  `kiln account` reports every account the same way.
+- Each agent has its own fallback threshold instead of one shared percentage, so a small plan
+  can hand over earlier than a large one. Model defaults shows and sets them, as do its
+  terminal commands.
+- Model defaults is the one place to choose how models are picked: a run's pages show a summary
+  with a link to it. One switch chooses whether it shows and saves the settings for every PRD or
+  for this PRD only, changes save as you make them, the accounts show above the table, and each
+  model picker shows each agent's usage. "Recommended model for each phase" is now "Model for
+  each kind of work"; scripts using the old option keep working.
+- A phase's fourth progress step is now **Test & commit**, since it is mostly the full test
+  suite the session runs before it closes the phase. It starts at the first commit after test
+  hardening, so commits of work in progress no longer mark Deliverable review and Test
+  hardening done while they are still running. When one tool call has been running for a
+  minute or more in a Claude Code session, the current phase's card says what it is and for how long, such as
+  "Running for 40 min: Bash npm test", so a long test run no longer looks stuck.
+- Start is no longer refused for uncommitted files outside the PRD's folder, such as another
+  PRD's documents part-way through an edit; Kiln doesn't mention them. Uncommitted changes in the
+  PRD's own folder still stop Start, with a line naming the folder and its files, and the passed
+  check on Documents found now reads "This PRD's documents are committed".
+- Opening a run from Home shows it in Home's tab, and each run page has **All work** to go
+  back, with a header counting what needs you and what is working. `kiln run` keeps its own tab.
+- When Kiln's own step fails, such as a refused push, the Needs you page is headed by that step
+  and shows the reason before the session's last message.
+- The "Spending for this execution" card is gone. The warning about separate charges is in the
+  account card that would pay, Cursor CLI has an account card, and each activity's choices are
+  on its own row.
+- The preflight and the pull request session no longer share one model. Model defaults has a
+  **Preflight** row, on Opus at medium effort, and a **Pull request** row, on Opus at high
+  effort, which also runs the merge and push sessions after delivery, since those can mean
+  resolving merge conflicts. Settings you saved for the old shared row carry over to both.
+  `kiln model` takes `--preflight` or `--pull-request` in place of `--preflight-pr`, and
+  `kiln model-defaults set --row` takes `preflight` or `pull-request` in place of `preflight-pr`.
+- A stopped phase shows its failed completion checks above the agent’s last message.
+  Codex conversation details expand on demand, with requests that need attention and
+  warnings still visible when collapsed.
+- Notices at the top of the page are shorter and sit in line with the rest of the page. When
+  added phases are accepted into the plan, the notice is one line you can dismiss, and it goes
+  away by itself once every phase is built. A plan problem that needs you still stays until it
+  is fixed.
+
+- A loop is named with its maximum, "loop 1 · max 4", wherever "loop 1 of 4" appeared: the
+  phase plan, the status line, `kiln status`, the finished page and each pull request's
+  description. The **Audit loops** help now says a run makes only the loops it needs.
+- `kiln status` lists the batches of test fixes not yet started, with the new `planned` state.
+- Start no longer stops with "What Start would do has changed" when something moved after the
+  page loaded. Kiln starts from what it finds, and **Settings for this PRD** says which commit it
+  started from and what changed, such as new commits on the base branch.
+- Start pauses only when you start from a branch that already exists and that branch got new
+  commits, or its worktree changed, after the page loaded. The page says nothing has started
+  and what changed, with a **Start anyway** button.
+- When Start can't go ahead, a **Can't start** message beside the button says what is wrong and
+  what to do, naming the setting or the failed check.
+- Pressing Start while Kiln is still checking the base branch now waits for the check.
+- Each audit loop limit accepts 0, which skips that audit for the PRD. Its row stays on the plan
+  saying it is skipped. Restart any Kiln still running an earlier version: it refuses a run this
+  version has opened.
+
+- Cursor sessions need Cursor CLI 2.x: on an earlier CLI, Kiln asks you to install a 2.x
+  release before it starts or resumes one. Composer 2.5 at standard speed is the Cursor model
+  Kiln runs, now that the Opus 4.8 Thinking presets are gone from Cursor's catalog. Kiln no
+  longer keeps a private Cursor profile: it uses your Cursor CLI settings as they are and
+  marks each worktree it runs in as trusted. Cursor sessions run with Cursor CLI's sandbox off,
+  as Claude Code sessions do, so they can use your GitHub credentials to push. They also run
+  in Cursor's always-approve mode, because Cursor's auto-review stops for a person on ordinary
+  commands such as a commit written with `$(…)`; Kiln's own checks still apply to each action.
+  An Always-approve tag beside Cursor CLI in the Accounts card and Model defaults explains this.
+  Your Claude Code and Cursor hook files are not loaded in Kiln's Cursor sessions. Kiln finds
+  Enso Method skills in the folders Cursor CLI 2.x reads, including `~/.grok/skills`, and no
+  longer counts `~/.codex/skills` for Cursor.
+
+### Fixed
+
+- Reading the requirements plan, in a run and on Home, now follows your model, fallback and billing
+  settings the way every other session does. When an agent refuses the read before starting it,
+  Kiln moves to your next fallback, and it passes over a fallback that doesn't have the Enso
+  Method installed. A read that is waiting or couldn't start is tried again when you change the
+  Requirements stages choice or sign in to another account. Both screens say which model read the
+  plan, why it was that one, and the agent's own reason when a read fails, also after a restart.
+- When Kiln can't read your Claude Code, Codex or Cursor account for a moment, a stopped or paused
+  conversation still offers the command that reopens it in your own terminal, on the stopped and
+  paused pages and from `kiln handoff`, as Kiln's own Resume already did. A sign-out still withholds it,
+  and a separately billed route still needs its acceptance first.
+- After a squash or rebase merge, Home shows a phase added later as still to build instead of
+  Ready to merge, and a finished PRD stays under Finished.
+- Phases closed by hand before Start no longer keep Continue unavailable when phases are added
+  after a run started on an existing branch was merged by squash or rebase.
+- A phase document with a `**Cancelled:**` line before its first section is out of the plan.
+  Kiln never starts it, leaves it out of a run's phase count and of added work after delivery,
+  and Home counts it apart: a plan whose other phases are built reads as built, and its Finished
+  line says, for example, "11 phases built, 1 cancelled", or "0 phases built, 2 cancelled" when
+  every phase was cancelled. A phase cancelled after it stopped, waited for usage or was
+  interrupted is never started again, resumed or prepared: Start again, Resume and Resume now
+  move the run on to the next phase, and Documents found's count of phase docs leaves cancelled
+  ones out.
+- A Finished line on Home now says where its build reached the shared branch and when, and
+  links the pull request that brought it there. Work merged on the machine shows the merge, and
+  work committed straight to the shared branch shows its commit with "No pull request recorded".
+  The date is the build's own, not that of a later merge carrying it forward or of a later edit.
+  A plan cancelled in full shows where its cancellation landed. A Finished line has no track and
+  names its repository only on a Home over a folder of repositories.
+- Home no longer offers the merge for phased work built by hand before its audits have run. Such
+  a line says the delivery audit or the test audit is next, and moves to Ready to merge once a
+  clean delivery audit and a finished test audit cover the work as it stands. A PRD built whole in
+  one session skips both audits and goes straight to Ready to merge, and a run Kiln delivered
+  keeps its audits done after a later fix to its branch.
+- Home reads work done by hand more carefully. A follow-on PRD with no review package is sent to
+  the package first, a stale design overview or a package made before the design doesn't count
+  as done, and stakeholder feedback waiting to be applied comes first even once the build has
+  begun. A shallow clone, records that disagree, or a run's report older than the work now leave
+  the next step unknown instead of guessing, and a PRD folder that was renamed keeps its earlier
+  history. On the track, a step the work went past without running, such as a design overview
+  never made or a step a Kiln run passed, shows as skipped rather than done, while the phase plan
+  of a PRD built whole shows done. A step Home is still checking stays to come until the check
+  ends, every line's track lines up even when Source material or Merge is next, and the Source
+  material tip names `requirements-intake` whenever the material has an intake record. A hand-run
+  delivery audit stops counting as current after any later change to the build, including a new
+  file, an edit to a guide or skill file the build wrote, or a change in another repository the
+  plan names.
+- A requirements run no longer reaches the final review with the phase plan unwritten because
+  a stage's session reported the requirements finished early. Kiln counts them finished only
+  once the phase plan is written or the method puts the build next. Otherwise it runs the
+  stage the method names next and says so on the requirements plan.
+- At a requirements stage's Needs you, **Mark complete** now becomes available once Check
+  again still finds a failing check, as it does for a phase. Marking it records the failing
+  checks as waived, pushes the feature branch and moves on to the next stage. Check again also
+  keeps the time Kiln stopped rather than replacing it with the time of the check.
+- Home no longer says a finished PRD's branch isn't merged after it was. When a phase is added
+  on the shared branch after the merge, the line shows that phase waiting to be built instead
+  of Ready to merge.
+- A Claude session that read several large tool results at once, such as three screenshots,
+  no longer stops partway with "Kiln checkpoint unavailable: Hook input too large." Kiln's
+  checkpoint hook now reads results of any ordinary size, and keeps only the little it needs
+  from each one.
+- When a hook stops a Claude session, the stop page says so, and the session's last lines end
+  with the hook's reason, which before was only in Claude Code's own transcript.
+- A stop page's last lines start with the session's last message and show each tool call on
+  one row, so a long tool output no longer fills the excerpt.
+- Opening a line from Home no longer moves it to Idle for a moment, reading "Kiln can't read its
+  state", when Home was refreshing its list as you opened it. The line stays where it was until
+  its Kiln answers.
+- Documents found for a branch that already exists now lists the "1 repository to locate" check
+  when Kiln has to ask about every repository the plan names. Only the question showed before.
+- Ctrl+C no longer leaves Kiln hanging when it lands just as a requirements stage ends, while
+  Kiln checks whether the stage's work was committed. Kiln stops as it does at any other moment.
+- In the phase plan, a long phase name now wraps beside its number instead of dropping below
+  it, with its tier tag right after the name. A wrapped first-choice or fallback line lines up
+  under its own text, and on the run's page each number and state line up with the phase name.
+- The Accounts card always lists Claude Code, Codex and Cursor CLI. An agent the run doesn't
+  need that isn't installed or isn't signed in now shows one line saying so, with how to install
+  it or sign in, instead of disappearing; after you sign in, pressing Refresh shows its account.
+- Cursor CLI's usage and models show again on Cursor CLI 2.x (Grok Build). The Cursor models
+  pool is read with its reset time from `agent usage --json`, and Kiln no longer needs `tmux`
+  to read it. Cursor CLI 2.x gives no figure for Other models, which shows as Not reported, so
+  a model from another provider run through Cursor has unknown usage.
+- Kiln runs Cursor sessions on Cursor CLI 2.x (Grok Build): launch, messages, Pause now,
+  takeover in a terminal, hand-back and Resume all work as before.
+- `kiln` and `kiln new` print their version and what they are reading as soon as they start,
+  so a folder of many repositories, which can take a minute or two to read before the home
+  screen's address appears, no longer looks like a hang.
+
+- Kiln tells each session to stop background commands it no longer needs before it
+  finishes. A leftover one, such as a watcher on a test run that had already been stopped,
+  could hold a finished session open until the command's own time limit.
+- A PRD whose documents link widely across its repository no longer fails to start with
+  `plan_too_large`. Kiln reads the PRD's own documents and the documents they link to, and
+  no longer follows the links inside a linked document. A run already in progress keeps its
+  finished phases.
+
+- Kiln no longer says "Claude Code doesn't offer Fable on this account" when a Claude Code
+  version lists a model only by its full ID, with no short alias. Kiln now finds the family
+  from the full ID listed among the current models.
+
+- Claude Code and Codex can resume a saved subscription conversation when the CLI cannot report the account or plan.
+
+- Both one-model editors keep the saved Cursor preset visible when the catalog is unavailable. The Audits line before Start and phase details show which Codex fallback stands in when Claude Code is missing.
+
+- A failed phase resume now shows the reason beside the button you pressed. When a closed
+  phase has changed, Kiln names the change and explains where to record follow-up work.
+  After correcting it, you can retry with the same reply.
+- A live session no longer gets stuck with "Kiln checkpoint unavailable: Admission lock is
+  unresolved" after a checkpoint hook is killed partway through, as happens when a workflow's
+  subagents are stopped. A session already stuck this way recovers the next time Kiln checks
+  it, for example on **Check again**.
+
 ## [1.5.1] - 2026-11-26
 
 Phases pick their model from their tier, Kiln finds repositories wherever they are checked out, and
 a finished run can merge its pull requests and bring your base branch up to date. Kiln 1.5.0 did
 not reach npm; its changes ship here.
+
+### Highlights
+
+- Each phase runs on the model for its tier (demanding, standard or mechanical), chosen once on
+  the new **Model defaults** page.
+- Kiln finds a repository's checkout wherever it is on your computer, from the path in its
+  remote address.
+- A finished run's pull requests merge in one press, conflicts resolved and required checks
+  waited for, and Kiln then brings your local base branch up to date.
+- An activity can switch to the other agent when the first one's usage is nearly out.
 
 ### Added
 
@@ -99,6 +422,16 @@ not reach npm; its changes ship here.
 
 ## [1.4.0] - 2026-11-21
 
+### Highlights
+
+- **Pause now** stops after the current command, and the Paused page offers **Resume** or the
+  command to take the session over in your terminal.
+- Audits loop up to a limit and then move on instead of stopping to ask, and stop the run only
+  for what the work cannot go on without.
+- Each pull request's description opens with **For you**, what is left for you to do, and how
+  many audit loops the run used.
+- Buttons that take a while show a spinner and say what Kiln is doing.
+
 ### Added
 
 - **Pause now** and **Pause after {activity}** replace **Pause & take over**. Pause now stops
@@ -160,6 +493,13 @@ not reach npm; its changes ship here.
   rows still missing, failing or Weak after the last test audit's work are listed under **For you**.
 
 ## [1.3.0] - 2026-11-16
+
+### Highlights
+
+- A build preflight checks access, tools and the plan before a run starts work, so nothing
+  planned stops it without warning.
+- Set how many times the delivery and test audits can send Kiln back for more work.
+- Phases planned as needing a person are marked **Needs you there**.
 
 ### Added
 
@@ -244,6 +584,14 @@ The header shows the whole PRD's time, the top bar says when a newer Kiln is on 
 stopped run can carry on, start again or be reset. Kiln 1.2.0 and 1.2.1 did not reach npm;
 their changes ship here.
 
+### Highlights
+
+- A stopped phase says what happened and offers the button that gets it going again.
+- Kiln can start on a branch that already exists, and **Reset** has it forget its progress on a
+  PRD without touching Git.
+- The header shows the PRD's total running and waiting time.
+- The top bar tells you when a newer Kiln is on npm.
+
 ### Added
 
 - **A stopped phase says what happened and how to get going again.** When a phase's session
@@ -285,6 +633,13 @@ their changes ship here.
 A finished phase or completion audit stays finished while later work builds, and a stopped
 conversation on a Linux machine can be resumed again. Kiln 1.1.5 did not reach npm; its
 changes ship here.
+
+### Highlights
+
+- A finished phase or audit is no longer reopened when later work edits the shared PRD or
+  design.
+- **Resume** is offered again on common Linux setups.
+- The top bar shows the Kiln version.
 
 ### Fixed
 
@@ -336,6 +691,10 @@ npm install -g @ensodynamics/kiln@1.1.6
 
 A clean audit no longer stops a run on a question that is already waiting for you.
 
+### Highlights
+
+- A clean audit no longer stops the run over a question already waiting for you.
+
 ### Fixed
 
 - **Open questions ride along instead of stopping the run.** When an audit leaves you
@@ -364,6 +723,11 @@ npm install -g @ensodynamics/kiln@1.1.4
 ## [1.1.3] - 2026-11-11
 
 Installing a new Kiln no longer breaks runs that are still going.
+
+### Highlights
+
+- Installing a new Kiln no longer breaks runs still going: each run keeps the version it started
+  on.
 
 ### Fixed
 
@@ -399,6 +763,10 @@ npm install -g @ensodynamics/kiln@1.1.3
 
 A link in the requirements that Kiln can't follow no longer stops a run.
 
+### Highlights
+
+- A link in the requirements that Kiln can't follow no longer stops a run.
+
 ### Fixed
 
 - **Broken links don't block a run.** A local Markdown link to a file that isn't in the
@@ -425,6 +793,10 @@ npm install -g @ensodynamics/kiln@1.1.2
 A delivery or test audit that adds completion phases no longer stops the whole run over a
 question those phases don't depend on.
 
+### Highlights
+
+- Phases an audit adds are built while a question for you waits, when they don't depend on it.
+
 ### Fixed
 
 - **Added phases get built while a person answers.** An audit that appends completion phases
@@ -445,6 +817,10 @@ npm install -g @ensodynamics/kiln@1.1.1
 
 Kiln now recovers a run whose worktree has gone missing, instead of reporting a stale status
 for a folder that no longer exists.
+
+### Highlights
+
+- Kiln recovers a run whose worktree folder went missing, instead of reporting a stale status.
 
 ### Added
 
@@ -482,6 +858,10 @@ npm install -g @ensodynamics/kiln@1.1.0
 Fixes for runs with early merges and development deployments turned on, where phases stopped
 again and again on development evidence they could not or no longer needed to provide.
 
+### Highlights
+
+- Runs with early merges on no longer stop again and again on phases that were already done.
+
 ### Fixed
 
 - **Phases already Closed before a run starts no longer stop it.** With early merges on, a fresh
@@ -508,6 +888,11 @@ lasts.
 
 Fixes for live Claude Code sessions that finished their work but never closed. Kiln 1.0.1 was
 prepared but not published; its changes are included here.
+
+### Highlights
+
+- A phase no longer stays on Implementing after Claude Code has finished.
+- Over SSH, `kiln run` tells you how to reach the browser view through a tunnel.
 
 ### Fixed
 
@@ -554,6 +939,12 @@ upgrading.
 The first public release of Kiln.
 
 Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code or Codex session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests. A local browser view shows each session live, and you come back when it's done or when a phase genuinely needs you.
+
+### Highlights
+
+- The first public release. Kiln builds a planned Enso Method PRD one phase at a time in fresh
+  Claude Code or Codex sessions, checks each phase landed in Git, and ends with delivery and
+  test audits and a pull request.
 
 ### Install
 

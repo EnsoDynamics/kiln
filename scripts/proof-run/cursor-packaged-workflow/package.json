@@ -1,0 +1,8 @@
+{
+  "name": "kiln-cursor-packaged-workflow-proof",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node warm-up.mjs && node --test"
+  }
+}

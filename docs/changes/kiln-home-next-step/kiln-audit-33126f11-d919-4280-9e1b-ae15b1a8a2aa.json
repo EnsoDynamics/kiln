@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "d802ebb7-10a2-4227-91fb-86758065d8a6",
+  "activityId": "33126f11-d919-4280-9e1b-ae15b1a8a2aa",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes batch 2 of 3 for Kiln Home Next Step: AC-READ-03, AC-NEXT-03, AC-NEXT-05, AC-NEXT-07, AC-PATH-08 and AC-LINE-02 raised from Weak to Adequate, confirmed by fresh re-graders, every new test seen to fail with its behavior broken. Tests only, no implementation changed (e03ce9a2). 10 rows remain in batch 3 of test-audit.md. Full integration run finished in 97 minutes with 13 failures in five files this batch did not touch: three pass alone (timeouts under load), kiln-run-exit passes without the orchestrating home's environment, and the view-in-browser layout failures are fixed on develop by 3c39ee6b, which this branch does not yet have.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "The Merge mark on a Kiln run that is not running and not delivered names \"Final pull request\" or \"Finalize delivery\" (src/home/scan.ts) instead of the merge as AC-NEXT-02 names it; no PRD or technical design records this.",
+      "action": "Decide whether to record this wording in AC-PATH-08's Merge row or revert it to the AC-NEXT-02 wording.",
+      "criterion": "AC-PATH-08"
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-READ-03", "AC-NEXT-03", "AC-NEXT-05", "AC-NEXT-07", "AC-PATH-08", "AC-LINE-02"],
+  "fixBatches": [
+    { "criteria": ["AC-NEXT-08", "AC-LINE-03", "AC-NEXT-01", "AC-NEXT-04", "AC-PATH-05", "AC-LINE-01", "AC-LINE-04", "AC-NEXT-02", "AC-PATH-01", "AC-PATH-03"] }
+  ]
+}

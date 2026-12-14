@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Kiln Start Uncommitted Files</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0 16px;align-items:baseline;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)}
+.ok{display:inline-flex;align-items:center;gap:6px}
+summary{cursor:pointer;min-height:28px}
+summary:hover{color:#ede8dd}
+
+.state{max-width:1040px;margin:0 auto;padding:40px 24px 8px}
+.state-title{margin:0 0 6px;font-size:15px;font-weight:600;color:#ede8dd}
+.state-note{margin:0 0 14px;font-size:13px;color:#bdb6a8;max-width:760px}
+.frame{border:1px solid rgba(237,232,221,.18);border-radius:12px;overflow:auto}
+</style>
+</head>
+<body>
+<section class="state"><h2 class="state-title">Other PRDs' files changed: Start goes ahead</h2><p class="state-note">Documents found when only other files in the checkout have uncommitted changes, or none do. Start is available and nothing is said about them (AC-DIRTY-02). The passed row reads “This PRD’s documents are committed” (AC-DIRTY-03).</p>
+<div class="frame">
+<div style="width: 1040px; box-sizing: border-box; background: #12110e">
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+<main style="padding: 32px 32px 40px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 56px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(237,232,221,.5); font-size: 14px; font-weight: 600">Not started</span><span style="font-size: 14px; color: #bdb6a8">Review what Kiln found and how it will deliver it, then start.</span></div>
+</div>
+<section aria-labelledby="found-h" style="background: #1b1a16; border: 1px solid rgba(237,232,221,.12); border-radius: 18px; padding: 22px 24px; display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 12px"><h2 id="found-h" class="eyebrow">What Kiln found</h2><span style="font-size: 13px; color: #8c8577">5 phase docs</span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">PRD</span><span><span class="mono" style="font-size: 13.5px">customer-returns-prd.md</span><span style="color: #bdb6a8"> · 24 acceptance criteria, AC-RET-01 to AC-REFUND-06</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Technical design</span><span><span class="mono" style="font-size: 13.5px">technical-design.md</span><span style="color: #bdb6a8"> · cites 24 of 24 criteria</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Assumptions</span><span><span class="mono" style="font-size: 13.5px">assumptions.md</span><span style="color: #bdb6a8"> · 9, 3 not yet confirmed</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Phase plan</span><span style="color: #bdb6a8">5 phases to implement, in order</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12); font-size: 13px; color: #bdb6a8">
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>Every phase cites its criteria</span>
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>Dependencies point backward</span>
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>This PRD’s documents are committed</span>
+</div>
+</section>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px">
+<button type="button" style="min-height: 48px; padding: 0 30px; border-radius: 999px; border: 1px solid #e2694f; background: #e2694f; color: #12110e; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Start</button>
+<span style="font-size: 13px; color: #8c8577">Kiln cuts <span class="mono" style="color: #bdb6a8">prd/customer-returns</span> from <span class="mono" style="color: #bdb6a8">develop</span> on origin and starts phase 1.</span>
+</div>
+</main>
+</div>
+</div></section>
+<section class="state"><h2 class="state-title">This PRD's documents changed, after a reset: Start waits</h2><p class="state-note">Documents found after a reset, with uncommitted changes in the PRD’s folder. The failed row carries the line, and Start is unavailable (AC-DIRTY-01).</p>
+<div class="frame">
+<div style="width: 1040px; box-sizing: border-box; background: #12110e">
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+<main style="padding: 32px 32px 40px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 56px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(237,232,221,.5); font-size: 14px; font-weight: 600">Not started</span><span style="font-size: 14px; color: #bdb6a8">Review what Kiln found and how it will deliver it, then start.</span></div>
+</div>
+<section aria-labelledby="found-h" style="background: #1b1a16; border: 1px solid rgba(237,232,221,.12); border-radius: 18px; padding: 22px 24px; display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 12px"><h2 id="found-h" class="eyebrow">What Kiln found</h2><span style="font-size: 13px; color: #8c8577">5 phase docs</span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">PRD</span><span><span class="mono" style="font-size: 13.5px">customer-returns-prd.md</span><span style="color: #bdb6a8"> · 24 acceptance criteria, AC-RET-01 to AC-REFUND-06</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Technical design</span><span><span class="mono" style="font-size: 13.5px">technical-design.md</span><span style="color: #bdb6a8"> · cites 24 of 24 criteria</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Assumptions</span><span><span class="mono" style="font-size: 13.5px">assumptions.md</span><span style="color: #bdb6a8"> · 9, 3 not yet confirmed</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Phase plan</span><span style="color: #bdb6a8">5 phases to implement, in order</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12); font-size: 13px; color: #bdb6a8">
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>Every phase cites its criteria</span>
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>Dependencies point backward</span>
+<span style="display: flex; align-items: baseline; gap: 6px; flex-basis: 100%; color: #e6b450"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#e6b450" stroke-width="2.2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"></path></svg><span><span class="mono" style="font-size: 12.5px">docs/prds/customer-returns/</span> has uncommitted changes in 2 files: <span class="mono" style="font-size: 12.5px">customer-returns-prd.md</span> and <span class="mono" style="font-size: 12.5px">phase-3-carrier-label-purchase.md</span>. Commit or discard them.</span></span>
+</div>
+</section>
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 14px">
+<button type="button" disabled style="min-height: 48px; padding: 0 30px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #8c8577; font: inherit; font-size: 15px; font-weight: 600">Start</button>
+<div role="alert" style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid rgba(230,180,80,.55); border-radius: 14px; background: rgba(230,180,80,.06); font-size: 13.5px; line-height: 1.55"><strong style="font-size: 14.5px; font-weight: 600; color: #e6b450">Can’t start</strong><span>docs/prds/customer-returns/ has uncommitted changes in 2 files: customer-returns-prd.md and phase-3-carrier-label-purchase.md. Commit or discard them. Fix that, then reload this page.</span></div>
+</div>
+</main>
+</div>
+</div></section>
+<section class="state"><h2 class="state-title">Terminal: other PRDs' files changed</h2><p class="state-note">kiln run when only other files have uncommitted changes: as today, with no line about them (AC-DIRTY-02).</p>
+<div class="frame">
+<div class="mono" style="width: 1040px; height: 230px; box-sizing: border-box; padding: 22px 28px; background: #0d0c0a; font-size: 13px; line-height: 1.75; color: #ede8dd; white-space: pre-wrap"><span style="color: #8c8577">~/code/acme-shop $</span> kiln run docs/prds/customer-returns
+Customer returns<span style="color: #8c8577">  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed</span>
+<span style="color: #e2694f">●</span> Opened <span style="color: #e2694f">http://localhost:4173/customer-returns</span><span style="color: #8c8577">. Review it there and press Start.</span></div>
+</div></section>
+<section class="state"><h2 class="state-title">Terminal: this PRD's documents changed</h2><p class="state-note">kiln run with uncommitted changes in the PRD’s folder (AC-DIRTY-01).</p>
+<div class="frame">
+<div class="mono" style="width: 1040px; height: 230px; box-sizing: border-box; padding: 22px 28px; background: #0d0c0a; font-size: 13px; line-height: 1.75; color: #ede8dd; white-space: pre-wrap"><span style="color: #8c8577">~/code/acme-shop $</span> kiln run docs/prds/customer-returns
+<span style="color: #e6b450">✗</span> Can’t start Customer returns.
+<span style="color: #bdb6a8">    docs/prds/customer-returns/ has uncommitted changes in 2 files: customer-returns-prd.md and
+    phase-3-carrier-label-purchase.md. Commit or discard them.</span>
+<span style="color: #8c8577">  Nothing was started.</span>
+<span style="color: #8c8577">~/code/acme-shop $</span></div>
+</div></section>
+<section class="state"><h2 class="state-title">Home screen: opening a PRD whose documents changed</h2><p class="state-note">The home screen after opening a PRD whose folder has uncommitted changes: under that PRD, the lines kiln run printed, with the same line among them (AC-DIRTY-01).</p>
+<div class="frame">
+<div style="width: 1040px; box-sizing: border-box; background: #12110e">
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+<main style="padding: 28px 32px 36px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; justify-content: space-between"><h1 class="eyebrow">Ready to start</h1><span class="mono" style="font-size: 12.5px; color: #8c8577">~/code/acme-shop</span></div>
+<ul style="list-style: none; margin: 0; padding: 0">
+<li style="display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><strong style="font-size: 16px; font-weight: 500">Customer returns</strong><span style="padding: 1px 9px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); font-size: 12px; color: #bdb6a8">PRD</span></span><span style="font-size: 13px; color: #8c8577">docs/prds/customer-returns · 5 phases planned</span></div>
+<button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #ede8dd; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer">Open</button>
+</div>
+<p role="alert" style="margin: 0; font-size: 13.5px; color: #e6b450; overflow-wrap: anywhere">✗ Can’t start Customer returns. docs/prds/customer-returns/ has uncommitted changes in 2 files: customer-returns-prd.md and phase-3-carrier-label-purchase.md. Commit or discard them. Nothing was started.</p>
+</li>
+<li style="display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><strong style="font-size: 16px; font-weight: 500">Gift card balance</strong><span style="padding: 1px 9px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); font-size: 12px; color: #bdb6a8">PRD</span></span><span style="font-size: 13px; color: #8c8577">docs/prds/gift-card-balance · design refinement part-way through</span></div>
+<button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #ede8dd; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer">Review and continue</button>
+</div>
+</li>
+<li style="display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><strong style="font-size: 16px; font-weight: 500">Loyalty points</strong><span style="padding: 1px 9px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); font-size: 12px; color: #bdb6a8">Source material</span></span><span style="font-size: 13px; color: #8c8577">source-material/loyalty-points · brief</span></div>
+<button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #ede8dd; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer">Open</button>
+</div>
+</li>
+</ul>
+</main>
+</div>
+</div></section>
+<div style="height:48px"></div>
+</body>
+</html>

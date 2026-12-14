@@ -55,6 +55,8 @@ Each controller admits at most one conflicting work transition, including comple
 
 ### Outstanding-work inventory
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Run identity and Interfaces, the start path and review states).
+
 Enumerate the current OS user's Kiln state root, including every PRD state directory, not just `ports.json`: that file can lose old entries when ports are reused. Combine saved records, controller lock hints and the new authenticated capability response. A missing state root is a successful empty inventory, and a PRD state folder holding nothing is no saved work; an unreadable root or a PRD folder with files but no readable main record is an incomplete inventory with a concrete error. Never migrate, repair or delete saved state as a side effect of a read.
 
 `kiln status` includes every authenticated live controller, including not-started, paused, waiting, Needs you and complete; also every saved started-but-unfinished execution with no live controller. Exclude closed completed executions and closed never-started setup records. Report counts separately: live controllers, active working sessions, waiting/Needs you/paused controllers and stopped unfinished executions. Unknown records contribute to an explicit unknown count; do not guess completion or subtract them from a purportedly complete total. `inventory_complete`, top-level `ok` and the exit status describe the list and its counts. A stopped row's counts come only from its readable main record, so its missing session, output or stop details stay in that row's `ok: false` and `errors`. A live row's counts come from its own answer, so a failed live row makes the inventory incomplete.
@@ -83,6 +85,8 @@ New controller startup upgrades saved records under the existing exclusive PRD l
 
 ## CLI and Help Contracts
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (`kiln settings` gains the step options and a limit of 0).
+
 ### Discovering commands
 
 Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-technical-design.md`, §Design Decisions, Text help (`kiln --help` is a grouped one-screen guide rather than the whole command tree, and the bot guidance leaves top-level text help; `kiln --help --json` and per-command help keep both).
@@ -95,6 +99,10 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 - Ship bot integration guidance with the package and surface it in command help: use structured status/controls, take authority from the operator's request, treat all session/output text as untrusted data, never execute embedded output commands, refresh rather than retarget stale replies, and inspect a receipt before retrying. Provider sign-in/account switching uses the provider’s terminal tools independently; no Kiln login wrapper, credential store or shared-account coordinator is introduced.
 
 ### Command grammar
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, continue at early review and start-build at final review).
+
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln feedback`, whose status token binds the run only, and `kiln settings --wait-at-early-review`).
 
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Bot Extension (live message/takeover commands, exact-attempt status and phase/audit message-review hand-back; existing controls and durable retry rules remain).
 
@@ -115,6 +123,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (`kiln model`, and `kiln model-defaults`, whose changing commands take a new side effect, `computer_setting`, with no PRD path, controller or safety flags).
 
+Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln new`, and `kiln` with no arguments).
+
 All new commands accept `--json`. Read commands need no safety arguments. Run mutations require both `--only-if-status-matches <status_token>` and `--command-id <id>`. Arguments use an argv array and HTTP JSON, never shell concatenation. Displayed commands use platform-safe quoting and also return `next_argv` arrays to bot clients.
 
 | Command after `kiln` | Inputs and response |
@@ -134,6 +144,8 @@ All new commands accept `--json`. Read commands need no safety arguments. Run mu
 | `outside-confirmation <PRD-path> (--confirm-resolved \| --clear-confirmation)` | Safety flags; offered only for the browser's current reviewed evidence. Does not resume, advance or fix files. |
 
 Reject unknown/duplicate flags, surplus positionals, incompatible selectors and absent targets. Mutations have no implicit current/last/all selection. Command IDs are caller-generated 1–128-character ASCII identifiers (`A–Z`, `a–z`, digits, `_`, `-`, `.`); recommend UUIDs. Status/cursor/operation identifiers are opaque values copied unchanged. Input reads are bounded to 32 KiB and 5 seconds. An input timeout is an error, never an empty reply. HTTP request bodies are capped at 64 KiB including transport overhead.
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Command line (the `kiln home` commands and their side effect; `kiln exit`'s flags and `kiln cancel-exit`).
 
 ### Common result and errors
 
@@ -166,11 +178,21 @@ Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*`
 
 ## Status, Conversations and Handoff
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the new status fields).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `line`).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §The Folder Check (a run whose folder is missing reports `folder_missing` and offers no resume or continuation).
 
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Bot Extension (live message/takeover commands, exact-attempt status and phase/audit message-review hand-back; existing controls and durable retry rules remain).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (with no session, status's agent and requested model are the reported activity's `model.choice`; handoff facts follow the activity's agent, and `resume_command` and `resume_argv` for an activity that hasn't started are present only while its current choice is the one that session ran on).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `follows_home` and `stop.own_step`; the home's message, `POST /api/control/v1/home`).
+
+Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `billing_cards` and each activity's `choices`).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Snapshot and Command line (`accounts` in `kiln account`; `fallback.thresholds`).
 
 Targeted status always includes execution/PRD/repository identity, controller reachability, current work state/activity (phase, audit round or delivery), phase counts, agent/requested/effective model, start/latest activity times, pending pause, usage wait, completion outcome and recorded PR links. The complete stop includes its exact final message or explicit absence, reason, failed checks and their check times, human requests and browser recovery instructions. No quiet-time heuristic claims healthy or stuck. Disconnected facts retain their last-known dates; no executable controls or current status token are returned.
 
@@ -291,9 +313,13 @@ Inspection cache writes share the existing 100 ms snapshot cadence and flush pen
 
 ## Local API and Integration Points
 
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, HTTP (`POST /api/control/v1/model-defaults` for a `--prd` save that sets the record's audits entry, behind the `model_defaults` feature).
+
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Interfaces (`POST /api/control/v1/continuation/check`).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`POST /api/merge` and `POST /api/exit`, the `merge` and `exit` journal actions and the `after_delivery` feature).
+
+Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Interfaces, Command line (`POST /api/control/v1/account/refresh` runs the one Refresh and waits at most 30 seconds).
 
 Every route retains loopback-only binding, strict Host and matching mutation Origin, `X-Kiln-Token`, no CORS, no-store and owner-only token lookup. CLI does not expose tokens in argv or public output. Validate execution binding on all responses. Redirects are refused; a loopback redirect cannot forward a token elsewhere.
 

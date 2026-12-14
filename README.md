@@ -2,9 +2,11 @@
 
 **Plan it together. Then walk away.**
 
-Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code or Codex session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
+Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex or Cursor CLI session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
 
 You come back when it's done, or when a phase genuinely needs you.
+
+Kiln can carry the requirements too. Point it at source material, such as a brief in your own words, and it writes the PRD, refines it, writes and refines the technical design and plans the phases, each stage in a fresh session using the Enso Method skill for that stage. It waits for your review once, before the design, and always stops before the build.
 
 [ensomethod.org/kiln](https://ensomethod.org/kiln/) · [Install](#install) · [Quick start](#quick-start) · [Update](#update) · [How it works](#how-it-works)
 
@@ -25,12 +27,12 @@ Kiln is optional. Everything it does, a person can do by hand with the same skil
 | Node.js | 22.15 or later |
 | Git | 2.29 or later |
 | [GitHub CLI](https://cli.github.com/) | Signed in to github.com (`gh auth login`). The repository's `origin` must be on GitHub. |
-| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, or Codex 0.162.1 or later, signed in through ChatGPT |
+| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Cursor CLI](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Cursor sessions on Cursor CLI 2.x (tested with CLI 2.0.15) and on Composer 2.5 only |
 | PowerShell | 7.5.2 or later, for Codex on Windows only |
 | [Enso Method](https://github.com/EnsoDynamics/enso-method#get-started) skills | Installed in that agent |
 | Platform | macOS is validated. Linux and Windows are best effort; please [open an issue](https://github.com/EnsoDynamics/kiln/issues) if something breaks. |
 
-Kiln accepts every version at or above these minimums and checks them before it starts work. If a newer Claude Code or Codex changes what **Message Claude**, **Pause now** or Codex command evidence relies on, that feature turns off with a compatibility notice in the browser view and `kiln status`, and the rest of the run carries on. Billing details Kiln doesn't recognise show the neutral **Claude Code settings** summary instead ([Billing](#billing)). Codex details and limits are in [Codex prerequisites and validation limits](docs/release/kiln-codex-macos-validation.md).
+Kiln accepts every version at or above these minimums and checks them before it starts work. If a newer Claude Code or Codex changes what **Message Claude**, **Pause now** or Codex command evidence relies on, that feature turns off with a compatibility notice in the browser view and `kiln status`, and the rest of the run carries on. Billing details Kiln doesn't recognise show the neutral **Claude Code settings** summary instead ([Billing](#billing)). Codex details and limits are in [Codex prerequisites and validation limits](docs/release/kiln-codex-macos-validation.md). Cursor's prerequisites, the controls it supports and what has been proven for it are in [Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md).
 
 ## Install
 
@@ -56,20 +58,72 @@ codex plugin marketplace add EnsoDynamics/enso-method
 codex plugin add enso-method@enso-method
 ```
 
+Cursor CLI reads skills from `~/.grok/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.cursor/skills`, and from the same folders in the workspace; it never reads `~/.codex/skills`. Kiln checks that every skill a run needs is there before Start.
+
 ## Quick start
 
-Kiln starts where planning ends. You need a PRD that has been written, refined, given a technical design and split into phases with the Enso Method skills ([how that works](https://github.com/EnsoDynamics/enso-method#get-started)). Commit those documents, then from the repository root run:
+From anywhere in a repository, run:
 
 ```sh
-kiln run docs/prds/<name>
+kiln
 ```
 
-The path is the PRD's directory (`docs/prds/<name>/` or `docs/changes/<name>/`) or the PRD file in it.
+Kiln opens its home screen in your browser. It lists every piece of work in the repository by what you do next, and from a folder that holds several repositories it lists them all in one place. `kiln new` does the same.
 
-1. **Review.** Kiln checks the documents and opens its browser view on what it found, with the phase documents, the base branch and the feature branch it will use. Nothing runs yet.
-2. **Start.** Confirm the PRD has been refined, check the model each phase will run on, and press **Start**.
-3. **Walk away.** Kiln runs one session per phase in the feature's own worktree and checks in Git that each phase landed. Keep the terminal open. Ctrl+C interrupts the current session, and `kiln run` again picks up where it stopped.
+| Group | What is in it |
+|---|---|
+| **Needs you** | A run stopped for you: a question, a review that is ready, a finished run ready to merge |
+| **Working now** | A run Kiln is working on, with what it is doing and since when |
+| **Idle** | A PRD under way with nothing running: not started, paused, or not open in Kiln |
+| **Ready to start** | Source material Kiln can start from |
+| **Not ready yet** | Material one step from ready, with what it still needs |
+| **Finished** | A PRD built and merged: every phase built, or, for one built in a single session, a `**Closed:**` line on the PRD |
+| **Set aside** | Work you put out of the way |
+
+Each unfinished line leads with its next step: the skill the next session runs and the step in plain words, what a working run is on, or what you need to do, such as a merge. Under it a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between, each cut into its steps: done steps are filled, the next one is outlined, and pointing at a piece, or moving to it with the keyboard, says what it is. While a phase is next, Build reads as in "Build · 4 of 7 phases". The line's Summary sits under its title, cut to one line; **More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed. A Finished line instead says how it was built and links the pull request, or the merge or commit, that brought it to the shared branch. Kiln fetches `origin` in the background each time the home screen is shown, and **Fetch** at the top fetches again, so work that is only on origin shows too. The fetch never pulls, merges or changes a local branch, checkout or worktree.
+
+- **Open**, or **Review and start** on source material, shows the run in the same tab. **All work** at the top of every page of the run returns to the home screen, and the header counts the runs that need you and the runs working.
+- **Why is this here?** is on each line under Idle, Ready to start and Not ready yet, where Kiln worked out the line's place from the repository. It opens a panel under the line that says why the line is in that group, lists the facts Kiln read for it, such as its branch, which phases have a Closed line and whether the branch is merged, and says what Kiln would need to find to show it elsewhere. If you think the work is already done or further along, **Copy a prompt for an agent** copies a prompt to paste into a new Claude Code, Codex or Cursor session in the repository's folder; **Show the prompt** lets you read it first. The prompt asks the agent to check the documents, the git history and every branch without changing anything, say where the work really stands and whether Kiln has it right, and, if not, what in the repository would make Kiln show it correctly, changing nothing until you agree. Opening the panel and copying the prompt change nothing.
+- **Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group at the end, and **Put back** returns it. Use it for work you have already dealt with outside Kiln. It is remembered on this machine only: nothing in the repository changes, and work whose run starts or works again returns to its group.
+- **Exit Kiln** is in the header of every page. It opens a page that lists what exiting would interrupt. From the home screen it ends the runs the home screen started; a run started with `kiln run` in its own terminal exits alone. While a run is working, choose **Exit after the current step**, which lets it finish the step it is on, or **Exit now**, which interrupts it. **Keep Kiln open** cancels.
+
+To go straight to one piece of work, name it:
+
+```sh
+kiln run source-material/<name>                # a brief or an intake record
+kiln run docs/initiatives/<name> --prd <prd>   # a planned PRD in an initiative
+kiln run docs/prds/<name>                      # a PRD, at whatever stage it reached
+```
+
+A PRD path is the PRD's directory (`docs/prds/<name>/` or `docs/changes/<name>/`) or the PRD file in it.
+
+1. **Review.** Kiln checks what you pointed it at and opens its browser view on what it found: the source material, or the PRD's documents and phase plan, every stage it will run with the model for each, and the feature branch it will use. Nothing runs yet.
+2. **Start.** Check the models and press **Start**. A PRD you already refined, designed and split into phases asks you to confirm it was refined, and starts building.
+3. **Walk away.** Kiln runs one session per stage or phase in the feature's own worktree and checks in Git that each one landed. Keep the terminal open. Ctrl+C interrupts the current session, and `kiln run` again picks up where it stopped.
 4. **Come back to pull requests.** When every phase is done and the whole PRD has passed its delivery and test audits, the feature branch is pushed with its pull request waiting for your review.
+
+## Starting from source material
+
+**Source material** is what a PRD is written from, committed in the repository on its shared branch (`develop`, or the branch origin's HEAD names):
+
+| Kind | Where Kiln looks |
+|---|---|
+| A brief: what you want and why, in your own words, with mockups or a prototype for anything with a screen | `source-material/<name>/<name>-brief.md` |
+| An intake record, made from transcripts, threads and documents | `source-material/<name>/<name>-requirements-intake.md` |
+| A planned PRD in an initiative | A row with status `planned` in `docs/initiatives/<name>/<name>-initiative-prds.md` |
+
+A folder under `source-material/` holding neither a brief nor an intake record by those names, and not feedback, is listed under **Not ready yet** with **See what to fix**: its panel lists the folder's files and gives the command and a complete prompt for your own agent session to finish bringing it in with the `requirements-intake` skill, after which it moves up to **Ready to start**. Feedback folders, such as `source-material/acme-feedback-2026-11-03/`, `source-material/discovery-findings-2026-12-04/` or a folder a document under `docs/` names, are not listed. Several paragraphs on what you want and why, with screens wherever there is something to look at, is enough: everything Kiln writes afterwards is only as good as this.
+
+**Bringing it in** is a conversation about what you have and what you meant, so it happens in your own agent session, not in Kiln. Open Claude Code or Codex in the repository, with the command the home screen gives you to copy when Kiln was run in one repository, and paste the prompt it offers, finishing its last line with what you have and where it is. The prompt asks the session to use the Enso Method's `requirements-intake` skill, bring what you have into `source-material/`, commit it on the shared branch and stop. The home screen picks it up by itself, under **Ready to start**. Sorting raw material and cutting something bigger into an initiative stay with you and your session; each planned PRD then appears on the home screen in its place.
+
+**Where Kiln waits and stops.** The plan before Start lists every requirements stage your installed copy of the method runs, read from it once and again whenever the method changes, then the build. Kiln makes two stops:
+
+- **The early review**, once the PRD is refined and before any design work, where a change costs least. Kiln has a stakeholder review made from the refined PRD, opens it and waits. Send feedback, continue to the technical design, or work in a session of your own and press **Resume**. **Wait for me at the early review** is on by default; turn it off before Start, or until the refinement finishes, for an overnight run, and Kiln still has the review made and carries on.
+- **The final review**, always, when the requirements are finished. One screen holds the refreshed review, the technical design overview beside it when the method made one, the phase plan with each phase's model, and **Start the build**. Feedback on either page comes back to the same screen. The build never starts by itself: only **Start the build** begins it, on the same feature branch, and it goes ahead on any assumption still unconfirmed.
+
+**Giving feedback.** Say it whenever it comes to mind, and nothing stops to hear it. While a stage runs, feedback goes to its session, which works it in; otherwise, or when it is too long to deliver live, a fresh session applies it to every requirements document already written before the next stage starts. Each message shows as waiting, sent, read or applied, with the commit that applied it. Use the feedback box, **Message Claude** or `kiln feedback`.
+
+**A PRD started by hand** continues from where it stands. `kiln run` on a PRD with no phase plan, or **Open** on its line on the home screen, shows where its documents stand, and the first session finds the next stage with the method, so nothing already done runs again. A PRD whose documents are on a branch of its own that hasn't merged, such as the one the method makes for a PRD started by hand, has that branch selected under **Start from**, and every stage and phase lands on it. If a PRD refinement or a stakeholder feedback round is part-way through with its work not committed, Kiln says where and opens nothing until it finishes or stops. Every stage can still be run by hand.
 
 ## When a phase needs you
 
@@ -155,20 +209,33 @@ A few things worth knowing:
 
 - **Interruptions.** Ctrl+C, a closed terminal, a restart or a laptop that slept. Running `kiln run` again checks the saved work and opens the phase overview without starting model work. Review it, then press **Resume Kiln**.
 - **Usage limits.** When a session hits your plan's limit, Kiln waits for usage to come back and resumes that same session. A session refused before the model ever responded has nothing to resume, so Kiln launches a new one on the activity's current choice. With the [usage fallback](#the-usage-fallback) on, an activity that hasn't started, a waiting one included, can start on your other agent instead.
-- **Background work.** If a subprocess, test run or reviewer is still needed, the session waits for it and carries on. A progress message saying "waiting" does not mean Kiln needs you. The [subprocess completion validation](docs/design/kiln-required-subprocess-completion-validation.md) describes the checks and their limits.
+- **Background work.** If a subprocess, test run or reviewer is still needed, the session waits for it and carries on. A progress message saying "waiting" does not mean Kiln needs you. Kiln also tells the session to stop any background command it no longer needs before it finishes, because a session stays open while one is running. The [subprocess completion validation](docs/design/kiln-required-subprocess-completion-validation.md) describes the checks and their limits.
 - **Plans that grow.** Phases appended or split in the assigned worktree join the remaining plan once the current activity passes its checks, with a notice. Changes made in your original checkout or on other branches don't affect a running PRD until you deliberately integrate them into its worktree.
 - **Several repositories.** When a PRD spans repositories, each gets its own worktree, feature branch and pull request.
 - **Pause.** **Pause after this phase** lets the current phase finish, commit and push, then starts nothing new until you press Start.
 - **Watch live.** Follow each tool call and message as it happens, with the session's model, effort and commits, and your account's usage beside it.
-- **Message or pause now.** On macOS with Claude Code 2.1.311 or later, **Message Claude** sends the running session a note it reads at its next opportunity, and **Pause now** stops it after the command it is running. Until it stops you can cancel the pause; once paused, press **Resume** or open the same conversation in your terminal and carry on yourself. Kiln asks Claude Code to take each message as plain text but can't guarantee how every version handles it. If Kiln stops recognising what a newer Claude Code sends back, that control turns off with a compatibility notice and the phase carries on.
+- **Message or pause now.** On macOS, use **Message Claude** with Claude Code 2.1.311 or later, or **Message Cursor** with Cursor CLI and `tmux` on your PATH. The agent reads your note at its next opportunity. Cursor accepts one message at a time. **Pause now** lets the running command finish before releasing the conversation. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal. Kiln asks Claude Code to take each message as plain text but can't guarantee how every version handles it. If Kiln stops recognising what a newer Claude Code sends back, that control turns off with a compatibility notice and the phase carries on.
+
+### Steps you can skip
+
+Each PRD's settings, on Documents found and on a run's pages, have a section called **Each implementation phase runs**. It lists the six steps of a phase. Build, Test & commit and Push always run. Deliverable review, test hardening and the refactor pass are optional, and every step is on for each PRD until you turn it off. A phase is asked to skip whatever is off when Kiln starts it, and keeps that request through stops and resumes. A change made during a phase applies from the next phase to start. Skipped steps show on the phase's card, on the plan and in the pull request.
+
+Each **Audit loops** limit also accepts 0, which skips that audit for the PRD.
+
+A skip request needs the section **Steps the User Can Skip**, added to the Enso Method on 5 December 2026, in the implement skill of each agent's copy of the method. [Update the method](https://github.com/EnsoDynamics/enso-method#get-started) in every agent you use. An older method may run a skipped step anyway, or skip test hardening together with the full test suite run before the commit.
 
 Completion checks use the assigned worktrees' Git state and the audit and delivery receipts. Other checkouts and worktrees can change normally while Kiln runs.
 
 ### Choosing models
 
-Kiln picks the agent, model and effort for each phase from the phase document's `**Model tier:**` line, which the Enso Method's phase split writes: **demanding**, **standard** or **mechanical**, with the reason after it. A phase document with no such line is **Not rated** and runs as standard. Each phase row in the plan shows its tier, with the reason behind its information control, and the model it will run on, runs on or ran on. The preflight, the delivery and test audits and the pull request session have no tier: they share one **Audits** choice.
+Kiln picks the agent, model and effort for each phase from the phase document's `**Model tier:**` line, which the Enso Method's phase split writes: **demanding**, **standard** or **mechanical**, with the reason after it. A phase document with no such line is **Not rated** and runs as standard. Each phase row in the plan shows its tier, with the reason behind its information control, and the model it will run on, runs on or ran on. The delivery and test audits have no tier: they share one **Audits** choice. The preflight has a row of its own, **Preflight**, on a light setting. The pull request session, and the merge and push sessions after delivery, which can mean resolving merge conflicts, have theirs, **Pull request**.
 
-**Model defaults** holds the model behind each tier and Audits, for every PRD on this computer. Kiln ships with these, using the newest version of each model family the agent offers when an activity launches:
+There are two ways to pick models:
+
+- **Model for each kind of work**, the default: each phase runs on its tier's row, and the audits and the preflight on theirs.
+- **One model for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick, Claude Code · Opus · high until you do (Codex · GPT Sol · high where Claude Code isn't installed). Each phase still shows its tier. One model has no fallback: at a usage limit the run waits and picks up again.
+
+**Model defaults** holds these settings for every PRD on this computer. Kiln ships with these rows, using the newest version of each model family the agent offers when an activity launches:
 
 | Row | First choice | Fallback |
 |---|---|---|
@@ -176,20 +243,35 @@ Kiln picks the agent, model and effort for each phase from the phase document's 
 | Standard, and Not rated | Claude Code · Opus · medium | Codex · GPT Sol · high |
 | Mechanical | Claude Code · Sonnet · high | Codex · GPT Sol · high |
 | Audits | Claude Code · Opus · high | Codex · GPT Sol · extra high |
+| Requirements stages, and the sessions that read the plan and apply feedback | Claude Code · Fable · high | Codex · GPT Astra · high |
+| Refining the design | Claude Code · Opus · high | Codex · GPT Sol · extra high |
+| Preflight | Claude Code · Opus · medium | Codex · GPT Sol · medium |
+| Pull request, and the merge and push sessions after delivery | Claude Code · Opus · high | Codex · GPT Sol · high |
 
 On a computer with only Codex installed, every activity whose first choice is on Claude Code runs on its row's Codex fallback, with no setup.
 
-- **Change one phase.** On Documents found, or in the plan while Kiln works, waits, is paused or is stopped, press **Change** on a phase that hasn't started. It is marked **Changed by you** and keeps that choice, whatever its tier or Model defaults later say, until you press **Use the default**. **Change** on a Delivery audit or Test audit row, or the Audits line in the delivery panel or the run's settings, changes this PRD's Audits choice.
-- **Change the defaults.** The **Model defaults** link in the delivery panel or the run's settings opens the page: **Change** on each row's first choice or fallback, and **Restore Kiln's defaults**. A change reaches every activity that hasn't started, in every PRD, runs underway included.
+- **See what a PRD runs on.** The Models card on Documents found, and on the run's pages while Kiln works, waits, is paused or needs you, says how models are picked (**Using**) and when fallbacks are used (**Fallbacks**), and whether this PRD has its own settings. It has one link, **Change in Model defaults**, and no controls of its own.
+- **Change the settings on Model defaults.** How models are picked is changed in one place: the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold, and **Restore Kiln's defaults**. The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**, the PRD you opened the page from. Each change is saved as you make it, to the settings in view, and the panel says where it was saved. A change under This PRD only gives that PRD its own settings and leaves every other PRD on your defaults; a change under Every PRD on this computer never reaches a PRD with its own settings. When a PRD's settings come to match your defaults it follows them again by itself, and **Use my defaults here** returns it at once. A change reaches every activity that hasn't started. A PRD's own settings are kept outside the repository, across restarts and upgrades of Kiln, until it goes back to the defaults or is reset.
+- **Change one phase.** On Documents found, or in the plan while Kiln works, waits, is paused or is stopped, press **Change** on a phase that hasn't started. It is marked **Changed by you** and keeps that choice, whatever its tier or Model defaults later say, until you press **Use the default**. Once the run has started, **Change** on a Delivery audit or Test audit row changes this PRD's Audits choice; before Start, change the Audits row on Model defaults with This PRD only in view. **Change** on the Preflight row changes its Preflight choice, and **Change** on the pull request row its Pull request choice.
+- **Change one requirements stage.** Every stage row in the requirements plan shows its model, with **Change** on a stage that hasn't started. Tick **Use this for {skill} on every PRD** to remember the choice against the skill the method names for that stage; a remembered choice that no stage runs any more falls back to its row's default, and the row says so.
+  Remembered skill choices apply under Model for each kind of work. One model for everything takes precedence over them.
 - **A started activity never switches.** Once a phase, audit or session has had its first response from the model, every later session of it, after a usage limit, a Resume or a carry-on, runs on what it started on. A choice the agent doesn't offer, or an account that refuses the model, stops the run at Needs you; Kiln runs nothing else in its place.
 
 ### The usage fallback
 
-Model defaults has a switch, **Use the fallback when usage is nearly out**, off until you turn it on, and a threshold, 95% unless you change it. It applies to every PRD on this computer, runs underway included, until you turn it off.
+Under Model for each kind of work, **Use the fallback** has three settings on Model defaults, saved like the rest of the page, for every PRD or for one:
 
-With it on, each time Kiln is about to launch an activity that hasn't started, it reads both accounts' usage. When a limit on the first choice's account reads at or above the threshold, and the fallback's agent is ready, offers its model, has any billing approval it needs and is itself under the threshold, the activity starts on the fallback instead. Only a usage reading does this: a refused model, a sign-in problem or an error never sends an activity to the fallback. It is decided only at launch, never partway through an activity, and each launch is decided on its own, so the next one returns to its first choice once that account is back under the threshold.
+- **Never**, the default: at a usage limit the run waits and picks up again.
+- **When an account reaches its threshold.** Each agent has its own threshold, a whole-number percent of a limit from 1 to 100, 95 until you change it. The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter. Each time Kiln is about to launch an activity that hasn't started, it reads the accounts' usage and measures each choice against its own agent's threshold. When a limit on the first choice's account reads at or above that agent's threshold, and a fallback's agent is ready, offers its model, has any billing approval it needs and is itself under its own threshold, the activity starts on the fallback instead. Only a usage reading does this: a refused model, a sign-in problem or an error never sends an activity to the fallback. Each launch is decided on its own, so the next one returns to its first choice once that account is back under its threshold.
+- **Always use configured fallbacks**: every activity that hasn't started launches on its row's fallback without reading usage. This is how you keep a run off an account you want to spare, say one close to its weekly limit with days until it resets, while each phase still gets the fallback that fits its tier. An activity whose own choice is already on its fallback's agent has no fallback and runs on its own choice, and its row says so. A fallback that can't be used makes the run wait or stop; it never goes back to the first choice.
 
-Kiln always says when it happened: the row shows a **Fallback** tag, the card and the phase detail say which limit read what, the terminal prints a line, and the next activity's row warns in advance while it would launch on the fallback. When the fallback couldn't be used, the row says why. **The fallback spends your other agent's account**: it changes which account an activity uses, not how much it may use. If the fallback's agent isn't ready, Documents found warns and a run waits at a usage limit as if the fallback were off.
+It is decided only at launch, never partway through an activity. Kiln always says when an activity runs on its fallback: the row shows a **Fallback** tag, the Accounts card and the phase detail say which limit read what, or that the fallback is used for everything, the terminal prints a line, and with the threshold setting the next activity's row warns in advance while it would launch on the fallback. When the fallback couldn't be used, the row says why. **The fallback spends your other agent's account**: it changes which account an activity uses, not how much it may use. If the fallback's agent isn't ready, Documents found warns and a run waits at a usage limit as if the fallback were set to Never.
+
+### The Accounts card
+
+Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools. Each entry is tagged with its place in the run: **In use now**, **First choice**, **Fallback 1** or **Fallback 2**, **Used later**, or **Not used by this run**. An account the run uses shows who is signed in and on which plan, each limit with its percent used and when it resets, and how the account is billed. A limit Kiln couldn't read says **Unknown**, never 0%. While fallbacks are used at a threshold, each limit's meter is marked at its account's threshold and the entry says so, as in "Falls back at 95%", and the first entry says what happens next, such as which agent the next phase starts on once the account is past its threshold.
+
+An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full. Kiln reads these accounts too, and reading one never holds Start or changes where an activity launches. **Refresh** in the card's heading rereads every account's sign-in, usage and billing, and each agent's model list. Model defaults shows the same card above its table, with every account in full, so you can see each account's usage while you choose where work runs.
 
 ### What Kiln may do with your code
 
@@ -197,15 +279,15 @@ By default Kiln commits and pushes only to feature branches and leaves pull requ
 
 ### Billing in brief
 
-Before every model run, Kiln shows how the next session will be billed, either your Claude subscription or ChatGPT account with its email and plan, or a detected API key or alternate provider. API billing needs your explicit approval for that PRD before any work starts. With the [usage fallback](#the-usage-fallback) on, an activity can be billed to your other agent's account; Claude Code on API billing is used as a fallback only once you approve it. Kiln never changes your provider settings or spending limits, and it is not a spending cap. [Billing](#billing) below has the details for Claude and Codex.
+Before every model run, Kiln shows how the next session will be billed, either your Claude subscription or ChatGPT account with its email and plan, or a detected API key or alternate provider. API billing needs your explicit approval for that PRD before any work starts. While the [usage fallback](#the-usage-fallback) can be used, an activity can be billed to your other agent's account; Claude Code on API billing is used as a fallback only once you approve it. Kiln never changes your provider settings or spending limits, and it is not a spending cap. [Billing](#billing) below has the details for Claude and Codex.
 
 ### Driving Kiln from the terminal or a bot
 
-The browser view is the main interface, but every control for existing work is also a command, so a script or a bot on the same machine can report progress and answer stops. Start with `kiln status --json` and `kiln <command> --help`. `kiln model` changes a phase's model or the Audits choice in a run underway, and `kiln model-defaults` prints and changes Model defaults, the fallback switch and its threshold. [Kiln command line and bot control](docs/kiln-command-line-and-bot-control.md) covers command IDs, status tokens, live messages and takeover.
+The browser view is the main interface, but every control for existing work is also a command, so a script or a bot on the same machine can report progress and answer stops. Start with `kiln status --json` and `kiln <command> --help`. `kiln feedback`, `kiln continue` past the early review and `kiln start-build` mirror the review controls. `kiln model` changes a phase's model, or the Audits, Preflight or Pull request choice, in a run underway. Use `kiln model --stage` for a requirements stage. `kiln model-defaults` prints and saves everything the Model defaults page does, for every PRD or, with `--prd`, for one, each agent's threshold included, and `kiln account` reports every account as the Accounts card shows it. [Kiln command line and bot control](docs/kiln-command-line-and-bot-control.md) covers command IDs, status tokens, live messages and takeover.
 
 ## Writing requirements for Kiln
 
-Kiln reads the PRD, technical design, assumptions and phase documents, then every local Markdown file they link to, recursively. A link Kiln can't follow, because its file isn't in the repository, is outside it, or is a symbolic link, never stops a run. Kiln lists it on Documents found and names it in each phase session's prompt, so the agent can find the document if the phase needs it.
+Kiln reads the PRD, technical design, assumptions and phase documents, then each local Markdown file they link to. It does not follow the links inside a linked file, so what it reads grows with the PRD, not with the repository. A link in the PRD's own documents that Kiln can't follow, because its file isn't in the repository, is outside it, or is a symbolic link, never stops a run. Kiln lists it on Documents found and names it in each phase session's prompt, so the agent can find the document if the phase needs it.
 
 The PRD's own documents, the phase plan, and `Superseded by:` / `Replaces:` pointers written in the PRD's own documents are still required: Kiln stops when one is missing. To keep Kiln from reading a background link at all, give it the exact title `kiln:reference`:
 
@@ -221,9 +303,9 @@ Before every model run, Kiln shows how the next session will be billed and block
 
 Before Start or Resume, Kiln shows billing for the next Claude run. A confirmed subscription says **Claude subscription**, with the account email directly below it. Billing follows your Claude account settings. If Claude reports that paid overflow is enabled for that same account, Kiln shows a factual notice and links to [Claude usage settings](https://claude.ai/settings/usage); it does not ask for another approval or change your spending limits. Missing overflow details do not mean paid usage is disabled.
 
-An API key, authentication helper, alternate endpoint or provider setting can select access charged separately from a subscription. Kiln shows the detected source and requires **Use API billing for this PRD** (or the named/configured provider) before model work. The unticked choice authorizes only this PRD execution, including later phases and restarts, while its detectable billing context stays the same. Approval and Recheck billing never start or resume work. You can clear approval while no AI session or dispatch is running. A changed provider, credential source, known payer or detectable credential requires approval again; switching away invalidates the old choice.
+An API key, authentication helper, alternate endpoint or provider setting can select access charged separately from a subscription. Kiln shows the detected source and requires **Use API billing for this PRD** (or the named/configured provider) before model work. The unticked choice authorizes only this PRD execution, including later phases and restarts, while its detectable billing context stays the same. Approval and the Accounts card's Refresh never start or resume work. You can clear approval while no AI session or dispatch is running. A changed provider, credential source, known payer or detectable credential requires approval again; switching away invalidates the old choice.
 
-If you intended subscription use, change the displayed override at its source and recheck. For an inherited environment variable, stop Kiln and restart it from the corrected environment. Kiln never deletes credentials, edits provider settings or silently chooses a different route. A sign-in failure still needs `claude auth login`, followed by recheck; billing approval cannot bypass readiness or add provider support.
+If you intended subscription use, change the displayed override at its source, then press Refresh in the Accounts card. For an inherited environment variable, stop Kiln and restart it from the corrected environment. Kiln never deletes credentials, edits provider settings or silently chooses a different route. A sign-in failure still needs `claude auth login`, followed by Refresh in the Accounts card; billing approval cannot bypass readiness or add provider support.
 
 When authentication works but additional billing details cannot be established and no override is detected, the neutral **Claude Code settings** summary lets work continue. Unavailable details are not a subscription guarantee. Running screens retain the billing recorded at launch; different fresh readings apply to the next run. Disconnected screens show last-known information with no approval or launch controls.
 
@@ -237,7 +319,7 @@ When Codex reports attributable workspace credits, Kiln shows each reported buck
 
 Running screens retain the account and credit facts recorded at launch; a different fresh reading is labelled for the next run. Older runs with no saved billing remain unavailable. Disconnected views mark their information last known and disable launch, resume and refresh controls. The launch-time checks and no-spending-cap boundary above apply to Codex too.
 
-Codex requires ChatGPT sign-in and the OpenAI provider before every launch and resume, including after restart. API-key-only or missing authentication requires `codex login`, then refresh Codex information. A different provider requires changing the provider in Codex settings and refreshing; Kiln never rewrites it. Required authentication/configuration errors remain blockers. Claude billing approval never authorizes Codex API-key access.
+Codex requires ChatGPT sign-in and the OpenAI provider before every launch and resume, including after restart. API-key-only or missing authentication requires `codex login`, then Refresh in the Accounts card. A different provider requires changing the provider in Codex settings, then Refresh in the Accounts card; Kiln never rewrites it. Required authentication/configuration errors remain blockers. Claude billing approval never authorizes Codex API-key access.
 
 ## Troubleshooting
 
@@ -252,7 +334,7 @@ Codex requires ChatGPT sign-in and the OpenAI provider before every launch and r
 | Port unavailable | Kiln uses ports 4700 to 4799, or the block `KILN_PORT_RANGE` sets. Free the reported port or stop a Kiln you no longer need. |
 | `KILN_PORT_RANGE is …` | Set it to a block such as `4800-4899`: two ports from 1024 to 65535, the first no greater than the last, or unset it |
 | Written by a newer Kiln | [Update Kiln](#update) |
-| Claude or Codex sign-in fails | `claude auth login` or `codex login`, then press Recheck in the browser |
+| Claude, Codex or Cursor sign-in fails | `claude auth login`, `codex login` or `agent login`, then press Refresh in the Accounts card |
 
 For anything else, `kiln status <PRD-path>` shows the full state of a run, and issues are welcome on [GitHub](https://github.com/EnsoDynamics/kiln/issues).
 

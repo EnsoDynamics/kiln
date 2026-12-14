@@ -4,7 +4,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { findExecutable } from "../platform/helper-process.js";
 import { fileURLToPath } from "node:url";
 
 export interface Sandbox {
@@ -19,6 +20,13 @@ export interface Sandbox {
 export function posixShellPath(path: string): string {
   const native = process.platform === "win32" ? path.replaceAll("\\", "/") : path;
   return "'" + native.replaceAll("'", "'\\''") + "'";
+}
+
+/** A test CLI sees its fixture agents without discovering the developer's signed-in providers. */
+export function fixtureAgentPath(env: NodeJS.ProcessEnv, ...fixtureBins: string[]): string {
+  const directories = (env.PATH ?? env.Path ?? "").split(delimiter);
+  const system = directories.filter(path => !["claude", "codex", "agent"].some(name => findExecutable(name, { ...env, PATH: path })));
+  return [...fixtureBins, ...system].join(delimiter);
 }
 
 export function createSandbox(): Sandbox {
@@ -41,6 +49,8 @@ export function createSandbox(): Sandbox {
     LOCALAPPDATA: join(root, "state"),
     // Session transcripts, which the stand-in claude keeps and Stayed in the workspace reads, stay in the sandbox too.
     CLAUDE_CONFIG_DIR: join(root, "claude-config"),
+    // So does Cursor CLI's home: Kiln reads its model cache from there.
+    GROK_HOME: join(root, "grok-home"),
   };
   const skills = ["delivery-audit", "test-audit", "implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt", "phase-split"];
   for (const name of skills) {
@@ -120,6 +130,19 @@ export function commitFiles(sandbox: Sandbox, repository: string, directory: str
   for (const [name, content] of Object.entries(files)) writeFileSync(join(target, name), content);
   git(sandbox, repository, "add", "-A");
   git(sandbox, repository, "commit", "-q", "-m", `add ${directory}`);
+}
+
+/**
+ * Records both whole-PRD audits on the current branch as the Enso Method commits them by hand: an
+ * empty clean delivery audit commit, then `test-audit.md` with a Status line that reads Done, both
+ * under the PRD folder's name as their scope (Kiln Home Next Step AC-PATH-09).
+ */
+export function commitWholePrdAudits(sandbox: Sandbox, repository: string, directory: string): void {
+  const scope = directory.split("/").at(-1)!;
+  git(sandbox, repository, "commit", "-q", "--allow-empty", "-m", `docs(${scope}): delivery audit complete (whole PRD), every criterion implemented`);
+  writeFileSync(join(repository, directory, "test-audit.md"), "# Test audit\n\n**Status:** Done 2026-11-03\n");
+  git(sandbox, repository, "add", "-A");
+  git(sandbox, repository, "commit", "-q", "-m", `docs(${scope}): test audit complete, every criterion Adequate or better`);
 }
 
 /**

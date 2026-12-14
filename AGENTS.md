@@ -6,7 +6,8 @@ Engineering standards: commercesong-engineering-standards
 
 ## The Enso Method stands alone
 
-Kiln is an optional add-on that drives the implementation half of the Enso Method.
+Kiln is an optional add-on that drives the Enso Method from source material to a finished
+build: the requirements stages, then the implementation.
 Everything Kiln does, a person can do by hand with the same skills in any coding agent.
 Check both rules before proposing or building a change to how Kiln orders, stops, audits
 or hands off work, and before proposing a change to an Enso Method skill because of
@@ -30,6 +31,13 @@ shows its section. Work that changes what a Kiln user sees adds a short entry un
 `Removed`, written for users rather than for someone reading the diff. Internal refactors,
 tests, CI and documentation-only changes get no entry. Never write a version number for
 unreleased work: `npm run release:prepare` turns Unreleased into the version's section.
+
+Each section opens with `### Highlights`: the few changes a Kiln user would care about, one
+line each, the biggest first, written for someone deciding whether to update, not a summary of every entry. Most
+releases have one to four; a release of small fixes names its most noticeable one. They are all
+the public release notes at
+[ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/) show, so
+refresh them as Unreleased grows, and the release gate refuses a version without them.
 
 ## Preparing a release
 

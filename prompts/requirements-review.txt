@@ -1,0 +1,7 @@
+Use the installed using-the-enso-method skill at {{skillPath}} to find the method's stakeholder review skill and its technical design overview skill. When the PRD directory holds a technical design overview and the technical design's content differs from what it was at the overview's last commit, refresh the overview first and commit it with or after the technical design: Kiln judges the overview by that commit, whatever the overview's own freshness check says. Make or refresh the stakeholder review from the requirements as they stand, and stop. Commit the review in your last commit, with or after every other change to the PRD directory.
+
+Work: {{work}}
+Worktree: {{worktree}}
+Feature branch: {{branch}}
+
+Work only here. Kiln created this worktree and branch for this PRD; it is not a shared checkout and not a parallel-session worktree. You are authorized, without asking, to commit the review to `{{branch}}` and push it to origin (`git push -u origin {{branch}}`). Do not open a pull request, merge, build, or change branches. Open nothing in a visible browser, the review included, since Kiln opens it for the person; rendering pages in a headless browser, such as capturing screenshots or checking a page you made, is allowed. Nobody can answer questions. End the final message with a fenced kiln-report block containing JSON with kilnReport (1), ran (an array of objects with the method's skill and title) and finished (true when this session completed its assigned stage, even when further requirements stages remain; false when this stage still needs work).

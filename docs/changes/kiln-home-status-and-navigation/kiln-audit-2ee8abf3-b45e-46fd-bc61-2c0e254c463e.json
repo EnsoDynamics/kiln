@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "2ee8abf3-b45e-46fd-bc61-2c0e254c463e",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Fixing batch 4 of the whole PRD's test audit raised 8 of its 10 Weak rows to Adequate, each confirmed by a fresh re-grader: AC-GROUP-03, AC-CLI-02, AC-ASIDE-01, AC-ASIDE-02, AC-ASIDE-03, AC-DONE-01, AC-WHY-01 and AC-BILL-06. The CLI-02 re-grader named further unpinned refusal reasons and no-home exits, which this session also closed and a second fresh re-grader confirmed (17 of 17). Every new test was seen red against a deliberate break, and the full suite passed (1783 unit tests; 2711 integration tests, 2 skipped). Two Weak rows remain, none high risk, in fixing batch 5: AC-GROUP-05 (a Kiln carrying on its setup after a restart, or an unreleased Pause now, proved only on hand-built engines) and AC-BILL-04 (Cursor recording its last launch is proved only by a test that needs tmux, which CI does not install).",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-GROUP-03", "AC-CLI-02", "AC-ASIDE-03", "AC-ASIDE-01", "AC-ASIDE-02", "AC-DONE-01", "AC-WHY-01", "AC-BILL-06"],
+  "fixBatches": [
+    {"criteria": ["AC-GROUP-05", "AC-BILL-04"]}
+  ]
+}

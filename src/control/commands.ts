@@ -1,3 +1,5 @@
+import { controlModelChoice } from "../models/cursor-choice.js";
+import { feedbackProblem } from "../requirements/stages.js";
 import { validLiveTarget, sameLiveTarget, canonicalLiveTarget, messageProblem, messageReceiptLabel } from "../live/target.js";
 /** Durable instruction journal. Only the exclusively locked controller writes this authority. */
 import { createHash, randomUUID } from "node:crypto";
@@ -7,10 +9,12 @@ import { writeDurableMetadata } from "./durable-file.js";
 import { checkedPath, privateJson } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 import type { ItemChange, MarkCompleteOffer } from "../engine/waivers.js";
+import type { ExitMode } from "../engine/engine.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
+import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
 
-export const ACTIONS = ["reply", "resume", "verify-and-advance", "request-pause", "cancel-pause", "continue", "check-again", "settings", "outside-confirmation", "take-over", "message", "message-review", "waive-and-advance", "carry-on", "start-again", "reset", "locate-repository", "merge", "exit", "model"] as const;
+export const ACTIONS = ["reply", "resume", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "settings", "outside-confirmation", "take-over", "message", "message-review", "waive-and-advance", "carry-on", "start-again", "reset", "locate-repository", "merge", "exit", "cancel-exit", "model"] as const;
 /** The actions that start a new session of a stopped phase (run restart AC-CARRY-04; Kiln Audit Loop Limits): their receipts settle `started`, never `resumed`. */
 export const STARTING_ACTIONS: readonly string[] = ["carry-on", "start-again", "allow-more-loops", "accept-and-deliver"];
 /** A receipt is starting when its action is in the starting-action set or it carries `starts_session` (build preflight, Check Preflight again). */
@@ -58,13 +62,28 @@ export const WAIVE_ADVANCING_OUTCOMES = ["marked_complete", "checks_passed", "co
 /** Rechecks whose failed outcome carries the stop's Mark complete preview (AC-WAIVE-05). */
 const RECHECKS = ["check-again", "verify-and-advance"];
 /** An optional `--by` name: 1 to 64 printable characters, stored verbatim (AC-WAIVE-05, AC-WAIVE-08). */
+/**
+ * Why an exit mode that isn't among the modes that fit now is refused (Kiln Home Status and Navigation AC-EXIT-08, AC-CLI-01).
+ *
+ *   exitModeRefusal("nothing_working", ["after_current_step", "now"])  // "The run is working. Choose Exit after the current step or Exit now."
+ */
+export function exitModeRefusal(mode: ExitMode, modes: ExitMode[]): string {
+  if (mode === "nothing_working") return "The run is working. Choose Exit after the current step or Exit now.";
+  if (mode === "after_current_step" && modes.includes("now")) return "Kiln already exits this run after the current step.";
+  return "Nothing is working, so nothing is interrupted. Use Exit Kiln.";
+}
+
 export function validBy(value: unknown): value is string {
   return typeof value === "string" && [...value].length >= 1 && [...value].length <= 64 && /^[^\p{C}]+$/u.test(value) && /\S/u.test(value);
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Filled in by the control route when no Mark complete is offered, so the refusal is still a durable receipt. */
 export const NO_CHECK_RUN = "00000000-0000-0000-0000-000000000000";
-export interface ControlView { token: string; target: string; controls: { name: Action; available: boolean; reason: string | null }[] }
+export interface ControlView {
+  token: string; target: string;
+  /** `modes` on the `exit` control: how it can exit now (Kiln Home Status and Navigation AC-EXIT-08), empty while it is unavailable. */
+  controls: { name: Action; available: boolean; reason: string | null; modes?: import("../engine/engine.js").ExitMode[] }[];
+}
 export interface ControlHost {
   execution(): string; view(): ControlView; runState(): string;
   journalScope?(): { execution: string; commandIds: string[] } | undefined;
@@ -105,10 +124,14 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     return r as unknown as Instruction;
   }
   if (r.action === "settings" && !saved && r.inputs && typeof r.inputs === "object" && "after_last_test_audit_loop" in r.inputs) throw new ControlFailure("removed_command", REMOVED_LOOP_SETTING, 2);
+  // The input the Preflight and Pull request choices replaced (Kiln Preflight and Pull Request Models AC-SPLIT-02): refused when given. One a
+  // Kiln from before the split recorded still reads, checked as any target is, so its journal stays readable; no instruction is dispatched again.
+  if (r.action === "model" && !saved && r.inputs && typeof r.inputs === "object" && "preflight_pr" in r.inputs) throw new ControlFailure("removed_command", REMOVED_PREFLIGHT_PR, 2);
   if (Object.keys(r).sort().join() !== ["action", "command_id", "execution_id", "inputs", "status_token"].join() || typeof r.command_id !== "string" || !/^[\w.-]{1,128}$/.test(r.command_id) || typeof r.execution_id !== "string" || !r.execution_id || typeof r.status_token !== "string" || !r.status_token || r.status_token.length > 512 || !ACTIONS.includes(r.action as Action) || !r.inputs || typeof r.inputs !== "object" || Array.isArray(r.inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const inputs = r.inputs as Record<string, unknown>; const keys = Object.keys(inputs).sort();
-  const allowed: Record<Action, string[]> = { exit: ["via"], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "check-again": [], settings: ["keep_awake", "resume_after_usage_limit", "delivery_audit_loops", "test_audit_loops", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "audits", "agent_id", "model", "effort", "use_default"] };
+  const allowed: Record<Action, string[]> = { exit: ["via", "mode"], "cancel-exit": [], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again"], "check-again": [], settings: ["keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", "deliverable_review", "test_hardening", "refactor_pass", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight", "pull_request", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default", ...(saved ? ["preflight_pr"] : [])] };
   if (keys.some(k => !allowed[r.action as Action].includes(k))) throw new ControlFailure("invalid_input", "Unexpected action input.", 2);
+  if (inputs.refinement_confirmed !== undefined && typeof inputs.refinement_confirmed !== "boolean") throw new ControlFailure("invalid_input", "Refinement confirmation must be a boolean.", 2);
   if (inputs.reviewed_receipt_ids !== undefined && (!Array.isArray(inputs.reviewed_receipt_ids) || inputs.reviewed_receipt_ids.length > 50 || !inputs.reviewed_receipt_ids.every(id => typeof id === "string" && /^[\w.-]{1,128}$/.test(id)))) throw new ControlFailure("invalid_input", "Specify exact reviewed receipt IDs.", 2);
   if (inputs.live_target !== undefined && !validLiveTarget(inputs.live_target)) throw new ControlFailure("invalid_input", "Invalid live hand-back target.", 2);
   if ([inputs.leave_branch, inputs.bring_up_to_date].some(value => value !== undefined && typeof value !== "boolean") || inputs.leave_branch === true && inputs.bring_up_to_date === true) throw new ControlFailure("invalid_input", "Choose whether to leave the branch as it is or bring it up to date, not both.", 2);
@@ -118,6 +141,11 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     inputs.target = canonicalLiveTarget(inputs.target);
     if (r.action === "message" && messageProblem(inputs.text)) throw new ControlFailure("invalid_input", messageProblem(inputs.text)!, 2);
     if (r.action === "message-review" && (!Array.isArray(inputs.receipt_ids) || !inputs.receipt_ids.length || inputs.receipt_ids.length > 50 || !inputs.receipt_ids.every(id => typeof id === "string" && /^[\w.-]{1,128}$/.test(id)))) throw new ControlFailure("invalid_input", "Specify exact uncertain receipt IDs.", 2);
+  } else if (r.action === "feedback") {
+    // Feedback to the requirements (Kiln Requirements Stages, "Feedback"): up to 32 KiB, sent at any time.
+    const problem = feedbackProblem(inputs.text);
+    if (problem) throw new ControlFailure("invalid_input", problem, 2);
+    if (inputs.stop_again !== undefined && inputs.stop_again !== true) throw new ControlFailure("invalid_input", "--stop-again takes no value.", 2);
   } else if (r.action === "locate-repository") {
     // The address path, lower-cased, and the folder as given (find repositories anywhere, "The command").
     if (typeof inputs.repository !== "string" || !inputs.repository.trim() || typeof inputs.folder !== "string" || !inputs.folder.trim() || keys.length !== 2) throw new ControlFailure("invalid_input", "locate-repository needs the repository's address path and a folder.", 2);
@@ -128,21 +156,25 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     if (!["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Mark complete needs the entry point that admitted it.", 2);
     if (inputs.without_sending_reply !== undefined && typeof inputs.without_sending_reply !== "boolean") throw new ControlFailure("invalid_input", "Specify boolean control values.", 2);
   } else if (r.action === "settings" && ["delivery_audit_loops", "test_audit_loops", "after_last_test_audit_loop", "via"].some(k => keys.includes(k))) {
-    // The loop limits (Kiln Deliver When Audit Loops Run Out AC-CHOICE-01): whole numbers of 1 or more; nothing is clamped.
+    // The loop limits (Kiln Deliver When Audit Loops Run Out AC-CHOICE-01): whole numbers of 0 or more, 0 skipping that audit (Kiln Optional Implementation Steps AC-ZERO-01); nothing is clamped.
     // A receipt saved by Kiln 1.3.0 may also hold the removed third setting and its entry point.
     if (!keys.length || keys.every(k => k === "via")) throw new ControlFailure("invalid_input", "Specify at least one setting.", 2);
-    for (const k of ["keep_awake", "resume_after_usage_limit"]) if (inputs[k] !== undefined && typeof inputs[k] !== "boolean") throw new ControlFailure("invalid_input", "Specify boolean control values.", 2);
-    for (const k of ["delivery_audit_loops", "test_audit_loops"]) if (inputs[k] !== undefined && !(Number.isSafeInteger(inputs[k]) && (inputs[k] as number) >= 1)) throw new ControlFailure("invalid_input", "An audit loop limit is a whole number of 1 or more.", 2);
+    for (const k of ["keep_awake", "resume_after_usage_limit", "wait_at_early_review", "deliverable_review", "test_hardening", "refactor_pass"]) if (inputs[k] !== undefined && typeof inputs[k] !== "boolean") throw new ControlFailure("invalid_input", "Specify boolean control values.", 2);
+    for (const k of ["delivery_audit_loops", "test_audit_loops"]) if (inputs[k] !== undefined && !(Number.isSafeInteger(inputs[k]) && (inputs[k] as number) >= 0)) throw new ControlFailure("invalid_input", "An audit loop limit is a whole number of 0 or more.", 2);
   } else if (r.action === "model") {
-    // `kiln model` (Kiln Phase Model Tiers AC-PICK-05): one target, the phase or the Audits choice, and a choice or a return to the default.
-    const phase = inputs.phase; const choice = inputs.agent_id !== undefined || inputs.model !== undefined || inputs.effort !== undefined;
-    if ((phase === undefined) === (inputs.audits !== true) || inputs.audits !== undefined && inputs.audits !== true || phase !== undefined && (typeof phase !== "string" || !/^[\w.-]{1,64}$/.test(phase))) throw new ControlFailure("invalid_input", "Choose one target: --phase <id> or --audits.", 2);
+    // `kiln model` (Kiln Phase Model Tiers AC-PICK-05; Kiln Preflight and Pull Request Models AC-SPLIT-02; Kiln Requirements Stages AC-MODEL-05): one target, the phase, a requirements stage, the Audits, Preflight or Pull request choice, and a choice or a return to the default.
+    const phase = inputs.phase; const stage = inputs.stage; const choice = inputs.agent_id !== undefined || inputs.model !== undefined || inputs.effort !== undefined || inputs.parameters !== undefined || inputs.launchSpec !== undefined;
+    if ([phase !== undefined, stage !== undefined, inputs.audits === true, inputs.preflight === true, inputs.pull_request === true, inputs.preflight_pr === true].filter(Boolean).length !== 1 || inputs.audits !== undefined && inputs.audits !== true || inputs.preflight !== undefined && inputs.preflight !== true || inputs.preflight_pr !== undefined && inputs.preflight_pr !== true || inputs.pull_request !== undefined && inputs.pull_request !== true || phase !== undefined && (typeof phase !== "string" || !/^[\w.-]{1,64}$/.test(phase))
+      || stage !== undefined && (typeof stage !== "string" || !/^[\w.:#-]{1,200}$/.test(stage))) throw new ControlFailure("invalid_input", "Choose one target: --phase <id>, --stage <row key or id>, --audits, --preflight or --pull-request.", 2);
+    if (inputs.remember !== undefined && (inputs.remember !== true || stage === undefined || inputs.use_default === true)) throw new ControlFailure("invalid_input", "--remember goes with --stage and a choice.", 2);
     if (choice === (inputs.use_default === true) || inputs.use_default !== undefined && inputs.use_default !== true) throw new ControlFailure("invalid_input", "Give --agent and --model, with --effort when needed, or --use-default.", 2);
-    if (choice && (!["claude_code", "codex"].includes(inputs.agent_id as string) || typeof inputs.model !== "string" || !/^[\w.:-]{1,128}$/.test(inputs.model) || inputs.effort !== undefined && (typeof inputs.effort !== "string" || !/^[a-z]{1,32}$/.test(inputs.effort)))) throw new ControlFailure("invalid_input", "--agent takes claude_code or codex, --model a model value and --effort an effort level.", 2);
+    if (choice && !controlModelChoice(inputs)) throw new ControlFailure("invalid_input", "Give a supported agent and model. Cursor takes a quoted complete preset.", 2);
   } else if (r.action === "merge") {
     if (inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Merge takes the entry point that pressed it: browser or command_line.", 2);
   } else if (r.action === "exit") {
-    if (keys.some(k => k !== "via") || inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Exit takes the entry point that pressed it: browser or command_line.", 2);
+    if (keys.some(k => k !== "via" && k !== "mode") || inputs.via !== undefined && !["browser", "command_line"].includes(inputs.via as string)) throw new ControlFailure("invalid_input", "Exit takes the entry point that pressed it: browser or command_line.", 2);
+    // How the run exits (Kiln Home Status and Navigation AC-EXIT-08); none is the one Exit Kiln, which is what an older command line sends.
+    if (inputs.mode !== undefined && !["after_current_step", "now", "nothing_working"].includes(inputs.mode as string)) throw new ControlFailure("invalid_input", "Exit's mode is after_current_step, now or nothing_working.", 2);
   } else if (r.action === "carry-on") {
     // The reply is optional (AC-CARRY-05); when given it is a literal reply, as `kiln reply` takes.
     if (inputs.message !== undefined && (typeof inputs.message !== "string" || inputs.message.includes("\0") || inputs.message.trim().length > 4000)) throw new ControlFailure("invalid_input", "A literal reply of at most 4,000 characters is required.", 2);
@@ -163,7 +195,7 @@ function validReceipt(r: Receipt | undefined): r is Receipt {
     && Number.isFinite(Date.parse(r.accepted_at)) && Number.isFinite(Date.parse(r.updated_at))
     && (r.outcome === null || typeof r.outcome === "string") && (r.reason === null || typeof r.reason === "string")
     && (r.acknowledged_by === null || typeof r.acknowledged_by === "string")
-    && (r.settings === undefined || typeof r.settings.keep_awake === "boolean" && typeof r.settings.resume_after_usage_limit === "boolean" && [r.settings.delivery_audit_loops, r.settings.test_audit_loops].every(v => v === undefined || Number.isSafeInteger(v)) && ((r.settings as { after_last_test_audit_loop?: unknown }).after_last_test_audit_loop === undefined || typeof (r.settings as { after_last_test_audit_loop?: unknown }).after_last_test_audit_loop === "string"))
+    && (r.settings === undefined || typeof r.settings.keep_awake === "boolean" && typeof r.settings.resume_after_usage_limit === "boolean" && [r.settings.delivery_audit_loops, r.settings.test_audit_loops].every(v => v === undefined || Number.isSafeInteger(v)) && [r.settings.deliverable_review, r.settings.test_hardening, r.settings.refactor_pass].every(v => v === undefined || typeof v === "boolean") && ((r.settings as { after_last_test_audit_loop?: unknown }).after_last_test_audit_loop === undefined || typeof (r.settings as { after_last_test_audit_loop?: unknown }).after_last_test_audit_loop === "string"))
     && !!r.instruction && (r.instruction.action === "reply" ? r.reply_text === r.instruction.inputs?.message : r.instruction.action === "carry-on" ? r.reply_text === null || r.outcome === "phase_already_complete" && r.reply_text === r.instruction.inputs?.message : r.reply_text === null)
     && (r.message === undefined || r.instruction.action === "message" && validLiveTarget(r.live_target) && r.message.text === r.instruction.inputs.text && typeof r.message.uuid === "string" && !!r.message.uuid && ["submitting", "submitted", "received", "not_sent", "uncertain"].includes(r.message.delivery) && [r.message.writeStartedAt, r.message.writeCompletedAt, r.message.writeSettledAt, r.message.receivedAt, r.message.resultAt, r.message.reviewedAt].every(v => v === undefined || Number.isFinite(Date.parse(v))))
     && [r.session_id, r.phase_key, r.attempt_id, r.waiver_id].every(v => v === undefined || typeof v === "string")
@@ -194,10 +226,20 @@ function validateInternalInstruction(raw: unknown): Instruction {
     validateInstruction({ ...value, action: "continue", inputs: {} });
     return value;
   }
-  const key = value.action === "continuation-accept" ? "proposal_id" : "acceptance_id";
-  // A continuation acceptance may say it came from the command line, or that Kiln accepts after its push of the plan (Kiln After Delivery AC-BACK-05).
-  const optional = value.action === "continuation-accept" && value.inputs ? Object.keys(value.inputs).filter(name => name === "via" && value.inputs.via === "command_line" || name === "plan_push" && typeof value.inputs.plan_push === "string" && /^plan-push-[\w.-]{1,128}$/.test(value.inputs.plan_push)) : [];
-  if (!INTERNAL_ACTIONS.includes(value.action as typeof INTERNAL_ACTIONS[number]) || !value.inputs || Object.keys(value.inputs).filter(name => !optional.includes(name)).join() !== key || typeof value.inputs[key] !== "string" || !(key === "proposal_id" ? /^[a-f0-9]{64}$/ : /^[\w.-]{1,128}$/).test(value.inputs[key] as string)) throw new ControlFailure("invalid_input", "Invalid internal continuation instruction.", 2);
+  if (value.action === "continuation-accept") {
+    // An acceptance may say it came from the command line, or that Kiln accepts after its push of the plan (Kiln After Delivery AC-BACK-05).
+    // The command line may name where to start, and then the offer it was shown is optional (Kiln Pick Up Work Built by Hand AC-PICKUP-07).
+    const input = value.inputs;
+    const valid: Record<string, (one: unknown) => boolean> = {
+      proposal_id: one => typeof one === "string" && /^[a-f0-9]{64}$/.test(one), via: one => one === "command_line", plan_push: one => typeof one === "string" && /^plan-push-[\w.-]{1,128}$/.test(one),
+      branch: one => typeof one === "string" && one.length > 0 && one.length <= 1024 && !/[ \p{Cc}]/u.test(one), new_from_base: one => one === true,
+    };
+    const chosen = !!input && (input.branch !== undefined || input.new_from_base !== undefined);
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.entries(input).some(([name, one]) => !Object.hasOwn(valid, name) || !valid[name]!(one)) || input.proposal_id === undefined && !chosen || input.branch !== undefined && input.new_from_base !== undefined || chosen && input.plan_push !== undefined) throw new ControlFailure("invalid_input", "Invalid internal continuation instruction.", 2);
+    validateInstruction({ ...value, action: "continue", inputs: {} });
+    return value;
+  }
+  if (!INTERNAL_ACTIONS.includes(value.action as typeof INTERNAL_ACTIONS[number]) || !value.inputs || Object.keys(value.inputs).join() !== "acceptance_id" || typeof value.inputs.acceptance_id !== "string" || !/^[\w.-]{1,128}$/.test(value.inputs.acceptance_id)) throw new ControlFailure("invalid_input", "Invalid internal continuation instruction.", 2);
   validateInstruction({ ...value, action: "continue", inputs: {} });
   return value;
 }
@@ -238,7 +280,7 @@ export function receiptResult(canonical: string, r: Receipt, state: string, quer
   const errors = !query && r.state === "refused" ? [errorFact(r.outcome!, r.reason!, ["kiln", "status", canonical, "--json"])] : !query && r.state === "indeterminate" ? [errorFact("operation_indeterminate", r.reason ?? "Inspect the saved operation before issuing another instruction.", ["kiln", "command-status", canonical, "--command-id", r.command_id, "--json"])] : unavailable ? [errorFact("check_unavailable", r.reason ?? "The completion check could not finish.", ["kiln", "status", canonical, "--json"])] : [];
   // Canonical inputs and their digest stay private. Ordinary reply text is intentionally retrievable.
   const operation: Partial<Receipt> & { action?: JournalAction } = { ...r, action: r.instruction.action }; delete operation.instruction; delete operation.digest;
-  return result({ prd_path: canonical, execution_id: r.execution_id, command_id: r.command_id, operation, ...(r.message ? { message_receipt: messageReceiptLabel(r.message.delivery) } : {}), ...(markComplete ? { mark_complete: markComplete } : {}), run_state: state }, errors);
+  return result({ prd_path: canonical, execution_id: r.execution_id, command_id: r.command_id, operation, ...(r.message ? { message_receipt: messageReceiptLabel(r.message.delivery, r.message.agent) } : {}), ...(markComplete ? { mark_complete: markComplete } : {}), run_state: state }, errors);
 }
 export function lookupReceipt(directory: string, id: string): Receipt {
   if (!/^[\w.-]{1,128}$/.test(id)) throw new ControlFailure("invalid_input", "Invalid command ID.", 2);
@@ -330,8 +372,14 @@ export class CommandJournal {
   beginAutomatic(eventId: string): Receipt {
     if (this.busy) throw new ControlFailure("operation_indeterminate", "An unresolved instruction prevents automatic dispatch.");
     const view = this.host.view(); const at = new Date().toISOString();
-    const instruction: Instruction = { command_id: `auto-${hash(eventId)}`, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
-    if (this.receipts.some(r => r.command_id === instruction.command_id)) throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+    let commandId = `auto-${hash(eventId)}`;
+    for (const prior of this.receipts) {
+      if (prior.command_id !== commandId) continue;
+      if (prior.state !== "failed" || prior.outcome !== "spending_not_started" || prior.effects.session !== "not_started") throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+      // A spending check before the provider attempt left the same conversation and run number.
+      commandId = `auto-${hash(prior.id)}`;
+    }
+    const instruction: Instruction = { command_id: commandId, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
     const receipt: Receipt = { source: "automatic", version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest: hash(instruction), instruction, target: view.target, accepted_at: at, updated_at: at, state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
     this.save(receipt); this.receipts.push(receipt); this.applying = receipt; this.automaticDispatch = receipt;
     return receipt;
@@ -339,7 +387,8 @@ export class CommandJournal {
   finishAutomatic(receipt: Receipt): void {
     if (this.automaticDispatch !== receipt) return;
     receipt.state = receipt.effects.session === "resumed" ? "completed" : receipt.effects.session === "not_started" ? "failed" : "indeterminate";
-    receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? "dispatch_not_started" : null;
+    const failedOutcome = receipt.outcome === "spending_not_started" ? receipt.outcome : "dispatch_not_started";
+    receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? failedOutcome : null;
     receipt.stage = receipt.state === "indeterminate" ? "dispatching" : "settled";
     try { this.save(receipt); } finally { this.automaticDispatch = undefined; this.applying = undefined; }
   }
@@ -392,13 +441,16 @@ export class CommandJournal {
     for (const receipt of this.receipts.filter(r => pending(r) && r !== this.applying && !r.message)) this.reconcileOne(receipt);
     const view = this.host.view();
     const control = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) ?? { available: false, reason: "Internal control unavailable." } : view.controls.find(c => c.name === instruction.action)!;
+    const exitModes = instruction.action === "exit" && "modes" in control ? control.modes : undefined;
     const unsent = this.unsent(view.target);
     const waive = instruction.action === "waive-and-advance";
     const offer = waive ? this.host.markCompleteOffer?.() : undefined;
-    const refusal = this.busy ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : instruction.execution_id !== this.host.execution() || matchStatusToken && instruction.status_token !== view.token || (["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
+    const refusal = this.busy ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : instruction.execution_id !== this.host.execution() || (instruction.action === "feedback" ? instruction.status_token.split(":")[0] !== this.host.execution() : matchStatusToken && instruction.status_token !== view.token || (["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token)) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
       : waive && offer && !offer.offered ? ["mark_complete_not_offered", offer.reason]
       : waive && offer?.offered && offer.checkRunId !== instruction.inputs.check_run_id ? ["stale_check_run", "Mark complete was offered on an earlier check run. Refresh status."]
       : !control.available ? [waive && !offer ? "mark_complete_not_offered" : "control_unavailable", instruction.action === "locate-repository" ? this.host.admission?.(instruction) ?? control.reason! : control.reason!]
+      // A mode that doesn't fit now is refused at once, never accepted and failed later (Kiln Home Status and Navigation AC-CLI-01).
+      : exitModes && !exitModes.includes((instruction.inputs.mode ?? "nothing_working") as ExitMode) ? ["exit_unavailable", exitModeRefusal((instruction.inputs.mode ?? "nothing_working") as ExitMode, exitModes)]
       : this.host.admission?.(instruction) !== undefined ? ["control_unavailable", this.host.admission(instruction)!]
       : (instruction.action === "verify-and-advance" || waive) && unsent.length && instruction.inputs.without_sending_reply !== true ? ["unsent_reply_acknowledgement_required", "A preserved reply was not sent. Explicitly acknowledge it before advancing."] : null;
     if (refusal?.[0] === "stale_status_token") refusal[1] = this.host.staleReason?.(instruction) ?? refusal[1]!;

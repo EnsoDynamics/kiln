@@ -219,26 +219,19 @@ darwin("Live launch arguments: an exit before the first event that names no live
   expect(h!.engine.record.phases["1"]!.stop).toBeDefined();
 });
 
-darwin("Version comparison: a failing claude --version launches without live control, names both features with the version unrecognised, and a readable version clears them", async () => {
-  const detail = "claude --version failed";
-  await start("2.1.320", () => [landing("src/one.txt", paused("one")), landing("src/two.txt", paused("two"))], { KILN_STANDIN_VERSION_FAILS: "1" });
+darwin("holds Start when a failed version check prevents spending qualification and enables live control after a readable check", async () => {
+  h = await createHarness({ sessions: [] });
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landing("src/one.txt", paused("one"))] }));
+  h.env.KILN_STANDIN_VERSION_FAILS = "1";
+  expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(false);
+  expect(h!.engine.billing.view.next?.diagnostics).toContain("inventory_claude_version_unrecognised");
+  expect(h!.claudeCalls()).toHaveLength(0);
+  delete h.env.KILN_STANDIN_VERSION_FAILS;
+  h.env.KILN_STANDIN_VERSION = "2.1.320";
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await waitFor(() => existsSync(file("one-ready")));
-  expect(run("1").live).toBeUndefined();
-  expect(h!.claudeCalls()[0]!.args).not.toContain("--replay-user-messages"); expect(h!.claudeCalls()[0]!.args).not.toContain("--settings");
-  expect(h!.engine.record.compatibility?.map(notice => [notice.feature, notice.agentVersion, notice.detail, notice.attemptId])).toEqual([["live_messages", "unrecognised", detail, run("1").control!.attemptId], ["takeover", "unrecognised", detail, run("1").control!.attemptId]]);
-  expect(h!.engine.liveView()).toMatchObject({ available: false, reason: `Pause now unavailable with Claude Code unrecognised: ${detail}.`, input: { available: false, reason: `Message Claude unavailable with Claude Code unrecognised: ${detail}.` } });
-  await idle(); expect(refusal(submit("take-over", "refused", h!.engine.liveTarget()!))).toEqual({ code: "control_unavailable", message: `Pause now unavailable with Claude Code unrecognised: ${detail}.` });
-  expect(buildSnapshot(h!.engine).compatibility).toEqual([`Message Claude unavailable with Claude Code unrecognised: ${detail}`, `Pause now unavailable with Claude Code unrecognised: ${detail}`]);
-  // kiln status reads the saved record, so it names both with the controller stopped.
-  expect(statusCompatibility(readPrdRecord(h!.stateDirectory)!)).toEqual(["live_messages", "takeover"].map(feature => ({ feature, agent: "claude_code", agent_version: "unrecognised", detail, attempt_id: run("1").control!.attemptId, observed_at: expect.any(String) })));
-  // The run keeps working, and an attempt on a version Kiln reads drops both notices and offers live control again.
-  delete h!.env.KILN_STANDIN_VERSION_FAILS;
-  writeFileSync(file("one-release"), "");
-  await waitFor(() => existsSync(file("two-ready")));
-  expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
-  expect(h!.engine.record.compatibility).toBeUndefined();
-  expect(run("2b").live).toMatchObject({ agentVersion: "2.1.320", messageContract: "unproven", hookContract: "unproven" });
-  writeFileSync(file("two-release"), ""); await h!.engine.settled();
+  expect(run("1").live).toMatchObject({ agentVersion: "2.1.320", messageContract: "unproven", hookContract: "unproven" });
+  writeFileSync(file("one-release"), ""); await h.engine.settled();
 });
 
 for (const when of ["still running", "exited"] as const) {
@@ -316,4 +309,30 @@ darwin("Rejected tool: a call the auto-mode classifier rejects still lets the se
   expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
   expect(hookCalls().filter(call => call.input.tool_input && (call.input.tool_input as { command?: string }).command === "pkill -f vitest").map(call => call.event)).toEqual(["PreToolUse"]);
   expect(readGate(run("1").live!.gateDirectory).operations).toSatisfy((operations: Record<string, { name: string; settled?: boolean; hookSettled?: boolean }>) => Object.values(operations).some(o => o.name === "Bash" && o.settled === true && o.hookSettled !== true));
+});
+
+// Claude Code gives the checkpoint hook every result of a batch. Several MiB of tool output, as
+// three screenshots read together, passes the hook, and the gate keeps none of it.
+darwin("Large tool results: a batch whose results are several MiB passes the checkpoint hook and the phase completes", async () => {
+  await start("2.1.311", () => [landing("src/one.txt", [{ bash: "head -c 3000000 /dev/zero | tr '\\0' A" }])]);
+  await h!.engine.settled();
+  expect(h!.engine.record.phases["1"]!.doneAt).toEqual(expect.any(String));
+  const large = hookCalls().filter(call => call.event === "PostToolBatch" && JSON.stringify(call.input).length > 3_000_000);
+  expect(large.map(call => call.status)).toEqual([0]);
+  expect(run("1").result).not.toMatchObject({ terminalReason: "hook_stopped" });
+  expect(readFileSync(join(run("1").live!.gateDirectory, "gate.json"), "utf8").length).toBeLessThan(64 * 1024);
+});
+
+// When Kiln's checkpoint hook fails on PostToolBatch, Claude Code stops the session with no final
+// message and keeps the reason in its own transcript. Kiln's output and stop page give it.
+darwin("Hook stop: a failed PostToolBatch hook stops the session, and its output and stop page say why", async () => {
+  await start("2.1.311", () => [landing("src/one.txt", [{ text: "Now capturing the screens." }])], { KILN_STANDIN_HOOK_MUTATION: "batch-other-session" });
+  await h!.engine.settled();
+  expect(h!.engine.record.phases["1"]!.doneAt).toBeUndefined();
+  const reason = "Kiln's checkpoint hook failed on PostToolBatch, so Claude Code stopped the session: Kiln checkpoint unavailable: Hook conversation does not match its attempt.";
+  expect(run("1")).toMatchObject({ result: { terminalReason: "hook_stopped", text: "" }, hookStop: reason });
+  const stop = buildSnapshot(h!.engine).needsYou!;
+  expect(stop.stoppedByHook).toBe(true);
+  expect(stop.lastLines!.slice(-2).map(line => [line.source, line.text])).toEqual([["stderr", reason], ["exit", "Process exited with code 0"]]);
+  expect(stop.lastLines![0]).toMatchObject({ source: "claude", text: "Now capturing the screens." });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   // The held screen for Pause now (Kiln Pause Now AC-PAUSE-03, 05, 06; technical design "The
   // Paused Page"; mockup frame 3). Below a planned-for-you card, in order of precedence: uncertain
   // messages to acknowledge; while pausing, the pausing panel only; when the conversation can't be
@@ -10,7 +11,7 @@
   import { pausedSentence } from "../../../src/live/pause-now.js";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import AttendedCard from "../components/AttendedCard.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   import { activityAgent, billingHolds, shortAgentName } from "../lib/agents.js";
   import BusyStatus from "../components/BusyStatus.svelte";
   import CarryOnCard from "../components/CarryOnCard.svelte";
@@ -26,6 +27,7 @@
   import { carryOn, reopenCheckAgain, resumePhase } from "../lib/api.js";
   import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { capitalized, phaseName, rowAuditName, shortQuote } from "../lib/progress.js";
+  import { stageOfTotal, stagePosition } from "../lib/requirements.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -41,6 +43,9 @@
   const cardName = $derived(/^Phase /.test(live.label) ? live.label : live.label.charAt(0).toLowerCase() + live.label.slice(1));
   const row = $derived((snapshot.activities ?? snapshot.phases).find(one => one.id === id));
   const isAudit = $derived(activityKeyKind(id) === "audit");
+  // A requirements stage is named by its place in the plan, never as a phase (Kiln Requirements Stages AC-STAGE-03).
+  const isStage = $derived(activityKeyKind(id) === "requirements");
+  const stage = $derived(isStage ? stagePosition(snapshot, id) : undefined);
   // The session that ran, else the activity's own agent; Resume launches on the activity's (Kiln Phase Model Tiers AC-AGENTS-04).
   const nextAgent = $derived(activityAgent(snapshot, stop.phaseId));
   const agent = $derived(stop.agent ?? nextAgent.agent);
@@ -53,9 +58,9 @@
   // Which of the precedence list applies (technical design "The Paused Page"), each replacing what follows it.
   const shown = $derived(reviewing ? "review" : pauseNow.phase === "pausing" ? "pausing" : heldCarryOn ? "carry" : "card");
   const busy = $derived(!!page.pending || !!stop.checking || !connected || !!live.reviewRequired?.length);
-  const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId));
-  const eyebrow = $derived(isAudit ? `Paused partway · ${row && (row.kind === "delivery_audit" || row.kind === "test_audit") ? rowAuditName(row).sentence : name}` : `Paused partway · phase ${id} of ${snapshot.feature.phasesTotal}`);
-  const circle = $derived(row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : id);
+  const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId, stop.phaseId));
+  const eyebrow = $derived(isStage ? `Paused partway · ${stageOfTotal(stage).toLowerCase()}` : isAudit ? `Paused partway · ${row && (row.kind === "delivery_audit" || row.kind === "test_audit") ? rowAuditName(row).sentence : name}` : `Paused partway · phase ${id} of ${snapshot.feature.phasesTotal}`);
+  const circle = $derived(isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : id);
   const terminalInUse = $derived(pauseNow.obstacle?.code === "terminal_in_use");
   const outputLink = $derived(phasePath(config.base, id));
   // A session's request for a repository sits below the paused facts and above the ways to resolve the stop (find repositories anywhere AC-SEE-05).
@@ -105,7 +110,7 @@
     <p>Exit {agent} first if it is open on this conversation. While it is, or while work the paused session started is still running, neither choice below is available, and Kiln says why.</p>
     <div class="peer-choices">
       <CarryOnCard {agent} activity={cardName} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
-      <FreshTerminalCard agent={nextAgent.agent} activity={cardName} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={live.takeover?.carryOnObstacle} />
+      {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={cardName} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={live.takeover?.carryOnObstacle} />{/if}
     </div>
   {:else}
     <section class="card paused-card" aria-label="Paused partway">
@@ -113,7 +118,7 @@
         <PhaseCircle id={circle} tone="next" />
         <div class="heading"><span class="eyebrow">{eyebrow}</span><h2>{row?.title ?? capitalized(name)}</h2></div>
       </div>
-      <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid}{" "}Last thing Claude said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
+      <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid}{" "}Last thing {pauseNow.agent ?? "Claude"} said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
       {#if pauseNow.obstacle && !terminalInUse}<p class="warning" role="status">{pauseNow.obstacle.reason}</p>{/if}
       {#if !asks}{@render ways(false)}{/if}
     </section>
@@ -127,8 +132,10 @@
   <!-- The phase plan marks the activity Paused (AC-PAUSE-05; mockup frame 3). -->
   <PhasePlan {snapshot} {connected} {now} />
   {#if stop.sessionId}<a class="output" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined}{" "}· {stop.outputLineCount} lines{/if}</a>{/if}
-  <BillingPanels {snapshot} {connected} />
+  <AccountsCard {snapshot} {connected} {now} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
 </main>
 
 {#snippet ways(alone: boolean)}
@@ -149,10 +156,16 @@
       <h3>Or take it over yourself</h3>
       <p>Open the same conversation in your terminal. Kiln waits while you work.</p>
       {#if stop.resumeCommand}<div class="command"><pre>{stop.resumeCommand}</pre><CopyButton text={stop.resumeCommand} label="Copy" compact /></div>{/if}
-      {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
-      <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
-      <p class="hint">Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
-      <details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>
+      {#if pauseNow.agent === "Cursor"}
+        {#if terminalInUse}<p>Cursor is open on this conversation.</p>{/if}
+        <p class="hint">When you’re done: <strong>Exit Cursor, then press Resume.</strong> Kiln waits for a Cursor terminal it can see on this conversation; one opened another way may not be seen, so exit it first. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
+        <p class="hint">Changed the plan? Ask Cursor to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+      {:else}
+        {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
+        <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
+        <p class="hint">Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+      {/if}
+      {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>{/if}
     </section>
   </div>
 {/snippet}

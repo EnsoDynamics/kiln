@@ -9,15 +9,17 @@
  *   // { loops: { delivery: { used: 4, limit: 4 }, … }, forYou: { items: [{ id, kind, words, line, … }], afterDelivery: [] }, pullRequests: [{ repository, number, url }] }
  */
 import { repositoryDetails } from "../engine/plan-repositories.js";
-import { recordedAuditName } from "../audit/audit-names.js";
+import { loopsUsedText, recordedAuditName } from "../audit/audit-names.js";
 import { waivedTagText } from "../audit/for-you.js";
-import { closingAuditsText, type ClosingAudits } from "../state/audit-loops.js";
+import type { ClosingAudits } from "../state/audit-loops.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { isPreflightKey, planPushKey } from "../state/activity-keys.js";
 import { PREFLIGHT_TITLE } from "../engine/preflight.js";
-import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
+import type { CompletedPlanCheck, CompletedPlanResult, ContinueLabel } from "../engine/completed-plan-discovery.js";
 import { deliveryWaiting, latestPlanPush } from "../engine/delivery-reading.js";
 import { baseBranchLines, baseBranchText } from "../engine/base-branch-sync.js";
+import { branchOf, choiceWords, continueWords, offerRows, sameChoice, worktreeLine } from "../engine/new-phases-wording.js";
+import { displayPath } from "../engine/worktree-setup.js";
 import { formatCompletedPlanCheck } from "../underway-output.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import { projectRef } from "./waiver-facts.js";
@@ -58,8 +60,10 @@ export function continuationFacts(check: CompletedPlanCheck, prdDirectory = ""):
     check: { status: check.status, attemptedAt: check.attemptedAt, lastSuccessfulAt: check.lastSuccessfulAt ?? null, errors: check.errors },
     summary: formatCompletedPlanCheck(check, prdDirectory),
     ...(check.awaitingMerge ? { waiting: { repository: check.awaitingMerge.repository, number: check.awaitingMerge.number, url: check.awaitingMerge.url, baseBranch: check.awaitingMerge.baseBranch, closed: check.awaitingMerge.closed } } : {}),
-    ...(result ? { answer: { source: result.source, notRead: result.notRead ?? null, uncommitted: result.uncommitted, origin: result.origin ?? null, phases: result.added.map(phase => ({ id: phase.id, title: phase.title })) } } : {}),
-    ...(proposal ? { proposal: { id: proposal.id, readiness: proposal.readiness, phases: proposal.added.map(phase => ({ id: phase.id, title: phase.title })), problems: proposal.problems } } : {}),
+    ...(result ? { answer: { source: result.source, notRead: result.notRead ?? null, uncommitted: result.uncommitted, origin: result.origin ?? null, phases: result.added.map(phase => ({ id: phase.id, title: phase.title })),
+      // Start from and what its selected branch holds (Kiln Pick Up Work Built by Hand AC-PICKUP-07).
+      ...(result.startFrom ? { startFrom: result.startFrom } : {}), ...(result.addedSinceRun ? { addedSinceRun: result.addedSinceRun } : {}), ...(result.changedPhases ? { changedPhases: result.changedPhases } : {}), ...(result.countedByHand ? { countedByHand: result.countedByHand } : {}) } } : {}),
+    ...(proposal ? { proposal: { id: proposal.id, readiness: proposal.readiness, phases: proposal.added.map(phase => ({ id: phase.id, title: phase.title })), problems: proposal.problems, ...(result!.continueLabel ? { continueLabel: result!.continueLabel } : {}), ...(branchOf(result!) === undefined ? {} : { baseBranch: proposal.repositories[0]!.baseBranch }) } } : {}),
   };
 }
 
@@ -111,7 +115,7 @@ interface DeliveredJson { loops: ClosingAudits; forYou: { items: { kind: string 
 /** `kiln status` text for a finished run: the loop line and each pull request, with **For you** first when it lists a critical finding. */
 export function deliveredText(delivered: DeliveredJson | null | undefined, multiRepository: boolean): string | undefined {
   if (!delivered) return undefined;
-  const loops = `Closing audits: ${closingAuditsText(delivered.loops)}`;
+  const loops = `Closing audits: ${loopsUsedText(delivered.loops)}`;
   const pulls = delivered.pullRequests.map(pull => `Pull request${multiRepository ? ` (${pull.label ?? pull.repository})` : ""}: ${pull.url}`);
   const lines = [...delivered.forYou.items.map(item => `  - ${item.line}${item.waived_tag ? ` (Waived: ${item.waived_tag})` : ""}`), ...delivered.forYou.afterDelivery.map(action => `  - ${action}`)];
   const forYou = lines.length ? ["For you:", ...lines].join("\n") : undefined;
@@ -119,7 +123,9 @@ export function deliveredText(delivered: DeliveredJson | null | undefined, multi
   return (critical ? [forYou, loops, ...pulls] : [loops, ...pulls, forYou]).filter(Boolean).join("\n");
 }
 
-interface ContinuationJson { check: { status: string; attemptedAt?: string; lastSuccessfulAt: string | null; errors: string[] }; summary?: string; proposal?: { id: string; readiness: string; phases: { id: string; title: string }[]; problems: string[] } }
+interface ContinuationJson { check: { status: string; attemptedAt?: string; lastSuccessfulAt: string | null; errors: string[] }; summary?: string;
+  answer?: Pick<CompletedPlanResult, "source" | "startFrom" | "addedSinceRun" | "changedPhases" | "countedByHand">;
+  proposal?: { id: string; readiness: string; phases: { id: string; title: string }[]; problems: string[]; continueLabel?: ContinueLabel; baseBranch?: string } }
 
 /** `kiln status` text for the finished page's check for new phases: the terminal's words for its answer, then the offer to continue. */
 export function continuationText(continuation: ContinuationJson | null | undefined): string | undefined {
@@ -128,8 +134,21 @@ export function continuationText(continuation: ContinuationJson | null | undefin
   const lines = [`Check for new phases: ${check.status}${check.attemptedAt ? ` at ${check.attemptedAt}` : ""}`];
   if (continuation.summary) lines.push(`  ${continuation.summary}`);
   else for (const error of check.errors) lines.push(`  ${error}`);
-  if (proposal?.phases.length) {
-    lines.push(`Continue with ${proposal.phases.length} ${proposal.phases.length === 1 ? "phase" : "phases"} (${proposal.readiness}), proposal ${proposal.id}:`);
+  const answer = continuation.answer;
+  if (answer?.startFrom) {
+    lines.push("Start from:");
+    for (const choice of answer.startFrom.choices) {
+      const selected = sameChoice(choice, answer.startFrom.selected);
+      lines.push(`  ${selected ? "*" : "-"} ${choiceWords(choice, proposal?.baseBranch ?? answer.source.branch)}${selected ? " (selected)" : ""}`);
+      const worktree = selected && "branch" in choice ? worktreeLine({ ...choice, ...(choice.worktree ? { worktree: displayPath(choice.worktree) } : {}) }) : undefined;
+      if (worktree) lines.push(`    ${worktree}`);
+    }
+  }
+  // What the page lists on the branch: each phase closed, left or changed there, and each audit run by hand with its commit.
+  if (answer && branchOf(answer)) for (const row of offerRows({ ...answer, added: [] })) lines.push(`  ${row.name} · ${row.says}${row.commit ? ` (${row.commit.slice(0, 7)})` : ""}`);
+  const label = proposal?.continueLabel ?? (proposal?.phases.length ? { kind: "phases" as const, count: proposal.phases.length } : undefined);
+  if (proposal && label) {
+    lines.push(`${continueWords(label)} (${proposal.readiness}), proposal ${proposal.id}${proposal.phases.length || proposal.problems.length ? ":" : ""}`);
     for (const phase of proposal.phases) lines.push(`  - Phase ${phase.id}: ${phase.title}`);
     for (const problem of proposal.problems) lines.push(`  Problem: ${problem}`);
   }

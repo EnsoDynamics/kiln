@@ -34,3 +34,17 @@ describe("audit currentness (AC-RUN-03)", () => {
     expect(compareSnapshots(record, snapshot(base), later).deliveryCurrent).toBe(false);
   });
 });
+
+describe("a phase cancelled since the check (Kiln Home Next Step AC-READ-01)", () => {
+  const base = { [`${folder}/technical-design.md`]: "td", "value.mjs": "v" };
+  const three: [string, string, string][] = [["1", `${folder}/phase-1-value.md`, "scope"], ["2", `${folder}/phase-2-more.md`, "more"], ["3", `${folder}/phase-3-last.md`, "last"]];
+  it("leaves the audit current when the only change is a cancellation, including one an earlier Kiln listed as a phase", () => {
+    const later = { ...snapshot({ ...base, [`${folder}/phase-2-more.md`]: "cancelled" }, [three[0]!, three[2]!]), cancelled: ["2"] };
+    expect(snapshotChanges(record, snapshot(base, three), later)).toEqual([]);
+    expect(compareSnapshots(record, snapshot(base, three), later).deliveryCurrent).toBe(true);
+  });
+  it("still names a phase removed without a cancellation", () => {
+    const later = snapshot(base, [three[0]!, three[2]!]);
+    expect(snapshotChanges(record, snapshot(base, three), later).map(change => change.description)).toEqual(expect.arrayContaining([expect.stringContaining("Removed or reordered phase 2")]));
+  });
+});

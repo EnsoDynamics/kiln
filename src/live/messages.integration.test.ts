@@ -51,6 +51,26 @@ it.skipIf(process.platform !== "darwin")("preserves literal text/order and the s
   expect((await post("live/message", { instructionId: "late", target, text: "late" })).status).toBe(409);
   expect(inputs()).toHaveLength(2);
 });
+it.skipIf(process.platform !== "darwin")("detects a new external billing route before a live follow-up, retaining the conversation without sending text", async () => {
+  const target = await setup([{ liveMessages: 1 }, { waitForFile: "release" }, { result: "Ended the original turn." }]);
+  try {
+    h.env.ANTHROPIC_API_KEY = "offline-api-route";
+    await h.engine.refreshBilling(true);
+    await post("live/message", { instructionId: "withdrawn", target, text: "Do more work" });
+    await h.engine.commands.settled();
+    expect(receipt("withdrawn").message?.delivery).toBe("not_sent");
+    expect(existsSync(h.scenarioPath + ".live-inputs.jsonl")).toBe(false);
+    expect(h.engine.liveTarget()?.providerSessionId).toBe(target.providerSessionId);
+    // An account reading that only fails holds nothing back (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+    delete h.env.ANTHROPIC_API_KEY;
+    h.env.KILN_STANDIN_ACCOUNT = join(h.sandbox.root, "unreadable-account.json");
+    writeFileSync(h.env.KILN_STANDIN_ACCOUNT, "unreadable");
+    const answer = await post("live/message", { instructionId: "unread", target, text: "Carry on" });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+    await h.engine.commands.settled();
+    expect(inputs().map(input => input.message.content)).toEqual(["Carry on"]);
+  } finally { writeFileSync(join(h.sandbox.root, "release"), "done"); await h.engine.settled(); }
+});
 it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery and closes admission at 32 inputs even after assistant-only read evidence", async () => {
   const target = await setup([{ liveMessages: 32, readOnly: true }, { waitForFile: "release" }, { result: "Uncorrelated ending." }, { exitNow: 0 }]);
   for (const text of ["  ", "\0", "\ud800", "x".repeat(4001)]) expect((await post("live/message", { instructionId: "invalid", target, text })).status).toBe(text.length > 4000 ? 413 : 400);
@@ -110,12 +130,13 @@ it.skipIf(process.platform !== "darwin")("asks a session's recorded request on t
   expect(buildSnapshot(h.engine).needsYou!.locate).toMatchObject([{ repository: "acme-labs/ledger", label: "ledger" }]);
 });
 it.skipIf(process.platform !== "darwin")("serializes takeover against message delivery and refuses messages after takeover", async () => {
-  const target = await setup([{ sleepFor: 1500 }, { result: "Ended under hold." }]);
+  const target = await setup([{ waitForFile: "release" }, { result: "Ended under hold." }]);
   const [message, takeover] = await Promise.all([post("live/message", { instructionId: "race-message", target, text: "Never send to another owner" }), post("live/take-over", { instructionId: "race-takeover", target })]);
   expect([202, 409]).toContain(message.status); expect([202, 409]).toContain(takeover.status);
   await h.engine.commands.settled();
   if (!h.engine.record.liveControl) expect((await post("live/take-over", { instructionId: "takeover-after-write", target })).status).toBe(202);
   expect((await post("live/message", { instructionId: "after-hold", target, text: "Not sent" })).status).toBe(409);
+  writeFileSync(join(h.sandbox.root, "release"), "");
   await h.engine.settled(); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   const session = h.engine.latestSession("1")!; expect(readGate(session.runs[0]!.live!.gateDirectory).held).toBeDefined();
 });
@@ -342,7 +363,7 @@ it.skipIf(process.platform !== "darwin")("retains late correlated uncertainty th
   h.engine = h.reopenFromDisk(); await h.engine.prepare();
   expect(receipt("late-evidence").message).toEqual(resolved); expect(h.engine.record.liveControl).toBeUndefined();
   h.engine.close(); const old = h.engine.record;
-  writePrdRecord(h.stateDirectory, newPrdRecord({ mainCheckoutPath: h.repository, repositoryName: old.repository.name, github: old.repository.github, prdDirectoryFromRoot: old.prdDirectory, featureName: old.featureName, settings: old.settings }));
+  writePrdRecord(h.stateDirectory, newPrdRecord({ mainCheckoutPath: h.repository, repositoryName: old.repository.name, github: old.repository.github, prdDirectoryFromRoot: old.prdDirectory!, featureName: old.featureName, settings: old.settings }));
   h.engine = h.reopenFromDisk(); await h.engine.prepare();
   expect(receipt("late-evidence").message).toEqual(resolved); expect(h.engine.record.liveControl).toBeUndefined();
   expect(inputs()).toHaveLength(1); expect(h.claudeCalls()).toHaveLength(2);
@@ -359,7 +380,7 @@ it.skipIf(process.platform !== "darwin")("retains unresolved late-evidence recei
   await server!.close(); server = undefined; h.engine.close();
   const { newPrdRecord } = await import("../state/new-record.js"); const { writePrdRecord } = await import("../state/records.js");
   const old = h.engine.record;
-  writePrdRecord(h.stateDirectory, newPrdRecord({ mainCheckoutPath: h.repository, repositoryName: old.repository.name, github: old.repository.github, prdDirectoryFromRoot: old.prdDirectory, featureName: old.featureName, settings: old.settings }));
+  writePrdRecord(h.stateDirectory, newPrdRecord({ mainCheckoutPath: h.repository, repositoryName: old.repository.name, github: old.repository.github, prdDirectoryFromRoot: old.prdDirectory!, featureName: old.featureName, settings: old.settings }));
   for (let i = 0; i < 2; i++) {
     h.engine = h.reopenFromDisk(); await h.engine.prepare();
     expect(receipt("prior-uncertain").message).toEqual(prior); expect(h.engine.record.liveControl).toBeUndefined();

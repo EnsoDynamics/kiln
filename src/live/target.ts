@@ -1,3 +1,4 @@
+import { feedbackProblem } from "../requirements/stages.js";
 /** Exact attempt identity shared by browser, journal and provider gate. */
 export interface LiveTarget {
   executionId: string; activityId: string; activityKey: string;
@@ -22,9 +23,15 @@ export interface TakeoverHold {
   /** Anything other than ordinary waiting, from the latest reconciliation reading (Kiln Pause Now, "The Pause Now State"). */
   obstacle?: { code: string; reason: string };
 }
+/** The agent as the live controls name it: "Message Cursor", "Exit Claude". */
+export type LiveAgent = "Claude" | "Cursor";
+export const liveAgentName = (agentId: string | undefined): LiveAgent => agentId === "cursor" ? "Cursor" : "Claude";
 export interface LiveView {
+  /** Whose conversation the target is. Absent from a snapshot saved by an earlier Kiln, which reads as Claude. */
+  agent?: LiveAgent;
   target: LiveTarget; label: string; observedAt: string; available: boolean; reason: string;
-  input?: { available: boolean; reason: string; pending: number };
+  /** `feedback`: during the requirements a message goes in as feedback (Kiln Requirements Stages AC-STAGE-04). */
+  input?: { available: boolean; reason: string; pending: number; feedback?: true };
   messages?: MessageSummary[];
   reviewRequired?: string[];
   takeover?: TakeoverHold;
@@ -38,12 +45,18 @@ export function canonicalLiveTarget(target: LiveTarget): LiveTarget {
 /** Immutable text and correlated evidence live in the authoritative journal receipt. */
 export interface LiveMessage {
   text: string; uuid: string;
+  /** Whose conversation the message went to. Absent on a Claude message. */
+  agent?: LiveAgent;
   delivery: "submitting" | "submitted" | "received" | "not_sent" | "uncertain";
   writeStartedAt?: string; writeCompletedAt?: string; writeSettledAt?: string;
   receivedAt?: string; resultAt?: string; reviewedAt?: string; resolvedBy?: string;
   evidence?: { eventUuid?: string; uuids: string[]; at: string; result: boolean }[];
 }
 export interface MessageSummary { id: string; instructionId: string; acceptedAt: string; delivery: LiveMessage["delivery"]; reviewedAt?: string }
+/** A Message Claude message's problem: feedback's rules while the run's requirements are open, up to 32 KiB, otherwise the live message's (Kiln Requirements Stages AC-TALK-01). */
+export function messageInputProblem(text: unknown, requirementsOpen: boolean): string | undefined {
+  return requirementsOpen ? feedbackProblem(text) : messageProblem(text);
+}
 export function messageProblem(text: unknown): string | undefined {
   if (typeof text !== "string" || !text.trim()) return "Enter a nonempty plain text message.";
   if (text.length > 4000) return "The message exceeds 4,000 UTF-16 code units; nothing was truncated.";
@@ -68,4 +81,4 @@ export function consumedUuids(event: Record<string, unknown>): string[] {
   return [...new Set(values.filter((v): v is string => typeof v === "string"))];
 }
 
-export const messageReceiptLabel = (delivery: LiveMessage["delivery"]): string => ({ submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: "Received by Claude", not_sent: "Not sent", uncertain: "Delivery uncertain" })[delivery];
+export const messageReceiptLabel = (delivery: LiveMessage["delivery"], agent: LiveAgent = "Claude"): string => ({ submitting: "Submitting", submitted: "Sent to session — not confirmed read", received: `Received by ${agent}`, not_sent: "Not sent", uncertain: "Delivery uncertain" })[delivery];

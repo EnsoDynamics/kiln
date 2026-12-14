@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "655bb6c8-815d-4f7f-9ffe-fbbff6ea0d74",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "Test-fixing batch 8, the last planned batch, raised AC-RUN-03 to Adequate (13 of 13 stated parts), re-graded by a fresh reviewer. A new test closes the controller of a running Cursor phase and shows kiln status withholding every control with \"Controller disconnected; reconnect before acting.\"; it was seen to fail with the disconnected override removed and with the offline controls offered. Every criterion is now Adequate except AC-RUN-07, which is stuck at Weak and waits on a decision. The full suite passed (lint, typecheck, unit, release, Codex-proof and integration, 4,431 s); the dependency audit still fails on the cross-spawn advisory. The Cursor Pause now decision remains open.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running (SIGTERM, then SIGKILL). For Claude Code it waits for such a process to end. Kiln also closes a paused Cursor terminal 45 seconds after refusing its first tool, while Claude Code's adapter waits until nothing is unsettled. Only the technical design's \"Phase 5 control qualification\" records this, and no assumption entry or PRD amendment covers it. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes and close a paused terminal after 45 seconds. Record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does."
+    },
+    {
+      "id": "item-3",
+      "kind": "test",
+      "criterion": "AC-RUN-07",
+      "problem": "AC-RUN-07 (high risk) is stuck at Weak after two re-grades. The release-note test still lets three things go unnoticed: a Cursor or Codex row's switched-account, hidden-reading or restart clause in the subscription continuity table; the duplicate-prevention, operation-settlement and surface wording under control and ownership; and the packaged run's plan line.",
+      "action": "Say how to proceed: accept AC-RUN-07 at Weak, or let a later test-fixing session add per-agent checks on the subscription continuity table, the remaining control patterns and the packaged plan line, as listed under To fix in test-audit.md."
+    },
+    {
+      "id": "item-4",
+      "problem": "npm run verify now fails at its dependency audit: GHSA-ghv9-86vm-4v8m (critical; command injection on Windows when spawning batch files) covers cross-spawn 7.0.x. The lockfile has 7.0.6 through @anthropic-ai/claude-agent-sdk (@modelcontextprotocol/sdk) and eslint. The advisory appeared after the lockfile's last change on 2026-11-26 and is unrelated to this PRD's code, but it will also fail any check that runs the audit.",
+      "action": "Update cross-spawn to 7.1.0 or later in the lockfile (for example through an override or the parent packages), or decide how the release gate should treat this advisory."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false
+}

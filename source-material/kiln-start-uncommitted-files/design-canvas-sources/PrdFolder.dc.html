@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Start with this PRD’s documents uncommitted</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0 16px;align-items:baseline;padding:12px 0;border-top:1px solid rgba(237,232,221,.12)}
+.ok{display:inline-flex;align-items:center;gap:6px}
+summary{cursor:pointer;min-height:28px}
+summary:hover{color:#ede8dd}
+</style>
+</helmet>
+<div style="width: 1040px; box-sizing: border-box; background: #12110e">
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+<main style="padding: 32px 32px 40px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 56px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(237,232,221,.5); font-size: 14px; font-weight: 600">Not started</span><span style="font-size: 14px; color: #bdb6a8">Review what Kiln found and how it will deliver it, then start.</span></div>
+</div>
+<section aria-labelledby="found-h" style="background: #1b1a16; border: 1px solid rgba(237,232,221,.12); border-radius: 18px; padding: 22px 24px; display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 12px"><h2 id="found-h" class="eyebrow">What Kiln found</h2><span style="font-size: 13px; color: #8c8577">5 phase docs</span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">PRD</span><span><span class="mono" style="font-size: 13.5px">customer-returns-prd.md</span><span style="color: #bdb6a8"> · 24 acceptance criteria, AC-RET-01 to AC-REFUND-06</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Technical design</span><span><span class="mono" style="font-size: 13.5px">technical-design.md</span><span style="color: #bdb6a8"> · cites 24 of 24 criteria</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Assumptions</span><span><span class="mono" style="font-size: 13.5px">assumptions.md</span><span style="color: #bdb6a8"> · 9, 3 not yet confirmed</span></span></div>
+<div class="kv"><span style="font-size: 13px; color: #8c8577">Phase plan</span><span style="color: #bdb6a8">5 phases to implement, in order</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12); font-size: 13px; color: #bdb6a8">
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>Every phase cites its criteria</span>
+<span class="ok"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"></path></svg>Dependencies point backward</span>
+<span style="display: flex; align-items: baseline; gap: 6px; flex-basis: 100%; color: #e6b450"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#e6b450" stroke-width="2.2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"></path></svg><span><span class="mono" style="font-size: 12.5px">docs/prds/customer-returns/</span> has uncommitted changes in 2 files: <span class="mono" style="font-size: 12.5px">customer-returns-prd.md</span> and <span class="mono" style="font-size: 12.5px">phase-3-carrier-label-purchase.md</span>. Commit or discard them, then reload this page.</span></span>
+</div>
+</section>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px">
+<button type="button" disabled style="min-height: 48px; padding: 0 30px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); background: transparent; color: #8c8577; font: inherit; font-size: 15px; font-weight: 600">Start</button>
+<span style="font-size: 13px; color: #bdb6a8">Start waits until this PRD’s documents are committed: the build would use the committed ones, not the ones shown here.</span>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

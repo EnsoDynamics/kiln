@@ -95,10 +95,11 @@ describe("Needs you, for the stops nobody drew (UI-007)", () => {
       ]),
     );
     const words = text(page);
-    expect(words).toContain("Phase 3 hasn’t started. Kiln read the phase plan and found the problem shown on the right. Pick it up yourself 1 Fix the phase plan Kiln only checks that the plan reads");
+    expect(words).toContain("Phase 3 hasn’t started. Kiln read the phase plan and found the problem under Why Kiln stopped. Why Kiln stopped Phase plan reads Not yet phase-2-refund-routing.md lists 2c, which has no file Pick it up yourself 1 Fix the phase plan Kiln only checks that the plan reads");
     expect(words).toContain("2 Come back and check again Kiln reads the plan again. If it reads, Kiln starts phase 3, or pauses first if you pressed Pause. Session can’t be opened? Copy a prompt for a fresh session instead");
     // A plan problem reruns only its own check, so Check again says nothing of the completion checks (AC-STOPCHECK-01, 02).
-    expect(words).toContain("Why Kiln stopped Phase plan reads Not yet phase-2-refund-routing.md lists 2c, which has no file Check again Checked when Kiln stopped, 11:52 AM.");
+    // Its row leads the main card, so the side panel holds only Check again (Kiln Home Status and Navigation AC-WHY-02).
+    expect(text(/<aside[\s\S]*?<\/aside>/.exec(page)![0])).toBe("Check again Checked when Kiln stopped, 11:52 AM.");
     expect(words).not.toContain("Check again runs all of");
     for (const absent of ["Last message from Claude Code", "Full session output", "exit ", "last skill seen", "claude --resume", "Reply and continue in Kiln"]) expect(words).not.toContain(absent);
   });
@@ -108,14 +109,14 @@ describe("Needs you, for the stops nobody drew (UI-007)", () => {
       stopped({ spawnError: { code: "ENOENT", message: "spawn claude ENOENT" }, resumeOffered: false, lastLines: [{ line: 1, at: "2026-10-17T15:52:00Z", source: "stderr", text: "Couldn't start claude in /home/person/devel/acme-shop-kiln/customer-returns: spawn claude ENOENT" }] }, ["finalMessage", "exitCode", "lastSkill", "resumeCommand"]),
     );
     const words = text(page);
-    expect(words).toContain("Kiln couldn’t start this session. This is the error it got. ENOENT 11:52 AM 11:52:00 stderr Couldn't start claude in /home/person/devel/acme-shop-kiln/customer-returns: spawn claude ENOENT");
+    expect(words).toContain("Kiln couldn’t start this session. This is the error it got. Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed ENOENT 11:52 AM 11:52:00 stderr Couldn't start claude in /home/person/devel/acme-shop-kiln/customer-returns: spawn claude ENOENT");
     expect(words).toContain("1 Start a fresh Claude Code session in the worktree");
     expect(words).not.toContain("last skill seen");
   });
 
   it("keeps the resume command when only the restart failed (item 4)", () => {
     const words = text(needsYou(stopped({ spawnError: { code: "EACCES", message: "spawn claude EACCES" } }, ["finalMessage", "exitCode"])));
-    expect(words).toContain("Kiln couldn’t restart this session. These are the last lines it wrote, ending with the error it got. EACCES 11:52 AM last skill seen: deliverable-review, 8 min earlier");
+    expect(words).toContain("Kiln couldn’t restart this session. These are the last lines it wrote, ending with the error it got. Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed EACCES 11:52 AM last skill seen: deliverable-review, 8 min earlier");
     expect(words).toContain("1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume");
   });
 
@@ -199,12 +200,14 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     expect(words).toContain("Implementing the pull request");
     expect(words).toContain("Now implementing · the pull request Final pull request");
     expect(words).toContain("A phase that has started keeps the model it started with.");
-    expect(words).toContain("Close to the limit. Weekly");
+    // The Accounts card keeps a close limit's line for the pull request, with no pause to suggest (Kiln Accounts and Usage AC-NEXT-02).
+    expect(words).toContain("5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Claude subscription.");
     expect(words).toContain("Ctrl+C there interrupts the pull-request session");
     // The final-delivery note names Pause now (Kiln Pause Now AC-PAUSE-02); no pause panel is offered.
     expect(words).toContain("Live messages and Pause now are unavailable during final delivery.");
     for (const absent of ["Pause after", "Stops after the command"]) expect(words).not.toContain(absent);
-    expect(words).not.toContain("Deliverable review");
+    // The settings' Each implementation phase runs section names the steps; the card and the rest of the page do not.
+    expect(text(running(snapshot).replace(/<fieldset class="steps-settings[\s\S]*?<\/fieldset>/, ""))).not.toContain("Deliverable review");
   });
 });
 
@@ -236,14 +239,14 @@ describe("Needs you says nothing of its own about why (AC-STOP-04, AC-STOP-02)",
     [
       "a session that ended with a final message",
       needsYouMessageSnapshot,
-      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended. exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier Last message from Claude Code Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it. The store-credit tests pass here, but the migration won’t apply once this branch meets develop. Recommendation: rebase feature/customer-returns on develop and renumber this migration to 0043. Nothing for 2b is committed yet. Full session output · 612 lines",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
+      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended. Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier Last message from Claude Code Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it. The store-credit tests pass here, but the migration won’t apply once this branch meets develop. Recommendation: rebase feature/customer-returns on develop and renumber this migration to 0043. Nothing for 2b is committed yet. Full session output · 612 lines",
+      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
     ],
     [
       "a session that crashed with no final message",
       needsYouCrashedSnapshot,
-      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote. exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier 13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1 Full session output · 2,031 lines",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
+      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote. Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier 13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1 Full session output · 2,031 lines",
+      "Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
     ],
   ])("shows %s with only fixed statements, the recorded facts and the session's own words, whole", (_name, make, ended, side) => {
     const page = needsYou(make());
@@ -376,6 +379,10 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     expect(words).toContain(
       "In each repository Kiln commits and pushes to the feature branch, and opens one pull request into that repository’s base once every phase closes, added repositories included. It merges the delivery’s pull requests only when you press Merge with Claude Code on the finished page, in the PRD’s repository pushes this PRD’s documents to its base only when you press Continue there, and never deploys or touches other branches.",
     );
+    // The line names the agent the merge session will run on, which the snapshot gives (Kiln Model Modes AC-ROW-01).
+    const onCodex = text(running({ ...runningRepositoriesSnapshot(), mergeAgent: "Codex" }));
+    expect(onCodex).toContain("It merges the delivery’s pull requests only when you press Merge with Codex on the finished page");
+    expect(onCodex).not.toContain("Merge with Claude Code");
     const now = text(/<section class="now[\s\S]*?<\/section>/.exec(page)![0]);
     expect(now).toContain("Model Opus 5.5 · high effort Commits 3 in 2 repositories returns-api 7f3d9a0 feat(credit): store credit ledger (phase 2b) 4c1a8e5 test(credit): ledger balances notifications added in phase 2b 2b6f1d3 feat(emails): store credit issued email (phase 2b) Session");
     expect(now).not.toContain("Worktree");

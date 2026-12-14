@@ -8,11 +8,12 @@ import type { Effort } from "../../../src/state/records.js";
 import { EFFORT_LABELS, joinAnd, plural } from "./documents-found.js";
 import { ago, clockTime, limitTime, shortDuration, timeSpan, timingAt, timingText } from "./time.js";
 import { activityKeyKind } from "../../../src/state/activity-keys.js";
-import { positionText } from "./audit-loops.js";
-import { auditName, type AuditName } from "../../../src/audit/audit-names.js";
+import { auditName, positionText, type AuditName } from "../../../src/audit/audit-names.js";
 import type { PauseNowView } from "../../../src/live/pause-now.js";
+import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requirements.js";
 
-export const PR_ID = "pr";
+export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
+import { PR_ID, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
 export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
@@ -21,17 +22,6 @@ export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">):
 }
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
 
-/** An audit's, the preflight's or the merge's key: a row named by its title, never "phase <id>" (one shared key classifier). */
-export function namedActivity(id: string): boolean {
-  const kind = activityKeyKind(id);
-  return kind === "audit" || kind === "preflight" || kind === "merge" || kind === "plan_push";
-}
-
-/** "phase 2b", "the pull request" (AC-PR-05), an audit's title or "preflight". */
-export function phaseName(id: string, snapshot?: Snapshot): string {
-  return namedActivity(id) ? ((snapshot?.activities?.find(r => r.id === id)?.title ?? (activityKeyKind(id) === "preflight" ? "Preflight" : "This audit")).toLowerCase()) : id === PR_ID ? "the pull request" : `phase ${id}`;
-}
-
 /**
  * The plan's rows with the planned Preflight row in place (build preflight "Display Contract"):
  * above `snapshot.preflight.planned.before`, or last when that is `end` or has no row.
@@ -39,9 +29,11 @@ export function phaseName(id: string, snapshot?: Snapshot): string {
 export function withPlannedPreflight(rows: PhaseView[], snapshot: Snapshot): PhaseView[] {
   const planned = snapshot.preflight?.planned;
   if (!planned) return rows;
-  // It shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row").
+  // It shows the Preflight choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"; Kiln Preflight and Pull Request Models AC-SPLIT-01).
   const row: PhaseView = { id: "preflight-planned", kind: "preflight", title: "Preflight", file: "", state: "planned", finishedByPerson: false, ...(planned.model ? { model: planned.model } : {}) };
-  const at = planned.before === "end" ? -1 : rows.findIndex(one => one.id === planned.before);
+  const named = planned.before === "end" ? -1 : rows.findIndex(one => one.id === planned.before);
+  // One that would sit last sits above the first batch of test fixes not yet started (Kiln Planned Test Fix Batches, "Where the rows sit").
+  const at = planned.before === "end" ? rows.findIndex(one => one.plannedActivity && one.fixing?.batch) : named;
   return at === -1 ? [...rows, row] : [...rows.slice(0, at), row, ...rows.slice(at)];
 }
 
@@ -60,8 +52,9 @@ export function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** "phase 2b of 5", or "the pull request", which isn't counted (AC-PR-05). */
+/** "phase 2b of 5", "requirements stage 2 of 9", or "the pull request", which isn't counted (AC-PR-05). */
 export function phaseOfTotal(snapshot: Snapshot, id: string): string {
+  if (activityKeyKind(id) === "requirements") return stageOfTotal(stagePosition(snapshot, id)).toLowerCase();
   return namedActivity(id) ? phaseName(id, snapshot) : id === PR_ID ? "the pull request" : `phase ${id} of ${snapshot.feature.phasesTotal}`;
 }
 
@@ -70,7 +63,7 @@ export function modelAndEffort(model: string, effort: Effort | undefined): strin
   return effort === undefined ? model : `${model} · ${(EFFORT_LABELS[effort] ?? effort).toLowerCase()} effort`;
 }
 
-export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete";
+export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "held";
 
 /** The header's PRD total line: the whole PRD's running and waiting time, and since when (time totals AC-TOTAL-01). */
 export interface HeaderTotals {
@@ -122,15 +115,32 @@ export function headerTotals(feature: Snapshot["feature"], now: Date): HeaderTot
 
 function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
   const { feature } = snapshot;
-  const done = `${feature.phasesDone} of ${feature.phasesTotal} phases done`;
+  // Before the phase plan is written a run counts its requirements stages, not phases (Kiln Requirements Stages AC-STAGE-03).
+  const done = snapshot.requirements && feature.phasesTotal === 0 ? stagesDone(snapshot) : `${feature.phasesDone} of ${feature.phasesTotal} phases done`;
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
+  // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
+  const words = runWords(snapshot).label;
+  // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
+  if (snapshot.home?.held && connected) return { kind: "held", label: "Home screen exiting", facts: [done, "The home screen is exiting after the current step; Keep Kiln open there carries on"] };
   // Pause now reads Pausing, then Paused, never Needs you, while the feature state underneath stays needs_you (Kiln Pause Now, "The Pause Now State").
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) {
     const name = phaseName(pauseNow.activityKey, snapshot);
-    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: `Paused in ${name}`, facts: [done, `Paused ${clockTime(pauseNow.releasedAt, now, { afterWord: true })}`, ago(pauseNow.releasedAt, now)] };
+    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: words, facts: [done, `Paused ${clockTime(pauseNow.releasedAt, now, { afterWord: true })}`, ago(pauseNow.releasedAt, now)] };
     if (!connected) return { kind: "interrupted", label: `Last known: Pausing ${name}`, facts: [done] };
-    return { kind: "pausing", label: `Pausing ${name}`, facts: [done] };
+    return { kind: "pausing", label: words, facts: [done] };
+  }
+  // A run in its requirements names the stage running with how many stages are done, or the review it waits at and what the wait means (Kiln Requirements Stages AC-STAGE-03).
+  const requirements = snapshot.requirements;
+  if (requirements && connected && ["implementing", "early_review", "final_review"].includes(feature.state)) {
+    const stages = requirements.rows.filter(row => row.key !== "build");
+    const counted = stagesDone(snapshot);
+    // A review is a planned stop, not a problem: the accent, with what the wait means (mockups 8, 9, 12 and 14).
+    if (feature.state === "early_review") return { kind: "review", label: words, facts: [requirements.review?.refreshedAt ? "Your feedback is worked in. No design work has started, and nothing is spent while Kiln waits." : "The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] };
+    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
+    const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
+    const stop = stages.find(row => row.state !== "done" && row.stop && (row.stop === "final" || waits))?.stop;
+    return { kind: "implementing", label: words, facts: [counted, ...(stop ? [`Kiln stops next at the ${stop} review`] : [])] };
   }
   switch (feature.state) {
     case "needs_you": {
@@ -139,6 +149,9 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
       const which = namedActivity(stopped.phaseId) ? row?.title ?? "Audit" : stopped.phaseId === PR_ID ? "PR" : `Phase ${stopped.phaseId}`;
       const position = snapshot.auditLoops?.position;
       const stoppedFact = `Stopped ${clockTime(stopped.stoppedAt, now, { afterWord: true })}`;
+      // A stage is named by where it sits in the plan and its title, never as a phase (mockup 13).
+      const stage = activityKeyKind(stopped.phaseId) === "requirements" ? stagePosition(snapshot, stopped.phaseId) : undefined;
+      if (activityKeyKind(stopped.phaseId) === "requirements") return { kind: "needs_you", label: "Needs you", facts: [stage ? `${stageOfTotal(stage)} · ${stage.row.title}` : "Requirements stage", stoppedFact] };
       // A merge stop names what it was merging (Kiln After Delivery, mockup state 4).
       if (activityKeyKind(stopped.phaseId) === "merge") return { kind: "needs_you", label: "Needs you", facts: [mergingFact(snapshot), stoppedFact] };
       if (activityKeyKind(stopped.phaseId) === "plan_push") return { kind: "needs_you", label: "Needs you", facts: ["Push the plan", stoppedFact] };
@@ -151,6 +164,7 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
       const waiting = snapshot.waiting!;
       const row = (snapshot.activities ?? snapshot.phases).find((phase) => phase.id === waiting.phaseId);
       const which = namedActivity(waiting.phaseId) ? row?.title ?? "Audit" : waiting.phaseId === PR_ID ? "PR" : `Phase ${waiting.phaseId}`;
+      if (activityKeyKind(waiting.phaseId) === "requirements") { const stage = stagePosition(snapshot, waiting.phaseId); return { kind: "waiting", label: "Waiting for usage", facts: [stage ? `${stageOfTotal(stage)} · ${stage.row.title}` : "Requirements stage", `Waiting since ${limitTime(waiting.since, now)}`] }; }
       // A merge session's wait names the activity as its row does (Kiln After Delivery, mockup state 2).
       if (activityKeyKind(waiting.phaseId) === "merge" || activityKeyKind(waiting.phaseId) === "plan_push") return { kind: "waiting", label: "Waiting for usage", facts: [row?.title ?? "Merge", `Waiting since ${limitTime(waiting.since, now)}`] };
       return { kind: "waiting", label: "Waiting for usage", facts: [`${which} · ${row?.title ?? ""}`, `Waiting since ${limitTime(waiting.since, now)}`] };
@@ -165,17 +179,18 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
       if (feature.completedAt) facts.push(`Finished ${clockTime(feature.completedAt, now, { afterWord: true })}`);
       // After delivery (Kiln After Delivery "Display Contract"): Merging while the merge session runs or starts, Merged once GitHub shows every pull request merged.
       const after = snapshot.afterDelivery;
-      if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: "Merging", facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
+      if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
       // Continue's push of the plan: Pushing the plan while its session runs; past Done, the plan check in progress.
-      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: "Pushing the plan", facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };
-      if (after?.planPush?.state === "accepting") return { kind: "implementing", label: "Checking for new phases", facts: [done] };
-      if (after && after.pullRequests.length > 0 && after.pullRequests.length === (snapshot.pullRequests ?? []).length && after.pullRequests.every(pull => pull.state === "merged")) return { kind: "complete", label: "Merged", facts };
-      return { kind: "complete", label: snapshot.developmentDelivery?.authorization.enabled ? (snapshot.developmentDelivery.repositoryResults.some(one => one.state === "mixed") || snapshot.developmentDelivery.repositoryResults.some(one => one.state === "delivered") && snapshot.developmentDelivery.repositoryResults.some(one => one.state === "review") ? "Development delivered; review remaining" : snapshot.developmentDelivery.repositoryResults.some(one => one.state === "review") ? "Ready for review" : "Development delivered") : snapshot.mergedBranches?.length ? (snapshot.pullRequests?.length ? "Ready for review · some work already merged" : "Already merged") : "PR ready for review", facts };
+      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };
+      if (after?.planPush?.state === "accepting") return { kind: "implementing", label: words, facts: [done] };
+      if (after && after.pullRequests.length > 0 && after.pullRequests.length === (snapshot.pullRequests ?? []).length && after.pullRequests.every(pull => pull.state === "merged")) return { kind: "complete", label: words, facts };
+      return { kind: "complete", label: words, facts };
     }
     default:
-      if (!connected) return { kind: "interrupted", label: `Last known: ${phaseName(current ?? "", snapshot)}`, facts: [done] };
-      if (snapshot.auditLoops?.position) return { kind: "implementing", label: positionText(snapshot.auditLoops.position), facts: [done] };
-      return { kind: "implementing", label: current && namedActivity(current) ? `Running ${phaseName(current, snapshot)}` : `Implementing ${phaseName(current ?? "")}`, facts: [done] };
+      // A review that was on screen when the connection dropped is named as the review, not as a phase.
+      if (!connected && (feature.state === "early_review" || feature.state === "final_review")) return { kind: "interrupted", label: `Last known: waiting for your ${feature.state === "final_review" ? "final " : ""}review`, facts: [done] };
+      if (!connected) return { kind: "interrupted", label: `Last known: ${current ? phaseName(current, snapshot) : snapshot.requirements ? "requirements" : phaseName("")}`, facts: [done] };
+      return { kind: "implementing", label: words, facts: [done] };
   }
 }
 
@@ -261,10 +276,11 @@ export function rowPill(row: PhaseView, state: RowState, opened: string | undefi
     case "waiting":
       return "Waiting for usage";
     case "next":
-      return row.skippedByWaiver ? "Skipped" : "Next";
+      return row.skippedByWaiver || row.skippedByLimit ? "Skipped" : "Next";
     default:
-      // Skipped under a waived plan problem: not built, counted as closed (AC-WAIVE-04).
-      return row.skippedByWaiver ? "Skipped" : "Planned";
+      // Skipped under a waived plan problem: not built, counted as closed (AC-WAIVE-04); an audit
+      // at a limit of 0 reads Skipped too (Kiln Optional Implementation Steps AC-ZERO-03).
+      return row.skippedByWaiver || row.skippedByLimit ? "Skipped" : "Planned";
   }
 }
 
@@ -323,7 +339,7 @@ export function detailRows(details: NonNullable<PhaseView["details"]>, now: Date
   const rows: DetailRow[] = [];
   if (details.to !== undefined) rows.push({ term: "Ran", value: timeSpan(details.from, details.to, now) });
   if (details.agent) rows.push({ term: "Agent", value: details.agent });
-  if (details.providerSessionId) rows.push({ term: "Codex conversation", value: details.providerSessionId, mono: true });
+  if (details.providerSessionId) rows.push({ term: `${details.agentId === "cursor" ? "Cursor" : "Codex"} conversation`, value: details.providerSessionId, mono: true });
   rows.push({ term: "Model", value: modelAndEffort(details.model, details.effort) });
   if (details.repositories !== undefined) {
     const total = details.repositories.reduce((sum, repository) => sum + repository.commitCount, 0);
@@ -418,6 +434,20 @@ export function nextPhase(snapshot: Snapshot): PhaseView | undefined {
   return (snapshot.activities ?? snapshot.phases).find((phase) => phase.state === "next");
 }
 
+/**
+ * What Paused says on a run still in its requirements, where the plan's rows are stages: the stage
+ * that finished before the pause and the one Start launches, by title.
+ *
+ *   pausedStages(snapshot)  // { after: { title: "Autonomous PRD refinement", doneAt }, next: { title: "Early stakeholder review", key: "kiln:early" } }
+ */
+export function pausedStages(snapshot: Snapshot): { after?: { title: string; doneAt?: string }; next?: { title: string; key: string } } | undefined {
+  if (!snapshot.requirements || snapshot.feature.phasesTotal > 0) return undefined;
+  const rows = stageRows(snapshot);
+  const after = rows.filter(row => row.state === "done").at(-1);
+  const next = rows.find(row => row.state !== "done");
+  return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), ...(next ? { next: { title: next.title, key: next.key } } : {}) };
+}
+
 export interface NeedsYouCopy {
   headline: string;
   /** The line under the headline. */
@@ -439,9 +469,9 @@ export interface NeedsYouCopy {
   notePlaceholder: string;
 }
 
-/** `agent` is the activity's own agent (AC-AGENTS-04), for a stop whose session identity names none. */
-export function needsYouCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, multiRepository = false, developmentDelivery = false, agent = "Claude Code"): NeedsYouCopy {
-  const copy = stopCopy(stop, settings, now, multiRepository, developmentDelivery, agent);
+/** `agent` is the activity's own agent (AC-AGENTS-04), for a stop whose session identity names none; `stageTitle` names a stopped requirements stage as its row does. */
+export function needsYouCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, multiRepository = false, developmentDelivery = false, agent = "Claude Code", stageTitle?: string): NeedsYouCopy {
+  const copy = stopCopy(stop, settings, now, multiRepository, developmentDelivery, agent, stageTitle);
   if (stop.rowsAreCompletionChecks) return activityKeyKind(stop.phaseId) === "merge" || activityKeyKind(stop.phaseId) === "plan_push" ? copy : { ...copy, sideHeading: "Completion checks" };
   // Rows saved at the stop read Why Kiln stopped, and wording that calls them the completion checks waits until they are (AC-STOPCHECK-01).
   const rowsAsChecks = new Set(["This is the same check Kiln runs after every phase. Later phases wait until it passes.", "This is the check Kiln runs after the pull-request session.", "These are the current delivery finalization checks."]);
@@ -449,19 +479,21 @@ export function needsYouCopy(stop: NeedsYou, settings: Snapshot["settings"], now
     ...copy,
     sideHeading: "Why Kiln stopped",
     footnote: rowsAsChecks.has(copy.footnote) ? "" : copy.footnote,
-    finishText: copy.finishText.replace(/ Kiln only looks at the (three|four) checks on the right, so it doesn’t matter how/, " It doesn’t matter how"),
+    finishText: copy.finishText.replace(/ Kiln only looks at the (three|four) checks this page lists, so it doesn’t matter how/, " It doesn’t matter how"),
   };
 }
 
 /** "Phase 3", "delivery audit", "final delivery": the stopped activity mid-sentence, as the hand-back page names it. */
 export function activityInSentence(id: string, snapshot: Snapshot): string {
+  if (activityKeyKind(id) === "requirements") return stagePosition(snapshot, id)?.row.title ?? "this requirements stage";
   return namedActivity(id) ? phaseName(id, snapshot) : id === PR_ID ? "final delivery" : `Phase ${id}`;
 }
 
-function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, multiRepository: boolean, developmentDelivery: boolean, activityAgent: string): NeedsYouCopy {
+function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, multiRepository: boolean, developmentDelivery: boolean, activityAgent: string, stageTitle?: string): NeedsYouCopy {
   const by = (stop.agent ?? activityAgent) === "Claude Code" ? "Claude" : stop.agent ?? activityAgent;
   const isPr = stop.phaseId === PR_ID;
-  const name = activityKeyKind(stop.phaseId) === "audit" ? "This audit" : activityKeyKind(stop.phaseId) === "preflight" ? "The preflight" : capitalized(phaseName(stop.phaseId));
+  const isStage = activityKeyKind(stop.phaseId) === "requirements";
+  const name = activityKeyKind(stop.phaseId) === "audit" ? "This audit" : activityKeyKind(stop.phaseId) === "preflight" ? "The preflight" : isStage ? stageTitle ?? "This requirements stage" : capitalized(phaseName(stop.phaseId));
   const copy: NeedsYouCopy = {
     headline: isPr ? developmentDelivery ? "The delivery finalization session ended before it was done." : "The pull-request session ended before it was done." : `${name} ended before it was done.`,
     line: "",
@@ -469,11 +501,11 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
     firstStep: "resume",
     freshLink: true,
     finishTitle: isPr && developmentDelivery ? "Finish the remaining delivery and review work" : isPr ? `Open the pull request with ${by}, the way you normally would` : `Finish the phase with ${by}, the way you normally would`,
-    finishText: developmentDelivery ? "Use the saved target authority and current checks on the right. Confirm required merge, deployment and artifact verification evidence; finalization accounts for every repository’s delivered and remaining review work." : isPr
+    finishText: developmentDelivery ? "Use the saved target authority and current checks this page lists. Confirm required merge, deployment and artifact verification evidence; finalization accounts for every repository’s delivered and remaining review work." : isPr
       ? multiRepository
         ? `Each changed repository needs a ready pull request from ${settings.featureBranch} into its intended base, or proof that its current feature commit is already merged into that base.`
         : `Kiln accepts a ready pull request from ${settings.featureBranch} into ${settings.baseBranch}, or proof that its current feature commit is already merged into that base.`
-      : `Finish it however you like. Kiln only looks at the ${stop.checks.length === 4 ? "four" : "three"} checks on the right, so it doesn’t matter how the phase gets closed, committed and pushed.`,
+      : `Finish it however you like. Kiln only looks at the ${stop.checks.length === 4 ? "four" : "three"} checks this page lists, so it doesn’t matter how the phase gets closed, committed and pushed.`,
     checkAgainText: developmentDelivery ? "Kiln rechecks current Git, GitHub and required artifact evidence before advancing or completing. Unresolved evidence keeps this execution stopped." : isPr
       ? "Kiln checks GitHub and the worktrees. When every changed repository has a ready pull request or verified prior integration, the feature is complete."
       : "Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase.",
@@ -488,6 +520,16 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
     notePlaceholder: "Give instructions, answer its question, or ask what you need to know before it continues.",
   };
 
+  // A requirements stage is finished, checked and carried on as a stage, never as a phase (Kiln Requirements Stages AC-STAGE-04, mockup 13).
+  if (isStage) Object.assign(copy, {
+    finishTitle: `Finish this stage with ${by}, the way you normally would`,
+    finishText: "Finish it however you like. Kiln only looks at the checks this page lists.",
+    checkAgainText: "Kiln re-checks Git. Once everything is committed, it pushes the branch and goes on. The next stage’s session finds where the PRD stands from the documents, so commit this stage’s work only when it is finished.",
+    footnote: "Later stages wait until this passes.",
+    resumeText: "Kiln first checks the work, as Check again does. If anything is not committed, it picks up the same session, with its full history, and sends your reply before it carries on with this stage. If everything is committed, it goes on, and a fresh session applies your reply as feedback before the next stage starts.",
+  });
+  // The session finished and only a step Kiln takes itself failed: the page is headed by that step, with what Git said (Kiln Home Status and Navigation AC-WHY-01).
+  if (stop.ownStep) return { ...copy, headline: "Kiln couldn’t push the feature branch.", line: `Git said: ${stop.ownStep.detail}` };
   // A stopped merge session (Kiln After Delivery AC-MERGE-06, mockup state 4): GitHub decides, and nothing starts a fresh merge session.
   if (activityKeyKind(stop.phaseId) === "merge" && stop.kind !== "selection" && stop.kind !== "billing") {
     const closed = stop.checks.filter(check => !check.passed && check.facts.some(fact => fact.includes("was closed on GitHub without merging")));
@@ -545,7 +587,7 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
     return {
       ...copy,
       headline: `${name} hasn’t started.`,
-      line: "Kiln read the phase plan and found the problem shown on the right.",
+      line: "Kiln read the phase plan and found the problem under Why Kiln stopped.",
       showFacts: false,
       firstStep: "none",
       finishTitle: "Fix the phase plan",
@@ -590,8 +632,9 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
     return { ...copy, line: "Kiln couldn’t restart this session. These are the last lines it wrote, ending with the error it got." };
   }
   // A check stopped an implementation phase no Kiln session worked on: there is no session ending to describe.
-  if (!isPr && !namedActivity(stop.phaseId) && stop.sessionId === undefined && stop.finalMessage === undefined && stop.exitCode === undefined && stop.signal === undefined) return { ...copy, headline: `${name} hasn’t passed its checks.`, line: "No Kiln session ran this phase. Kiln checked it and found what’s shown on the right.", showFacts: false, firstStep: "fresh", freshLink: false };
+  if (!isPr && !namedActivity(stop.phaseId) && stop.sessionId === undefined && stop.finalMessage === undefined && stop.exitCode === undefined && stop.signal === undefined) return { ...copy, headline: `${name} hasn’t passed its checks.`, line: "No Kiln session ran this phase. Kiln checked it and found what’s under Why Kiln stopped.", showFacts: false, firstStep: "fresh", freshLink: false };
   if (stop.finalMessage !== undefined) return { ...copy, line: "Kiln doesn’t try to interpret why. This is how the session ended." };
+  if (stop.stoppedByHook) return { ...copy, line: "A hook stopped the session before it gave a final message. These are the last lines it wrote, ending with the hook’s reason." };
   if (stop.signal !== undefined) return { ...copy, line: `The session was ended by ${stop.signal} with no final message. These are the last lines it wrote.` };
   if (stop.exitCode !== undefined && stop.exitCode !== 0) return { ...copy, line: "The session exited with an error and no final message. These are the last lines it wrote." };
   return { ...copy, line: "The session exited with no final message. These are the last lines it wrote." };

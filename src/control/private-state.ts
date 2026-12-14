@@ -1,3 +1,6 @@
+import { validPrdDirectory } from "../requirements/git.js";
+import { sourcePath } from "../requirements/source.js";
+import { startPath } from "../requirements/run-path.js";
 /** Read-only owner-controlled state access. Never invokes migration-writing readers. */
 import { lstatSync, openSync, closeSync, readSync, fstatSync, readdirSync, opendirSync, realpathSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep, basename } from "node:path";
@@ -44,6 +47,15 @@ export function privateNames(root: string, path: string): string[] {
   checkedPath(root, path);
   return readdirSync(path).sort();
 }
+/** Classify entries while listing them. Temporary files can be renamed before a later stat. */
+function privateDirectoryNames(root: string, path: string, deadline: number): string[] {
+  checkedPath(root, path);
+  const names = readdirSync(path, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
+    .map(entry => entry.name).sort();
+  deadlineCheck(deadline);
+  return names;
+}
 /** History scans avoid allocating an entire directory before their first deadline check. */
 export function* privateEntries(root: string, path: string, deadline: number): Generator<string> {
   deadlineCheck(deadline); checkedPath(root, path);
@@ -61,10 +73,10 @@ export function readWork(root: string, directory: string): SavedWork {
     if (!evidence.executionId) throw new ControlFailure("state_unavailable", "Saved execution identity is unavailable; run kiln run to upgrade under its exclusive lock.");
     raw.executionId = evidence.executionId;
   }
-  if (!raw.repository || typeof raw.repository.mainCheckoutPath !== "string" || !/^docs\/(prds|changes)\/[^/\\]+$/.test(raw.prdDirectory) || typeof raw.token !== "string" || !/^[a-f0-9]{64}$/.test(raw.token)) throw new ControlFailure("state_unavailable", "Invalid saved PRD identity.");
+  if (!raw.repository || typeof raw.repository.mainCheckoutPath !== "string" || (!raw.origin && !validPrdDirectory(raw.prdDirectory) || raw.origin && !sourcePath(raw.origin.path) && !validPrdDirectory(raw.origin.path) || raw.prdDirectory !== undefined && !validPrdDirectory(raw.prdDirectory)) || typeof raw.token !== "string" || !/^[a-f0-9]{64}$/.test(raw.token)) throw new ControlFailure("state_unavailable", "Invalid saved PRD identity.");
   const record = migrateRecord(structuredClone(raw));
   if (!record.phases || !record.pause || !Array.isArray(record.repositories) || !Object.values(record.phases).every(f => Array.isArray(f.sessionIds))) throw new ControlFailure("state_unavailable", "Invalid saved phase inventory.");
-  return { root, directory, record, canonical: resolve(record.repository.mainCheckoutPath, record.prdDirectory), observedAt: statSync(join(directory, "prd.json")).mtime.toISOString() };
+  return { root, directory, record, canonical: resolve(record.repository.mainCheckoutPath, startPath(record)), observedAt: statSync(join(directory, "prd.json")).mtime.toISOString() };
 }
 /** `unreadableKeys` names saved folders that could not be read; `scanPartial` means some folders were never listed at all. */
 export interface WorkScan { work: SavedWork[]; errors: ControlError[]; unreadableKeys: string[]; scanPartial: boolean }
@@ -75,15 +87,15 @@ export function enumerateWork(env: NodeJS.ProcessEnv, deadline = Date.now() + 50
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { work, errors, unreadableKeys, scanPartial };
       throw error;
     }
-    for (const repository of privateNames(root, root)) {
+    for (const repository of privateDirectoryNames(root, root, deadline)) {
       deadlineCheck(deadline);
+      // The home screens' folders and the plan reads' sessions hold no run (Kiln Requirements Stages, "Data Models").
+      if (repository === "home" || repository === "requirements-plan") continue;
       const repo = join(root, repository);
-      if (!lstatSync(repo).isDirectory() && !lstatSync(repo).isSymbolicLink()) continue;
       try {
-        for (const name of privateNames(root, repo)) {
+        for (const name of privateDirectoryNames(root, repo, deadline)) {
           deadlineCheck(deadline);
           const directory = join(repo, name);
-          if (!lstatSync(directory).isDirectory() && !lstatSync(directory).isSymbolicLink()) continue;
           try {
             // A folder holding nothing never saved any work; the ownership checks still apply to it.
             if (!privateNames(root, directory).length) continue;
@@ -130,6 +142,8 @@ export async function targetWork(input: string, cwd: string, env: NodeJS.Process
   const found = enumerateWork(env, deadline);
   const unresolvedKeys = [...found.unreadableKeys];
   const matching = found.work.filter(w => {
+    const written = w.record.prdDirectory && resolve(w.record.repository.mainCheckoutPath, w.record.prdDirectory);
+    if (written && (target === written || target === join(written, `${basename(written)}-prd.md`))) return true;
     if (target === w.canonical || target === join(w.canonical, `${basename(w.canonical)}-prd.md`)) return true;
     try { return retainedAliases(w).includes(target); }
     catch { unresolvedKeys.push(basename(w.directory)); return false; }

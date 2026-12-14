@@ -1,3 +1,4 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // Setting a run up again from the Folder missing page, with real Git: the limits Start keeps (AC-SAFE-03),
 // from the git commands it never runs to the billing holds, pauses, takeovers and continuation
 // authority it leaves in place. Shared helpers are in src/test-support/folder-setup-fixture.ts.
@@ -116,7 +117,7 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
     await h.engine.folderGuard({ gather: true });
     const calls = h.claudeCalls().length;
     expect(await start(h)).toEqual({ ok: true, status: 200 });
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     const record = readPrdRecord(h.stateDirectory)!;
     const launched = h.claudeCalls().slice(calls).map(call => call.prompt);
     // Phase 1 ran again first, and its Done did not fire the pause: Phase 2b, the pause's phase, launched after it.
@@ -159,7 +160,7 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
   it("leaves a takeover hold with the execution a base start archives, and says so in the list", async () => {
     const h = await landedThenStopped();
     const oldId = h.engine.record.executionId!;
-    h.engine.record.liveControl = heldBy(h);
+    h.engine.record.liveControl = await heldBy(h);
     rmSync(h.engine.worktreePath, { recursive: true, force: true });
     await h.engine.folderGuard({ gather: true });
     await h.engine.changeFolderPanel({ start: "base", fields: {} });
@@ -174,7 +175,7 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
     const h = await landedThenStopped();
     // The provider's registry of terminal sessions, which the release check reads: no terminal holds this conversation.
     mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
-    h.engine.record.liveControl = heldBy(h);
+    h.engine.record.liveControl = await heldBy(h);
     rmSync(h.engine.worktreePath, { recursive: true, force: true });
     await h.engine.folderGuard({ gather: true });
     expect(lines(panelOf(h))).toContain("End your terminal takeover and take control back");
@@ -189,7 +190,7 @@ describe("the limits Start keeps, on the cases still open (AC-SAFE-03)", () => {
   it.skipIf(process.platform !== "darwin")("refuses an existing-branch start while a terminal still holds the session, keeping the hold and making no folder", async () => {
     const h = await landedThenStopped();
     const saved = h.engine.worktreePath;
-    const hold = heldBy(h);
+    const hold = await heldBy(h);
     h.engine.record.liveControl = hold;
     const sessions = join(h.env.CLAUDE_CONFIG_DIR!, "sessions");
     mkdirSync(sessions, { recursive: true });
@@ -241,7 +242,7 @@ describe("the limits Start keeps, on the cases still open (AC-SAFE-03)", () => {
     expect(lines(panelOf(h))).toContain("Kiln will pause after Phase 3 is Done");
     const calls = h.claudeCalls().length;
     expect(await start(h, { start: "base" })).toEqual({ ok: true, status: 200 });
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     expect(readPrdRecord(h.stateDirectory)!.pause).toMatchObject({ requestedFor: "3" });
     // It didn't fire at Phase 2b, which ran first.
     expect(h.claudeCalls().slice(calls).some(call => call.prompt.includes("phase-3-returns-dashboard.md"))).toBe(true);

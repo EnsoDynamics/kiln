@@ -6,9 +6,10 @@ import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
@@ -26,7 +27,7 @@ const exitsBeforeInit: ScenarioSession = { noInit: true, actions: [] };
 const blocked: ScenarioSession = { noTranscript: true, actions: [{ result: "Blocked before any code." }] };
 
 async function cli(args: string[], stdin?: string) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), args[0]!, join(h!.repository, h!.engine.record.prdDirectory), ...args.slice(1), "--json"], { cwd: h!.sandbox.root, env: h!.env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), args[0]!, join(h!.repository, h!.engine.record.prdDirectory!), ...args.slice(1), "--json"], { cwd: h!.sandbox.root, env: h!.env, stdio: ["pipe", "pipe", "pipe"] });
   let output = ""; let error = "";
   child.stdout.on("data", b => { output += String(b); }); child.stderr.on("data", b => { error += String(b); });
   child.stdin.end(stdin ?? "");
@@ -136,17 +137,12 @@ it("kiln carry-on --leave-branch-as-is leaves the branch as it is (run restart A
 
 /** The built CLI in text mode: no --json. */
 async function cliText(args: string[]) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), args[0]!, join(h!.repository, h!.engine.record.prdDirectory), ...args.slice(1)], { cwd: h!.sandbox.root, env: h!.env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), args[0]!, join(h!.repository, h!.engine.record.prdDirectory!), ...args.slice(1)], { cwd: h!.sandbox.root, env: h!.env, stdio: ["pipe", "pipe", "pipe"] });
   let output = ""; let error = "";
   child.stdout.on("data", b => { output += String(b); }); child.stderr.on("data", b => { error += String(b); });
   child.stdin.end("");
   const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
   return { code, output, error };
-}
-/** A billing reading that says Kiln can't launch, as the launch path's own check reads it. */
-function restrictBilling() {
-  const view = h!.engine.billing.view;
-  return vi.spyOn(h!.engine.billing, "view", "get").mockReturnValue({ ...view, canLaunch: false, next: { ...(view.next ?? { route: "metered", sources: [], diagnostics: [] }), route: "metered", approved: false } as NonNullable<typeof view.next> });
 }
 
 it("kiln carry-on is refused where the conversation can be reopened (run restart AC-CARRY-04)", async () => {
@@ -167,11 +163,11 @@ it("kiln carry-on: a stale token, a billing restriction and a running session ea
   expect(stale.code).toBe(3);
   expect(h!.claudeCalls()).toHaveLength(1);
   // Billing would stop a launch.
-  const restricted = restrictBilling();
+  const restoreSubscription = await introduceExternalBilling(h!.engine);
   const billed = await cli(["carry-on", "--only-if-status-matches", await token(), "--command-id", "cli-carry-billing"]);
-  restricted.mockRestore();
+  await restoreSubscription();
   expect(billed.code).toBe(3);
-  expect(JSON.stringify(billed.body)).toContain("Billing");
+  expect(JSON.stringify(billed.body)).toMatch(/billing|spending/i);
   expect(h!.claudeCalls()).toHaveLength(1);
   // The same command ID sent twice starts one session; command-status reads the receipt.
   const status = await token();
@@ -193,11 +189,10 @@ it("kiln carry-on: a stale token, a billing restriction and a running session ea
 
 it("kiln start-again is refused under a billing restriction (run restart AC-CARRY-04)", async () => {
   await host([exitsBeforeInit, exitsBeforeInit]);
-  const restricted = restrictBilling();
+  await introduceExternalBilling(h!.engine);
   const billed = await cli(["start-again", "--only-if-status-matches", await token(), "--command-id", "cli-start-billing"]);
-  restricted.mockRestore();
   expect(billed.code).toBe(3);
-  expect(JSON.stringify(billed.body)).toContain("Billing");
+  expect(JSON.stringify(billed.body)).toMatch(/billing|spending/i);
   expect(h!.claudeCalls()).toHaveLength(1);
 });
 

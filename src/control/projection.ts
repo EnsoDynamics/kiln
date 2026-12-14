@@ -1,7 +1,24 @@
+import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
+/** Why a row's latest launch ran, or would have run, where it did, when its model already forecasts the next one (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+const launchDecisionFacts = (row: PhaseView) => {
+  const { fallback, claudeCodeMissing, substituteSlot, savedPrimary, unlaunched } = row.launchDecision ?? row.details ?? {};
+  if (row.model?.state === "ran_on" || row.model?.state === "running_on" || !fallback && !claudeCodeMissing) return {};
+  return { launch_decision: { fallback, claudeCodeMissing, substituteSlot, savedPrimary, unlaunched } };
+};
+/** A row's skips as `kiln status` gives them, with the line the page shows (Kiln Optional Implementation Steps AC-BOT-02). */
+const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, steps: skips.steps, ran_anyway: skips.ranAnyway, line: rowSkipsLine(skips) } : null;
+/** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
+const stepFacts = (steps: { name: string; state: string; startedAt?: string; askedToSkip?: true }[] | undefined) => steps?.map(step => ({ name: step.name, state: step.state, started_at: step.startedAt ?? null, asked_to_skip: step.askedToSkip === true }));
+import { startPath, writtenDirectory } from "../requirements/run-path.js";
+import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
+import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { reviewedCodexHome } from "../billing/provider-terms.js";
+import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
+import { cursorApiConnection } from "../billing/cursor.js";
 import { judgedPhase, readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { notStartedChoice } from "../engine/activity-models.js";
-import { modelDefaultsPath } from "../models/model-defaults.js";
+import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
 import { activityKeyKind } from "../state/activity-keys.js";
@@ -12,6 +29,7 @@ import { messageReceiptLabel } from "../live/target.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { cursorModelArguments } from "../session/cursor-admission.js";
 import { dirname, join } from "node:path";
 import { recentSavedOutput } from "./logs.js";
 import { readWork, retainedAliases } from "./private-state.js";
@@ -20,11 +38,12 @@ import { sessionStorageKey } from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
-import { buildSnapshot, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
 import { writeJsonAtomically } from "../state/state-files.js";
+import { retainsAttempt } from "../models/start-line.js";
 import type { BillingView } from "../billing/authority.js";
 import { publicProvenance, publicUsage, publicBillingSummary, publicCredits, fieldAvailability } from "./public-facts.js";
 import { ownResult } from "./spool.js";
@@ -40,30 +59,30 @@ import { statusCompatibility } from "../engine/compatibility-notices.js";
 import { checkFoldersSync, type FolderCheck } from "../engine/folder-check.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { displayPath } from "../engine/worktree-setup.js";
-import { kindClosed, limitFloor, limitOf, limitsInForce, loopSettings, loopsUsed } from "../state/audit-loops.js";
+import { kindClosed, limitFloor, limitOf, limitsInForce, loopSettings, loopsUsed, ranByHand } from "../state/audit-loops.js";
 import type { AuditLoopsView } from "../engine/loop-view.js";
 import { afterDeliveryFacts, continuationFacts, deliveredFacts } from "./delivered-facts.js";
 import { questionLabel, recordLabelSet, repositoryDetails } from "../engine/plan-repositories.js";
 
-export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
-/** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01). */
-const requiredInputs = (name: string) => name === "model" ? ["PRD-path", "--phase | --audits", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
+export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "cancel-exit", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
+/** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01); exit takes at most one of its two modes (Kiln Home Status and Navigation AC-CLI-01). */
+const requiredInputs = (name: string) => name === "model" ? ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal | --branch | --new-branch", "--only-if-status-matches", "--command-id"] : name === "exit" ? ["PRD-path", "[--after-current-step | --now]", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
 interface Instructions { continuation_prompt: string | null; fresh_session_instructions: { command: string; prompt: string } | null }
 export interface InspectionCache { version: 1; execution_id: string; observed_at: string; snapshot: Snapshot; last_activity?: ActivityObservation; handoffs?: Record<string, Instructions> }
 function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot): Instructions {
   const session = selected.record; const cwd = engine.workingDirectoryOf(session);
   const current = view.needsYou?.sessionId === session.sessionId ? view.needsYou : undefined;
-  if (current) return { continuation_prompt: current.resumePrompt ?? null, fresh_session_instructions: { command: current.freshSessionCommand, prompt: current.freshSessionPrompt } };
+  if (current) return { continuation_prompt: current.resumePrompt ?? null, fresh_session_instructions: current.freshSessionCommand ? { command: current.freshSessionCommand, prompt: current.freshSessionPrompt } : null };
   const run = session.runs.at(-1); const plan = engine.record.plan?.find(p => p.id === selected.phase);
   const task = engine.auditRecoveryTask(selected.phase, cwd);
   const fresh = task ? auditRecoveryPrompt(task, engine.deliveryAuthority())
     : session.kind === "pull_request" ? pullRequestSessionPrompt({ deliveryAuthority: engine.deliveryAuthority(), featureName: engine.paths.featureName, prdFile: engine.pathFrom(cwd, engine.prdFile()), branch: engine.record.settings.featureBranch,
       repositories: engine.pullRequestRepositories().map(r => ({ name: r.name, github: r.github, worktreePath: expandHome(r.worktreePath), baseBranch: r.baseBranch, isPrd: r.kind === "prd" })), deliveryBlock: engine.deliveryBlockNow() })
-    : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd), true) : null;
+    : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd, session.phaseId), true) : null;
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
-    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${engine.record.prdDirectory}/${plan.file}`) } : {}) }),
-    fresh_session_instructions: providerFresh ? { command: session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
+    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`), skipSteps: engine.skipStepsOf(selected.phase) } : {}) }),
+    fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
 /** Reuse the browser's presentation/eligibility without loading whole transcripts for status. */
@@ -87,7 +106,7 @@ function inspectionReader(engine: Engine, deadline: number): Engine {
   const bounded = new Proxy(engine, { get(target, name, receiver) {
     deadlineCheck(deadline);
     if (name === "sessionRecord") return sessionRecord;
-    if (name === "transcriptMissing") return (session: SessionRecord) => session.agentId === "codex" ? target.transcriptMissing(session) : !claudeHistoryAvailability(target.environment, session.sessionId, deadline).available;
+    if (name === "transcriptMissing") return (session: SessionRecord) => (session.agentId === "codex" || session.agentId === "cursor") ? target.transcriptMissing(session) : !claudeHistoryAvailability(target.environment, session.sessionId, deadline).available;
     if (name === "current" && target.current?.session) {
       const current = target.current; const saved = sessionRecord(current.phaseKey, current.session!.sessionId);
       if (!saved) throw new ControlFailure("state_unavailable", "The active inspection session is unavailable.");
@@ -113,7 +132,8 @@ export function inspectionSnapshot(engine: Engine, deadline = Date.now() + 5000)
     const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as T;
     deadlineCheck(deadline); return parsed;
   } };
-  const snapshot = buildSnapshot(bounded, undefined, { includeTiming: false, output: session => bounded.outputLines(session), auditStore });
+  // Whether the run works is read from this snapshot's own status line, never from a second snapshot.
+  const snapshot = bounded.readingWork(() => buildSnapshot(bounded, undefined, { includeTiming: false, output: session => bounded.outputLines(session), auditStore }), built => runLine(bounded, built).working);
   deadlineCheck(deadline); return snapshot;
 }
 export function cacheSnapshot(engine: Engine, snapshot: Snapshot): void {
@@ -128,7 +148,7 @@ export function cacheSnapshot(engine: Engine, snapshot: Snapshot): void {
 /** Called only during controller startup, while kiln run owns its exclusive PRD lock. */
 export function bindExecutionAliases(engine: Engine): void {
   const work = readWork(dirname(dirname(engine.stateDirectory)), engine.stateDirectory);
-  const aliases = [...new Set([...retainedAliases(work).filter(path => !path.endsWith("-prd.md")), work.canonical, join(expandHome(engine.record.settings.worktreePath), engine.record.prdDirectory)])];
+  const aliases = [...new Set([...retainedAliases(work).filter(path => !path.endsWith("-prd.md")), work.canonical, join(expandHome(engine.record.settings.worktreePath), startPath(engine.record))])];
   writeDurableMetadata(join(engine.stateDirectory, "inspection-aliases.json"), { version: 1, execution_id: engine.record.executionId, canonical: work.canonical, aliases: aliases.map(path => ({ path, provenance: "git_resolved_at_controller_start" })) });
 }
 
@@ -178,6 +198,10 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
   const attemptAccount = (lastRun?.codex?.account ? publicProvenance(lastRun.codex.account) : null) ?? (lastRun?.billing ? publicBilling(lastRun.billing, !reachable) : null);
   const attemptAt = lastRun?.codex?.account?.at ?? lastRun?.billing?.observedAt ?? null;
   const fallback = view?.settings?.models?.fallback;
+  // The fallback setting is in force only while models are picked for each phase: one model has no fallback (Kiln Model Modes AC-MODE-03).
+  const inForce = !!fallback?.enabled && view?.settings?.models?.mode !== "one_model";
+  // Limits are marked against the threshold only while the threshold setting is in force; a snapshot saved before the setting had three values reads its switch.
+  const thresholdInForce = inForce && (fallback.use === undefined || fallback.use === "threshold");
   const facts = (entry: AgentView | undefined) => {
     if (!entry) {
       const reason = "No activity is current or next.";
@@ -187,8 +211,11 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
     const next = account && (account.agentId !== "codex" || account.email || account.accountId || account.routingAccountId) ? publicAccount(account, !reachable || !!account.stale) : null;
     const usageAt = account?.limitsObservedAt ?? null;
     return {
+      ...(entry.agentId === "cursor" ? { model_usage: [...new Map(entry.spendingRoutes?.map(route => [route.model, route])).values()].map(route => ({
+        model: route.model, usage: observed(route.meter ? { label: route.meter.label, percent: route.meter.percent } : null, route.meter?.observedAt ?? null, route.meter ? null : "Applicable usage unknown.", !reachable),
+      })) } : {}),
       next_attempt: observed(next, account?.updatedAt ?? null, account?.error ?? entry.readinessErrors?.join(" ") ?? (!next ? "Current provider identity is unavailable." : null), account?.stale || !!account?.error),
-      usage: observed(usageAt ? account?.limits.map(limit => ({ ...(publicUsage(limit) as object), ...(fallback?.enabled ? { over_threshold: (limit as { overThreshold?: true }).overThreshold === true } : {}) })) : null, usageAt, account?.limitsError ?? account?.limitsUnavailable ?? (!usageAt ? "Dated usage for this account is unavailable." : account?.limitsStale ? "Usage was retained without a fresh usage read." : null), account?.limitsStale || account?.stale || !!account?.limitsError),
+      usage: observed(usageAt ? account?.limits.map(limit => ({ ...(publicUsage(limit) as object), ...(thresholdInForce ? { over_threshold: (limit as { overThreshold?: true }).overThreshold === true } : {}) })) : null, usageAt, account?.limitsError ?? account?.limitsUnavailable ?? (!usageAt ? "Dated usage for this account is unavailable." : account?.limitsStale ? "Usage was retained without a fresh usage read." : null), account?.limitsStale || account?.stale || !!account?.limitsError),
       recovery: observed(account?.codexUsageObservedAt ? account.codexUsage : null, account?.codexUsageObservedAt ?? null, account?.error ?? (account?.codexUsage ? null : "No provider recovery permission was observed."), account?.codexUsageStale ?? account?.stale),
       billing: billingFacts(entry.billing, account, reachable),
     };
@@ -199,9 +226,45 @@ export function accountFacts(work: SavedWork, snapshot: Snapshot | undefined, re
     original_attempt: observed(lastSession?.codex?.originalAccount ? publicProvenance(lastSession.codex.originalAccount) : null, lastSession?.codex?.originalAccount?.at ?? null, lastSession?.codex?.originalAccount ? null : "Original account provenance unavailable."),
     ...facts(reported),
     other_agents: needed.filter(entry => entry !== reported).map(entry => ({ agent: entry.agentId, ...facts(entry) })),
-    ...(fallback?.enabled ? { fallback: { enabled: true, threshold: fallback.threshold } } : {}),
+    ...(inForce ? { fallback: { enabled: true, ...(fallback.use === undefined ? {} : { use: fallback.use }), ...publicThresholds(fallback) } } : {}),
     resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit,
+    // Every signed-in account as the Accounts card shows it, only from the live controller's snapshot (Kiln Accounts and Usage AC-CLI-01).
+    ...(reachable && snapshot ? { accounts: snapshot.accounts.entries.map(publicAccountEntry) } : {}),
   };
+}
+
+/**
+ * One Accounts card entry as `kiln account` reports it (Kiln Accounts and Usage, "Command line"):
+ * the agent, its tag, identity and plan, each limit with its percent and reset or its state, the
+ * threshold, how it is billed, when it was read and a failed reading's times.
+ *
+ *   publicAccountEntry(entry)
+ *   // { agent: "codex", agent_name: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", limits: [{ label: "5-hour", state: "read", percent: 12, resets_at, resets_on: null, near: false, past_threshold: false }], threshold: 95, billing: "ChatGPT plan. …", read_at, failed: null, reading: false, problem: null, usage_problem: null, separate_charges: null }
+ */
+export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number]): Record<string, unknown> {
+  const separate = entry.billing?.separate;
+  return {
+    agent: entry.agentId, agent_name: entry.agent, tag: entry.tag, slot: entry.slot ?? null,
+    identity: entry.identity ?? null, plan: entry.plan ?? null, usage: entry.usage,
+    limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true })),
+    threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
+    read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
+    problem: entry.problem ?? null, no_account: entry.noAccount ? { reason: entry.noAccount.reason, remedy: entry.noAccount.remedy } : null, usage_problem: entry.usageProblem ?? null,
+    separate_charges: separate ? { terms: separate.terms, used_by: separate.usedBy, accepted_at: separate.accepted?.at ?? null } : null,
+  };
+}
+/**
+ * Each agent's threshold as a status reports it, and the one threshold only while every agent's is
+ * the same (Kiln Accounts and Usage, "`threshold` in command output"). A snapshot saved before each
+ * agent had its own threshold held one, which was every agent's.
+ *
+ *   publicThresholds({ thresholds: { claude_code: 95, codex: 95, cursor: 80 } })  // { thresholds: { claude_code: 95, codex: 95, cursor: 80 } }
+ *   publicThresholds({ threshold: 90 })                                          // { thresholds: { claude_code: 90, codex: 90, cursor: 90 }, threshold: 90 }
+ */
+export function publicThresholds(fallback: { thresholds?: Thresholds; threshold?: number }): { thresholds: Thresholds; threshold?: number } {
+  const thresholds = fallback.thresholds ?? everyThreshold(fallback.threshold === undefined ? {} : Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])));
+  const shared = sharedThreshold(thresholds);
+  return { thresholds, ...(shared === undefined ? {} : { threshold: shared }) };
 }
 function publicBilling(b: import("../billing/inspection.js").BillingSummary | undefined, stale = false): unknown {
   if (!b) return null;
@@ -262,7 +325,7 @@ function folderFacts(check: FolderCheck, canonical: string, record: SavedWork["r
 }
 export function statusProjection(work: SavedWork, engine?: Engine, full = false, deadline = Date.now() + 5000): Result {
   const folders = failingFolders(engine?.record ?? work.record, engine, deadline);
-  if (folders) return folderMissingStatus(work, engine, folders, full);
+  if (folders) return folderMissingStatus(work, engine, folders, full, deadline);
   const before = engine ? JSON.stringify(engine.record) : null;
   const cache = engine ? null : cached(work, deadline);
   const statusErrors = [];
@@ -286,7 +349,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     try { modelSession = readInspectionSession(work, sessionKey, sessionId, deadline); }
     catch { statusErrors.push(errorFact("state_unavailable", "The current session model observation is unavailable.")); }
   }
-  const state = view?.feature.state ?? (!record.startedAt ? "not_started" : record.completedAt ? "complete" : savedStop ? "needs_you" : wait ? "waiting" : record.pause.activeSince ? "paused" : "implementing");
+  const state = view?.feature.state ?? (!record.startedAt ? "not_started" : record.completedAt ? "complete" : savedStop ? "needs_you" : wait ? "waiting" : record.pause.activeSince ? "paused" : record.requirements?.phase === "early_review" || record.requirements?.phase === "final_review" ? record.requirements.phase : "implementing");
   const leaves = (record.plan ?? []).filter(p => !p.splitInto?.length);
   let control: ReturnType<Engine["controlView"]> | undefined;
   try { control = engine ? inspectionReader(engine, deadline).controlView() : undefined; }
@@ -301,7 +364,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const savedMessage = savedStop && savedStop[1].stop?.kind !== "not_resumable" && !savedStop[1].stop?.interrupted ? modelSession?.runs.at(-1)?.result?.text : undefined;
   const audit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === phase);
   const preflight = phase !== null && activityKeyKind(phase) === "preflight";
-  const savedActivity = { phase_id: audit || preflight ? null : phase, kind: audit?.kind ?? record.activities?.find(a => a.key === phase)?.kind ?? (phase === null ? null : activityKeyKind(phase) === "phase" ? "implementation" : activityKeyKind(phase)), title: audit ? recordedAuditName(record, audit).title : preflight ? "Preflight" : record.plan?.find(p => p.id === phase)?.title ?? (phase === "pr" ? "Final delivery" : null), round: audit?.round ?? null, continuation_index: audit?.continuationIndex ?? null, activity_id: audit?.activityId ?? null };
+  const stage = record.requirements?.stages.find(s => `req-${s.activityId}` === phase);
+  const savedActivity = { phase_id: audit || preflight ? null : phase, kind: audit?.kind ?? record.activities?.find(a => a.key === phase)?.kind ?? (phase === null ? null : activityKeyKind(phase) === "phase" ? "implementation" : activityKeyKind(phase)), title: stage ? stage.ran[0]?.title ?? stage.expected?.title ?? (stage.task === "review" ? "Stakeholder review" : "Next requirements stage") : audit ? recordedAuditName(record, audit).title : preflight ? "Preflight" : record.plan?.find(p => p.id === phase)?.title ?? (phase === "pr" ? "Final delivery" : null), round: audit?.round ?? null, continuation_index: audit?.continuationIndex ?? null, activity_id: audit?.activityId ?? null };
   const completedKey = record.activities?.findLast(a => record.phases[a.key]?.doneAt)?.key;
   // A pending request carried through a Folder missing base-branch start names its phase (missing worktree recovery, "The Folder Check").
   const pauseKey = record.pause.activeSince ? completedKey : record.pause.requestedFor ?? view?.liveControl?.target.activityKey ?? phase;
@@ -315,8 +379,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const retainedInstructions = sessionId ? cache?.handoffs?.[sessionId] : undefined;
   if (savedStop && !stop && !retainedInstructions) statusErrors.push(errorFact("state_unavailable", "Saved inspection stop details are unavailable; readable stop facts are retained, but no matching recovery instructions were saved."));
   const savedHumanRequests = modelSession?.agentId === "codex" ? modelSession.runs.at(-1)?.codex?.humanRequests ?? null : modelSession ? [] : null;
-  const stopDetail = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !reachable) } : {}), reason: stop.kind, final_message: stop.finalMessage ?? null, message_complete: true, failed_checks: stop.checks.filter(c => !c.passed), session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null }
-    : savedStop ? { reason: savedStop[1].stop!.kind, final_message: savedMessage?.trim() ? savedMessage : null, message_complete: !!modelSession, message_reason: !modelSession ? "Saved session is unavailable; its final message cannot be established." : savedMessage?.trim() ? null : "No final message was saved for this stop.", failed_checks: savedStop[1].stop!.checks.filter(c => !c.passed), checked_at: savedStop[1].stop!.checkedAt, human_requests: savedHumanRequests,
+  const stopDetail = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !reachable) } : {}), reason: stop.kind, final_message: stop.finalMessage ?? null, message_complete: true, failed_checks: stop.checks.filter(c => !c.passed), session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null, ...(stop.ownStep ? { own_step: stop.ownStep } : {}) }
+    : savedStop ? { reason: savedStop[1].stop!.kind, final_message: savedMessage?.trim() ? savedMessage : null, message_complete: !!modelSession, message_reason: !modelSession ? "Saved session is unavailable; its final message cannot be established." : savedMessage?.trim() ? null : "No final message was saved for this stop.", failed_checks: savedStop[1].stop!.checks.filter(c => !c.passed), checked_at: savedStop[1].stop!.checkedAt, human_requests: savedHumanRequests, ...(savedStop[1].stop!.ownStep && !record.billing?.hold ? { own_step: savedStop[1].stop!.ownStep } : {}),
       session_id: sessionId ?? null, sessionId: sessionId ?? null, activity: savedActivity, agent: modelSession ? modelSession.agentId ?? "claude_code" : null,
       recovery: retainedInstructions ? { state: "stale", observed_at: cache!.observed_at, reason: "Controller disconnected; last-known recovery instructions.", ...retainedInstructions } : { state: "unavailable", observed_at: null, reason: "Saved recovery instructions are unavailable without a matching inspection sidecar.", resume_command: null, continuation_prompt: null, fresh_session_instructions: null } } : null;
   let progress: ProgressRow[] = [];
@@ -349,17 +413,23 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   // The activity status reports: the current one, else the next (Kiln Phase Model Tiers, "Command line").
   const reportedRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? view?.activities?.find(a => a.state === "next" || a.state === "planned");
   const reportedChoice = reportedRow?.model?.choice;
-  const answer = result({ prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
+  // A live run says what the home screen shows for it (Kiln Home Status and Navigation, "Interfaces").
+  const line = engine && view ? runLine(engine, view) : undefined;
+  const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
     controller: reachable ? "reachable" : "stopped", working_sessions: active ? 1 : 0, facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
     state, phases: { completed: view?.feature.phasesDone ?? leaves.filter(p => effectiveRecordedClosed(record, p)).length, total: view?.feature.phasesTotal ?? leaves.length },
     activity: activityFacts((view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? savedActivity) as Record<string, unknown>),
+    // The current activity's progress steps, a skipped one and one run though asked to skip included (Kiln Optional Implementation Steps AC-BOT-02).
+    steps: stepFacts(view?.current?.steps ?? view?.needsYou?.steps) ?? null,
+    // Which optional steps each implementation phase runs, on or off (AC-BOT-02).
+    optional_steps: Object.fromEntries(Object.entries(stepsOn(record.settings)).map(([step, on]) => [step, on ? "on" : "off"])),
     // The reported activity's agent and model: its session's recorded choice, else its row's choice (Kiln Phase Model Tiers, "Command line").
     agent: view?.current?.agentId ?? stop?.agentId ?? modelSession?.agentId ?? reportedChoice?.agentId ?? null, model: view?.current?.requested ?? view?.current?.model ?? stop?.requested ?? (reportedChoice ? { model: reportedChoice.model, ...(reportedChoice.effort ? { effort: reportedChoice.effort } : {}) } : null),
-    requested_model: modelSession ? { model: modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
+    requested_model: modelSession ? { model: modelSession.cursor?.launchSpec ?? modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.cursor?.confirmedModel ? { model: modelSession.runs.at(-1)!.cursor!.confirmedModel } : modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
     started_at: record.startedAt ?? null, last_activity: { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) },
-    live_control: view?.liveControl ? { ...view.liveControl, messages: view.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...view.liveControl.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null,
+    live_control: view?.liveControl ? { ...view.liveControl, messages: view.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, view.liveControl!.agent) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...view.liveControl.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null,
     compatibility: statusCompatibility(record),
     pause_status: pauseStatus,
     // The snapshot's loop limits, counts and position (AC-STOP-05); read from the record when no snapshot was saved.
@@ -373,9 +443,11 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     after_delivery: afterDeliveryFacts(record, view?.afterDelivery),
     pause: record.pause, usage_wait: view?.waiting ? { ...view.waiting, ...publicIdentity(view.waiting), limit: publicLimit(view.waiting.limit, !reachable) } : wait?.[1].wait ?? null, stop: stopDetail && { ...stopWaivers(stopDetail as Record<string, unknown>), locate: locateFacts(record, work.canonical, control) },
     // Each activity's tier and model, as the snapshot gives them (Kiln Phase Model Tiers, "Command line").
-    progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null }; }),
+    progress: progress.map(row => { const shown = view?.activities?.find(a => a.id === row.key || a.id === engine?.judgedId(row.key)); return { ...row, tier: shown?.tier ?? null, model: shown?.model ?? null, skips: skipsFacts(shown?.skips) }; }),
     // Every row of the plan, those Kiln hasn't allocated yet and the planned ones included, with its tier and model, so a bot reads which it may change with kiln model (AC-PICK-05).
-    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null })) : null,
+    plan_models: view?.activities ? view.activities.map(a => ({ id: a.id, title: a.title, kind: a.kind ?? "phase", planned: a.plannedActivity === true, tier: a.tier ?? null, model: a.model ?? null, ...launchDecisionFacts(a), skips: skipsFacts(a.skips), ...(a.skippedByLimit ? { skipped_by_limit: true } : {}), ...(a.byHand ? { by_hand: a.byHand } : {}) })) : null,
+    // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
+    billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
@@ -388,20 +460,30 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
 /** The audit loop limits and counts from the saved record, for a run with no saved snapshot; no position without one. */
 function savedAuditLoops(record: SavedWork["record"]): AuditLoopsView {
   const limits = limitsInForce(record);
-  const kind = (one: "delivery" | "test") => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), closed: kindClosed(record, one), floor: limitFloor(record, one) });
+  const kind = (one: "delivery" | "test") => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), closed: kindClosed(record, one), floor: limitFloor(record, one), skipped: limitOf(limits, one) === 0, ...(ranByHand(record, one) ? { byHand: true as const } : {}) });
   return { settings: loopSettings(record.settings), delivery: kind("delivery"), test: kind("test"), ...(record.auditLoops?.atPullRequest ? { frozen: { at: record.auditLoops.atPullRequest.at } } : {}) };
 }
 /** `--detail full`'s settings: the runtime preferences and the two audit loop limits. */
 function settingsFacts(record: SavedWork["record"]): Record<string, unknown> {
   const loops = loopSettings(record.settings);
-  return { keep_awake: record.settings.keepAwake, resume_after_usage_limit: record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit };
+  return { keep_awake: record.settings.keepAwake, resume_after_usage_limit: record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(record.settings), ...(record.requirements ? { wait_at_early_review: record.settings.waitAtEarlyReview !== false } : {}) };
 }
 /** `kiln status` while a folder is missing (AC-GONE-02): the state, no current activity, no stop, no phase progress. */
-function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean): Result {
+function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folders: FolderCheck, full: boolean, deadline: number): Result {
   const record = engine?.record ?? work.record;
   const reachable = !!engine;
   const control = engine ? engine.controlView() : undefined;
   const reset = control?.controls.find(one => one.name === "reset");
+  // The setup panel shows the Accounts card while a folder is missing, so `kiln account` reports it too (Kiln Accounts and Usage AC-CLI-01).
+  const errors = [];
+  let account: Record<string, unknown> | undefined;
+  if (full) {
+    let view: Snapshot | undefined;
+    try { view = engine ? inspectionSnapshot(engine, deadline) : undefined; }
+    catch { errors.push(errorFact("state_unavailable", "The current browser projection could not be assembled; account facts come from saved records.")); }
+    const history = readHistory(work, undefined, deadline);
+    try { account = accountFacts(work, view, reachable && !!view, history); } finally { history.dispose(); }
+  }
   return result({ prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
@@ -410,8 +492,8 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
     progress: [], started_at: record.startedAt ?? null, completion: { completed_at: null, pull_requests: [], merged_branches: [] },
     // Reset is the one control left while a folder is missing (run restart "Availability"), so a running Kiln returns its status token.
     status_token: control?.token ?? null, controls: PLANNED_CONTROLS.map(name => name === "reset" && reset ? { name, available: reset.available, reason: reset.reason, required_inputs: ["PRD-path", "--only-if-status-matches", "--command-id"], invocation: ["kiln", name, work.canonical] } : { name, available: false, reason: "This run’s folder is missing; set the run up again with kiln run.", required_inputs: requiredInputs(name), invocation: null }), unsent_replies: [],
-    ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record) } : {}),
-  });
+    ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record), account } : {}),
+  }, errors);
 }
 /** The audit store's waiver results, read through the same private, bounded reads as inspection. */
 function auditWaiverReader(root: string, stateDirectory: string, deadline: number): AuditWaiverReader {
@@ -435,12 +517,54 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if (!selected) return control(false, "No saved session.");
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");
-  const provider = selected.record.agentId === "codex" ? selected.record.conversation?.threadId : selected.record.sessionId;
+  const provider = selected.record.agentId === "cursor" ? selected.record.cursor?.chatId : selected.record.agentId === "codex" ? selected.record.conversation?.threadId : selected.record.sessionId;
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
   const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
   const liveRun = selected.record.runs.at(-1);
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
+}
+/** A disconnected handoff reads the cached inspection alongside the current private ledger,
+ * so a historical withdrawal takes effect even if the inspection sidecar predates it.
+ * `resuming`: the saved conversation being resumed, judged as Kiln's own Resume judges it, so an
+ * optional account reading that failed doesn't withhold it (AC-SPEND-04). With Kiln not running,
+ * the resume command its cached stop offered stands where the cached inspection alone would refuse
+ * it, apart from an API credential in the terminal's environment; that path reads no ledger, since
+ * metered acceptances can no longer be withdrawn. */
+function terminalSpending(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
+  if (judged(work, view, agent, model, env, engine, resuming)) return true;
+  // Offline, a resume the cached stop offered for this conversation stands unless the terminal carries an API
+  // credential; a Codex conversation also needs its own saved home, which the command pins.
+  // The requirements review's hand-back command is judged by billing the same way, so it stands offline too (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04).
+  const offered = view?.needsYou?.sessionId === resuming?.sessionId && !!view?.needsYou?.resumeCommand
+    || view?.requirements?.review?.resumeSessionId === resuming?.sessionId && !!view?.requirements?.review?.resumeCommand;
+  return !engine && !!resuming && offered && !overridden(agent, env) && (agent !== "codex" || !!resuming.conversation?.codexHome);
+}
+function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, model: string, env: NodeJS.ProcessEnv, engine?: Engine, resuming?: SessionRecord): boolean {
+  const panel = view?.agents?.find(a => a.agentId === agent);
+  const exact = panel?.spendingRoutes?.find(r => r.model === model);
+  const ordinary = agent === "codex" || agent === "claude_code" && !model.includes("[1m]");
+  const ordinaryBilling = panel?.spendingRoutes?.length ? panel.spendingRoutes.find(r => !r.model.includes("[1m]"))?.billing : panel?.billing;
+  const target = engine && resuming ? engine.resumeBillingTarget(resuming) : undefined;
+  const continuation = !!target?.subscriptionContinuation;
+  const billing = engine ? engine.billing.forTarget(target ?? engine.billingTarget(agent, model)) : exact?.billing ?? (ordinary ? ordinaryBilling : undefined);
+  const review = billing?.next?.spending;
+  if (!billing || billing.executionId !== work.record.executionId || !review?.permitted || !billing.canLaunch) return false;
+  if (billing.next?.route === "subscription" && !engine && overridden(agent, env)) return false;
+  if (agent === "codex") return reviewedCodexHome(engine?.record.billing ?? work.record.billing, billing.next, env, continuation);
+  const ledger = (engine?.record.billing ?? work.record.billing)?.spending;
+  return review.charges.length > 0 && review.charges.every(c => {
+    if (c.required === "subscription") return true;
+    if (!c.routeId || c.required !== "paid" && ledger?.paidRoutes.includes(c.routeId)) return false;
+    return c.required === "included" || ledger?.decisions.some(d =>
+      d.id === (c.required === "paid" ? c.paidId : c.warningId) && d.termsId === c.termsId && !d.withdrawnAt);
+  });
+}
+/** A separately billed credential in the terminal's environment that would take the subscription's place. */
+function overridden(agent: AgentId, env: NodeJS.ProcessEnv): boolean {
+  if (agent === "cursor") return cursorApiConnection(env);
+  if (agent === "claude_code") return environmentRoutesClaudeElsewhere(env);
+  return false;
 }
 export async function handoffProjection(work: SavedWork, selector: string | undefined, env: NodeJS.ProcessEnv, engine?: Engine): Promise<Result> {
   const folders = failingFolders(engine?.record ?? work.record, engine, Date.now() + 5000);
@@ -465,24 +589,28 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     // With Kiln not running, a stop on an activity that hasn't started takes its current choice resolved now,
     // so a Model defaults, tier or change made after Kiln stopped names the agent its fresh session runs on (AC-PICK-07).
     const offline = !engine && stop && view && notStartedRow(work, view, stop.phaseId) ? offlineChoice(work, view, stop.phaseId, env).agentId : undefined;
+    const choice = stop && view ? engine?.standingChoice(stop.phaseId) ?? offlineChoice(work, view, stop.phaseId, env) : undefined;
+    const mayOpen = choice && terminalSpending(work, view, choice.agentId, choice.launchSpec ?? choice.model ?? "", env, engine);
     return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: {
       // With no session, the facts follow the activity's current choice (Kiln Phase Model Tiers AC-AGENTS-04).
       session_id: null, provider_session_id: null, agent: (stop && engine ? engine.agentOf(stop.phaseId) : offline) ?? view?.agents?.find(entry => entry.inUse)?.agentId ?? null,
-      phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: "No saved session.", active_under_kiln: false,
+      phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and check the account's billing card before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
-      fresh_session_instructions: stop ? { command: offline && cwd ? (offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
+      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
     } }, history.errors);
   }
   const session = selected.record; const cwd = session.workingDirectory ?? work.record.settings.worktreePath;
-  const rawProvider = session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
+  const rawProvider = session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
   const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
   let available = false; let reason = "Provider conversation identity is unknown.";
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) reason = "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.";
   else if (!workingDirectoryAvailable(cwd)) reason = "The recorded working directory is unavailable.";
   else if (provider) {
     try {
-      if (session.agentId === "codex") {
+      if (session.agentId === "cursor") {
+        available = !!session.cursor?.transcript && existsSync(session.cursor.transcript) && session.runs.at(-1)?.cursor?.settled === true;
+      } else if (session.agentId === "codex") {
         const rpc = new CodexHistoryRpc("codex", cwd, { ...env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, AbortSignal.timeout(30000));
         try { await rpc.initialize(); const response = await rpc.call<{ thread: { id: string } }>("thread/read", { threadId: provider, includeTurns: false }); available = response.thread.id === provider; } finally { await rpc.close(); }
       } else {
@@ -514,21 +642,31 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   // With Kiln not running, the choice is resolved now from the saved record, Model defaults and the plan on disk.
   const movedTo = engine ? (engine.reopenMatchesChoice(selected.phase, session) ? undefined : engine.agentOf(selected.phase)) : cachedChoiceMove(work, view, selected.phase, session, env);
   const choiceMoved = movedTo !== undefined;
+  const freshChoice = choiceMoved ? engine?.standingChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env, session)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
-    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
+    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
   }
   if (available && movedTo) {
     available = false;
     reason = `This activity hasn't started, and its model choice is no longer the one this conversation ran on, so it isn't reopened. Start a fresh ${AGENT_NAMES[movedTo]} session with the instructions below.`;
   }
-  const argv = session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
+  const historyAvailable = available;
+  const resumeEnv = session.conversation?.codexHome ? { ...env, CODEX_HOME: session.conversation.codexHome } : env;
+  const permitted = terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, resumeEnv, engine, session);
+  const freshPermitted = freshChoice ? terminalSpending(work, view, freshChoice.agentId, freshChoice.launchSpec ?? freshChoice.model ?? "", env, engine) : terminalSpending(work, view, session.agentId ?? "claude_code", session.cursor?.launchSpec ?? session.model, env, engine);
+  if (movedTo && !freshPermitted && !owned && !requiresRelease) reason = `This activity's earlier conversation isn't reopened. Open Kiln and check ${AGENT_NAMES[movedTo]}'s billing card before starting a fresh session.`;
+  if (available && !permitted) {
+    available = false;
+    reason = "Open Kiln and check the billing card of this conversation's account before resuming in a terminal.";
+  }
+  const argv = session.cursor ? ["agent", ...cursorModelArguments(session.cursor.launchSpec), "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
-    provider_history: { state: available ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
-    resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
+    provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
+    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }
 /**
@@ -541,11 +679,11 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
  *   cachedChoiceMove(work, view, "2", codexSession, env)  // "claude_code", after Phase 2 was changed to Claude Code
  */
 function cachedChoiceMove(work: SavedWork, view: Snapshot | undefined, key: string, session: SessionRecord, env: NodeJS.ProcessEnv): AgentId | undefined {
-  if (!view) return undefined;
+  if (!view || retainsAttempt(session)) return undefined;
   const model = notStartedRow(work, view, key);
   if (!model) return undefined;
   const sessionAgent = session.agentId ?? "claude_code";
-  const now = offlineChoice(work, view, key, env);
+  const now = offlineChoice(work, view, key, env, session);
   // Another agent is a move even when the saved snapshot holds no model list to resolve its model against;
   // so is Model defaults that can't be read, which leaves no model to match, as `reopenMatchesChoice` finds.
   if (!now.modelName || now.agentId !== sessionAgent) return now.agentId;
@@ -569,19 +707,29 @@ function notStartedRow(work: SavedWork, view: Snapshot, key: string) {
 /**
  * An activity's choice resolved now with Kiln not running (AC-PICK-07), against the model lists the
  * saved snapshot carries. `listed` is false when it holds no list for the agent the choice names,
- * so only the agent is known and the saved row decides the model.
+ * so only the agent is known and the saved row decides the model. `session`: its latest
+ * conversation, whose fallback stays the choice while it is used for everything.
  */
-function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS.ProcessEnv): ActivityChoice & { listed: boolean } {
+function offlineChoice(work: SavedWork, view: Snapshot, key: string, env: NodeJS.ProcessEnv, session?: SessionRecord): ActivityChoice & { listed: boolean } {
   const lists: Partial<Record<AgentId, ModelList>> = {};
   for (const agent of view.agents ?? []) {
     if (agent.models) lists[agent.agentId] = { models: agent.models.map(entry => ({ value: entry.value, resolvedModel: entry.value, displayName: entry.displayName, description: "", supportsEffort: entry.efforts.length > 0, supportedEffortLevels: entry.efforts as Effort[], supportsAutoMode: !entry.needsAutoMode, ...(entry.defaultEffort ? { defaultEffort: entry.defaultEffort } : {}) })) };
   }
   const prd = work.record.repositories.find(entry => entry.kind === "prd");
-  const read = readPlanAt(expandHome(prd?.worktreePath ?? work.record.settings.worktreePath), work.record.prdDirectory);
-  const plan = read.ok ? recordedPlan(read.plan) : work.record.plan ?? [];
+  const read = work.record.prdDirectory && readPlanAt(expandHome(prd?.worktreePath ?? work.record.settings.worktreePath), work.record.prdDirectory);
+  const plan = read && read.ok ? recordedPlan(read.plan) : work.record.plan ?? [];
   // The snapshot lists every installed agent, so an absent Claude Code entry means it isn't installed; one saved before agents were listed ran Claude Code.
   const claudeCodeInstalled = view.agents ? view.agents.some(entry => entry.agentId === "claude_code" && entry.installed) : true;
-  const choice = notStartedChoice({ record: work.record, plan, defaultsPath: modelDefaultsPath(env), claudeCodeInstalled, lists, session: () => undefined }, key);
+  const choice = notStartedChoice({ record: work.record, plan, defaultsPath: modelDefaultsPath(env), settingsPath: prdSettingsPath(work.directory), claudeCodeInstalled, lists, session: () => undefined }, key);
+  // Used for everything, a later fallback the latest launch ran on stays the choice while the settings it was chosen from stand.
+  const launch = choice.everything && session?.launch;
+  const used = launch && launch.fallback?.forEverything && launch.settingsRevision === settingsRevision({ defaultsPath: modelDefaultsPath(env), settingsPath: prdSettingsPath(work.directory) })
+    ? launch.candidates?.find(one => one.slot === launch.fallback!.slot) : undefined;
+  if (used) {
+    const { slot: _slot, ...ran } = used; void _slot;
+    const { from, row, ownSettings, everything } = choice;
+    return { ...ran, from, ...(everything ? { everything } : {}), ...(row ? { row } : {}), ...(ownSettings ? { ownSettings } : {}), listed: !!lists[ran.agentId] };
+  }
   return { ...choice, listed: !!lists[choice.agentId] };
 }
 

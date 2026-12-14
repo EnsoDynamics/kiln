@@ -93,7 +93,7 @@ it("the open page resets through its confirmation, returns to Documents found wi
   const h = await stoppedPrd();
   // Settings chosen away from their defaults, which the reset forgets (AC-RESET-04).
   const chosen = readPrdRecord(h.stateDirectory)!;
-  const away = { modelChoices: { phases: { "1": { agentId: "claude_code" as const, model: "sonnet", effort: "medium" } } }, keepAwake: false, resumeAfterUsageLimit: false, auditLoops: { deliveryLimit: 1, testLimit: 5 } };
+  const away = { modelChoices: { phases: { "1": { agentId: "claude_code" as const, model: "sonnet", effort: "medium" } } }, keepAwake: false, resumeAfterUsageLimit: false, auditLoops: { deliveryLimit: 1, testLimit: 5 }, stepsOff: ["test_hardening" as const] };
   // A loop already counted, which the reset forgets with the settings (Kiln Audit Loop Limits AC-LOOP-04).
   const counted = { ...chosen.auditLoops!, loops: [{ kind: "delivery" as const, number: 1, startedAt: chosen.startedAt!, activityKey: "audit-seeded" }] };
   writePrdRecord(h.stateDirectory, { ...chosen, auditLoops: counted, settings: { ...chosen.settings, ...away } as PrdRecord["settings"] });
@@ -125,24 +125,25 @@ it("the open page resets through its confirmation, returns to Documents found wi
       await page.waitFor(`!document.querySelector("section.confirm")`);
       expect(readPrdRecord(h.stateDirectory)!.executionId).toBe(before.executionId);
 
-      // A change the start checks will refuse after the reset: an uncommitted file in the checkout.
-      writeFileSync(join(h.repository, "scratch.txt"), "not committed\n");
+      // A change the start checks will refuse after the reset: an uncommitted file in the PRD's folder (AC-DIRTY-01).
+      writeFileSync(join(h.repository, PRD, "scratch.md"), "not committed\n");
       await page.evaluate(`document.querySelector("button.open-reset").click()`);
       await page.waitFor(`document.querySelector("button.confirm-reset") && !document.querySelector("button.confirm-reset").disabled`);
       await page.evaluate(`document.querySelector("button.confirm-reset").click()`);
       // AC-RESET-04: the same page, still connected, shows Documents found with the failed check named.
-      await page.waitFor(`${text}.includes("Not started") && ${text}.includes("has uncommitted changes in 1 file: scratch.txt")`, 30_000);
+      await page.waitFor(`${text}.includes("Not started") && ${text}.includes("${PRD}/ has uncommitted changes in 1 file: scratch.md. Commit or discard them.")`, 30_000);
       expect(await page.evaluate<boolean>(`!!document.querySelector("footer.reset")`)).toBe(false);
-      expect(await page.evaluate<string>(text)).toContain("Fix what failed, then reload.");
+      // Beside Start, the failed check by name and what to do (AC-FROM-06).
+      expect(await page.evaluate<string>(`document.querySelector(".cant-start").innerText`)).toMatch(/^Can’t start\s+docs\/prds\/customer-returns\/ has uncommitted changes in 1 file: scratch\.md\. Commit or discard them\. Fix that, then reload this page\.$/);
       expect(await page.evaluate<boolean>(`document.querySelector("button.start").disabled`)).toBe(true);
       expect(await page.evaluate<string>(text)).toContain("Connected to Kiln");
       expect(stdout()).toMatch(/ Reset {2}· {2}back to Documents found\n/);
       // Fixed, a reload finds every check passing.
-      rmSync(join(h.repository, "scratch.txt"));
-      await page.evaluate("location.reload()");
-      await page.waitFor(`${text}.includes("Working tree is clean") && !${text}.includes("Fix what failed")`, 30_000);
-      // AC-RESET-04: with every start check passing, Start is available again.
-      // As on a first visit, Start then waits only for the refinement box.
+      rmSync(join(h.repository, PRD, "scratch.md"));
+      await page.navigate("location.reload()");
+      await page.waitFor(`${text}.includes("This PRD’s documents are committed") && !document.querySelector(".cant-start")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("I understand this run can spend");
+      // A fresh execution asks for refinement confirmation on the supplied subscription.
       await page.evaluate(`[...document.querySelectorAll("label")].find(l => l.innerText.includes("These documents have been through requirements refinement")).querySelector("input").click()`);
       await page.waitFor(`document.querySelector("button.start") && !document.querySelector("button.start").disabled`, 30_000);
       expect(page.problems).toEqual([]);
@@ -158,6 +159,9 @@ it("the open page resets through its confirmation, returns to Documents found wi
   // Its settings for the PRD are forgotten: back at their defaults, to be chosen again on Documents found.
   // A reset returns the PRD's model choices to the defaults with its other settings (Kiln Phase Model Tiers, "Data Models").
   expect(after.settings).toMatchObject({ modelChoices: { phases: {} }, keepAwake: true, resumeAfterUsageLimit: true, auditLoops: { deliveryLimit: 4, testLimit: 4 }, featureBranch: before.settings.featureBranch });
+  // Every optional step is ticked again (Kiln Optional Implementation Steps AC-STEPS-02).
+  expect(before.settings.stepsOff).toEqual(["test_hardening"]);
+  expect(after.settings.stepsOff).toBeUndefined();
   // Both loop counts are back at zero (Kiln Audit Loop Limits AC-LOOP-04).
   expect(before.auditLoops!.loops).toHaveLength(1);
   expect(after.auditLoops).toBeUndefined();
@@ -280,7 +284,7 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a step that
   expect(readdirSync(h.stateDirectory)).not.toContain("locked");
 }, 120_000);
 
-it("a reset run from Kiln's own worktree adopts it: its uncommitted files are counted, not a failed check, while a new branch fails the check", async () => {
+it("a reset run from Kiln's own worktree adopts it: its uncommitted files are counted, not a failed check, and a new branch leaves files outside the PRD's folder alone", async () => {
   const h = await stoppedPrd();
   const record = readPrdRecord(h.stateDirectory)!;
   const worktree = record.repositories[0]!.worktreePath;
@@ -294,13 +298,86 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
     try {
       // The branch that exists is chosen, its worktree is the checkout kiln run was run from: counted, and Start isn't held.
       await page.waitFor(`${text}.includes("Not started") && ${text}.includes("A branch that already exists")`, 30_000);
-      await page.waitFor(`!${text}.includes("has uncommitted changes") && !${text}.includes("Fix what failed")`, 30_000);
-      // Counted on the page, never reported as a clean tree.
+      await page.waitFor(`!${text}.includes("has uncommitted changes") && !document.querySelector(".cant-start")`, 30_000);
+      // Counted on the page, never reported as a clean tree; the PRD's own documents are committed (AC-DIRTY-03).
       expect(await page.evaluate<string>(text)).not.toContain("Working tree is clean");
-      // A new branch would not adopt it, so the uncommitted files fail the check as kiln run says.
+      expect(await page.evaluate<string>(text)).toContain("This PRD’s documents are committed");
+      // A new branch doesn't adopt it, and a file outside the PRD's folder fails no check and goes unmentioned (AC-DIRTY-02).
       const changed = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "new", bringUpToDate: true } }) });
       expect(changed.status).toBe(200);
-      await page.waitFor(`${text}.includes("has uncommitted changes in 1 file: notes.txt") && ${text}.includes("Fix what failed, then reload.")`, 30_000);
+      await page.waitFor(`[...document.querySelectorAll("label.choice.selected")].some(l => l.innerText.includes("A new feature branch")) && !document.querySelector(".cant-start")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
+      // A file in the PRD's folder fails the check for a new branch, as kiln run names it (AC-DIRTY-01); a reload reruns the checks.
+      writeFileSync(join(worktree, PRD, "draft.md"), "not committed\n");
+      await page.navigate("location.reload()");
+      await page.waitFor(`${text}.includes("${PRD}/ has uncommitted changes in 1 file: draft.md. Commit or discard them.") && !!document.querySelector(".cant-start")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
+      // Adopting the checkout instead, its own rule names the file, once (AC-DIRTY-04, Run Restart AC-FROM-03).
+      const adopted = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "existing", bringUpToDate: true } }) });
+      expect(adopted.status).toBe(200);
+      await page.waitFor(`${text}.includes("has uncommitted changes in the PRD's directory: ${PRD}/draft.md") && !${text}.includes("/ has uncommitted changes in")`, 30_000);
+      expect(await page.evaluate<string>(text)).not.toContain("This PRD’s documents are committed");
     } finally { await page.close(); }
   }, worktree);
+}, 120_000);
+
+it("a run from source material reset after its draft continues as its PRD, on the branch that holds it (Kiln Requirements Stages AC-BEGIN-08)", async () => {
+  const folder = "count-boxes";
+  const dir = `docs/prds/${folder}`;
+  const report = { kilnReport: 1, ran: [{ skill: "prd-writing-standards", title: "Write the PRD" }], finished: true, next: { kind: "requirements", skill: "review", title: "Early review", reaches: [] }, milestones: [{ name: "prd_refined", by: "this_session" }], prdDirectory: dir };
+  harness = await createHarness({ sourceBrief: "# Brief: Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: "# PRD: Count boxes\n" } }, { commit: "draft" }, { result: "```kiln-report\n" + JSON.stringify(report) + "\n```" }, { exit: 0 }] },
+    { actions: [{ write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Count boxes</h1>" } }, { commit: "review" }, { result: "```kiln-report\n" + JSON.stringify({ ...report, milestones: [] }) + "\n```" }, { exit: 0 }] },
+  ] });
+  const h = harness;
+  const { url, bare } = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+  const git = (cwd: string, args: string[]) => expect(spawnSync(h.tools.git, args, { cwd, env: h.sandbox.env, encoding: "utf8" }).status).toBe(0);
+  git(h.origin, ["push", "-q", "--mirror", bare]);
+  git(h.repository, ["remote", "set-url", "origin", url]);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.record.prdDirectory).toBe(dir);
+  const branch = h.engine.record.settings.featureBranch;
+  h.engine.close();
+  git(h.repository, ["fetch", "-q", "origin"]);
+
+  const source = `source-material/${folder}`;
+  const env = kilnEnv(h);
+  const signals = new EventEmitter();
+  let address: string | undefined; let exit: number | undefined; let log = "";
+  const done = runKilnCommand(["run", source], { cwd: h.repository, env, signals, stdout: { write: (s: string) => (log += s) }, stderr: { write: (s: string) => (log += s) }, openBrowser: async served => { address = served; return { kind: "opened" }; } });
+  void done.then(code => { exit = code; });
+  // Async, so the `kiln run` in this process can answer.
+  const kiln = async (args: string[]) => {
+    const child = spawn(process.execPath, [cliPath, args[0]!, join(h.repository, source), ...args.slice(1), "--json"], { cwd: h.sandbox.root, env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = ""; let error = "";
+    child.stdout.on("data", chunk => { output += String(chunk); }); child.stderr.on("data", chunk => { error += String(chunk); });
+    const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
+    return { code, error, body: JSON.parse(output) as Record<string, unknown> };
+  };
+  const status = async () => (await kiln(["status"])).body;
+  try {
+    await waitFor(() => address !== undefined || exit !== undefined, 40_000);
+    expect(address, log).toMatch(/\/count-boxes\/?$/);
+    const token = String((await status()).status_token);
+    const reset = await kiln(["reset", "--only-if-status-matches", token, "--command-id", "reset-after-draft"]);
+    expect(reset.code, reset.error + JSON.stringify(reset.body)).toBe(0);
+    // The run's Reset line comes once the not-started engine is built over the fresh record.
+    await waitFor(() => / Reset {2}· {2}back to Documents found\n/.test(log) || log.includes("couldn't open Documents found"), 30_000);
+    // The reset run starts as the PRD it wrote, with the branch holding it selected under Start from, and its start checks pass.
+    const after = readPrdRecord(h.stateDirectory)!;
+    expect(after).toMatchObject({ prdDirectory: dir, origin: { kind: "brief", path: source }, settings: { featureBranch: branch }, requirements: { holdingBranch: branch } });
+    // Selected by default, never saved as a person's choice (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
+    expect(after).not.toHaveProperty("start");
+    expect(log).not.toContain("couldn't open Documents found");
+    // The page the reset built holds no failed start check: the written PRD's checks ran, not the source material's.
+    const page = await (await fetch(new URL("/api/snapshot", address!), { headers: { "X-Kiln-Token": after.token } })).json() as Record<string, unknown>;
+    expect(JSON.stringify(page)).not.toContain("was written from");
+    expect(JSON.stringify(page)).not.toContain("\"checksFailed\":true");
+    expect(JSON.stringify(page)).toContain(branch);
+  } finally {
+    if (exit === undefined) signals.emit("SIGINT");
+    await done;
+  }
 }, 120_000);

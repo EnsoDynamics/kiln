@@ -2,11 +2,11 @@ import { readFileSync, statSync } from "node:fs";
 import type { PrdRecord, CheckResult } from "../state/records.js";
 import type { GitContext } from "../engine/git-reads.js";
 import type { CheckItem } from "../engine/waivers.js";
-import { AuditRefusal, requireAudit, type AuditActivity, type AuditResult, type WorkSnapshot } from "./contracts.js";
+import { AuditRefusal, requireAudit, type AuditActivity, type AuditReportV2, type AuditResult, type WorkSnapshot } from "./contracts.js";
 import { AuditStore, hashBytes, hashValue, REPORT_LIMIT, strictJson } from "./storage.js";
 import { assignedPath, captureSnapshot, compareSnapshots, gitText, repositoryFor } from "./snapshots.js";
 import { REPORT_FIELDS, validateReport } from "./validate-report.js";
-import { effectiveAudit, hasEffectiveResult } from "./effective-result.js";
+import { countedOutcome, effectiveAudit, hasEffectiveResult, recordTestWork, testWorkOf } from "./effective-result.js";
 import { personItems } from "./person-items.js";
 
 export const RESULT_CHECK = "Audit result recorded";
@@ -137,8 +137,10 @@ export async function submitAudit(context: AdmissionContext, body: Record<string
   if (identical) return identical;
   if (activity.acceptedResult) throw new AuditRefusal("result_conflict", "A different result is already accepted for this activity.", 409);
   if (activity.waivedResult) throw new AuditRefusal("result_conflict", "This audit was marked complete; Kiln no longer accepts a report for it.", 409);
+  if (activity.countedResult) throw new AuditRefusal("result_conflict", "This audit was counted from work done by hand; Kiln accepts no report for it.", 409);
   revision(context, body);
   const checks: CheckResult[] = []; let refusal: AuditResult["refusal"]; let nextAction: AuditResult["nextAction"] = "needs_you"; let snapshotId: string | undefined;
+  let validReport: AuditReportV2 | undefined;
   try {
     const raw = strictJson(bytes);
     // Kiln captures what the audit left behind; the session never declares a snapshot (AC-NEUTRAL-02).
@@ -149,7 +151,7 @@ export async function submitAudit(context: AdmissionContext, body: Record<string
     checks.push({ name: RESULT_CHECK, passed: true, facts: [`Outcome ${validated.report.outcome}: ${validated.report.summary}`.slice(0, 600)] });
     checks.push(...await repositoryChecks(context));
     checks.push(...context.developmentChecks?.() ?? []);
-    nextAction = validated.nextAction;
+    nextAction = validated.nextAction; validReport = validated.report;
     if (nextAction === "needs_you") checks.push({ name: "Audit work resolved", passed: false, facts: validated.report.needsYou.map(item => `${item.problem} ${item.action}`) });
     // Re-read after remote work: changes while admission runs cannot be accepted.
     const final = await captureSnapshot({ ...context, activity, now: new Date().toISOString() });
@@ -165,7 +167,12 @@ export async function submitAudit(context: AdmissionContext, body: Record<string
   const revisionNumber = state.revision + 1;
   const result: AuditResult = { id: "", activityId: activity.activityId, reportDigest, reportBytes: bytes, ...(snapshotId ? { snapshotId } : {}), ...(refusal ? { refusal } : {}), at: new Date().toISOString(), revision: revisionNumber, disposition, checks, nextAction: disposition === "recorded" ? nextAction : "needs_you" };
   result.id = hashValue({ ...result, id: undefined });
-  const reference = store.put(result); activity.attempts.push(reference); if (disposition === "recorded") activity.acceptedResult = reference;
+  const reference = store.put(result); activity.attempts.push(reference);
+  if (disposition === "recorded") {
+    activity.acceptedResult = reference;
+    // The fix plan is copied onto the activity in the write that records its result (Kiln Planned Test Fix Batches).
+    recordTestWork(activity, validReport && testWorkOf(validReport, countedOutcome(validReport.outcome), validReport.changedImplementation));
+  }
   state.revision = revisionNumber; return result;
 }
 
@@ -181,6 +188,7 @@ export function acceptedSnapshot(stateDirectory: string, activity: AuditActivity
  * The scheduler calls this for the latest gate only. Measured from the effective result's snapshot:
  * the accepted snapshot, or for an audit marked complete its waiver snapshot (AC-WAIVE-12), so a
  * waived audit stays current while the work is unchanged. A report it rests on must be unchanged too.
+ * One counted from work done by hand covers committed work, so the work now is read at each HEAD.
  */
 export async function auditCurrentness(context: AdmissionContext, activity: AuditActivity) {
   const effective = effectiveAudit(context.stateDirectory, activity);
@@ -190,6 +198,7 @@ export async function auditCurrentness(context: AdmissionContext, activity: Audi
     const portable = readFileSync(assignedPath(repositoryFor(context.record, context.record.repository.name), activity.reportPath, context.label?.(context.record.repository.name)), "utf8");
     requireAudit(hashBytes(portable) === effective.reportDigest, "Latest portable audit report changed.", "stale_snapshot");
   }
-  const current = await captureSnapshot({ ...context, activity, now: new Date().toISOString(), retainedClassification: true }, checked.testPaths);
+  const current = await captureSnapshot({ ...context, activity, now: new Date().toISOString(), retainedClassification: true,
+    ...(effective.source === "by_hand" ? { commitOf: async repo => (await gitText(context.git, repo, ["rev-parse", "HEAD"], context.label?.(repo.name))).trim() } : {}) }, checked.testPaths);
   return compareSnapshots(context.record, checked, current);
 }

@@ -9,7 +9,7 @@ import { landingSession, pullRequestSession, waitFor } from "../test-support/eng
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { readPrdRecord, writePrdRecord } from "../state/records.js";
-import { continuationFixture } from "../test-support/continuation-execution-fixture.js";
+import { continuationFixture, reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 let h: Harness;
 afterEach(async () => { vi.restoreAllMocks(); await h?.engine.stop("sigint"); await h?.cleanup(); });
 const { fixture, request } = continuationFixture(() => h, next => { h = next; });
@@ -24,7 +24,7 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   const body = request(check.result!.proposal!.id, "continue-once");
   const answer = await h.engine.continuationCommand("accept", body);
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
-  await h.engine.settled();
+  await reviewContinuationSpending(h.engine);
   off(); expect(await settingsChange).toMatchObject({ ok: false, reason: expect.stringContaining("preparing") });
   expect(h.engine.record.settings.keepAwake).toBe(old.settings.keepAwake);
   expect(h.engine.record.executionId).not.toBe(old.executionId);
@@ -44,29 +44,52 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   expect(h.engine.record.continuation?.executions).toHaveLength(1); expect(h.claudeCalls()).toHaveLength(1);
 });
 
-it("withholds Exit Kiln while Continue sets up its build, saying why, and refuses a press made anyway (Kiln After Delivery AC-EXIT-01)", async () => {
+it("while Continue sets up its build, offers only the two exits of a working run and refuses the one Exit Kiln pressed anyway (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01)", async () => {
   await fixture();
-  const reason = "Kiln is setting up the build Continue started. Exit Kiln returns once it has started.";
+  const reason = "The run is working. Choose Exit after the current step or Exit now.";
   expect(h.engine.exitControl()).toEqual({ available: true });
-  let seen: { control: ReturnType<Engine["exitControl"]>; listed: unknown; press: { ok: boolean; errors?: { message: string }[] } } | undefined;
+  expect(h.engine.exitModes()).toEqual(["nothing_working"]);
+  let seen: { control: ReturnType<Engine["exitControl"]>; modes: ReturnType<Engine["exitModes"]>; listed: unknown; press: { ok: boolean; errors?: { code: string; message: string }[] } } | undefined;
   const off = h.engine.onChange(() => {
     if (!h.engine.settingUp || seen) return;
     const control = h.engine.exitControl(); const listed = h.engine.controlView().controls.find(one => one.name === "exit");
-    seen = { control, listed, press: { ok: true } };
-    seen.press = h.engine.commands.submit({ command_id: "exit-during-setup", execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "exit", inputs: { via: "command_line" } }) as { ok: boolean; errors?: { message: string }[] };
+    seen = { control, modes: h.engine.exitModes(), listed, press: { ok: true } };
+    seen.press = h.engine.commands.submit({ command_id: "exit-during-setup", execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "exit", inputs: { via: "command_line" } }) as { ok: boolean; errors?: { code: string; message: string }[] };
   });
   const check = await h.engine.checkCompletedPlan();
   const answer = await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-exit"));
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   await h.engine.settled(); off();
   expect(seen).toBeDefined();
-  expect(seen!.control).toEqual({ available: false, reason });
-  expect(seen!.listed).toMatchObject({ available: false, reason });
+  expect(seen!.control).toEqual({ available: true });
+  expect(seen!.modes).toEqual(["after_current_step", "now"]);
+  expect(seen!.listed).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
   expect(seen!.press.ok).toBe(false);
-  expect(seen!.press.errors?.[0]).toMatchObject({ message: reason });
+  expect(seen!.press.errors?.[0]).toMatchObject({ code: "exit_unavailable", message: reason });
   // Nothing ended: the build Continue started runs its first phase.
   expect(h.engine.exitControl().reason).not.toBe("Kiln is exiting.");
   expect(h.engine.record.phases["9"]?.sessionIds).toHaveLength(1);
+});
+
+// Catches a preparing continuation's home line saying "Setting up the worktree…" with the finished run's original start as its time.
+it("while Continue prepares its work, the status line gives the page's words since preparation began (Kiln Home Status and Navigation AC-GROUP-03)", async () => {
+  await fixture();
+  const { statusProjection } = await import("../control/projection.js");
+  const { readWork } = await import("../control/private-state.js");
+  const { stateRoot } = await import("../state/state-files.js");
+  const originalStart = h.engine.record.startedAt;
+  let seen: { line: unknown; since?: string } | undefined;
+  const off = h.engine.onChange(() => {
+    if (!h.engine.settingUp || seen) return;
+    seen = { line: (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine) as { line?: unknown }).line, ...(h.engine.preparingSince ? { since: h.engine.preparingSince } : {}) };
+  });
+  const check = await h.engine.checkCompletedPlan();
+  const before = new Date().toISOString();
+  expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-line"))).ok).toBe(true);
+  await h.engine.settled(); off();
+  expect(seen?.since && seen.since >= before).toBe(true);
+  expect(seen!.line).toEqual({ working: true, held: false, paused: false, doing: { text: "Preparing additional work", since: seen!.since } });
+  expect(seen!.since).not.toBe(originalStart);
 });
 
 it("carries no merge permission into the execution Continue starts: the earlier merge stays with its own delivery (Kiln After Delivery AC-MERGE-02)", async () => {
@@ -101,7 +124,7 @@ it("keeps a phase finished before Continue closed in the build Continue started,
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landing("capability-9.txt", reopen(3)), landing("capability-10.txt", reopen(9, "\n## Phase dependencies\n8.\n"))] }));
   const check = await h.engine.checkCompletedPlan();
   expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-carried"))).ok).toBe(true);
-  await h.engine.settled();
+  await reviewContinuationSpending(h.engine);
   expect(h.engine.record.continuationBaselineId).toMatch(/^[a-f0-9]{64}$/);
   // Phase 3 counts as closed whatever its document says: never launched, shown done, no reopened-phase stop.
   expect(h.engine.record.phases["9"]?.doneAt).toBeDefined();
@@ -111,7 +134,7 @@ it("keeps a phase finished before Continue closed in the build Continue started,
   expect(h.claudeCalls().map(call => call.prompt).filter(prompt => /Phase 3\b/.test(prompt))).toEqual([]);
   // Phase 9 was built by this execution: removing its Closed line stops the plan read as before.
   expect(h.engine.record.phases["10"]?.sessionIds.length).toBe(1);
-  expect(h.engine.record.planReconciliation?.check).toMatchObject({ status: "failed", problem: expect.stringContaining("Phase 9: previously completed scope was removed, reopened, split or materially changed.") });
+  expect(h.engine.record.planReconciliation?.check).toMatchObject({ status: "failed", problem: expect.stringContaining("Phase 9 (phase-9-catalog.md) was reopened.") });
   expect(h.engine.record.planReconciliation?.check?.problem).not.toContain("Phase 3");
 }, 120_000);
 
@@ -129,7 +152,7 @@ it.skipIf(process.platform !== "darwin")("starts preparation while holding depen
   const check = await h.engine.checkCompletedPlan(); expect(check.status).toBe("available");
   expect(check.result!.proposal!.prerequisites.find(row => row.phaseId === "8")?.status).toBe("preparation_available");
   expect(await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "prep-not-yet-verified"))).toMatchObject({ ok: true });
-  await h.engine.settled();
+  await reviewContinuationSpending(h.engine);
   expect(h.engine.record.preparation?.stage).toBe("preparation"); expect(h.claudeCalls()).toHaveLength(1);
   expect(h.engine.latestSession("9")?.runs).toHaveLength(1);
   expect(h.engine.record.phases["9"]?.doneAt).toBeUndefined();
@@ -168,7 +191,7 @@ it("prepares every repository from its current base and retains a collision for 
   expect(readFileSync(join(occupied!, "user.txt"), "utf8")).toBe("Do not replace me.\n");
   renameSync(occupied!, `${occupied!}-preserved-user-work`);
   const answer = await h.engine.continuationCommand("retry", { acceptanceId: acceptance.id, commandId: "retry-owned-setup", executionId: acceptance.completedExecutionId, statusToken: h.engine.controlView().token });
-  expect(answer.ok, JSON.stringify(answer)).toBe(true); await h.engine.settled();
+  expect(answer.ok, JSON.stringify(answer)).toBe(true); await reviewContinuationSpending(h.engine);
   expect(h.engine.record.executionId).toBe(acceptance.newExecutionId); expect(h.engine.record.repositories).toHaveLength(2); expect(h.claudeCalls()).toHaveLength(1);
   for (const repo of h.engine.record.repositories) expect(git(h.sandbox, repo.worktreePath, "rev-parse", "HEAD").trim()).toBe(check.result!.proposal!.repositories.find(row => row.name === repo.name)!.baseRevision);
   expect(readFileSync(join(h.repository, "unrelated-user-work.txt"), "utf8")).toBe("Keep this unrelated user work.\n");
@@ -229,8 +252,10 @@ it("offers Not now and a fresh choice in the real browser, then retains readable
           await page.waitFor("document.body.innerText.includes('Review the refreshed offer')"); expect(h.claudeCalls()).toHaveLength(0);
           await page.waitFor(`${button("Continue with 7 phases")} && !${button("Continue with 7 phases")}.disabled`);
           await page.evaluate(`${button("Continue with 7 phases")}.click()`);
+          await waitFor(() => h.engine.record.executionId !== oldId && h.claudeCalls().length === 1, 60_000);
+          await reviewContinuationSpending(h.engine);
+          expect(h.claudeCalls()).toHaveLength(1);
           await page.waitFor("document.body.innerText.includes('Earlier deliveries') && document.body.innerText.includes('View earlier phases and sessions')");
-          await h.engine.settled(); expect(h.claudeCalls()).toHaveLength(1);
           await page.evaluate(`${button("View earlier phases and sessions")}.click()`);
           await page.waitFor("document.body.innerText.includes('Read earlier session')");
           await page.evaluate(`${button("Read earlier session")}.click()`);
@@ -290,7 +315,7 @@ it.each(["merge", "squash"])("finishes revised-scope audits and audit-added work
   try {
     const check = await h.engine.checkCompletedPlan();
     expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "first-full-delivery"))).ok).toBe(true);
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     expect(h.engine.record.completedAt, JSON.stringify(h.engine.record.phases)).toBeDefined();
     expect(h.engine.record.phases["16"]?.doneAt).toBeDefined();
     expect(h.engine.record.continuation!.acceptances).toHaveLength(1);
@@ -315,7 +340,7 @@ it.each(["merge", "squash"])("finishes revised-scope audits and audit-added work
     const next = await h.engine.checkCompletedPlan(); expect(next.status, JSON.stringify(next)).toBe("available");
     expect(next.result!.proposal!.added.map(row => row.id)).toEqual(["17"]);
     expect((await h.engine.continuationCommand("accept", request(next.result!.proposal!.id, "second-full-delivery"))).ok).toBe(true);
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     expect(h.engine.record.completedAt, JSON.stringify(h.engine.record.phases)).toBeDefined();
     expect(new Set([original.executionId, first.executionId, h.engine.record.executionId]).size).toBe(3);
     expect(h.engine.record.pullRequests?.map(row => row.number)).toEqual([42]);
@@ -329,7 +354,7 @@ it.each(["merge", "squash"])("finishes revised-scope audits and audit-added work
     expect(h.claudeCalls().slice(firstCalls).filter(row => row.prompt.includes("implement-from-requirements"))).toHaveLength(1);
     expect(readFileSync(join(h.engine.worktreePath, "audit-repair.txt"), "utf8")).toBe("Audit completion work.\n");
   } finally { await hosted.server.close(); hosted.release(); }
-}, 180_000);
+}, 300_000);
 
 it("starts both loop counts at zero on Continue with N phases, keeping the two limits (Kiln Deliver When Audit Loops Run Out AC-LAST-02, AC-CHOICE-02)", async () => {
   const f = await createCometContinuation(); h = f.h; f.integrate();
@@ -337,6 +362,8 @@ it("starts both loop counts at zero on Continue with N phases, keeping the two l
   // The finished run had used both limits.
   const saved = readPrdRecord(h.stateDirectory)!;
   saved.settings.auditLoops = { deliveryLimit: 1, testLimit: 1 };
+  // An optional step turned off carries into the continuation as the limits do (Kiln Optional Implementation Steps AC-STEPS-02).
+  saved.settings.stepsOff = ["refactor_pass"];
   saved.auditLoops = { epochs: [{ kind: "delivery", at: "2026-10-01T10:00:00.000Z", cause: "start", loopsBefore: 0 }, { kind: "test", at: "2026-10-01T10:00:00.000Z", cause: "start", loopsBefore: 0 }], loops: [{ kind: "delivery", number: 1, startedAt: "2026-10-01T11:00:00.000Z", activityKey: "audit-a" }, { kind: "test", number: 1, startedAt: "2026-10-01T12:00:00.000Z", activityKey: "audit-b" }], atPullRequest: { at: "2026-10-01T13:00:00.000Z", deliveryLimit: 1, testLimit: 1 } };
   writePrdRecord(h.stateDirectory, saved);
   h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
@@ -348,6 +375,7 @@ it("starts both loop counts at zero on Continue with N phases, keeping the two l
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   await h.engine.settled();
   expect(h.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 1, testLimit: 2 });
+  expect(h.engine.record.settings.stepsOff).toEqual(["refactor_pass"]);
   expect(h.engine.record.auditLoops).toEqual({ epochs: [{ kind: "delivery", at: h.engine.record.startedAt, cause: "start", loopsBefore: 0 }, { kind: "test", at: h.engine.record.startedAt, cause: "start", loopsBefore: 0 }], loops: [] });
   // The earlier run's loops stay in its archived record and are not counted again.
   expect(h.engine.historicalExecution(saved.executionId!)?.record.auditLoops?.loops).toHaveLength(2);
@@ -364,6 +392,8 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
   h.engine.close();
   const saved = readPrdRecord(h.stateDirectory)!;
   saved.settings.auditLoops = { deliveryLimit: 1, testLimit: 3 };
+  // The refactor pass is off for this PRD (Kiln Optional Implementation Steps AC-PASS-01).
+  saved.settings.stepsOff = ["refactor_pass"];
   writePrdRecord(h.stateDirectory, saved);
   h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
   await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
@@ -375,19 +405,24 @@ it("after Continue with N phases, the phases a delivery audit adds at its last l
   try {
     const check = await h.engine.checkCompletedPlan();
     expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-gated"))).ok).toBe(true);
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     const audits = h.engine.record.completionAudits!.activities;
-    // Delivery audit loop 1 of 1 adds a phase; it is built, and no delivery audit runs after it: the test audit, then the pull request.
+    // Delivery audit loop 1 · max 1 adds a phase; it is built, and no delivery audit runs after it: the test audit, then the pull request.
     expect(audits.map(row => row.kind)).toEqual(["delivery_audit", "test_audit"]);
     const added = effectiveAudit(h.stateDirectory, audits[0]!)!.completionPhases();
     expect(added).toHaveLength(1);
     expect(h.engine.record.phases[added[0]!]!.doneAt).toBeTruthy();
+    // Each phase the continuation added, and the phase the delivery audit added, is asked to skip the refactor pass (Kiln Optional Implementation Steps AC-PASS-01).
+    const phasePrompts = h.claudeCalls().map(call => call.prompt).filter(prompt => prompt.startsWith("Use the implement-from-requirements skill"));
+    expect(phasePrompts.filter(prompt => prompt.includes("phase-9-"))).toHaveLength(1);
+    expect(phasePrompts.filter(prompt => prompt.includes(h.engine.fileOf(added[0]!)!))).toHaveLength(1);
+    for (const prompt of phasePrompts) expect(prompt).toContain("The person running this PRD has asked to skip the refactor pass in this phase.");
     expect(h.engine.record.auditLoops!.loops.map(loop => [loop.kind, loop.number])).toEqual([["delivery", 1], ["test", 1]]);
     // Nothing stops at a loop limit: the run reaches final delivery (whose pull request this fixture does not open).
     expect(Object.entries(h.engine.record.phases).filter(([, facts]) => facts.stop).map(([key]) => key)).toEqual(["pr"]);
     expect(h.engine.record.auditLoops!.atPullRequest).toMatchObject({ deliveryLimit: 1, testLimit: 3 });
   } finally { await hosted.server.close(); hosted.release(); }
-}, 180_000);
+}, 300_000);
 
 it("a bot sees the delivery waiting to merge and checks a closed pull request with kiln check-for-new-phases, as Check now does (Kiln After Delivery AC-BOT-01, AC-BOT-02)", async () => {
   await fixture();

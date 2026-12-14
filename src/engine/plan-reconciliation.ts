@@ -10,14 +10,15 @@ import { writeDurableMetadata } from "../control/durable-file.js";
 import { markdownLines } from "../plan/markdown-sections.js";
 import { isAncestorOf, isPhaseFileName } from "../plan/phase-ids.js";
 import { readPhaseDocument } from "../plan/phase-document.js";
-import { dependencyIds, leavesOf, readPhasePlan, planStartProblems, type PhasePlan } from "../plan/phase-plan.js";
+import { dependencyIds, leavesOf, readPhasePlan, planStartProblems, structureOf, type PhasePlan } from "../plan/phase-plan.js";
 import type { RecordedPlanPhase } from "../state/records.js";
 
 export const PLAN_LIMIT = 8 * 1024 * 1024;
 /** A retained baseline carries the active document set plus the shared-checkout and delivery-base sets it was chosen from, each bounded by PLAN_LIMIT. */
 export const BASELINE_LIMIT = 3 * PLAN_LIMIT;
 export const PHASE_LIMIT = 10_000;
-export const PLAN_NORMALIZER_VERSION = 4;
+/** Version 5 reads `**Cancelled:**` lines: a cancelled phase is out of the eligible plan (Kiln Home Next Step AC-READ-01). */
+export const PLAN_NORMALIZER_VERSION = 5;
 export class PlanBaselineWriteFailure extends Error {}
 /** A capacity refusal happens before publication; it is not a durability fault. */
 export class PlanCapacityError extends Error {
@@ -39,7 +40,7 @@ export interface PlanSource {
 }
 export interface PlanBaseline {
   formatVersion: 1;
-  normalizerVersion: 1 | 2 | 3 | 4;
+  normalizerVersion: 1 | 2 | 3 | 4 | 5;
   id: string;
   prdDirectory: string;
   active: PlanSource;
@@ -117,14 +118,14 @@ function linkTarget(decoded: string, base: string): { target: string } | { reaso
 }
 
 /**
- * Every local Markdown link and replacement pointer in one document, in order. A link titled
- * `kiln:reference` is not listed unless it is a pointer. Only a pointer in one of the PRD's own
- * documents (`seed`) is required; every other target is optional (AC-LINK-02).
+ * Every local Markdown link and replacement pointer in one of the PRD's own documents, in order.
+ * A link titled `kiln:reference` is not listed unless it is a pointer. A pointer's target is
+ * required; every other target is optional (AC-LINK-02).
  *
- *   documentLinks("docs/prds/x/technical-design.md", "[a](../../a.md)", true)
+ *   documentLinks("docs/prds/x/technical-design.md", "[a](../../a.md)")
  *   // [{ href: "../../a.md", required: false, target: "docs/a.md" }]
  */
-export function documentLinks(file: string, content: string, seed: boolean): DocumentLink[] {
+export function documentLinks(file: string, content: string): DocumentLink[] {
   const links: DocumentLink[] = [];
   for (const block of markdown.parse(content, {})) for (const token of block.children ?? []) {
     if (token.type !== "link_open") continue;
@@ -134,14 +135,59 @@ export function documentLinks(file: string, content: string, seed: boolean): Doc
     const path = href.split(/[?#]/)[0]!;
     if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path)) continue;
     let decoded: string;
-    try { decoded = decodeURIComponent(path); } catch { links.push({ href, required: seed && pointer, reason: "not a usable path" }); continue; }
+    try { decoded = decodeURIComponent(path); } catch { links.push({ href, required: pointer, reason: "not a usable path" }); continue; }
     if (!decoded.endsWith(".md")) continue;
-    links.push({ href, required: seed && pointer, ...linkTarget(decoded, posix.dirname(file)) });
+    links.push({ href, required: pointer, ...linkTarget(decoded, posix.dirname(file)) });
   }
   for (const match of content.matchAll(/(?:Superseded(?: in part)? by|Replaces(?: in part)?):[^\n]*?`([^`]+\.md)`/g)) {
-    links.push({ href: match[1]!, required: seed, ...linkTarget(match[1]!, "") });
+    links.push({ href: match[1]!, required: true, ...linkTarget(match[1]!, "") });
   }
   return links;
+}
+
+/** What the PRD's own documents link to: the documents to read next, and the links already known not to lead anywhere. */
+export interface SeedLinks {
+  /** Each document the seeds name that is not a seed, in the order they first name it. */
+  targets: string[];
+  /** The targets a replacement pointer names (AC-LINK-02). */
+  required: Set<string>;
+  unfollowed: UnfollowedLink[];
+  /** Records every seed link naming `target` as not followed. */
+  unfollow(target: string, reason: UnfollowedReason): void;
+}
+
+/**
+ * The documents the PRD's own documents (`seeds`, path to content) link to or name in a pointer.
+ * Kiln reads those and goes no further: a document reached by a link is never parsed, so what
+ * Kiln reads grows with the PRD, not with the repository its links reach (AC-LINK-06). A pointer
+ * that can't be read as a repository path stops Kiln (AC-LINK-02).
+ *
+ *   seedLinks({ "docs/prds/x/technical-design.md": "[a](../../a.md)" }).targets
+ *   // ["docs/a.md"], whatever docs/a.md links to
+ */
+export function seedLinks(seeds: Record<string, string>): SeedLinks {
+  const citations = new Map<string, { from: string; href: string }[]>();
+  const required = new Set<string>();
+  const unfollowed: UnfollowedLink[] = [];
+  const record = (link: UnfollowedLink) => {
+    if (!unfollowed.some(one => one.from === link.from && one.href === link.href)) unfollowed.push(link);
+  };
+  for (const [from, content] of Object.entries(seeds)) for (const link of documentLinks(from, content)) {
+    if (link.target === undefined) {
+      if (link.required) throw requiredLinkError(link, from);
+      record({ from, href: link.href, target: link.href, reason: link.reason });
+      continue;
+    }
+    if (link.required) required.add(link.target);
+    if (Object.hasOwn(seeds, link.target)) continue;
+    const known = citations.get(link.target);
+    if (known) known.push({ from, href: link.href });
+    else citations.set(link.target, [{ from, href: link.href }]);
+  }
+  return {
+    targets: [...citations.keys()], required, unfollowed,
+    unfollow: (target, reason) => { for (const { from, href } of citations.get(target) ?? []) record({ from, href, target, reason }); },
+  };
 }
 
 /** A required target Kiln cannot follow stops it with the problem; an optional one is recorded (AC-LINK-02). */
@@ -177,9 +223,9 @@ function safeFile(root: string, path: string): string {
 export interface LinkedDocuments { documents: Record<string, string>; unfollowed: UnfollowedLink[] }
 
 /**
- * Reads the PRD's own documents in a checkout, then every local Markdown file they link to,
- * recursively. A link Kiln cannot follow is recorded, never thrown (AC-LINK-01); the PRD's own
- * documents and the replacement pointers in them stay required (AC-LINK-02).
+ * Reads the PRD's own documents in a checkout, then each local Markdown file they link to, and
+ * no further (AC-LINK-06). A link Kiln cannot follow is recorded, never thrown (AC-LINK-01); the
+ * PRD's own documents and the replacement pointers in them stay required (AC-LINK-02).
  *
  *   readLinkedDocuments("/home/person/shop", "docs/prds/customer-returns").unfollowed
  *   // [{ from: "docs/prds/customer-returns/technical-design.md", href: "../../../x/a.md", target: "x/a.md", reason: "not in this repository" }]
@@ -204,41 +250,16 @@ export function readLinkedDocuments(path: string, prdDirectory: string): LinkedD
   for (const fileName of phases) read(`${prdDirectory}/${fileName}`, safeFile(root, `${prdDirectory}/${fileName}`));
   const structure = readPhasePlan(phases.map(fileName => ({ fileName, markdown: documents[`${prdDirectory}/${fileName}`]! })));
   if (structure.problems.length) throw new Error(structure.problems.join(" "));
-  const required = new Set(seeds);
-  const pending = new Map<string, { from: string; href: string }[]>([...seeds].map(name => [name, []]));
-  const unfollowed: UnfollowedLink[] = [];
-  // A target already judged unfollowable: a later link to it is recorded straight away.
-  const skipped = new Map<string, UnfollowedReason>();
-  const skip = (from: string, href: string, target: string, reason: UnfollowedReason) => {
-    if (!unfollowed.some(link => link.from === from && link.href === href)) unfollowed.push({ from, href, target, reason });
-  };
-  // Seeds come first, so every required pointer is known before an optional target is judged.
-  for (const [name, citations] of pending) {
-    let content = documents[name];
-    if (content === undefined) {
-      if (required.has(name)) content = read(name, safeFile(root, name));
-      else {
-        const found = targetFile(root, name);
-        if (!("file" in found)) { skipped.set(name, found.reason); for (const citation of citations) skip(citation.from, citation.href, name, found.reason); continue; }
-        content = read(name, found.file);
-      }
-    }
-    for (const link of documentLinks(name, content, seeds.has(name))) {
-      if (link.target === undefined) {
-        if (link.required) throw requiredLinkError(link, name);
-        skip(name, link.href, link.href, link.reason);
-        continue;
-      }
-      if (link.required) required.add(link.target);
-      if (Object.hasOwn(documents, link.target)) continue;
-      const reason = skipped.get(link.target);
-      if (reason) { skip(name, link.href, link.target, reason); continue; }
-      const citations = pending.get(link.target);
-      if (citations) citations.push({ from: name, href: link.href });
-      else pending.set(link.target, [{ from: name, href: link.href }]);
-    }
+  for (const name of seeds) if (documents[name] === undefined) read(name, safeFile(root, name));
+  // Every seed is parsed before a target is judged, so each required pointer is known by then.
+  const links = seedLinks(documents);
+  for (const name of links.targets) {
+    if (links.required.has(name)) { read(name, safeFile(root, name)); continue; }
+    const found = targetFile(root, name);
+    if ("file" in found) read(name, found.file);
+    else links.unfollow(name, found.reason);
   }
-  return { documents, unfollowed };
+  return { documents, unfollowed: links.unfollowed };
 }
 
 /** Read membership and bytes twice. No plan ever combines files from separate observations. */
@@ -260,9 +281,11 @@ export function planSourceFromDocuments(path: string, prdDirectory: string, docu
   const plan = readPhasePlan(phases.map(fileName => ({ fileName, markdown: documents[`${prdDirectory}/${fileName}`]! })));
   const problems = [...plan.problems, ...(plan.problems.length ? [] : planStartProblems(plan, prdDirectory))];
   if (problems.length) throw new Error(problems.join(" "));
-  const phasePaths = new Set(plan.phases.map(p => `${prdDirectory}/${p.fileName}`));
-  const links = new Map(plan.phases.map(phase => [`${prdDirectory}/${phase.fileName}`, phase.id]));
-  const scopes = Object.fromEntries(plan.phases.map(phase => {
+  // Cancelled phases keep their identity for links and scope, so a cancellation never looks like a missing document.
+  const structure = structureOf(plan);
+  const phasePaths = new Set(structure.map(p => `${prdDirectory}/${p.fileName}`));
+  const links = new Map(structure.map(phase => [`${prdDirectory}/${phase.fileName}`, phase.id]));
+  const scopes = Object.fromEntries(structure.map(phase => {
     const file = `${prdDirectory}/${phase.fileName}`;
     return [phase.id, phaseScopeDigest(documents[file]!, phase.fileName, links, file)];
   }));
@@ -288,23 +311,48 @@ export function scopeKey(name: string): string {
   return read.kind === "path" ? read.addressPath.toLowerCase() : name;
 }
 export function completedPhaseScopeUnchanged(previous: PlanSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): boolean {
-  // An address path is compared without case, as a skipped phase records it lower-cased (find repositories anywhere, "Names").
-  const currentRepositories = new Set(phaseRepositories(current, id).map(scopeKey));
+  return !completedScopeDifference(previous, current, id, scopeRepositories);
+}
+
+function completedScopeDifference(previous: PlanSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): string | undefined {
   // Ancestor prose is not leaf scope. Its ordered split identities are: in particular,
   // a parent's historical session must still judge the same first descendant.
-  const splitStructureIntact = previous.plan.phases.filter(phase => isAncestorOf(phase.id, id) && phase.splitInto).every(parent => {
+  for (const parent of previous.plan.phases.filter(phase => isAncestorOf(phase.id, id) && phase.splitInto)) {
     const before = parent.splitInto!;
-    const after = current.plan.phases.find(phase => phase.id === parent.id)?.splitInto;
-    return after && after[0] === before[0] && before.every((child, index) => after.includes(child) && (index === 0 || after.indexOf(child) > after.indexOf(before[index - 1]!)));
-  });
-  return previous.scopes[id] === current.scopes[id] && splitStructureIntact && scopeRepositories.every(name => currentRepositories.has(scopeKey(name)));
+    const currentParent = current.plan.phases.find(phase => phase.id === parent.id);
+    const after = currentParent?.splitInto;
+    if (!after || after[0] !== before[0] || !before.every((child, index) => after.includes(child) && (index === 0 || after.indexOf(child) > after.indexOf(before[index - 1]!)))) {
+      return `has a changed split in parent Phase ${parent.id} (${currentParent?.fileName ?? parent.fileName}).`;
+    }
+  }
+  const currentRepositories = new Set(phaseRepositories(current, id).map(scopeKey));
+  const missing = scopeRepositories.filter(name => !currentRepositories.has(scopeKey(name)));
+  if (missing.length) return `no longer includes the accepted repository scope: ${missing.join(", ")}.`;
+  if (previous.scopes[id] !== current.scopes[id]) return "differs from its accepted phase document.";
+  return undefined;
+}
+
+/** Structural changes are visible even in older runs that only saved the phase list. */
+export function completedLeafProblem(id: string, file: string, current: PhasePlan["phases"][number] | undefined, waived = false): string | undefined {
+  const label = `Phase ${id} (${current?.fileName ?? file})`;
+  if (!current) return `${label} is missing from the current plan.`;
+  if (current.splitInto) return `${label} was split after completion.`;
+  if (!current.closed && !waived) return `${label} was reopened.`;
+  return undefined;
 }
 
 export function completedScopeProblems(previous: PlanSource, current: PlanSource, completions: PlanBaseline["completions"] = {}): string[] {
   return leavesOf(previous.plan).filter(p => p.closed).flatMap(old => {
+    // A phase cancelled since it completed is out of the plan; the record of its work stays (AC-READ-01).
+    if (structureOf(current.plan).some(p => p.id === old.id && p.cancelled)) return [];
     const found = current.plan.phases.find(p => p.id === old.id);
-    return !found || !found.closed || found.splitInto || !completedPhaseScopeUnchanged(previous, current, old.id, completions[old.id]?.scopeRepositories)
-      ? [`Phase ${old.id}: previously completed scope was removed, reopened, split or materially changed.`] : [];
+    const structural = completedLeafProblem(old.id, old.fileName, found);
+    if (structural) return [structural];
+    const receipt = completions[old.id];
+    const difference = completedScopeDifference(previous, current, old.id, receipt?.scopeRepositories);
+    if (!difference) return [];
+    const revision = receipt?.revision ? ` Compare with completion revision ${receipt.revision}.` : "";
+    return [`Phase ${old.id} (${found!.fileName}) ${difference}${revision}`];
   });
 }
 
@@ -325,7 +373,7 @@ export function readBaseline(directory: string, id: string): PlanBaseline {
   if (statSync(path).size > BASELINE_LIMIT) throw new PlanCapacityError(BASELINE_LIMIT, "retained baseline bytes");
   const value = JSON.parse(readFileSync(path, "utf8")) as PlanBaseline;
   const { id: stored, ...body } = value;
-  if (value.formatVersion !== 1 || ![1, 2, 3, PLAN_NORMALIZER_VERSION].includes(value.normalizerVersion) || digest(body) !== stored || stored !== id) throw new Error("Retained plan is damaged or requires a newer Kiln.");
+  if (value.formatVersion !== 1 || ![1, 2, 3, 4, PLAN_NORMALIZER_VERSION].includes(value.normalizerVersion) || digest(body) !== stored || stored !== id) throw new Error("Retained plan is damaged or requires a newer Kiln.");
   return value;
 }
 
@@ -339,6 +387,8 @@ export async function comparisonBaseline(directory: string, id: string, history?
   const revisions = new Map<string, Promise<PlanSource>>();
   const completions = { ...body.completions };
   for (const [phaseId, receipt] of Object.entries(completions)) {
+    // A completed phase cancelled since keeps its receipt as it was; it is no longer scheduled or compared.
+    if (structureOf(active.plan).some(phase => phase.id === phaseId && phase.cancelled)) continue;
     const splitCompletion = active.plan.phases.some(phase => isAncestorOf(phase.id, phaseId) && phase.splitInto);
     if (receipt.scopeRepositories && !splitCompletion) continue;
     const revision = history && (receipt.repositories?.[history.repositoryName]?.revision ?? receipt.revision);

@@ -2,7 +2,7 @@
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { codexWindowsJob } from "../platform/codex-windows-job.js";
 
-const METHODS = new Set(["initialize", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
+const METHODS = new Set(["initialize", "account/read", "account/rateLimits/read", "thread/start", "thread/resume", "thread/read", "thread/turns/list", "thread/list", "thread/loaded/list", "thread/backgroundTerminals/list", "thread/backgroundTerminals/clean", "turn/start", "turn/interrupt"]);
 export interface CodexMessage { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown }
 
 /** Only verified client request contracts receive a response. No authority is auto-granted. */
@@ -23,8 +23,9 @@ export class CodexWorkRpc {
   private closing = false;
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
 
-  constructor(options: { executable: string; args?: string[]; cwd: string; env: NodeJS.ProcessEnv; onMessage(message: CodexMessage): void; onStderr(text: string): void; timeoutMs?: number }) {
+  constructor(options: { executable: string; args?: string[]; cwd: string; env: NodeJS.ProcessEnv; onMessage(message: CodexMessage): void; onStderr(text: string): void; timeoutMs?: number; optionalAccountReads?: boolean }) {
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.optionalAccountReads = options.optionalAccountReads === true;
     this.failed = new Promise(resolve => { this.failPromise = resolve; });
     const args = options.args ?? ["app-server", "--listen", "stdio://"];
     if (process.platform === "win32" && !options.env.KILN_CODEX_JOB_POWERSHELL) throw new Error("The qualified Windows PowerShell supervisor is unavailable.");
@@ -67,6 +68,7 @@ export class CodexWorkRpc {
     this.child.stdout!.on("error", error => this.fail(error));
   }
   private readonly timeoutMs: number;
+  private readonly optionalAccountReads: boolean;
 
   fail(error: Error): void {
     if (this.failure) return;
@@ -84,7 +86,13 @@ export class CodexWorkRpc {
     if (this.failure) return Promise.reject(this.failure);
     const id = ++this.sequence;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => this.fail(new Error(`Codex ${method} exceeded its RPC deadline.`)), this.timeoutMs);
+      const optional = this.optionalAccountReads && (method === "account/read" || method === "account/rateLimits/read");
+      const timer = setTimeout(() => {
+        const error = new Error(`Codex ${method} exceeded its RPC deadline.`);
+        if (!optional) { this.fail(error); return; }
+        this.pending.delete(id); // The server may still answer. A late response has no pending request.
+        reject(error);
+      }, optional ? Math.min(this.timeoutMs, 5_000) : this.timeoutMs);
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try { this.send({ id, method, params: params as Record<string, unknown> }); } catch (error) { this.fail(error as Error); }
     });

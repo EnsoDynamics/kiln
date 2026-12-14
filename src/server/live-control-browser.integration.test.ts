@@ -137,8 +137,8 @@ it("explains Claude-only live controls for running Codex while preserving deferr
     await page.waitFor(`document.querySelector('#pause-h')`);
     const text = await page.evaluate<string>("document.body.innerText");
     expect(text).toContain("Codex");
-    expect(text).toContain("Live messages and Pause now are available for supported Claude phase and audit attempts.");
-    expect(text).toContain("Pause now is available for running Claude phases and audits.");
+    expect(text).toContain("Live messages and Pause now are available for supported Claude and Cursor phase and audit attempts.");
+    expect(text).toContain("Pause now is available for running Claude and Cursor phases and audits.");
     expect(await page.evaluate(`document.querySelector('#live-message')`)).toBeNull();
     expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Pause now').disabled`)).toBe(true);
     const pause = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Pause after phase 2b')`;

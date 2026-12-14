@@ -16,7 +16,7 @@
   const hasOrigin = $derived(["reviewer", "subagent", "stderr", "exit"].includes(line.source) || line.timestampSource === "turn" || line.timestampSource === "recovery");
   const previewLines = $derived(previewOnly ? hasOrigin ? 2 : 3 : call ? 2 : result ? 3 : 4);
   const preview = $derived(outputPreview(call?.input ?? line.text, previewLines, call ? 240 : 600));
-  const label = $derived(line.source === "codex" ? "Codex" : line.source === "claude" ? "Claude" : line.source);
+  const label = $derived(line.source === "codex" ? "Codex" : line.source === "claude" ? "Claude" : line.source === "cursor" ? "Cursor" : line.source);
   function toggle() {
     expanded = !expanded;
     if (expanded) onexpand?.();

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { repositoriesStatement } from "../../../src/engine/authority-statement.js";
   // The PRD's settings while Kiln works, is paused or is disconnected (PRD AC-WATCH-07,
-  // AC-VIEW-08): the model lines, models chosen for each phase with the Model defaults link, the
-  // Audits choice and the fallback (Kiln Phase Model Tiers AC-KEEP-01, AC-DEFAULT-02, AC-OTHER-01,
-  // AC-FALLBACK-01; the plan's rows show each phase's); keep-awake, which
+  // AC-VIEW-08): the Models card, how models are picked and its link to Model defaults, where they
+  // are changed (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02; the plan's rows show each
+  // activity's); keep-awake, which
   // applies at once (AC-KEEP-07: closing the lid can still sleep); and the worktree, feature
   // branch and one pull request, fixed for the PRD. Without a live Kiln, Change and the checkbox
   // are disabled in place (technical design, "Connection"). A multi-repository PRD lists the
@@ -12,7 +12,8 @@
   // usage too, "Resume after a usage limit" applies at once, as the waiting screen draws it
   // (usage-limit recovery AC-AUTO-03, AC-AUTO-04). Last, the two audit loop limits, changeable
   // while Kiln runs and applied from its next decision whether to run that audit, each at or above
-  // the runs already made (Kiln Deliver When Audit Loops Run Out AC-CHOICE-02).
+  // the runs already made (Kiln Deliver When Audit Loops Run Out AC-CHOICE-02), with Each
+  // implementation phase runs directly above them (Kiln Optional Implementation Steps AC-STEPS-01).
   import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
@@ -21,7 +22,9 @@
   import { viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import AuditLoopSettings from "./AuditLoopSettings.svelte";
-  import ModelLines from "./ModelLines.svelte";
+  import OptionalStepsSettings from "./OptionalStepsSettings.svelte";
+  import { auditsCanRun } from "../lib/optional-steps.js";
+  import ModelsCard from "./ModelsCard.svelte";
   import { shownLoopSettings } from "../lib/audit-loops.js";
 
   let { snapshot, connected }: { snapshot: Snapshot; connected: boolean } = $props();
@@ -30,7 +33,9 @@
   const folder = $derived(folderShown(settings.workspaceFolder));
   let reason = $state<string | undefined>(undefined);
 
-  const note = $derived(connected ? "A phase that has started keeps the model it started with." : "Reconnect to Kiln before changing settings.");
+  // Until the build starts, a requirements run's activities are stages (Kiln Requirements Stages AC-MODEL-05).
+  const inRequirements = $derived(!!snapshot.requirements && snapshot.feature.phasesTotal === 0);
+  const note = $derived(connected ? `A ${inRequirements ? "stage" : "phase"} that has started keeps the model it started with.` : "Reconnect to Kiln before changing settings.");
 
   async function save(change: Partial<Settings>) {
     const answer = await changeSettings(config, change);
@@ -43,7 +48,7 @@
 <section class="card" aria-labelledby="set-h">
   <div class="intro"><h2 id="set-h" class="eyebrow">Settings for this PRD</h2><span class="note">{note}</span></div>
   <dl>
-    <div class="setting"><ModelLines {snapshot} {connected} settings /></div>
+    <div class="setting"><ModelsCard {snapshot} settings /></div>
     <div class="setting">
       <div class="words">
         <dt>Keep awake</dt><dd class="value">While a session works or Kiln waits</dd><dd class="help">Closing the lid can still put the computer to sleep.</dd>
@@ -52,9 +57,15 @@
       <label class="awake"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
     </div>
     <div class="setting">
-      <div class="words"><dt>Resume after a usage limit</dt><dd class="help limit-help">Switch off to finish the phase yourself; Needs you then shows how.</dd></div>
+      <div class="words"><dt>Resume after a usage limit</dt><dd class="help limit-help">Switch off to finish the {inRequirements ? "stage" : "phase"} yourself; Needs you then shows how.</dd></div>
       <label class="awake"><input type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={!connected} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
     </div>
+    {#if settings.waitAtEarlyReview}
+      <div class="setting">
+        <div class="words"><dt>Wait for me at the early review</dt><dd class="help limit-help">{settings.waitAtEarlyReview.canChange ? "You can change this until the refinement finishes." : "The PRD's refinement has finished, so this is fixed."}</dd></div>
+        <label class="awake"><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={!connected || !settings.waitAtEarlyReview.canChange} aria-label="Wait for me at the early review" onchange={(event) => save({ waitAtEarlyReview: event.currentTarget.checked })} />{settings.waitAtEarlyReview.value ? "On" : "Off"}</label>
+      </div>
+    {/if}
     {#if reason}<span class="message">{reason}</span>{/if}
     {#if snapshot.feature.multiRepository}
       <div class="fixed">
@@ -93,11 +104,15 @@
       </div>
     {:else}
       <div class="fixed">
-        <dt>The same for every phase</dt>
-        <dd>{#if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if} Each phase builds on the one before, so they can’t change.</dd>
+        <dt>{inRequirements ? "The same for every stage and phase" : "The same for every phase"}</dt>
+        <dd>{#if inRequirements}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span> at the end of the build, set before the first stage. Each stage builds on the one before, so they can’t change.{:else if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if}{" "}{#if !inRequirements}Each phase builds on the one before, so they can’t change.{/if}</dd>
       </div>
     {/if}
+    <!-- The commit Kiln started from, and what changed since Documents found was drawn (run restart AC-FROM-06). -->
+    {#if settings.startedFrom}<div class="more"><dt>Starting point</dt><dd class="started-from">{settings.startedFrom}</dd></div>{/if}
   </dl>
+  <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01, AC-STEPS-05). -->
+  <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected} />
   <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected} short />
 </section>
 
@@ -118,6 +133,7 @@
   .fixed { display: flex; flex-direction: column; gap: 3px; padding-top: 14px; border-top: 1px solid var(--line); }
   .fixed dd, .more dd { font-size: 13.5px; color: var(--muted); line-height: 1.55; }
   .more { display: flex; flex-direction: column; gap: 3px; }
+  .started-from { overflow-wrap: anywhere; }
   .fixed dd.value, .more dd.value { color: var(--text); }
   .path { font-size: 13px; overflow-wrap: anywhere; }
   .fixed dd.count { font-size: 13px; }

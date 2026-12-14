@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { writeModelDefaults } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, writeModelDefaults } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
@@ -58,6 +58,7 @@ async function fixture(sessions: ScenarioSession[], options: { withCodex?: boole
   h.engine.record.plan = recordedPlan(read.plan);
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();
+  if (options.withCodex) await reviewCodexFixtureWarning(h.engine, h.env);
   return h;
 }
 
@@ -85,7 +86,7 @@ describe("Kiln checks every agent the run can use before Start (AC-AGENTS-01)", 
     expect(h.engine.neededBy().codex).toEqual({ activities: [], fallbackOnly: true });
     expect(h.engine.modelsProblem).toBeUndefined();
     const settings = buildSnapshot(h.engine).settings.models;
-    expect(settings.fallback).toMatchObject({ enabled: true, threshold: 90, warning: { agent: "Codex", agentId: "codex", problem: expect.stringContaining("Codex is not on PATH"), remedy: "Install Codex, then press Refresh agent information." } });
+    expect(settings.fallback).toMatchObject({ enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90 }, warning: { agent: "Codex", agentId: "codex", problem: expect.stringContaining("Codex is not on PATH"), remedy: "Install Codex, then press Refresh in the Accounts card." } });
     expect(agentEntry(h.engine, "codex")).toMatchObject({ installed: false, neededBy: { activities: [], fallbackOnly: true } });
     // With the switch off, an agent nothing needs isn't listed and blocks nothing.
     writeModelDefaults(h.env, {});
@@ -103,13 +104,13 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: { primary: { usedPercent: 0 } }, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 82, windowDurationMins: 10080, resetsAt: 1793000000 } }, other: { limitName: "Another allowance", primary: { usedPercent: 4 } } } } });
     h.engine.modelChoicesChanged();
     await h.engine.refreshAgents();
-    await waitFor(() => !h.engine.readers.codex.state.pending && !h.engine.readers.claude_code.state.pending);
+    await waitFor(() => !h.engine.billing.pending && !h.engine.readers.codex.state.pending && !h.engine.readers.claude_code.state.pending);
     expect(h.engine.modelsProblem).toBeUndefined();
     const claude = agentEntry(h.engine, "claude_code")!;
     const codexEntry = agentEntry(h.engine, "codex")!;
-    // Phase 1 is next, on Claude Code: it is in use; Codex is listed beside it with its own account and presentation-only billing.
+    // Phase 1 is next on Claude. Phase 2b can also use Claude because Codex crossed its threshold.
     expect(claude).toMatchObject({ inUse: true, neededBy: { fallbackOnly: false }, billing: { executionId: h.engine.record.executionId } });
-    expect(codexEntry).toMatchObject({ neededBy: { activities: ["Phase 2b"], fallbackOnly: false }, account: { agentId: "codex" }, billing: { next: { agentId: "codex", canApprove: false, canClear: false } } });
+    expect(codexEntry).toMatchObject({ neededBy: { activities: [], fallbackOnly: true }, account: { agentId: "codex" }, billing: { next: { agentId: "codex", canApprove: false, canClear: false } } });
     expect(codexEntry.inUse).toBeUndefined();
     // The 82% window is at or above the 80% threshold and is marked; the 4% one isn't.
     const limits = codexEntry.account!.limits as { percent?: number; overThreshold?: true }[];
@@ -148,12 +149,12 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: { primary: { usedPercent: 0 } }, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 82, windowDurationMins: 10080, resetsAt: 1793000000 } }, other: { limitName: "Another allowance", primary: { usedPercent: 4 } } } } });
     h.engine.modelChoicesChanged();
     await h.engine.refreshAgents();
-    await waitFor(() => !h.engine.readers.codex.state.pending && !h.engine.readers.claude_code.state.pending);
+    await waitFor(() => !h.engine.billing.pending && !h.engine.readers.codex.state.pending && !h.engine.readers.claude_code.state.pending);
     const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true);
     try {
       const account = status.account as { agent: string; other_agents: { agent: string; usage: { value: { over_threshold: boolean; percent?: number }[] | null }; billing: unknown }[]; fallback: unknown };
       expect(account.agent).toBe("claude_code");
-      expect(account.fallback).toEqual({ enabled: true, threshold: 80 });
+      expect(account.fallback).toEqual({ enabled: true, use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80 }, threshold: 80 });
       expect(account.other_agents.map(other => other.agent)).toEqual(["codex"]);
       const usage = account.other_agents[0]!.usage.value!;
       expect(usage.find(row => row.percent === 82)?.over_threshold).toBe(true);
@@ -161,6 +162,35 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
       expect(account.other_agents[0]!.billing).toMatchObject({ next: { agentId: "codex", canApprove: false, canClear: false } });
       expect(JSON.stringify(account)).not.toContain("selectionGeneration");
     } finally { releaseResult(status); }
+
+    // The fallback setting is in force only while models are picked for each phase, and limits are marked against the
+    // threshold only while the threshold setting is in force (Kiln Model Modes AC-MODE-03, AC-WHEN-02).
+    const { writeSettings } = await import("../test-support/model-choices.js");
+    type Account = { fallback?: unknown; usage: { value: Record<string, unknown>[] | null }; other_agents: { usage: { value: Record<string, unknown>[] | null } }[] };
+    const accountNow = async (): Promise<Account> => {
+      h.engine.modelChoicesChanged();
+      await h.engine.refreshAgents();
+      await waitFor(() => !h.engine.readers.codex.state.pending && !h.engine.readers.claude_code.state.pending);
+      const projected = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true);
+      try { return structuredClone(projected.account) as Account; } finally { releaseResult(projected); }
+    };
+    const marked = (account: Account) => [...(account.usage.value ?? []), ...account.other_agents.flatMap(other => other.usage.value ?? [])].filter(limit => "over_threshold" in limit);
+    // One model: no fallback is reported, though the saved setting is the threshold, and no limit is marked.
+    writeSettings(h.env, { mode: "one_model", oneModel: { agentId: "codex", family: "sol", effort: "high" }, fallback: { use: "threshold", threshold: 80 } });
+    const oneModel = await accountNow();
+    expect(oneModel.fallback).toBeUndefined();
+    expect(marked(oneModel)).toEqual([]);
+    // For everything: the setting is reported as it is, and no limit is marked as above a threshold nothing reads.
+    writeSettings(h.env, { fallback: { use: "everything", threshold: 80 }, rows: { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } }, preflight: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "medium" } }, pull_request: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
+    const everything = await accountNow();
+    expect(everything.fallback).toEqual({ enabled: true, use: "everything", thresholds: { claude_code: 80, codex: 80, cursor: 80 }, threshold: 80 });
+    expect(marked(everything)).toEqual([]);
+    // Each agent's own threshold (Kiln Accounts and Usage AC-THRESH-04, AC-CLI-01): with agents set apart the one threshold
+    // leaves the report, and Codex's 82% is read against Codex's 85, where Claude Code's 80 would have marked it.
+    writeSettings(h.env, { rows: CODEX_MECHANICAL, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 85 } } });
+    const apart = await accountNow();
+    expect(apart.fallback).toEqual({ enabled: true, use: "threshold", thresholds: { claude_code: 80, codex: 85, cursor: 95 } });
+    expect(apart.other_agents[0]!.usage.value!.find(row => row.percent === 82)?.over_threshold).toBe(false);
   });
 
   it("neither reads nor bills Claude Code while no activity or fallback needs it", async () => {
@@ -171,8 +201,8 @@ describe("billing and the account panel for each agent (AC-AGENTS-02, AC-AGENTS-
     const claude = agentEntry(h.engine, "claude_code")!;
     // Installed, so its model list shows, but nothing else and nothing blocks.
     expect(claude.models?.length).toBeGreaterThan(0);
-    expect(claude.billing).toBeUndefined(); expect(claude.account).toBeUndefined(); expect(claude.readinessErrors).toBeUndefined();
-    await expect(h.engine.billingCommand("approval", {})).rejects.toThrow("No activity of this run uses Claude Code");
+    expect(claude.spendingRoutes).toEqual([]); expect(claude.billing?.decisions ?? []).toEqual([]); expect(claude.account).toBeUndefined(); expect(claude.readinessErrors).toBeUndefined();
+    await expect(h.engine.billingCommand("approval", {})).rejects.toMatchObject({ code: "invalid_request" });
   });
 });
 
@@ -223,7 +253,11 @@ describe("the account panel for an agent only a fallback names, its threshold an
 });
 
 /** A phase session refused by a usage limit at once, before any response. */
-const refusedAtOnce = (reset: number): ScenarioSession => ({ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] });
+const refusedAtOnce = (reset: number): ScenarioSession => ({ actions: [{ zeroUsage: true, refuse: { rateLimitType: "five_hour", resetsAt: reset } }, { exit: 1 }] });
+
+// This adapter can prove process-group settlement only on POSIX. The ordered-dispatch suite
+// checks that Windows keeps the original conversation when it cannot establish settlement.
+const afterSettledClaudeRefusal = it.runIf(process.platform !== "win32");
 
 describe("an activity that hasn't started goes on in a new session (AC-PICK-07, AC-AGENTS-04)", () => {
   /** Phase 1 refused before any response and waiting, with the scripted account reader. */
@@ -231,7 +265,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     let offset = 0;
     const now = () => new Date(Date.now() + offset);
     const claude = new ScriptedClaude(now);
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    claude.queue(...Array.from({ length: 3 }, () => signedIn([usageRow("session", 40)])));
     const reset = Math.floor(Date.now() / 1000) + 3_600;
     const h = await fixture([refusedAtOnce(reset), ...after], { engineOptions: { claude, now } });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
@@ -242,7 +276,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     return { h, claude, reset, refused, advance: (ms: number) => void (offset += ms) };
   }
 
-  it("launches a new session on the changed choice when its account has usage, never resuming the refused conversation", async () => {
+  afterSettledClaudeRefusal("launches a new session on the changed choice when its account has usage, never resuming the refused conversation", async () => {
     const s = await waitingBeforeStart([landingSession("src/one.txt")]);
     // The person moves Phase 1 to Sonnet while it waits: the refusal says nothing about that choice.
     writeModelDefaults(s.h.env, { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } });
@@ -267,7 +301,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(calls[1]!.args).toEqual(expect.arrayContaining(["--model", "sonnet", "--effort", "low"]));
   });
 
-  it("ends the wait with a stop naming the choice, where it came from and where to change it, when its agent isn't installed (AC-PICK-06)", async () => {
+  afterSettledClaudeRefusal("ends the wait with a stop naming the choice, where it came from and where to change it, when its agent isn't installed (AC-PICK-06)", async () => {
     const s = await waitingBeforeStart([]);
     // While Phase 1 waits, Model defaults moves it to Codex, which isn't installed here.
     writeModelDefaults(s.h.env, { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } } });
@@ -282,8 +316,8 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(s.h.claudeCalls()).toHaveLength(1);
   });
 
-  it("gives the person's reply to a new session on the current choice, and withdraws the reopen command once the choice changes", async () => {
-    const h = await fixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] }, landingSession("src/one.txt")]);
+  afterSettledClaudeRefusal("gives the person's reply to a new session on the current choice, and withdraws the reopen command once the choice changes", async () => {
+    const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600), landingSession("src/one.txt")], { withCodex: true });
     h.engine.record.settings.resumeAfterUsageLimit = false;
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
@@ -296,6 +330,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     // Moved to Codex: the reopen command is withdrawn and the terminal gets Codex's fresh-session command (AC-PICK-07).
     writeModelDefaults(h.env, { standard: { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } } });
     h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling();
     expect(h.engine.reopenMatchesChoice("1", refused)).toBe(false);
     const stop = buildSnapshot(h.engine).needsYou!;
     expect(stop.resumeCommand).toBeUndefined();
@@ -308,10 +343,12 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     // A choice that can't be used (Model defaults that don't parse) isn't the one the session ran on either: offline, nothing is reopened.
     writeFileSync(h.engine.modelDefaultsFile, "{ broken");
     h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling();
     expect(await offline()).toMatchObject({ resume_command: null, resumable: false, fresh_session_instructions: { command: claudeCommand(h.engine.sessionFolder) } });
     // Back on its own choice, the person's reply goes to a new session, with the reply in its first message.
     writeModelDefaults(h.env, {});
     h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling();
     expect(h.engine.resumeOffered("1")).toBe(true);
     expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "The import is merged now." })).toMatchObject({ ok: true });
     await waitFor(() => h.engine.isPhaseDone("1")); await h.engine.settled();
@@ -322,8 +359,8 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(call.prompt).toContain("The import is merged now.");
   });
 
-  it("withdraws `kiln handoff`'s reopen command with Kiln not running after a Model defaults or tier change made once Kiln stopped", async () => {
-    const h = await fixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] }], { withCodex: true });
+  afterSettledClaudeRefusal("withdraws `kiln handoff`'s reopen command with Kiln not running after a Model defaults or tier change made once Kiln stopped", async () => {
+    const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)], { withCodex: true });
     await waitFor(() => !h.engine.readers.codex.state.pending);
     h.engine.record.settings.resumeAfterUsageLimit = false;
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
@@ -351,7 +388,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
   });
 
   it("launches nothing while a session's history exists but can't be read, and stops with the reason", async () => {
-    const h = await fixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] }]);
+    const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)]);
     h.engine.record.settings.resumeAfterUsageLimit = false;
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const refused = h.engine.latestSession("1")!;
@@ -370,7 +407,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
-  it("goes to Needs you when the launch ending a wait is refused again by the same limit on the same account (AC-AUTO-05 across sessions)", async () => {
+  afterSettledClaudeRefusal("goes to Needs you when the launch ending a wait is refused again by the same limit on the same account (AC-AUTO-05 across sessions)", async () => {
     const s = await waitingBeforeStart([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)]);
     s.claude.queue(signedIn([usageRow("session", 10)]), signedIn([usageRow("session", 10)]), signedIn([usageRow("session", 10)]));
     s.claude.deliver(signedIn([usageRow("session", 10)]));
@@ -383,7 +420,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
     expect(s.h.claudeCalls()).toHaveLength(2);
   });
 
-  it("ends the wait with the selection stop when a reading finds the current choice can't be used", async () => {
+  afterSettledClaudeRefusal("ends the wait with the selection stop when a reading finds the current choice can't be used", async () => {
     const s = await waitingBeforeStart([]);
     writeModelDefaults(s.h.env, { standard: { first: { agentId: "claude_code", family: "mythos", effort: "high" } } });
     s.h.engine.modelChoicesChanged();
@@ -397,7 +434,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 });
 
 describe("a Codex wait before the start (AC-PICK-07, AC-AGENTS-04)", () => {
-  it("watches Codex, launches one new session when usage is allowed, records the attempt on the activity, and an unchanged reading buys no second", async () => {
+  it("resumes the submitted Codex turn on its conversation once when usage is allowed", async () => {
     const h = await fixture([], { withCodex: true });
     const set = (value: Record<string, unknown>) => codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usageRefusal: true, ...value });
     const refresh = async (value: Record<string, unknown>) => { set(value); await h.engine.refreshAgents(); await h.engine.refreshAgents(); await h.engine.settled(); };
@@ -414,27 +451,29 @@ describe("a Codex wait before the start (AC-PICK-07, AC-AGENTS-04)", () => {
     expect(h.engine.waitAgent("1")).toBe("codex");
     expect(threads()).toHaveLength(1);
     await refresh({ ordinaryUsageAllowed: true });
-    await waitFor(() => (h.engine.latestSession("1")?.sessionId !== refused.sessionId) && h.engine.latestSession("1")!.runs[0]?.endedAt !== undefined);
+    await waitFor(() => h.engine.latestSession("1")?.runs[1]?.endedAt !== undefined);
     await h.engine.refreshAgents(); await h.engine.settled();
     const fresh = h.engine.latestSession("1")!;
-    expect(fresh).toMatchObject({ relaunchOf: { sessionId: refused.sessionId, run: 0 }, runs: [{ cause: "launch", codex: { automaticUsageEvidence: { accountId: "proof-account" } } }] });
-    expect(fresh.conversation?.threadId).not.toBe(refused.conversation?.threadId);
-    expect(threads()).toHaveLength(2);
-    // The attempt was saved on the activity's own record; refused again, it waits, and an unchanged reading launches nothing.
-    const consumed = h.engine.record.phases["1"]!.codexUsageRecovery?.consumed;
+    expect(fresh.sessionId).toBe(refused.sessionId);
+    expect(fresh.runs[1]).toMatchObject({ cause: "limit_resume", codex: { automaticUsageEvidence: { accountId: "proof-account" } } });
+    expect(fresh.conversation?.threadId).toBe(refused.conversation?.threadId);
+    expect(threads()).toHaveLength(1);
+    // The original conversation owns the retry. An unchanged allowance cannot start another turn.
+    const consumed = fresh.codex?.usageRecovery?.consumed;
     expect(consumed).toMatchObject({ accountId: "proof-account" });
     expect(h.engine.waitingPhaseKey()).toBe("1");
     await refresh({ ordinaryUsageAllowed: true });
-    expect(threads()).toHaveLength(2);
-    expect(h.engine.record.phases["1"]!.codexUsageRecovery?.consumed).toEqual(consumed);
-    expect(buildSnapshot(h.engine).waiting?.limit.recovery?.reason).toContain("One automatic attempt used");
+    expect(threads()).toHaveLength(1);
+    expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(2);
+    expect(h.engine.latestSession("1")!.codex?.usageRecovery?.consumed).toEqual(consumed);
+    expect(buildSnapshot(h.engine).waiting?.limit.recovery?.reason).toContain("Unchanged permission cannot retry");
     expect(h.claudeCalls()).toEqual([]);
   });
 
-  it("moves a Claude Code wait to Codex when the choice moves there, and launches on Codex once its usage is allowed", async () => {
+  afterSettledClaudeRefusal("moves a Claude Code wait to Codex when the choice moves there, and launches on Codex once its usage is allowed", async () => {
     const now = () => new Date();
     const claude = new ScriptedClaude(now);
-    claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 40)]));
+    claude.queue(...Array.from({ length: 4 }, () => signedIn([usageRow("session", 40)])));
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)], { withCodex: true, engineOptions: { claude, now } });
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, ordinaryUsageAllowed: false });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
@@ -462,13 +501,14 @@ describe("a Codex wait before the start (AC-PICK-07, AC-AGENTS-04)", () => {
 describe("Claude Code's billing approval follows why it is needed (AC-AGENTS-02)", () => {
   it("holds Start on a missing approval when an activity runs on Claude Code, but not when only a fallback names it", async () => {
     const h = await fixture([], { withCodex: true });
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-org";
     h.env.ANTHROPIC_API_KEY = "fallback-billing-canary";
     await h.engine.refreshAgents(); await h.engine.refreshBilling();
     await waitFor(() => !h.engine.billing.pending && !h.engine.readers.claude_code.state.pending);
     expect(h.engine.billing.view).toMatchObject({ canLaunch: false, next: { route: "metered" } });
-    // The reason names the agent, what to do and the activities that need it (AC-AGENTS-01's table).
+    // The refusal names the first activity held, the account's card and what to do there (Kiln Home Status and Navigation AC-BILL-01).
     const refused = await h.engine.start({ refinementConfirmed: true });
-    expect(refused).toMatchObject({ ok: false, reason: "Claude Code isn't ready: its billing setup isn't approved. Review and approve it, or change its source and recheck. Needed by Phase 1, Phase 2b, Phase 3, the delivery audit, the test audit and the pull request session." });
+    expect(refused).toMatchObject({ ok: false, reason: "Billing holds Phase 1. Allow separate charges in the Anthropic API card." });
     expect(h.engine.record.startedAt).toBeUndefined();
     // Every activity on Codex, Claude Code only a fallback: the unapproved metered route leaves Start available, with the warning.
     writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(row => [row, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: true, threshold: 95 });
@@ -478,7 +518,7 @@ describe("Claude Code's billing approval follows why it is needed (AC-AGENTS-02)
     // Documents found shows Claude Code's billing summary, metered and not approved, though only a fallback names it.
     expect(agentEntry(h.engine, "claude_code")!.billing).toMatchObject({ canLaunch: false, next: { agentId: "claude_code", route: "metered", approved: false } });
     expect(h.engine.modelsProblem).toBeUndefined();
-    expect(buildSnapshot(h.engine).settings.models.fallback.warning).toMatchObject({ agentId: "claude_code", remedy: expect.stringContaining("approve") });
+    expect(buildSnapshot(h.engine).settings.models.fallback.warning).toMatchObject({ agentId: "claude_code", remedy: "Allow separate charges in the Anthropic API card." });
     expect(h.claudeCalls()).toEqual([]);
     // The launch check uses the agent of the activity about to launch: Phase 1 launches on Codex.
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true }); await h.engine.settled();
@@ -533,5 +573,99 @@ describe("a phase its session split (AC-AGENTS-03)", () => {
     expect(snapshot.agents.filter(entry => entry.inUse).map(entry => entry.agentId)).toEqual(["claude_code"]);
     // Its session has started it, so its model can't be changed (AC-PICK-05).
     expect(h.engine.modelChangeRefusal("1a", "Phase 1a")).toBe("Phase 1a has started, so it keeps the agent, model and effort it started on.");
+  });
+});
+
+// Kiln Home Status and Navigation, Phase 4: the spending card's content moves to each account's card and each activity's row.
+describe("billing shows in each account's card, and each activity's choices on its row (AC-BILL-01 to AC-BILL-03, AC-BILL-05, AC-BILL-06)", () => {
+  const settled = (h: Harness) => waitFor(() => !h.engine.billing.pending && !h.engine.readers.claude_code.state.pending && !h.engine.readers.codex.state.pending);
+  const choices = (engine: Engine, id: string) => row(engine, id).model!.choices!.map(choice => ({ slot: choice.slot, agent: choice.choice.agent, standing: choice.standing, ...(choice.why ? { why: choice.why } : {}) }));
+  const meteredClaude = async (h: Harness) => {
+    h.env.KILN_STANDIN_API_ORG = "fixture-api-org";
+    h.env.ANTHROPIC_API_KEY = "fallback-billing-canary";
+    await h.engine.refreshAgents(); await h.engine.refreshBilling();
+    await settled(h);
+  };
+  const codexFirst = (h: Harness) => {
+    writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(tier => [tier, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: true, threshold: 95 });
+    h.engine.modelChoicesChanged();
+  };
+
+  it("gives a run on subscriptions one card for each account, with no warning, tick or hold (AC-BILL-03)", async () => {
+    const h = await fixture([], { withCodex: true });
+    writeModelDefaults(h.env, CODEX_MECHANICAL, { enabled: true, threshold: 95 });
+    h.engine.modelChoicesChanged();
+    await h.engine.refreshBilling(true); await settled(h);
+    const view = buildSnapshot(h.engine);
+    expect(view.billingCards.map(card => { const shown: Partial<typeof card> = { ...card }; delete shown.reading; return shown; })).toEqual([
+      { id: "claude_code:alex@acme-shop.dev:Claude subscription", agentId: "claude_code", agent: "Claude Code", title: "Claude subscription", identity: "alex@acme-shop.dev", organization: "org-alex", line: "Billing follows your Claude account settings.", billed: "subscription", pending: false },
+      { id: "codex:proof@example.invalid:ChatGPT personal credits", agentId: "codex", agent: "Codex", title: "ChatGPT account", identity: "proof@example.invalid", plan: "pro", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage", billed: "subscription", pending: false },
+    ]);
+    expect(view.settings.models.spendingHold).toBeUndefined();
+    // Each activity's row says where its choices stand, once, in order: used, an alternative, or skipped with why (AC-BILL-05).
+    expect(choices(h.engine, "1")).toEqual([{ slot: 0, agent: "Claude Code", standing: "used" }, { slot: 1, agent: "Codex", standing: "skipped", why: "Codex's usage couldn't be read." }]);
+    expect(choices(h.engine, "2b")).toEqual([{ slot: 0, agent: "Codex", standing: "used" }, { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit" }]);
+    // `kiln status` carries the same cards and choices as the page.
+    const status = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true);
+    try {
+      const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+      expect(plain(status.billing_cards)).toEqual(plain(buildSnapshot(h.engine).billingCards));
+      const models = status.plan_models as { id: string; model: { choices?: unknown } }[];
+      expect(plain(models.find(one => one.id === "2b")!.model.choices)).toEqual(plain(row(h.engine, "2b").model!.choices));
+      expect(models.find(one => one.id === "2b")!.model.choices).toHaveLength(2);
+    } finally { releaseResult(status); }
+  });
+
+  it("warns of separate charges in the paying account's card, names who would use the route, and holds Start until they are allowed there (AC-BILL-01, AC-BILL-02)", async () => {
+    const h = await fixture([landingSession("src/one.txt")], { withCodex: true });
+    await meteredClaude(h);
+    const paying = () => buildSnapshot(h.engine).billingCards.find(card => card.agentId === "claude_code")!;
+    expect(buildSnapshot(h.engine).billingCards.map(card => [card.title, card.billed])).toEqual([["Anthropic API", "separate"], ["ChatGPT account", "subscription"]]);
+    expect(paying()).toMatchObject({ id: "claude_code:fixture-api-org:Anthropic API", identity: "fixture-api-org", held: true,
+      separate: { terms: "API inference, including delegated work, from the first request. Organization limit unreadable, potentially uncapped.", canAccept: true,
+        usedBy: ["Phase 1", "Phase 2b", "Phase 3", "the delivery audit", "the test audit", "the pull request session"].map(activity => ({ activity, as: "First choice" })) } });
+    expect(paying().separate!.accepted).toBeUndefined();
+    // The warning is on the paying account's card only.
+    expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")).not.toHaveProperty("separate");
+    // The page's reason and Start's refusal are one reading, and it names the card, never a spending review.
+    const hold = "Billing holds Phase 1. Allow separate charges in the Anthropic API card.";
+    expect(buildSnapshot(h.engine).settings.models.spendingHold).toBe(hold);
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: hold });
+    expect(h.engine.record.startedAt).toBeUndefined();
+    expect(choices(h.engine, "1")).toEqual([{ slot: 0, agent: "Claude Code", standing: "used", why: "once separate charges are allowed in the Anthropic API card" }]);
+    // The card's tick accepts the reading the card names; the rules for what may start are unchanged.
+    await h.engine.billingCommand("approval", { executionId: paying().separate!.executionId, readingId: paying().separate!.readingId, approved: true, kind: "paid" });
+    expect(paying().separate).toMatchObject({ accepted: { at: expect.any(String) }, canAccept: false });
+    expect(paying()).not.toHaveProperty("held");
+    expect(buildSnapshot(h.engine).settings.models.spendingHold).toBeUndefined();
+    expect(choices(h.engine, "1")).toEqual([{ slot: 0, agent: "Claude Code", standing: "used" }]);
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true }); await h.engine.settled();
+    expect(h.claudeCalls().length).toBeGreaterThan(0);
+  });
+
+  it("names the activities that would use a separately billed fallback, as the fallback, without holding Start (AC-BILL-02, AC-BILL-05)", async () => {
+    const h = await fixture([], { withCodex: true });
+    await meteredClaude(h);
+    codexFirst(h);
+    await settled(h);
+    const view = buildSnapshot(h.engine);
+    expect(view.billingCards.find(card => card.agentId === "claude_code")!.separate!.usedBy).toEqual(["Phase 1", "Phase 2b", "Phase 3", "the delivery audit", "the test audit", "the pull request session"].map(activity => ({ activity, as: "Fallback 1" })));
+    expect(view.settings.models.spendingHold).toBeUndefined();
+    expect(choices(h.engine, "3")).toEqual([{ slot: 0, agent: "Codex", standing: "used" },
+      { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit, once separate charges are allowed in the Anthropic API card" }]);
+    // Before Start, the Audits row lists the audits' choices in order, as an activity's row does (AC-BILL-05).
+    expect(view.settings.models.audits.choices!.map(choice => ({ slot: choice.slot, agent: choice.choice.agent, standing: choice.standing, ...(choice.why ? { why: choice.why } : {}) }))).toEqual([{ slot: 0, agent: "Codex", standing: "used" },
+      { slot: 1, agent: "Claude Code", standing: "alternative", why: "used if Codex reaches 95% of its limit, once separate charges are allowed in the Anthropic API card" }]);
+    // A fallback switched off is no longer one of the row's choices, and its account's card names no activity for a route that won't be used (AC-BILL-06).
+    writeModelDefaults(h.env, Object.fromEntries((["demanding", "standard", "mechanical", "audits"] as const).map(tier => [tier, { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "sonnet", effort: "high" } }])), { enabled: false, threshold: 95 });
+    h.engine.modelChoicesChanged(); await settled(h);
+    expect(choices(h.engine, "3")).toEqual([{ slot: 0, agent: "Codex", standing: "used" }]);
+    const off = buildSnapshot(h.engine).billingCards.find(card => card.agentId === "claude_code")!;
+    expect(off).toMatchObject({ title: "Anthropic API", billed: "separate" });
+    // Every activity now runs on a subscription: no card warns of separate charges or offers the tick (AC-BILL-03),
+    // and a route nothing would use holds nothing, neither its card nor Start.
+    expect(off).not.toHaveProperty("separate");
+    expect(off).not.toHaveProperty("held");
+    expect(buildSnapshot(h.engine).settings.models.spendingHold).toBeUndefined();
   });
 });

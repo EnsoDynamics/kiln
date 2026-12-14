@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "executionId": "8f82700c-7591-4d90-afda-5a3a35c4554d",
+  "activityId": "fdacd3b3-059a-4d9e-be8c-5c894e984079",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test-fix batch 1 of 4 (exit and commands) of the whole PRD raised 6 of its 9 criteria to Adequate: AC-EXIT-08, AC-EXIT-07, AC-FETCH-03, AC-CLI-02, AC-EXIT-02 and AC-EXIT-03. Each new or strengthened test was seen red with its part broken, and fresh reviewers re-graded the rows. Their re-grade found new gaps in AC-EXIT-04, AC-CLI-01 and AC-EXIT-01, which stay Weak and now lead batch 2. The full suite passed except 3 integration tests in files this batch didn't touch; all 3 passed when re-run alone. They failed while the machine was under heavy load. 27 rows are left to fix, in 3 batches.",
+  "completionPhases": [],
+  "needsYou": [
+    {"id": "item-2", "problem": "High-risk AC-CLI-01 is still Weak: kiln exit with --now or --after-current-step on a kiln run run that isn't working is never shown refused.", "action": "None yet; the next test-fix batch covers it. Review it if it is still open at delivery."},
+    {"id": "item-3", "problem": "High-risk AC-EXIT-04 is still Weak: the preflight then the step running the next time a held run opens is proved only in the same process, and no agent process left and no branch, worktree or pull request changed are checked only for Exit now.", "action": "None yet; the next test-fix batch covers it. Review it if it is still open at delivery."}
+  ],
+  "settled": [
+    {"id": "item-1", "how": "AC-EXIT-08 is Adequate (17 of 17). A real kiln run's exit page choices reach the run in headless Chrome, and kiln exit --after-current-step ends the real process once its step lands. Both tests were seen red with watchExit, the mode or exit.doing broken."},
+    {"id": "item-4", "how": "AC-FETCH-03 is Adequate (5 of 5). The fetch leaves a linked worktree on develop and local develop alone while origin's develop moves. The test was seen red when a pull-like move of develop was added after the fetch."}
+  ],
+  "changedImplementation": false,
+  "raised": ["AC-EXIT-08", "AC-EXIT-07", "AC-FETCH-03", "AC-CLI-02", "AC-EXIT-02", "AC-EXIT-03"],
+  "fixBatches": [
+    {"criteria": ["AC-EXIT-04", "AC-CLI-01", "AC-EXIT-01", "AC-NAV-03", "AC-NAV-04", "AC-FETCH-01", "AC-FETCH-02", "AC-NAV-01", "AC-NAV-02", "AC-NAV-06"]},
+    {"criteria": ["AC-TRACK-02", "AC-TRACK-01", "AC-DONE-02", "AC-BRANCH-02", "AC-GROUP-04", "AC-TRACK-03", "AC-TRACK-04", "AC-GROUP-01", "AC-GROUP-02", "AC-DONE-01"]},
+    {"criteria": ["AC-GROUP-03", "AC-GROUP-05", "AC-ASIDE-03", "AC-ASIDE-01", "AC-ASIDE-02", "AC-WHY-01", "AC-BILL-06"]}
+  ]
+}

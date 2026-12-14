@@ -179,7 +179,7 @@ describe("where Resume isn't offered (AC-RESUME-01)", () => {
     await h.engine.settled();
     // AC-RUN-01 checks required readiness before spawn; a missing executable creates no model attempt.
     expect(h.engine.latestSession("1")!.runs).toHaveLength(0);
-    expect(h.engine.record.billing?.hold?.reason).toContain("authentication");
+    expect(h.engine.record.billing?.hold?.reason).toContain("Could not inspect enabled Claude Code skills");
     expect(buildSnapshot(h.engine).needsYou!.resumeOffered).toBe(false);
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: false, status: 409, reason: "Resume isn't offered here." });
   });

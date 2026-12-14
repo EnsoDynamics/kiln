@@ -6,6 +6,7 @@ import type { PrdRecord, SessionRecord } from "../state/records.js";
 import { readSessionRecord } from "../state/records.js";
 import { claudeConfigFolder } from "../session/transcripts.js";
 import { readSkillList } from "../account/model-list.js";
+import { cursorSkills } from "../agents/cursor-skills.js";
 import { readCodexMetadata } from "../agents/codex-metadata.js";
 import { auditCurrentness, type AdmissionContext } from "./admission.js";
 import { compareSnapshots } from "./snapshots.js";
@@ -16,7 +17,7 @@ import { preflightKey } from "../state/activity-keys.js";
 export { acceptedAudit, classifyAuditReport, countedOutcome, effectiveAudit, effectiveSnapshot, hasEffectiveResult, phasesBeyondInitial, waiveAudit, waiveUnstartedAudit, type AuditReportClass, type AuditWaiverRecorded, type EffectiveAudit } from "./effective-result.js";
 
 export interface ExecutionActivity {
-  activityId: string; sequence: number; kind: "implementation" | AuditKind | "final_delivery" | "preflight" | "merge" | "plan_push";
+  activityId: string; sequence: number; kind: "requirements" | "implementation" | AuditKind | "final_delivery" | "preflight" | "merge" | "plan_push";
   key: string; phaseId?: string; createdAt: string;
 }
 export const auditKey = (activity: Pick<AuditActivity, "activityId">) => `audit-${activity.activityId}`;
@@ -61,17 +62,19 @@ export async function auditNext(context: AdmissionContext): Promise<AuditKind | 
   const closed = context.closed ?? { delivery: false, test: false };
   const testAudit = (): "test_audit" | "continue_test" | "final_delivery" => !closed.test ? "test_audit" : latestTestContinues(context) ? "continue_test" : "final_delivery";
   const delivery = state.activities.findLast(a => a.kind === "delivery_audit");
-  if (!delivery) return closed.delivery ? testAudit() : "delivery_audit";
-  const settled = effectiveAudit(context.stateDirectory, delivery);
-  if (!closed.delivery && (!settled || settled.outcome !== "passed" || !context.record.phases[auditKey(delivery)]?.doneAt)) return "delivery_audit";
-  const tests = state.activities.findLast(a => a.kind === "test_audit" && a.sequence > delivery.sequence);
+  // With the delivery kind closed and no delivery audit, as at a limit of 0, the test audits are judged
+  // as after a delivery audit that passed and is current (Kiln Optional Implementation Steps, "A Limit of 0").
+  if (!delivery && !closed.delivery) return "delivery_audit";
+  const settled = delivery && effectiveAudit(context.stateDirectory, delivery);
+  if (delivery && !closed.delivery && (!settled || settled.outcome !== "passed" || !context.record.phases[auditKey(delivery)]?.doneAt)) return "delivery_audit";
+  const tests = state.activities.findLast(a => a.kind === "test_audit" && a.sequence > (delivery?.sequence ?? 0));
   const testResult = tests && effectiveAudit(context.stateDirectory, tests);
   const testSettled = !!testResult && !!context.record.phases[auditKey(tests)]?.doneAt;
   // The test audit's own statement decides whether its changes need a fresh delivery audit (AC-NEUTRAL-06):
   // one that says it changed only tests and records is judged from its own snapshot, not the delivery audit's.
   // A test audit marked complete with no usable report counts as having changed only tests (AC-WAIVE-12).
   if (!closed.delivery && testSettled && testResult.changedImplementation) return "delivery_audit";
-  if (!closed.delivery) {
+  if (delivery && !closed.delivery) {
     // Trusted only when nothing changed between one audit's acceptance and the next one's start, such as a person's edit during a stop.
     const vouchedTests = testSettled && testResult.changedImplementation !== undefined && untouchedBetweenAudits(context, [delivery, ...state.activities.filter(a => a.kind === "test_audit" && a.sequence > delivery.sequence && hasEffectiveResult(a))]);
     if (!vouchedTests && !(await auditCurrentness(context, delivery)).deliveryCurrent) return "delivery_audit";
@@ -125,7 +128,10 @@ export async function resolveSkill(options: SkillOptions & { name: string }): Pr
   const absent: SkillResolution = { kind: "absent", message: `Enable exactly one ${name} skill in ${options.cwd}.` };
   let candidates: string[] = [];
   try {
-    if (options.agent === "codex") {
+    if (options.agent === "cursor") {
+      candidates = [...(cursorSkills([options.cwd], options.env).get(name) ?? [])];
+      if (!candidates.length) return absent;
+    } else if (options.agent === "codex") {
       const metadata = await readCodexMetadata({ executable: options.codex, cwd: options.cwd, cwds: [options.cwd], env: options.env, signal: options.signal });
       if (metadata.blockers.length) return unresolvable(metadata.blockers.join("\n"));
       const entries = (metadata.skills[0]?.entries ?? []).filter(s => s.enabled && [name, `enso-method:${name}`].includes(s.name));

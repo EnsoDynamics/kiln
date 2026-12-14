@@ -2,8 +2,7 @@
 // the phase plan as drawn, and whether Start is available with the note under it (AC-START-05,
 // AC-START-06; assumptions UI-010 items 4 and 12, UI-011).
 
-import { fiveHourNotReported, FIVE_HOUR_NOT_REPORTED } from "./claude-usage.js";
-import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
+import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { neededAgents } from "./agents.js";
 import type { Effort } from "../../../src/state/records.js";
 
@@ -98,6 +97,8 @@ export interface PlanRow {
   /** A phase with no child phases: its tag and the model it will run on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02). */
   tier?: import("../../../src/engine/activity-models.js").TierView;
   model?: import("../../../src/engine/activity-models.js").ModelView;
+  /** What the phase will skip, or skipped in an earlier execution (Kiln Optional Implementation Steps AC-SHOW-03). */
+  skips?: import("../../../src/state/optional-steps.js").RowSkips;
   /** "split into 2a and 2b" for a split phase; its children follow nested under it. */
   splitNote?: string;
   children: PlanRow[];
@@ -118,6 +119,7 @@ export function planRows(phases: NonNullable<Documents["plan"]>["phases"]): Plan
       ...(phase.attended === undefined ? {} : { attended: phase.attended }),
       ...(phase.tier ? { tier: phase.tier } : {}),
       ...(phase.model ? { model: phase.model } : {}),
+      ...(phase.skips ? { skips: phase.skips } : {}),
       ...(phase.splitInto ? { splitNote: `split into ${joinAnd(phase.splitInto)}` } : {}),
       children,
     };
@@ -143,6 +145,20 @@ export interface StartState {
   note?: string;
   /** The note says to tell Kiln where a repository is, drawn amber (find repositories anywhere AC-SEE-04). */
   asks?: true;
+  /** The note names something to fix, drawn as Can't start (run restart AC-FROM-06). */
+  fix?: true;
+}
+
+/**
+ * The note while a start check fails: the first failed check by name, how many more there are, and what to do (run restart AC-FROM-06).
+ *
+ *   failedChecksNote(documents.checks)  // "docs/prds/customer-returns/ has uncommitted changes in 1 file: notes.md. Commit or discard them. Fix that, then reload this page."
+ */
+export function failedChecksNote(checks: { name: string; passed: boolean; text?: string; locate?: true }[] = []): string {
+  const failed = checks.filter((check) => !check.passed && !check.locate).map((check) => check.text ?? check.name);
+  if (failed.length === 0) return FIX_WHAT_FAILED;
+  const first = /[.!?…]$/.test(failed[0]!) ? failed[0]! : `${failed[0]!}.`;
+  return failed.length === 1 ? `${first} Fix that, then reload this page.` : `${first} And ${failed.length - 1} more, listed under What Kiln found. Fix them, then reload this page.`;
 }
 
 /**
@@ -155,9 +171,10 @@ export function startState(snapshot: Snapshot, refinementConfirmed: boolean, con
   const multi = snapshot.feature.multiRepository;
   if (documents?.starting) return { enabled: false, note: multi ? "Setting up the worktrees…" : "Setting up the worktree…" };
   // On a page a reset built, a failed start check holds Start until a reload finds them all passing (run restart AC-RESET-04).
-  if (documents?.checksFailed) return { enabled: false, note: FIX_WHAT_FAILED };
+  if (documents?.checksFailed) return { enabled: false, note: failedChecksNote(documents.checks), fix: true };
   // A row that asks where its repository is holds Start, and says which (find repositories anywhere AC-ASK-01).
-  if (settings.startBlockedBy) return { enabled: false, note: settings.startBlockedBy, ...(settings.startBlockedBy !== FIX_WHAT_FAILED && repositories.some((row) => row.question !== undefined) ? { asks: true as const } : {}) };
+  if (settings.startBlockedBy === FIX_WHAT_FAILED) return { enabled: false, note: failedChecksNote(documents?.checks), fix: true };
+  if (settings.startBlockedBy) return { enabled: false, note: settings.startBlockedBy, ...(repositories.some((row) => row.question !== undefined) ? { asks: true as const } : {}) };
   if (multi && (settings.baseCheck === "checking" || repositories.some((row) => row.baseCheck === "checking"))) return { enabled: false, note: "Checking the base branches on origin…" };
   if (settings.baseCheck === "checking") return { enabled: false, note: `Checking ${settings.baseBranch || "the base branch"} on origin…` };
   const agents = agentsHoldStart(snapshot);
@@ -165,38 +182,25 @@ export function startState(snapshot: Snapshot, refinementConfirmed: boolean, con
   if (!refinementConfirmed) return { enabled: false, note: "Confirm refinement to start." };
   if (!connected) return { enabled: false, note: "Not connected to Kiln." };
   const held = heldBy(snapshot);
-  if (held.length === 1) return { enabled: false, note: `${held[0]!.field}: ${held[0]!.message}` };
-  if (held.length > 1) return { enabled: false, note: `Fix the ${held.length} fields marked above to start.` };
+  if (held.length === 1) return { enabled: false, note: `${held[0]!.field}: ${held[0]!.message}`, fix: true };
+  if (held.length > 1) return { enabled: false, note: `Fix the ${held.length} fields marked above to start.`, fix: true };
   return { enabled: true };
 }
 
 /**
  * Why the agents hold Start, if they do (Kiln Phase Model Tiers AC-AGENTS-01, AC-AGENTS-02): any
- * needed agent still being read, Claude Code's billing when an activity runs on it, or an agent an
- * activity needs that isn't ready. An agent only a fallback names never holds it once read.
+ * needed agent, or its billing, still being read; then an agent an activity needs that isn't
+ * ready, or a choice that can't be used; then the choices' billing, which names the account's card
+ * (Kiln Home Status and Navigation AC-BILL-01). Both reasons are the engine's own, in the order
+ * Start refuses in: the page runs no billing rule.
  */
 export function agentsHoldStart(snapshot: Snapshot): string | undefined {
   const agents = neededAgents(snapshot);
   const pending = agents.find((agent) => agent.pending || agent.billing?.pending);
   if (pending) return pending.agentId === "codex" ? "Checking Codex information…" : pending.billing?.pending ? "Checking Claude settings…" : `Reading ${pending.agent} information…`;
-  const claude = agents.find((agent) => agent.agentId === "claude_code" && !agent.neededBy.fallbackOnly);
-  if (claude?.billing && !claude.billing.canLaunch) return billingHoldReason(claude.billing.next?.readinessError ?? (claude.readinessErrors?.length ? claude.readinessErrors.join(" ") : undefined), claude.neededBy.activities);
-  // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06).
-  return snapshot.settings.models.problem;
+  // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06); then the account's card and what to do there.
+  return snapshot.settings.models.problem ?? snapshot.settings.models.spendingHold;
 }
-
-/**
- * Start's reason for a missing Claude Code billing approval (AC-AGENTS-02 with AC-AGENTS-01's
- * table): the agent, what to do, and the activities that need it. Kept word for word with the
- * engine's refusal.
- *
- *   billingHoldReason(undefined, ["Phase 1", "the pull request session"])
- *   // "Claude Code isn't ready: its billing setup isn't approved. Review and approve it, or change its source and recheck. Needed by Phase 1 and the pull request session."
- */
-export function billingHoldReason(readinessError: string | undefined, activities: string[]): string {
-  return `Claude Code isn't ready: ${readinessError ?? BILLING_NOT_APPROVED} Needed by ${joinAnd(activities)}.`;
-}
-export const BILLING_NOT_APPROVED = "its billing setup isn't approved. Review and approve it, or change its source and recheck.";
 
 const FIELD_LABELS: Record<string, string> = { workspaceFolder: "Workspace folder", worktreePath: "Worktree", featureBranch: "Feature branch", baseBranch: "Base branch", model: "Model" };
 
@@ -212,36 +216,6 @@ function heldBy(snapshot: Snapshot): { field: string; message: string }[] {
   const fields = Object.entries(snapshot.settings.fieldErrors).flatMap(([key, message]) => (message === undefined ? [] : [{ field: label(key), message }]));
   const rows = snapshot.repositories.flatMap((row) => (row.kind !== "prd" && row.fieldErrors.baseBranch !== undefined ? [{ field: `${row.label}’s base branch`, message: row.fieldErrors.baseBranch }] : []));
   return [...fields, ...rows];
-}
-
-/**
- * Documents found's account lines under Agent: the email and plan, then the usage line. With the
- * fallback on, `threshold` is its threshold, and a limit at or above it is marked (AC-AGENTS-03).
- *
- *   accountLines(account, 90)  // { usage: "Used: 5-hour 92% (above your 90% threshold) · Weekly 40%", ... }
- */
-export function accountLines(account: AgentView["account"], threshold?: number): { line?: string; usage?: string; error?: string; usageError?: string } {
-  if (account === undefined) return {};
-  if (account.error !== undefined) return { error: account.error };
-  const line = account.agentId === "codex"
-    ? `${account.email ?? "Account identity unavailable"} · ${account.plan ?? "Plan unavailable"}`
-    : [account.email, account.plan].filter((part) => part !== undefined).join(" · ") || undefined;
-  const above = (limit: NonNullable<AgentView["account"]>["limits"][number]) => (threshold !== undefined && limit.overThreshold ? ` (above your ${threshold}% threshold)` : "");
-  const parts = account.limits.map((limit) => `${limit.shortLabel} ${limit.percent === undefined ? "unknown" : `${limit.percent}%`}${above(limit)}`);
-  if (fiveHourNotReported(account)) parts.push(FIVE_HOUR_NOT_REPORTED);
-  const usage = parts.length === 0 ? undefined : `Used: ${parts.join(" · ")}`;
-  return { ...(line ? { line } : {}), ...(usage ? { usage } : {}), ...(account.limitsError ? { usageError: account.limitsError } : {}) };
-}
-
-/**
- * The name over an agent's account lines on Documents found and the Folder missing setup panel,
- * shown while two agents are: Claude Code's is marked when it is in use (AC-AGENTS-03). Codex's
- * account panel carries its own mark, so its name stays plain.
- *
- *   accountHeading({ agentId: "claude_code", agent: "Claude Code", inUse: true })  // "Claude Code · in use now"
- */
-export function accountHeading(agent: Pick<AgentView, "agentId" | "agent" | "inUse">): string {
-  return agent.inUse && agent.agentId !== "codex" ? `${agent.agent} · in use now` : agent.agent;
 }
 
 /**

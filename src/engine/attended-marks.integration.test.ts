@@ -98,7 +98,7 @@ describe("a marked phase runs like any other (AC-ATTEND-04)", () => {
       expect(h.engine.record.completedAt).toBeDefined();
       expect(buildSnapshot(h.engine).needsYou).toBeUndefined();
       const root = h.repository.slice(0, h.repository.lastIndexOf("/acme-shop"));
-      const normal = (value: string) => value.split(root).join("<sandbox>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
+      const normal = (value: string) => value.split(h.stateDirectory).join("<state>").split(root).join("<sandbox>").replace(/(\/live-attempts\/)[a-f0-9]{64}/g, "$1<attempt>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
       const calls = h.claudeCalls().map(call => ({ args: call.args.map(normal), cwd: normal(call.cwd), prompt: normal(call.prompt) }));
       await h.cleanup();
       harness = undefined;

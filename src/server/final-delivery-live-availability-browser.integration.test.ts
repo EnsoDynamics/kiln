@@ -25,7 +25,7 @@ it.each([
   const options = { port: 0, folder: "customer-returns", snapshot, output: PHASE_DETAIL_LINES };
   let server = await serveViewFixture(options);
   const page = await chrome.open(server.address, { width, height: 1000 });
-  const explanation = "Live messages and Pause now are unavailable during final delivery. Live controls support Claude phases and audits.";
+  const explanation = "Live messages and Pause now are unavailable during final delivery. Live controls support Claude and Cursor phases and audits.";
   const forbidden = `document.querySelector('#live-message, #pause-h') || Array.from(document.querySelectorAll('button')).some(b => /Send message|Pause now|Pause after/.test(b.textContent))`;
   try {
     await page.waitFor(`document.body.innerText.includes('Watch live')`);
@@ -64,7 +64,8 @@ it.each([
     expect(text).toContain("Last-known state, observed at");
     expect(text).toContain("Preparing the final review pull request.");
     expect(text).not.toMatch(/Kiln isn’t running|Nothing is being worked on|Interrupted|kiln run docs/);
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).every(e => e.disabled)`)).toBe(true);
+    // Every control is disabled; the Accounts card's Details and Show usage only open and close what the page already shows (Kiln Accounts and Usage, the Accounts card).
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).filter(e => !e.matches('[data-accounts] button[aria-expanded]')).every(e => e.disabled)`)).toBe(true);
     expect(await page.evaluate(forbidden)).toBe(false);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     writeFileSync(`/tmp/kiln-final-delivery-disconnected-overview-${agent}-${width}.png`, await page.screenshot());

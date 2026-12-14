@@ -2,6 +2,8 @@
 // the loop line and each pull request, For you after them or first when it lists a critical
 // finding, and the check for new phases with its offer.
 import { describe, expect, it } from "vitest";
+import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
+import { branchOffer, OFFER_BRANCH } from "../test-support/branch-offer-fixture.js";
 import { continuationFacts, continuationText, deliveredFacts, deliveredText } from "./delivered-facts.js";
 import { appendLoop, startedLedger } from "../state/audit-loops.js";
 
@@ -12,7 +14,7 @@ describe("a finished run in kiln status text (AC-LEFT-02)", () => {
   it("prints the loop line and each pull request, then For you with Waived tags and the after-delivery actions", () => {
     const text = deliveredText({ loops, pullRequests, forYou: { items: [{ kind: "test", line: "Test gap: AC-1 has no test. Write one.", waived_tag: "waived at Final delivery, 2026-11-19 10:00 UTC · browser · alex" }], afterDelivery: ["Release to production."] } }, true);
     expect(text).toBe([
-      "Closing audits: Delivery audit: 4 of 4 loops. Test audit: 2 of 4 loops.",
+      "Closing audits: Delivery audit: 4 loops (max 4). Test audit: 2 loops (max 4).",
       "Pull request (product): https://github.com/acme/product/pull/214",
       "Pull request (returns-api): https://github.com/acme/returns-api/pull/31",
       "For you:",
@@ -22,8 +24,8 @@ describe("a finished run in kiln status text (AC-LEFT-02)", () => {
   });
   it("prints For you first when it lists a critical finding, and leaves it out when empty", () => {
     const critical = deliveredText({ loops, pullRequests: pullRequests.slice(0, 1), forYou: { items: [{ kind: "critical", line: "Critical finding: Keys are logged. Rotate them." }], afterDelivery: [] } }, false)!;
-    expect(critical.split("\n")).toEqual(["For you:", "  - Critical finding: Keys are logged. Rotate them.", "Closing audits: Delivery audit: 4 of 4 loops. Test audit: 2 of 4 loops.", "Pull request: https://github.com/acme/product/pull/214"]);
-    expect(deliveredText({ loops, pullRequests: [], forYou: { items: [], afterDelivery: [] } }, false)).toBe("Closing audits: Delivery audit: 4 of 4 loops. Test audit: 2 of 4 loops.");
+    expect(critical.split("\n")).toEqual(["For you:", "  - Critical finding: Keys are logged. Rotate them.", "Closing audits: Delivery audit: 4 loops (max 4). Test audit: 2 loops (max 4).", "Pull request: https://github.com/acme/product/pull/214"]);
+    expect(deliveredText({ loops, pullRequests: [], forYou: { items: [], afterDelivery: [] } }, false)).toBe("Closing audits: Delivery audit: 4 loops (max 4). Test audit: 2 loops (max 4).");
     expect(deliveredText(null, false)).toBeUndefined();
   });
 });
@@ -41,6 +43,39 @@ describe("an item waived at a closing audit, in kiln status (Kiln After Delivery
     const text = deliveredText(facts as unknown as Parameters<typeof deliveredText>[0], false)!;
     expect(text).toContain(`  - Test gap: AC-RET-04 is Weak. Add a test. (Waived: ${tag})`);
     expect(JSON.stringify(facts) + text).not.toMatch(/Round|Continuation/);
+  });
+});
+
+describe("an offer on the branch holding later work in kiln status (Kiln Pick Up Work Built by Hand AC-PICKUP-07, AC-HAND-02)", () => {
+  const facts = (check: CompletedPlanCheck) => continuationFacts(check, "docs/changes/customer-returns");
+  const text = (check: CompletedPlanCheck) => continuationText(facts(check) as unknown as Parameters<typeof continuationText>[0])!.split("\n").slice(1);
+  it("reports Start from with the one selected, the phases closed on it, and each audit run by hand with its commit, in JSON and text", () => {
+    expect(facts(branchOffer())).toMatchObject({
+      answer: { source: { kind: "branch", branch: OFFER_BRANCH }, phases: [], startFrom: { selected: { branch: OFFER_BRANCH } }, addedSinceRun: [{ id: "5", closedOn: OFFER_BRANCH }], countedByHand: [{ kind: "delivery_audit", commit: expect.stringMatching(/^4c1e7a2/) }] },
+      proposal: { id: "p-1", phases: [], continueLabel: { kind: "step", step: "test_audit" }, baseBranch: "develop" },
+    });
+    expect(text(branchOffer())).toEqual([
+      "  1 phase was added to this PRD after Kiln finished it: 5, on feature/return-labels. Run kiln continue-with-phases to go on to the test audit.",
+      "Start from:",
+      "  * feature/return-labels · 3 commits not on origin yet (selected)",
+      "    Worktree: /work/return-labels/acme-shop · 2 uncommitted files",
+      "  - feature/refund-emails · unavailable: Refund emails is running on it.",
+      "  - A new branch from develop",
+      "  Phase 5 · Return labels · closed on feature/return-labels",
+      "  Delivery audit · run by hand · Dec 11 · “docs(customer-returns): delivery audit complete (whole PRD)” · Done (4c1e7a2)",
+      "Continue with the test audit (ready), proposal p-1",
+    ]);
+  });
+  it("counts the phases left among those added, and names a changed plan when none was added", () => {
+    const left = { id: "6", title: "Return emails", file: "phase-6-return-emails.md" };
+    const some = text(branchOffer({ added: [left], addedSinceRun: [{ id: "5", title: "Return labels", file: "phase-5.md", closedOn: OFFER_BRANCH }, left], continueLabel: { kind: "phases", count: 1 } }, { added: [left] }));
+    expect(some[0]).toBe("  2 phases were added to this PRD after Kiln finished it: 5, 6, on feature/return-labels. Run kiln continue-with-phases to build the phase left.");
+    expect(some).toContain("  Phase 6 · Return emails · planned, not built");
+    expect(some).toContain("Continue with 1 phase (ready), proposal p-1:");
+    const changed = text(branchOffer({ addedSinceRun: [], countedByHand: [], changedPhases: [{ id: "4", title: "Return status emails", change: "edited" }], continueLabel: { kind: "step", step: "delivery_audit" } }));
+    expect(changed[0]).toBe("  This PRD’s phase plan changed after Kiln finished it, on feature/return-labels. No phase was added. Run kiln continue-with-phases to go on to the delivery audit.");
+    expect(changed).toContain("  Phase 4 · Return status emails · edited on feature/return-labels");
+    expect(changed.at(-1)).toBe("Continue with the delivery audit (ready), proposal p-1");
   });
 });
 

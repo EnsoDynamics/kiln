@@ -2,6 +2,7 @@
   // The header of every progress screen: the feature name, and under it where the PRD stands,
   // with how many phases are done, or the stopped phase and when it stopped (PRD AC-WATCH-02),
   // and under that, once the PRD has started, its PRD total line (time totals AC-TOTAL-01).
+  import { phasesAdded } from "../../../src/engine/new-phases-wording.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { headerState, type HeaderKind } from "../lib/progress.js";
   import FeatureHeader from "./FeatureHeader.svelte";
@@ -17,9 +18,13 @@
     interrupted: { tone: "amber-outline" },
     paused: { tone: "strong-outline", icon: "pause" },
     needs_you: { tone: "amber", icon: "warning" },
+    // A stakeholder review (Kiln Requirements Stages mockups 8 and 9): the accent, since nothing is wrong.
+    review: { tone: "red" },
     // Nothing is needed from the person while Kiln waits, so it is styled as Paused is (usage-limit recovery AC-LIMIT-04).
     waiting: { tone: "strong-outline", icon: "clock" },
     complete: { tone: "green", icon: "pull-request" },
+    // Held until the home screen exits (Kiln Home Status and Navigation, "Its header"): quiet, since nothing is running.
+    held: { tone: "outline" },
   };
   const look = $derived(LOOKS[state.kind]);
   // A finished run's check (Kiln After Delivery "Display Contract"): never "Plan needs reconciliation",
@@ -28,14 +33,14 @@
   const planCheckLabel = $derived.by(() => {
     const check = snapshot.continuation?.check;
     if (snapshot.feature.state !== "complete" || !check || snapshot.afterDelivery?.waiting || check.status === "awaiting_merge" || snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done") return undefined;
-    if (snapshot.afterDelivery?.pullRequests.some(pull => pull.state === "closed")) return check.result?.added.length && check.status !== "checking" && check.status !== "failed" ? "New phases found" : undefined;
+    if (snapshot.afterDelivery?.pullRequests.some(pull => pull.state === "closed")) return phasesAdded(check.result) && check.status !== "checking" && check.status !== "failed" ? "New phases found" : undefined;
     if (check.status === "checking") return "Checking for new phases";
     if (check.status === "failed") return "Could not check for new phases";
-    return check.result?.added.length ? "New phases found" : undefined;
+    return phasesAdded(check.result) ? "New phases found" : undefined;
   });
 </script>
 
-<FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} name={snapshot.feature.name} layout="progress">
+<FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress">
   <Pill tone={look.tone} icon={look.icon} spin={state.kind === "implementing" || state.kind === "pausing"} large>{snapshot.continuation?.acceptance?.state === "preparing" ? "Preparing additional work" : snapshot.continuation?.acceptance?.state === "blocked" ? "Preparation needs attention" : planCheckLabel ?? state.label}</Pill>
   {#each state.facts as fact, index (index)}{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}<span class="fact">{fact}</span>{/each}
   {#if state.totals}

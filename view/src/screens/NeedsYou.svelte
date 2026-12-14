@@ -1,8 +1,10 @@
 <script lang="ts">
+  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
+  import { stagePosition } from "../lib/requirements.js";
   import ModelChanges from "../components/ModelChanges.svelte";
   import PersonItems from "../components/PersonItems.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   // Needs you (docs/design/mockups/kiln-screen-needs-you-ended-with-message.html and
   // kiln-screen-needs-you-crashed.html): how the session ended, word for word (PRD AC-STOP-02),
   // the command that reopens it (AC-STOP-05) or a fresh-session prompt (AC-STOP-06), each check
@@ -24,11 +26,9 @@
   // A `loop_limit` stop saved by Kiln 1.3.0 shows one line and Check again only, which always
   // clears it (Kiln Deliver When Audit Loops Run Out AC-STOP-04, technical design "Upgrade").
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import ExitKiln from "../components/ExitKiln.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
   import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
-  import AccountPanels from "../components/AccountPanels.svelte";
   import { activityAgent, billingHolds, choiceSourceLine, shortAgentName } from "../lib/agents.js";
   import CodeText from "../components/CodeText.svelte";
   import CopyButton from "../components/CopyButton.svelte";
@@ -37,7 +37,7 @@
   import OutputRow from "../components/OutputRow.svelte";
   import StateHeader from "../components/StateHeader.svelte";
   import SwitchAccountCommand from "../components/SwitchAccountCommand.svelte";
-  import { changeSettings, checkAgain, locateRepository, markComplete, refreshMetadata, resume } from "../lib/api.js";
+  import { changeSettings, checkAgain, locateRepository, markComplete, resume } from "../lib/api.js";
   import RepositoryQuestion from "../components/RepositoryQuestion.svelte";
   import RequestQuestions from "../components/RequestQuestions.svelte";
   import type { ItemChange, MarkCompleteOffer } from "../../../src/engine/waivers.js";
@@ -45,7 +45,7 @@
   import CheckFacts from "../components/CheckFacts.svelte";
   import MarkComplete from "../components/MarkComplete.svelte";
   import { finalMessageHtml } from "../lib/markdown.js";
-  import { activityInSentence, endingFact, needsYouCopy, PR_ID } from "../lib/progress.js";
+  import { activityInSentence, endingFact, needsYouCopy, phaseName, PR_ID } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { outputTail } from "../lib/session-view.js";
   import { clockTime, earlier } from "../lib/time.js";
@@ -76,9 +76,8 @@
   // The agent the activity's next session launches on (Kiln Phase Model Tiers AC-AGENTS-04, AC-PICK-07);
   // `stop.agent` stays the session that ran.
   const next = $derived(activityAgent(snapshot, stop.phaseId));
-  const nextEntry = $derived(snapshot.agents.find((agent) => agent.agentId === next.agentId));
   const ranOn = $derived(stop.agent ?? next.agent);
-  const copy = $derived(needsYouCopy(stop, snapshot.settings, nowDate, snapshot.feature.multiRepository, snapshot.developmentDelivery?.authorization.enabled, next.agent));
+  const copy = $derived(needsYouCopy(stop, snapshot.settings, nowDate, snapshot.feature.multiRepository, snapshot.developmentDelivery?.authorization.enabled, next.agent, stagePosition(snapshot, stop.phaseId)?.row.title));
   const ending = $derived(endingFact(stop));
   const output = $derived(outputTail(stop.lastLines ?? []));
   const failure = $derived(stop.cleanupFailure ?? stop.failure);
@@ -93,6 +92,7 @@
   // Another fact beside the plan stop's questions: a failure the additions met, or another plan problem.
   const otherFacts = $derived(stop.checks.filter((check) => verdict(check) === "failed").flatMap((check) => check.facts).length > planQuestions.length);
   const phaseNumber = $derived(stop.phaseId);
+  const isStage = $derived(activityKeyKind(stop.phaseId) === "requirements");
   async function answerQuestion(repository: string, folder: string) {
     const answer = await locateRepository(config, repository, folder);
     return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
@@ -104,7 +104,7 @@
   let reason = $state<string | undefined>(undefined);
   let note = $state("");
   let resuming = $state(false);
-  // Which press set `pressing`: Check again shows the spinner, Refresh agent information does not.
+  // Which press set `pressing`: Check again shows the spinner.
   let checkPressed = $state(false);
   let resumeReason = $state<string | undefined>(undefined);
   // Mark complete sits below Check again, usable once a recheck still fails and shown unusable
@@ -117,20 +117,23 @@
   // Before a recheck the button shows, unusable, saying to check again first.
   const waiting = $derived(!offer && stop.markComplete && !stop.markComplete.offered ? stop.markComplete.awaitingRecheck : undefined);
   const connected = $derived(connection ? connection.connected : true);
+  let restartPending = $state<"carry" | "start" | "reopen" | undefined>(undefined);
   // From a press of Resume, Check again or Mark complete until the session runs again or the
   // result is shown, none can be pressed (AC-RESUME-02, AC-WAIVE-06); a disconnected page submits nothing.
-  const busy = $derived(pressing || resuming || marking || stop.checking === true || !connected);
+  const busy = $derived(pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
   const VERDICT = { passed: "Yes", waived: "Waived", failed: "Not yet" } as const;
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
   const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));
+  // On the standard page the failing rows lead the main card, before the session's last message, so a narrow window doesn't put them at the foot of the page (Kiln Home Status and Navigation AC-WHY-02).
+  const reasonsFirst = $derived(!stop.rowsAreCompletionChecks && reasonRows.length > 0);
   const checkedText = $derived(stop.checking ? "Checking…" : stop.checkedAt ? `${stop.checkRun?.origin === "recheck" ? stop.checkRun.finished ? "Checked again" : "Checked" : "Checked when Kiln stopped,"} ${clockTime(stop.checkedAt, nowDate, { afterWord: true })}.` : "Not yet checked");
   const runsAll = $derived(!stop.rowsAreCompletionChecks && stop.recheckRunsAll ? `Check again runs all of ${activityInSentence(stop.phaseId, snapshot)}’s completion checks.` : undefined);
   // A stopped phase's case (run restart AC-CASE-01): its own headline, first card and way forward.
-  const activity = $derived(`Phase ${stop.phaseId}`);
+  const retryStage = $derived(!!stop.startAgain && activityKeyKind(stop.phaseId) === "requirements");
+  const activity = $derived(retryStage ? "the requirements stage" : `Phase ${stop.phaseId}`);
   const agentName = $derived(ranOn);
   const restart = $derived(stop.case ? caseHeadline(stop, activity, agentName) : undefined);
-  let restartPending = $state<"carry" | "start" | "reopen" | undefined>(undefined);
   let restartReason = $state<string | undefined>(undefined);
   let carryDraft = $state("");
   // The catch-up offer covers every button here that starts or resumes the phase (AC-CURRENT-01).
@@ -175,12 +178,6 @@
     if (answer.outcome === "check_results_changed") markChanges = (answer.changes as ItemChange[] | undefined) ?? [];
     else if (answer.outcome === "check_unavailable") markError = String(answer.reason ?? "The checks could not finish. Nothing was marked complete.");
   }
-  async function refreshSelection() {
-    pressing = true;
-    const answer = await refreshMetadata(config);
-    pressing = false;
-    reason = answer.ok ? undefined : answer.reason;
-  }
 </script>
 
 <main class="page-main roomy">
@@ -195,12 +192,12 @@
       {#if reason}<span class="reason">{reason}</span>{/if}
     </div>
   </section>
-  {:else if stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn)}
+  {:else if !retryStage && stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn)}
   <div class="restart">
     {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
     <div class="headline">
-      <h2>{restart?.headline ?? copy.headline}</h2>
-      <p class="line">{restart?.line ?? copy.line}</p>
+      <h2>{stop.ownStep ? copy.headline : restart?.headline ?? copy.headline}</h2>
+      <p class="line">{stop.ownStep ? copy.line : restart?.line ?? copy.line}</p>
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
@@ -211,7 +208,7 @@
     {:else if stop.carryOn && stop.reopen}
       <div class="peer-choices">
         <CarryOnCard agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
-        <FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />
+        {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
       </div>
     {/if}
     {#if stop.nothingToCheck}
@@ -280,6 +277,8 @@
             <p class="line">{limitCopy.reported} {#if limitCopy.reset}<strong>{limitCopy.reset}</strong>{/if}</p>
           {:else if itemsHeadline}
             <h2>{itemsHeadline}</h2>
+          {:else if retryStage}
+            <h2>{phaseName(stop.phaseId, snapshot)} stopped before its first response.</h2>
           {:else}
             <h2>{copy.headline}</h2>
             <p class="line">{copy.line}</p>
@@ -287,6 +286,7 @@
           <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
         </div>
+        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
         {#if copy.showFacts && ending}
@@ -315,9 +315,7 @@
           <!-- The stop's facts name the choice, where it came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           <h2 class="eyebrow">{next.agent} · Model and readiness</h2>
           <SwitchAccountCommand agentId={next.agentId} />
-          <button type="button" class="button small" disabled={busy || nextEntry?.pending} onclick={refreshSelection}>Refresh agent information</button>
         </section>
-        <AccountPanels {snapshot} paused={false} notStarted {now} />
       {:else if stop.bookkeeping}
         <section class="card lead-mark">
           <!-- Here the checks sit beside or below the card, not above it. -->
@@ -325,6 +323,9 @@
         </section>
       {:else}
       {#if stop.resumeOffered && stop.catchUp && !snapshot.liveControl && !(stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn))}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy} />{/if}
+      {#if retryStage && stop.startAgain}
+        <StartAgainCard {activity} requirementsStage work={stop.work} control={stop.startAgain} pending={restartPending === "start"} disabled={busy} reason={restartReason} onpress={() => restartAction("start")} />
+      {/if}
       {#if stop.resumeOffered && stop.limit && limitCopy}
         <section class="card resume">
           <span class="eyebrow">Two ways to carry on</span>
@@ -347,10 +348,10 @@
             <span class="note-label">Your reply to {accountAgent} <span class="optional">Optional</span></span>
             <textarea rows="3" placeholder={copy.notePlaceholder} maxlength={4000} bind:value={note}></textarea>
           </label>
-          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply.</p>
+          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
             <!-- The amber line never holds Resume (AC-LIMIT-03). -->
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId, stop.phaseId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
           </div>
           {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
@@ -367,9 +368,9 @@
             <span class="note-label">Your reply to {accountAgent} <span class="optional">Optional</span></span>
             <textarea rows="3" placeholder={copy.notePlaceholder} maxlength={4000} bind:value={note}></textarea>
           </label>
-          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply.</p>
+          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
           <div class="actions">
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || billingHolds(snapshot, next.agentId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId, stop.phaseId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
             <span class="hint">Uses whichever {accountAgent} account is signed in now. Close the session first if you opened it in a terminal.</span>
           </div>
           {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
@@ -406,6 +407,7 @@
                 {#if step === "first" && copy.firstStep === "resume" && stop.resumeCommand}
                   <span class="step-title">Open the same {ranOn} session in a terminal</span>
                   <div class="block"><pre>{stop.resumeCommand}</pre><div class="actions"><CopyButton text={stop.resumeCommand} /><span class="hint">Full history, right where it stopped. Kiln stays out of it.</span></div></div>
+                {:else if step === "first" && stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>
                 {:else if step === "first"}
                   <span class="step-title">Start a fresh {next.agent} session in the {snapshot.feature.multiRepository ? "workspace" : "worktree"}</span>
                   {#if stop.limit}<p>{stop.limit.agentId === "codex" ? "Check usage in Codex before starting, or switch accounts." : "Start it after the reset, or after switching accounts."}</p><SwitchAccountCommand agentId={next.agentId} />{/if}
@@ -440,8 +442,7 @@
 
     <div class="column-side">
       <aside class="card side">
-        <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
+        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}{/if}
         {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
@@ -455,12 +456,12 @@
     </div>
   </div>
   {/if}
+  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
+  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
-  <!-- A merge or push stop on a finished run also offers Exit Kiln (Kiln After Delivery AC-EXIT-01). -->
-  {#if snapshot.exit}<section class="exit-row" aria-label="Exit Kiln"><ExitKiln {snapshot} {connected} /></section>{/if}
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
-  <BillingPanels {snapshot} />
+  <AccountsCard {snapshot} {connected} {now} />
 </main>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
@@ -531,6 +532,7 @@
   .fresh-link { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; align-self: flex-start; }
   .fresh-link span { color: var(--red); font-weight: 600; }
   .side { gap: 18px; }
+  .why { display: flex; flex-direction: column; gap: 10px; }
   .checks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .mark { width: 20px; height: 20px; border-radius: 999px; border: 1px dashed rgba(230, 180, 80, 0.5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }

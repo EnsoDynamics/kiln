@@ -79,17 +79,20 @@ it.each([0, 86401])("blocks out-of-range verification timeout %s with its exact 
   expect(result.instructions[0]!.checks).toEqual([]);
   expect(result.problems).toEqual([
     `${file}:12–12: Verification timeout must be 1–86400 seconds. Reconcile the phase/plan prose and commit the coherent documents, then check again.`,
-    `${file}:10–10: Preparation requires verification: Verify before building: run \`npm test\`. Reconcile the phase/plan prose and commit the coherent documents, then check again.`,
   ]);
 });
 
 it.each([
-  { name: "missing", verification: "", reason: "Preparation requires verification: Verify before building: run `npm test`.", line: 10 },
   { name: "unsupported prose", verification: "Verify before building: run all the tests.", reason: "Unsupported verification. Use: Verify before building: run `npm test` in `.` with timeout `1800` seconds.", line: 12 },
   { name: "unsupported subordinate instruction", verification: "After merging, run all the tests.", reason: "Unsupported preparation instruction; use the documented merge and Verify before building forms.", line: 12 },
 ])("blocks $name verification with a supported replacement and source span", ({ verification, reason, line }) => {
   const result = extract(`${opening}\n\n${verification}`);
   expect(result.instructions[0]!.checks).toEqual([]);
   expect(result.problems[0]).toBe(`${file}:${line}–${line}: ${reason} Reconcile the phase/plan prose and commit the coherent documents, then check again.`);
-  expect(result.problems).toContain(`${file}:10–10: Preparation requires verification: Verify before building: run \`npm test\`. Reconcile the phase/plan prose and commit the coherent documents, then check again.`);
+});
+
+it("accepts a Git integration step without a separate project test instruction", () => {
+  const result = extract(opening);
+  expect(result.problems).toEqual([]);
+  expect(result.instructions[0]?.checks).toEqual([]);
 });

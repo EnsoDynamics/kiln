@@ -31,8 +31,8 @@ export function loopSettings(settings: { auditLoops?: AuditLoopSettings }): Audi
   return saved ? { deliveryLimit: saved.deliveryLimit, testLimit: saved.testLimit } : defaultLoopSettings();
 }
 
-/** A limit is a whole number of 1 or more; nothing is clamped (technical design, "Settings"). */
-export const validLimit = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+/** A limit is a whole number of 0 or more, 0 skipping that audit; nothing is clamped (Kiln Optional Implementation Steps AC-ZERO-01). */
+export const validLimit = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 export interface AuditLoopEpoch {
   kind: LoopKind;
@@ -88,7 +88,7 @@ export function limitsInForce(record: { settings: { auditLoops?: AuditLoopSettin
   return frozen ? { deliveryLimit: frozen.deliveryLimit, testLimit: frozen.testLimit } : loopSettings(record.settings);
 }
 
-/** Whether a kind's loops have reached its limit in force; a kind with no loop is never closed. */
+/** Whether a kind's loops have reached its limit in force; a kind at 0 is closed before any audit of it (AC-ZERO-02). */
 export function kindClosed(record: Parameters<typeof limitsInForce>[0], kind: LoopKind): boolean {
   return loopsUsed(record.auditLoops, kind) >= limitOf(limitsInForce(record), kind);
 }
@@ -97,27 +97,30 @@ export function closedKinds(record: Parameters<typeof limitsInForce>[0]): { deli
   return { delivery: kindClosed(record, "delivery"), test: kindClosed(record, "test") };
 }
 
-/** Each kind's loops used and limit in force: what **Closing audits** shows on a delivered run (AC-LEFT-01, AC-LEFT-02). */
-export interface ClosingAudits { delivery: { used: number; limit: number }; test: { used: number; limit: number } }
-export function closingAudits(record: Parameters<typeof limitsInForce>[0]): ClosingAudits {
-  const limits = limitsInForce(record);
-  const kind = (one: LoopKind) => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one) });
-  return { delivery: kind("delivery"), test: kind("test") };
+/** Whether this execution counted an audit of the kind from work done by hand, which is no loop (Kiln Pick Up Work Built by Hand AC-HAND-01). */
+export function ranByHand(record: { completionAudits?: { activities: readonly { kind: string; countedResult?: string }[] } }, kind: LoopKind): boolean {
+  return (record.completionAudits?.activities ?? []).some(one => one.kind === `${kind}_audit` && one.countedResult !== undefined);
 }
 
-/** "Delivery audit: 4 of 4 loops. Test audit: 2 of 4 loops." (AC-LEFT-01). */
-export function closingAuditsText(loops: ClosingAudits): string {
-  return `Delivery audit: ${loops.delivery.used} of ${loops.delivery.limit} loops. Test audit: ${loops.test.used} of ${loops.test.limit} loops.`;
+/** Each kind's loops used and limit in force: what **Closing audits** shows on a delivered run (AC-LEFT-01, AC-LEFT-02). */
+/** `skipped`: the limit in force is 0, so that audit never ran (Kiln Optional Implementation Steps AC-ZERO-03). */
+/** `byHand`: the run counted that audit from work done by hand, beside any loops Kiln ran after it (Kiln Pick Up Work Built by Hand AC-HAND-02). */
+export interface ClosingAudits { delivery: { used: number; limit: number; skipped?: boolean; byHand?: true }; test: { used: number; limit: number; skipped?: boolean; byHand?: true } }
+export function closingAudits(record: Parameters<typeof limitsInForce>[0] & Parameters<typeof ranByHand>[0]): ClosingAudits {
+  const limits = limitsInForce(record);
+  const kind = (one: LoopKind) => ({ used: loopsUsed(record.auditLoops, one), limit: limitOf(limits, one), skipped: limitOf(limits, one) === 0, ...(ranByHand(record, one) ? { byHand: true as const } : {}) });
+  return { delivery: kind("delivery"), test: kind("test") };
 }
 
 /**
  * The lowest value a limit may be set to: the runs of that audit already made in this execution,
- * the one under way included; 1 once `atPullRequest` is written, since nothing in this execution
- * reads `Settings` again and a continuation starts with an empty ledger.
+ * the one under way included, so 0 only while none has started; 0 once `atPullRequest` is
+ * written, since nothing in this execution reads `Settings` again and a continuation starts with
+ * an empty ledger (Kiln Optional Implementation Steps AC-ZERO-01).
  */
 export function limitFloor(record: Parameters<typeof limitsInForce>[0], kind: LoopKind): number {
-  if (record.auditLoops?.atPullRequest) return 1;
-  return Math.max(1, loopsUsed(record.auditLoops, kind));
+  if (record.auditLoops?.atPullRequest) return 0;
+  return loopsUsed(record.auditLoops, kind);
 }
 
 /** Appends a loop counted against the current epoch, with its number. */

@@ -90,13 +90,14 @@ it("sends merge from the command line, lists it in kiln status, and refuses a co
 
 it("sends exit from the command line, lists it in kiln status, and refuses a controller without after_delivery (Kiln After Delivery AC-BOT-01)", async () => {
   await stopped();
-  // A run still at Needs you: kiln status lists exit, unavailable, with its reason (AC-EXIT-01).
+  // A run at Needs you isn't working: kiln status offers the one Exit Kiln, with the modes that fit (Kiln Home Status and Navigation AC-EXIT-08, AC-CLI-01).
   const status = await cli(["status", target(), "--json"]);
   expect(status.code, status.stdout).toBe(0);
-  expect((status.json().controls as { name: string }[]).find(one => one.name === "exit")).toMatchObject({ available: false, reason: "Exit Kiln is offered once every phase is done. Ctrl+C stops Kiln now.", invocation: ["kiln", "exit", target()] });
+  expect((status.json().controls as { name: string }[]).find(one => one.name === "exit")).toMatchObject({ available: true, reason: null, modes: ["nothing_working"], invocation: ["kiln", "exit", target()], required_inputs: ["PRD-path", "[--after-current-step | --now]", "--only-if-status-matches", "--command-id"] });
+  expect((status.json().controls as { name: string }[]).find(one => one.name === "cancel-exit")).toMatchObject({ invocation: ["kiln", "cancel-exit", target()] });
   const help = await cli(["exit", "--help"]);
   expect(help.code).toBe(0);
-  expect(help.stdout).toContain("kiln exit <PRD-path> [options]");
+  expect(help.stdout).toContain("kiln exit <PRD-path> [--after-current-step | --now] [options]");
   await server!.close(); server = undefined;
   const safety = (id: string) => ["--only-if-status-matches", `${h.engine.record.executionId}:token`, "--command-id", id, "--json"];
   const current = await standIn(["status", "commands", "command_status", "after_delivery"]);

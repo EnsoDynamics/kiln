@@ -1,7 +1,7 @@
 <script lang="ts">
   import { mergeAllowedLine, NEVER_LINE, pushAllowedLine } from "../../../src/engine/authority-statement.js";
   import BusyStatus from "../components/BusyStatus.svelte";
-  import BillingPanels from "../components/BillingPanels.svelte";
+  import AccountsCard from "../components/AccountsCard.svelte";
   // Documents found (docs/design/mockups/kiln-screen-documents-found.html): what Kiln found
   // beside the PRD (PRD AC-START-04), the PRD's settings, changeable before Start and saved as
   // they are made (AC-START-06), the refinement confirmation (AC-START-05), what Kiln may and
@@ -18,26 +18,29 @@
   // mockups/kiln-run-restart.html): a new feature branch or one that already exists; on an existing
   // branch What Kiln found reads the plan where the first session starts, Feature branch is a list,
   // the base reads PR into, and an untouched branch behind its base gets the catch-up offer.
+  // The plan ends with the Delivery audit and Test audit rows the run will have, each with its
+  // choices and their standings and no Change; the Models card says how models are picked and
+  // links to Model defaults, where they are changed (Kiln Accounts and Usage AC-MODELS-01 to 03).
+  // Each phase Kiln will start says what it will skip, and an audit at a limit of 0 says it is
+  // skipped for this PRD in place of its choices (Kiln Optional Implementation Steps AC-SHOW-03,
+  // AC-ZERO-03, mockup 3).
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import NeedsYouThere from "../components/NeedsYouThere.svelte";
   import CatchUpOffer from "../components/CatchUpOffer.svelte";
-  import type { RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
+  import type { PhaseView, RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
+  import type { StartPause } from "../../../src/engine/start-from.js";
   import TierTag from "../components/TierTag.svelte";
   import RowModel from "../components/RowModel.svelte";
-  import ModelLines from "../components/ModelLines.svelte";
+  import ModelsCard from "../components/ModelsCard.svelte";
   import type { ModelView, TierView } from "../../../src/engine/activity-models.js";
-  import { rowModelLine, tierCountsLine } from "../lib/models.js";
-  import AccountPanel from "../components/AccountPanel.svelte";
+  import { rowModelLine, type ModelTarget } from "../lib/models.js";
   import { inUseAgent, mergeAgent, neededAgents } from "../lib/agents.js";
-  import CodeText from "../components/CodeText.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
   import { changeRepositoryLocation, changeSettings, locateRepository, start, type PageConfig } from "../lib/api.js";
   import RepositoryQuestion from "../components/RepositoryQuestion.svelte";
   import {
-    accountHeading,
-    accountLines,
     adoptedWorktreeHelp,
     assumptionsLine,
     closedPhasesLine,
@@ -52,7 +55,12 @@
   } from "../lib/documents-found.js";
   import { addedLabel, countWord, repositoryLabel } from "../lib/progress.js";
   import AuditLoopSettings from "../components/AuditLoopSettings.svelte";
+  import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
+  import { byHandText } from "../../../src/audit/audit-names.js";
+  import { auditsCanRun } from "../lib/optional-steps.js";
   import { shownLoopSettings } from "../lib/audit-loops.js";
+  import { rowSkipsLine, type RowSkips } from "../../../src/state/optional-steps.js";
+  import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
 
   /** What sessions may do in a repository they add (multi-repo AC-ADD-01, AC-PRS-04), on both Documents found screens. */
   const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
@@ -70,9 +78,9 @@
   const fallbackWarning = $derived(settings.models.fallback.warning);
   // A fallback-only agent's problem is told by the warning instead.
   const readiness = $derived(agents.filter((agent) => agent.readinessErrors?.length && agent.agentId !== fallbackWarning?.agentId));
-  // Models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01): the tier counts, under "Chosen for each phase".
-  const tierLine = $derived(tierCountsLine(settings.models.tiers));
   const preflightModel = $derived(snapshot.preflight?.planned?.model);
+  // The audits' and the pull request session's planned rows the server puts in `activities` before Start, in its order (AC-MODELS-03; Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
+  const auditRows = $derived((snapshot.activities ?? []).filter((row) => row.plannedActivity && (row.kind === "delivery_audit" || row.kind === "test_audit" || row.kind === "final_delivery")));
   const baseChoices = $derived(settings.baseBranches && settings.baseBranches.length > 0 ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);
   const fixedLocked = $derived(!connected || documents.starting === true);
   const multi = $derived(snapshot.feature.multiRepository);
@@ -97,6 +105,8 @@
   let refined = $state(false);
   let pressing = $state(false);
   let startReason = $state<string | undefined>(undefined);
+  // A paused Start takes the button's place until Start anyway or a settings change (run restart AC-FROM-06).
+  let paused = $state<StartPause | undefined>(undefined);
   const startNow = $derived(startState(snapshot, refined, connected));
   // While a row asks, the status line says what to tell Kiln first (find repositories anywhere "Asking Before Start").
   const asking = $derived(snapshot.repositories.filter((row) => row.question !== undefined));
@@ -128,6 +138,7 @@
 
   async function save(change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean } }) {
     startReason = undefined;
+    paused = undefined;
     const answer = await changeSettings(config, change);
     if (!answer.ok) startReason = answer.reason;
   }
@@ -167,13 +178,17 @@
     startReason = undefined;
     const answer = await start(config, refined, startFrom?.previewId);
     pressing = false;
-    // A setup failure shows as the snapshot's startError; anything else refused shows its reason.
-    if (!answer.ok && !answer.fieldErrors && snapshot.documents?.startError === undefined) startReason = answer.reason;
+    paused = answer.ok ? undefined : answer.paused;
+    // A refused press says why beside the button, unless it paused; a field message, once the snapshot carries it, says it by name.
+    if (!answer.ok && !answer.paused) startReason = answer.unreachable ? "Couldn’t reach Kiln. Check that kiln run is still running in your terminal. This page reconnects by itself, and shows the run if Start did go through." : answer.reason;
   }
+  // What holds Start that someone must fix: the held note, else the last press's refusal, else a failed setup. A pause shows only the first.
+  const cantStart = $derived(startNow.fix ? startNow.note : paused ? undefined : startReason ?? documents.startError);
+  const startNote = $derived(startNow.fix ? undefined : startNow.note);
 </script>
 
 <main>
-  <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} name={snapshot.feature.name}>
+  <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name}>
     <span class="pill">Not started</span>
     <span class="lead">{lead}</span>
   </FeatureHeader>
@@ -223,7 +238,7 @@
                 {#if preflightBefore === row.id}{@render preflight()}{/if}
                 {#if row.children.length > 0 || row.splitNote}
                   <li class="split">
-                    <span class="phase"><span class="circle dashed mono">{row.id}</span><span class="title split-title">{row.title}</span>{@render attended(row.attended)}<span class="note">{row.splitNote}</span>{@render repositories(row.repositories)}</span>
+                    <span class="phase"><span class="circle dashed mono">{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title split-title">{row.title}</span>{" "}{@render attended(row.attended)}{" "}<span class="note">{row.splitNote}</span></span>{@render repositories(row.repositories)}</span></span></span>
                     <ol class="phases">
                       {#each row.children as child (child.id)}
                         {#if preflightBefore === child.id}{@render preflight()}{/if}
@@ -235,7 +250,8 @@
                   {@render phase(row)}
                 {/if}
               {/each}
-              {#if preflightBefore && !planHas(rows, preflightBefore)}{@render preflight()}{/if}
+              {#each auditRows as row (row.id)}{#if preflightBefore === row.id}{@render preflight()}{/if}{@render audit(row)}{/each}
+              {#if preflightBefore && !planHas(rows, preflightBefore) && !auditRows.some((row) => row.id === preflightBefore)}{@render preflight()}{/if}
             </ol>
           </div>
         </li>{/if}
@@ -297,9 +313,9 @@
         <div class="field">
           <label for="workspace">Workspace folder</label>
           {#if existing && startFrom?.workspaceFolder}
-            <input id="workspace" type="text" class="mono" value={withSlash(startFrom.workspaceFolder)} readonly disabled />
+            <input id="workspace" type="text" class="mono" class:changed={paused?.changed.includes("worktree")} value={withSlash(startFrom.workspaceFolder)} readonly disabled />
           {:else}
-            <input id="workspace" type="text" class="mono" value={drafts.workspaceFolder ?? withSlash(settings.workspaceFolder)} disabled={fixedLocked || settings.fixed.workspaceFolder} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
+            <input id="workspace" type="text" class="mono" class:changed={paused?.changed.includes("worktree")} value={drafts.workspaceFolder ?? withSlash(settings.workspaceFolder)} disabled={fixedLocked || settings.fixed.workspaceFolder} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
           {/if}
           {#if settings.fieldErrors.workspaceFolder}<span class="message">{settings.fieldErrors.workspaceFolder}</span>{/if}
           {#if existing && startFrom?.workspaceFolder}
@@ -349,9 +365,9 @@
         <div class="field">
           <label for="worktree">Worktree</label>
           {#if adopted}
-            <input id="worktree" type="text" class="mono" value={adopted.path} readonly disabled />
+            <input id="worktree" type="text" class="mono" class:changed={paused?.changed.includes("worktree")} value={adopted.path} readonly disabled />
           {:else}
-            <input id="worktree" type="text" class="mono" value={drafts.worktreePath ?? settings.worktreePath} disabled={fixedLocked || settings.fixed.worktreePath} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
+            <input id="worktree" type="text" class="mono" class:changed={paused?.changed.includes("worktree")} value={drafts.worktreePath ?? settings.worktreePath} disabled={fixedLocked || settings.fixed.worktreePath} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
           {/if}
           {#if settings.fieldErrors.worktreePath}<span class="message">{settings.fieldErrors.worktreePath}</span>{/if}
           <span class="help">{adopted ? adoptedWorktreeHelp(adopted.uncommittedFiles) : "One worktree and one branch for the whole PRD. Every phase works here in turn. These three are set once, before the first phase; keep-awake can be changed later."}</span>
@@ -380,19 +396,13 @@
       {/if}
 
       <div class="field models">
-        <ModelLines {snapshot} {connected} counts={tierLine} />
-        {#each agents as agent (agent.agentId)}
-          {@const account = accountLines(agent.account, settings.models.fallback.enabled ? settings.models.fallback.threshold : undefined)}
-          <span class="agent">{#if agents.length > 1}<span class="sub">{accountHeading(agent)}</span>{/if}{#if account.error}<span class="message"><CodeText text={account.error} /></span>{:else}{#if account.line}<span class="sub">{account.line}</span>{/if}{#if account.usageError}<span class="message">{account.usageError}</span>{:else if account.usage}<span class="sub">{account.usage}</span>{/if}{/if}</span>
-          {#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}
-        {/each}
+        <ModelsCard {snapshot} />
+        {#each agents as agent (agent.agentId)}{#if agent.modelListError}<span class="message">{agent.modelListError}</span>{/if}{/each}
         {#if settings.models.problem}<span class="message">{settings.models.problem}</span>{/if}
         {#if fallbackWarning}<span class="fallback-warning"><strong>The fallback’s agent, {fallbackWarning.agent}, isn’t ready</strong><span class="message">{fallbackWarning.problem} {fallbackWarning.remedy} Until then, this run waits at a usage limit as if the fallback were off.</span></span>{/if}
         <span class="help">Listed models do not guarantee account access.</span>
       </div>
       {#each readiness as agent (agent.agentId)}<p class="message">{agent.readinessErrors!.join(" ")}</p>{/each}
-      <button type="button" class="button" disabled={!connected || agents.some((agent) => agent.pending || agent.billing?.pending)} onclick={() => fetch("/api/metadata/refresh", { method: "POST", headers: { "X-Kiln-Token": config.token } })}>Refresh agent information</button>
-      {#each agents as agent (agent.agentId)}{#if agent.account && agent.agentId === "codex"}<AccountPanel account={agent.account} agent={agent.agent} paused={false} notStarted={true} markInUse={agents.length > 1} threshold={settings.models.fallback.enabled ? settings.models.fallback.threshold : undefined} {now} />{/if}{/each}
 
 
       <label for="awake" class="awake">
@@ -408,6 +418,8 @@
         <span class="awake-text"><span class="awake-label">Resume after a usage limit</span><span class="help">Switch off to finish the phase yourself; Needs you then shows how.</span></span>
       </label>
 
+      <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01). -->
+      <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected || documents.starting === true} />
       <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} disabled={!connected || documents.starting === true} />
 
       <dl class="fixed">
@@ -415,7 +427,7 @@
         <dt>Ends at</dt><dd>{settings.developmentDeployments?.enabled ? "Confirmed development deliveries and any remaining review PRs" : multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
       </dl>
       <DevelopmentDelivery {snapshot} {config} {connected} editable />
-      <BillingPanels {snapshot} {connected} />
+      <AccountsCard {snapshot} {connected} {now} />
     </section>
   </div>
 
@@ -452,11 +464,21 @@
     </div>
 
     <div class="column end">
-      <button type="button" class="start" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing} onclick={pressStart}>{startLabel}</button>
+      {#if paused}
+        <div class="paused" role="alert">
+          <span class="paused-tag">Paused · nothing has started</span>
+          <strong class="paused-head">{paused.headline}</strong>
+          <span class="paused-detail">{paused.detail}</span>
+          <button type="button" class="start anyway" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing} onclick={pressStart}>Start anyway</button>
+          <span class="help">{paused.caution}</span>
+        </div>
+      {:else}
+        <button type="button" class="start" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing} onclick={pressStart}>{startLabel}</button>
+      {/if}
       {#if pressing}<BusyStatus text={`Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
-      {#if startNow.asks && closedLine}<span class="help">{closedLine} <span class="asks">{startNow.note}</span></span>
-      {:else if closedLine || startNow.note}<span class="help" class:asks={startNow.asks}>{[closedLine, startNow.note].filter(Boolean).join(" ")}</span>{/if}
-      {#if documents.startError}<span class="message">{documents.startError}</span>{:else if startReason}<span class="message">{startReason}</span>{/if}
+      {#if startNow.asks && closedLine}<span class="help">{closedLine} <span class="asks">{startNote}</span></span>
+      {:else if closedLine || startNote}<span class="help" class:asks={startNow.asks}>{[closedLine, startNote].filter(Boolean).join(" ")}</span>{/if}
+      {#if cantStart}<div class="cant-start" role="alert"><strong>Can’t start</strong><span>{cantStart}</span></div>{/if}
     </div>
   </section>
 </main>
@@ -466,27 +488,32 @@
 {/snippet}
 
 {#snippet preflight()}
-  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="title">Preflight</span><span class="note">checks access and stops, then goes straight on</span>{@render model(preflightModel)}</li>
+  <li class="phase preflight-row"><span class="circle mono">PF</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">Preflight</span>{" "}<span class="note">checks access and stops, then goes straight on</span></span></span>{@render model(preflightModel, "preflight", "Preflight")}</span></li>
 {/snippet}
 
-{#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined })}
+{#snippet audit(row: PhaseView)}
+  <!-- Before Start an audit's or the pull request session's model is changed on Model defaults, so its row offers no Change (AC-MODELS-03). -->
+  <li class="phase" data-phase={row.id}><span class="circle mono">{row.kind === "delivery_audit" ? "DA" : row.kind === "test_audit" ? "TA" : "PR"}</span><span class="phase-body"><span class="phase-head"><span class="name"><span class="title">{row.title}</span>{#if row.byHand}{" "}<span class="closed">done</span>{/if}</span></span>{#if row.byHand}<span class="phase-model by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="phase-model skipped-model">{SKIPPED_FOR_PRD}</span>{:else}{@render model(row.model, undefined, row.title)}{/if}</span></li>
+{/snippet}
+
+{#snippet phase(row: { id: string; title: string; closed: boolean; repositories: string[]; attended?: string | undefined; tier?: TierView | undefined; model?: ModelView | undefined; skips?: RowSkips | undefined })}
   {@const here = startFrom?.startAt?.id === row.id}
-  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span>{#if here}<strong class="title">{row.title}</strong>{@render tag(row.tier)}{@render attended(row.attended)}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{@render tag(row.tier)}{@render attended(row.attended)}{/if}{#if row.closed}<span class="closed">closed</span>{/if}{@render repositories(row.repositories)}{@render model(row.model, { phase: row.id }, row.title)}</li>
+  <li class="phase" data-phase={row.id}><span class="circle mono" class:here>{row.id}</span><span class="phase-body"><span class="phase-head"><span class="name">{#if here}<strong class="title">{row.title}</strong>{" "}{@render tag(row.tier)}{" "}{@render attended(row.attended)}{" "}<span class="starts">Kiln starts here</span>{:else}<span class="title">{row.title}</span>{" "}{@render tag(row.tier)}{" "}{@render attended(row.attended)}{/if}{" "}{#if row.closed}<span class="closed">closed</span>{/if}</span>{@render repositories(row.repositories)}</span>{@render model(row.model, { phase: row.id }, row.title)}{#if row.skips && rowSkipsLine(row.skips)}<span class="phase-model skips">{rowSkipsLine(row.skips)}</span>{/if}</span></li>
 {/snippet}
 
 {#snippet tag(tier: TierView | undefined)}
-  {#if tier}<TierTag {tier} />{/if}
+  {#if tier}<TierTag {tier} models={settings.models} />{/if}
 {/snippet}
 
-{#snippet model(shown: ModelView | undefined, target?: { phase: string }, title?: string)}
-  <!-- Each phase shows the model it will run on, with Change for one that hasn't started (Kiln Phase Model Tiers AC-PICK-02, AC-PICK-03). -->
+{#snippet model(shown: ModelView | undefined, target?: ModelTarget, title?: string)}
+  <!-- Each phase shows the model it will run on, with Change for one that hasn't started (Kiln Phase Model Tiers AC-PICK-02, AC-PICK-03); the Preflight row's Change sets this PRD's Preflight choice (Kiln Preflight and Pull Request Models AC-SPLIT-01). -->
   {#if shown && (rowModelLine(shown, false) || shown.problem || shown.change)}<span class="phase-model"><RowModel model={shown} underway={false} {target} agents={snapshot.agents} {connected} label={`${title ?? "Preflight"} model`} /></span>{/if}
 {/snippet}
 
 {#snippet branchField()}
   {#if existing && startFrom}
     <!-- Every name, available or not; an unavailable name's reason is the field's message (run restart "The branch list"). -->
-    <select id="branch" class="mono" value={settings.featureBranch} disabled={branchFixed} onchange={(event) => save({ featureBranch: event.currentTarget.value })}>
+    <select id="branch" class="mono" class:changed={paused?.changed.includes("branch")} value={settings.featureBranch} disabled={branchFixed} onchange={(event) => save({ featureBranch: event.currentTarget.value })}>
       {#if !startFrom.branches.some((branch) => branch.name === settings.featureBranch)}<option value={settings.featureBranch}>{settings.featureBranch}</option>{/if}
       {#each startFrom.branches as branch (branch.name)}<option value={branch.name}>{branch.name}</option>{/each}
     </select>
@@ -504,8 +531,10 @@
 {/snippet}
 
 <style>
-  .phase-model { flex-basis: 100%; padding-left: 40px; }
-  .models .value { font-size: 14.5px; color: var(--text); }
+  .phase-model { min-width: 0; }
+  .skipped-model { font-size: 13.5px; color: var(--muted); }
+  .by-hand { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+  .skips { font-size: 12.5px; color: var(--dim); }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }
   .lead { font-size: 14px; color: var(--muted); }
@@ -529,9 +558,15 @@
   .link-target { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   .link-from { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   .link-from .mono { font-size: 12.5px; }
-  .phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
   .split { display: flex; flex-direction: column; gap: 8px; }
-  .phase { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  /* The circle keeps its own column, so a long title wraps beside it and the tier tag follows its last word. */
+  .phase { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+  .phase-body { display: flex; flex-direction: column; min-width: 0; padding-top: 3px; }
+  .phase-head { display: flex; align-items: baseline; gap: 4px 12px; }
+  .name { flex: 1 1 auto; min-width: 0; }
+  /* With the word space between them, 12px apart, as the mockup draws them. The space keeps the words apart in the page's text. */
+  .name > :global(*:not(:last-child)) { margin-right: 8px; }
   .circle { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--line-stronger); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); box-sizing: border-box; }
   .circle.dashed { border-style: dashed; color: var(--dim); }
   .title { font-size: 14.5px; color: var(--text); }
@@ -582,7 +617,6 @@
   .repos select { height: 36px; padding: 0 8px; border-radius: 8px; }
   .row-message { grid-column: 1 / -1; }
   .sessions { padding-top: 2px; }
-  .agent { min-height: 44px; display: flex; flex-direction: column; justify-content: center; font-size: 14.5px; color: var(--text); }
   .sub { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .fallback-warning { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text); }
   legend { padding: 0; margin-bottom: 8px; }
@@ -610,4 +644,13 @@
   .nowrap { white-space: nowrap; }
   .start { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; padding: 0 24px; border-radius: 999px; font-family: var(--sans); font-size: 15.5px; font-weight: 600; box-sizing: border-box; background: transparent; color: var(--dim); border: 1px solid var(--line-strong); width: 100%; cursor: not-allowed; }
   .start.ready { background: var(--text); color: var(--bg); border-color: var(--text); cursor: pointer; }
+  /* A paused Start, in the button's place: nothing has started, what changed, and the one button that goes on (run restart AC-FROM-06). */
+  .paused { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border: 1px solid var(--amber-border); border-radius: 16px; background: rgba(230, 180, 80, 0.06); }
+  .paused-tag { font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+  .paused-head { font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--text); }
+  .paused-detail { font-size: 13.5px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+  .start.anyway.ready { background: var(--amber); color: var(--bg); border-color: var(--amber); }
+  .cant-start { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--amber-border); border-radius: 14px; background: rgba(230, 180, 80, 0.06); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+  .cant-start strong { font-size: 14.5px; font-weight: 600; color: var(--amber); }
+  input.changed, select.changed { border-color: var(--amber-border); opacity: 1; }
 </style>

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "2f350f4f-1810-400d-9625-b7e5e964c124",
+  "activityId": "6f1dfdd4-ade1-4e12-8d7b-20896ccccbe6",
+  "kind": "delivery_audit",
+  "outcome": "passed",
+  "summary": "This repair audit followed Phase 9, which changed only the Cursor validation note, so it re-read only AC-RUN-07. Every other criterion keeps the status the earlier whole-PRD audits gave it. AC-RUN-07 is now implemented. The note gives the Claude Code cloud and unidentified API routes their own Unavailable row, matching what providerTerms refuses. It labels every billing route the code accepts or refuses, and every case in the test plan's seven rows, as documented, observed live, simulated or missing. One round ran and found no new gap. The note honestly labels paid-transition cases as missing, because no controlled test covers them. That is a test gap for the test audit. The Cursor Pause now decision is still open.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "When Pause now closes a Cursor attempt, Kiln stops any background process the attempt left running (SIGTERM, then SIGKILL). For Claude Code it waits for such a process to end. Kiln also closes a paused Cursor terminal 45 seconds after refusing its first tool, while Claude Code's adapter waits until nothing is unsettled. Only the technical design's \"Phase 5 control qualification\" records this, and no assumption entry or PRD amendment covers it. AC-RUN-03 and CONTROL-001 require such a provider difference to come back for a product decision.",
+      "action": "Decide whether Cursor's Pause now may stop leftover background processes and close a paused terminal after 45 seconds. Record the decision as an assumption entry or a PRD amendment. Ask for a change if Cursor should wait the way Claude Code does."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-RUN-07",
+      "problem": "AC-RUN-07 and the test plan call for controlled responses for paid-transition cases: Claude drawing usage credits, Codex drawing or reloading credits, and Cursor crossing into on-demand charges or topping up. No test drives one of these through Start or dispatch and checks that no new acknowledgement appears. The validation note labels them missing.",
+      "action": "Have the test audit add a controlled paid-transition test for each agent through a real Kiln entry point, then relabel the validation note's sentence as simulated."
+    }
+  ],
+  "settled": []
+}

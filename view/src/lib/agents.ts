@@ -17,13 +17,6 @@ export function inUseAgent(snapshot: Snapshot): AgentView | undefined {
   return snapshot.agents.find((agent) => agent.inUse) ?? neededAgents(snapshot)[0] ?? snapshot.agents[0];
 }
 
-/** The in-use agent's account first, then each other needed agent's (AC-AGENTS-03). */
-export function accountsShown(snapshot: Snapshot): { agent: AgentView; account: NonNullable<AgentView["account"]> }[] {
-  const inUse = inUseAgent(snapshot);
-  const ordered = [...neededAgents(snapshot)].sort((a, b) => Number(b === inUse) - Number(a === inUse));
-  return ordered.flatMap((agent) => (agent.account ? [{ agent, account: agent.account }] : []));
-}
-
 /**
  * The agent an activity's next session launches on: its row's current choice, else the in-use agent.
  *
@@ -37,9 +30,17 @@ export function activityAgent(snapshot: Snapshot, phaseId: string | undefined): 
   return inUse ? { agentId: inUse.agentId, agent: inUse.agent } : { agentId: "claude_code", agent: "Claude Code" };
 }
 
-/** Whether billing holds a launch on this agent: only Claude Code's billing restricts launches; Codex's is a summary. */
-export function billingHolds(snapshot: Snapshot, agentId: AgentId): boolean {
+/**
+ * Whether billing holds an activity's next session on this agent: only Claude Code's billing restricts
+ * launches; Codex's is a summary. A Resume that reopens the activity's saved conversation is held only
+ * by what holds that conversation, not by an account detail Kiln couldn't read (AC-SPEND-04).
+ *
+ *   billingHolds(snapshot, "claude_code", "2b") // false when 2b's conversation may go on
+ */
+export function billingHolds(snapshot: Snapshot, agentId: AgentId, activityKey?: string): boolean {
   if (agentId !== "claude_code") return false;
+  const resume = activityKey === undefined ? undefined : snapshot.resumes?.find((one) => one.activityKey === activityKey);
+  if (resume) return !resume.billingPermits;
   const billing = snapshot.agents.find((agent) => agent.agentId === agentId)?.billing;
   return !!billing && !billing.canLaunch;
 }
@@ -60,10 +61,10 @@ export function agentsThatRan(snapshot: Snapshot): string {
   return list.length === 1 ? list[0]! : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 }
 
-/** The merge session's agent: the one it ran on, else its row's choice, else the in-use agent. */
+/** The merge session's agent: the one it ran on, else the one Kiln launches it on (AC-ROW-01), never the in-use agent. */
 export function mergeAgent(snapshot: Snapshot): string {
   const row = (snapshot.activities ?? snapshot.phases).find((one) => one.kind === "merge");
-  return row?.details?.agent ?? row?.model?.choice?.agent ?? inUseAgent(snapshot)?.agent ?? "Claude Code";
+  return row?.details?.agent ?? snapshot.mergeAgent;
 }
 
 /**

@@ -12,6 +12,8 @@ Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limi
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Report contract, version 2 (`kind` and `waitsOn` on `needsYou` entries; `afterDeliveryActions` is listed under **For you** in the pull request description, the finished page and `kiln status`, not at Complete alone).
 
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §The Fix Plan in the Report (the optional `fixBatches` field).
+
 The session writes `<prd-directory>/kiln-audit-<activityId>.json`, as today.
 
 | Field | Contract |
@@ -38,6 +40,8 @@ Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limi
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §Admission (the refusals and lifted refusals in §Items for a Person; under **Outstanding items** and **Display**, a result marked complete with a valid report adds, relists and settles items as an accepted one does, and the plan row's waiting count ends at a later audit's effective result).
 
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §The Fix Plan in the Report (the shape checks on `fixBatches`).
+
 `kiln audit submit` keeps idempotent retries, revision and activity checks, attempt retention and Needs you on refusal. Every refusal is recorded as a failing **Audit result recorded** check whose fact is the reason; the refusal code stays in the attempt's `refusal` and the resume prompt. A missing report reads "No audit report at <path> yet." Kiln captures the checked snapshot itself at submission; the session never issues one. Checks, in order:
 
 1. Report readable, size, strict JSON, contract fields above.
@@ -57,6 +61,8 @@ A `needs_you` report adds a failing **Audit work resolved** check listing `needs
 Removed: the evidence catalog and `refreshAuditEvidence`, `provider-evidence.ts`, criterion/part/status validation, red checks, suite pairing, skill-load evidence and digest comparison, `test-audit.md` checks, origin-marker and dependency-section checks, artifact-runtime checks and the test-path classification path in snapshots. `kiln audit snapshot` and `POST /api/audit/snapshot` refuse with `malformed_request` and change nothing. `kiln audit status` keeps identity, revision, report path, accepted results and the latest refusal, without an evidence page.
 
 ## Snapshots and currentness
+
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Counting Audits Run by Hand (a counted audit stands as a passed audit with no report, measured from its own snapshot, and both sides of that comparison read commits, not the worktree's files).
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Audits Marked Complete (a waived audit's baseline is its waiver snapshot).
 

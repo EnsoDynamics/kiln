@@ -42,6 +42,18 @@ const order = (words: string, ...parts: string[]) => {
 };
 
 describe("the hand-back page keeps resuming and checking apart (AC-NEXT-01/02)", () => {
+  it("shows the failed Git check before a stopped agent’s final message", () => {
+    const snapshot = handBackSnapshot();
+    const stop = snapshot.needsYou!;
+    stop.kind = "done_check";
+    stop.case = "needs_input";
+    stop.checks = [{ name: "Everything committed", passed: false, facts: ["2 files changed, not committed"] }];
+    const html = handBack(snapshot);
+    order(text(html), "Phase 2b is waiting on 1 check.", "2 files changed, not committed", "Review completion checks", "Last message from Claude");
+    expect(html).toContain('href="#phase-completion-checks"');
+    expect(html).toContain('id="phase-completion-checks"');
+  });
+
   it("puts Have Kiln resume in the terminal card and the rows saved at the stop, labelled Why Kiln stopped, below the two cards (AC-STOPCHECK-01, 02)", () => {
     const html = handBack(handBackSnapshot());
     const words = text(html);
@@ -284,7 +296,7 @@ describe("a waived check reads Waived, never Passed (AC-WAIVE-10)", () => {
 
   it("puts the no-report warning beside a waived audit's label and explains it in its detail (AC-WAIVE-12)", () => {
     const snapshot = noReportAuditSnapshot();
-    expect(text(running(snapshot))).toMatch(/Delivery audit Loop 1 of 4 [^]*?Complete · 1 check waived ! no audit report/);
+    expect(text(running(snapshot))).toMatch(/Delivery audit Loop 1 · max 4 [^]*?Complete · 1 check waived ! no audit report/);
     const words = text(detail(snapshot, "audit-da1"));
     expect(words).toContain("Complete · 1 check waived ! no audit report");
     expect(words).toContain("! No audit report Kiln couldn’t tell what this audit found. It counted the audit as passed and moved on to the test audit.");

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "executionId": "ac905a72-c469-49a5-9353-29fc45ea3646",
+  "activityId": "2bd80a92-2b5e-424e-9105-fbc5c816b08b",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "18 of the 19 acceptance criteria are fully built. AC-SHOW-03 is partly built: every plan view shows a phase's skip line except the Phase plan on the requirements final review (the screen with Start the build), which never draws it, although steps can already be off by then. Completion phase 2 builds that line. Two rounds of assessment ran: the first confirmed this one gap and the second confirmed no new one.",
+  "completionPhases": ["2"],
+  "needsYou": [
+    {
+      "kind": "other",
+      "problem": "The live proof that the installed Enso Method honors a skip request, and that Kiln's sign tells a full deliverable review or test hardening from other use of the skill (STEPS-004), has not run. Phase 1 lists it under Pending human actions because the build computer's method copies predated the section Steps the User Can Skip.",
+      "action": "Update the Enso Method in Claude Code and Codex on the build computer to the copy with Steps the User Can Skip (5 December 2026 or later), then run the technical design's Delivery-section proof: one phase on each agent, asked to skip deliverable review and test hardening."
+    }
+  ],
+  "settled": []
+}

@@ -44,16 +44,16 @@ function limitStop(change: Partial<NonNullable<Snapshot["needsYou"]>>, limit: Pa
 }
 
 describe("Claude without a reported five-hour meter (AC-USAGE-03)", () => {
-  it.each([documentsFoundSnapshot, runningSnapshot, pausedSnapshot])("shows N/A alongside the real weekly percentage", (makeSnapshot) => {
+  it.each([documentsFoundSnapshot, runningSnapshot, pausedSnapshot])("shows Not reported alongside the real weekly percentage", (makeSnapshot) => {
     const snapshot = makeSnapshot();
-    const account = snapshot.agents[0]!.account!;
-    account.limits = account.limits.filter(row => row.kind !== "session");
-    account.limitsObservedAt = account.updatedAt;
+    // The Accounts card says Not reported, with no meter, where the account panel said N/A (Kiln Accounts and Usage AC-READ-02).
+    const entry = snapshot.accounts.entries[0]!;
+    entry.limits = entry.limits.map(limit => limit.label === "5-hour" ? { label: "5-hour", state: "not_reported", near: false } : limit);
     const component = snapshot.documents ? DocumentsFound : snapshot.current ? Running : Paused;
     const words = text(render(component, { props: { snapshot, now: USAGE_LIMIT_NOW, connected: true, lastSeenAt: USAGE_LIMIT_NOW } }).body);
-    expect(words).toContain("5-hour: N/A (not reported)");
-    expect(words).toMatch(/weekly|Weekly/);
-    expect(words).not.toContain("5-hour window 0%");
+    expect(words).toContain("5-hour Not reported Weekly");
+    expect(words).toMatch(/Weekly (resets in \d+d )?\d+%/);
+    expect(words).not.toMatch(/5-hour( window)? 0%/);
   });
 
   it.each([waitingSnapshot, needsYouUsageLimitSnapshot])("shows N/A in a current usage-limit account card", (makeSnapshot) => {
@@ -110,6 +110,17 @@ describe("the waiting screen's limit and reset (AC-LIMIT-01, AC-LIMIT-04)", () =
     expect(words).toContain("Claude Code reported that the account’s 5-hour usage limit was used up. Kiln resumes this session by itself at the first reading that shows usage left. exit 1");
     expect(words).not.toContain("Resets");
     expect(words).toContain("Kiln reads again every 5 minutes. Resume now");
+  });
+
+  it("promises a Cursor wait only its reset, with no earlier reading (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03)", () => {
+    const snapshot = waitingWith({ agentId: "cursor", label: "usage limit" });
+    const row = snapshot.phases.find(one => one.id === snapshot.waiting!.phaseId)!;
+    row.model = { state: "running_on", choice: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" } };
+    const words = text(waitingPage(snapshot));
+    expect(words).toContain("If you don’t, Kiln resumes by itself when the limit resets.");
+    expect(words).toContain("Cursor reported that the account’s usage limit was used up.");
+    expect(words).toContain("Kiln resumes this session by itself then.");
+    expect(words).not.toMatch(/first reading that shows usage left|every 5 minutes|Claude account/);
   });
 
   it("says when the reset passed, with no countdown, and names another limit still at 100%", () => {
@@ -199,7 +210,7 @@ describe("Needs you after a usage limit (AC-LIMIT-01 to 03, AC-AUTO-05)", () => 
 
   it("waits for the limit to reset with no reset time", () => {
     const words = text(needsYouPage(limitStop({}, { resetsAt: undefined })));
-    expect(words).toContain("Claude Code reported that this account’s 5-hour usage limit is used up. exit 1");
+    expect(words).toContain("Claude Code reported that this account’s 5-hour usage limit is used up. Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed exit 1");
     expect(words).toContain("1 Wait for the reset Wait for the 5-hour usage limit to reset, then press Resume. 2 Or switch to another Claude account now");
   });
 
@@ -266,8 +277,10 @@ describe("Resume after a usage limit, beside keep-awake (AC-AUTO-04, AC-AUTO-03)
 
   it("sits under keep-awake on Documents found", () => {
     const words = text(strip(render(DocumentsFound, { props: { snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: true, now: USAGE_LIMIT_NOW } }).body));
-    // The Audit loops section follows it, before the fixed facts (Kiln Deliver When Audit Loops Run Out mockup screen 1).
-    expect(words).toContain(`Kiln picks up where it left off afterwards. ${ROW} Audit loops`);
+    // Each implementation phase runs and the Audit loops section follow it, before the fixed facts (Kiln Deliver When Audit
+    // Loops Run Out mockup screen 1; Kiln Optional Implementation Steps AC-STEPS-01).
+    expect(words).toContain(`Kiln picks up where it left off afterwards. ${ROW} Each implementation phase runs`);
+    expect(words).toContain("Push Always runs Audit loops");
     expect(words).toMatch(/ from the page or the command line\. Pushes After every phase/);
   });
 

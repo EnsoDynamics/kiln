@@ -175,6 +175,7 @@ syncBuiltinESMExports();\n`);
   it.each([
     { name: "signed out", fixture: { signedOut: true }, error: "codex login" },
     { name: "API-key-only", fixture: { apiKey: true }, error: "codex login" },
+    { name: "forced API sign-in with unreadable account", fixture: { forcedLogin: "api", accountReadError: true }, error: "API-only sign-in" },
     { name: "another provider", fixture: { provider: "custom" }, error: "OpenAI" },
     { name: "unreadable configuration", fixture: { configError: true }, error: "Could not inspect Codex provider and hooks" },
     { name: "new managed policy", fixture: { requirements: { unknownMandatoryRestriction: true } }, error: "managed requirement" },

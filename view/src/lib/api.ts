@@ -2,6 +2,7 @@ import type { PhaseRecoveryTarget } from "../../../src/engine/phase-recovery.js"
 // How the view talks to Kiln: the token the server wrote into the page, sent with every API
 // request (technical design, "Local security"), and the engine's commands as plain requests.
 
+import type { StartPause } from "../../../src/engine/start-from.js";
 import type { OutputLine } from "../../../src/session/session-output.js";
 import type { Settings } from "../../../src/state/records.js";
 
@@ -17,11 +18,14 @@ export function pageConfig(document: Document): PageConfig {
   return { token: meta("kiln-token"), base: meta("kiln-base") };
 }
 
-export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; reason: string; uncertain?: boolean; fieldErrors?: Record<string, string> };
+export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; reason: string; uncertain?: boolean; fieldErrors?: Record<string, string>;
+  /** The refusal's code, when it has one. */ code?: string;
+  /** A paused Start: what changed and when it is safe to go on (run restart AC-FROM-06). */ paused?: StartPause;
+  /** The request never reached Kiln. */ unreachable?: true };
 
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string }>>();
 const actionQueues = new WeakMap<PageConfig, Promise<void>>();
-async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
+export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
   const previous = actionQueues.get(config);
   let release!: () => void;
   const current = new Promise<void>(resolve => { release = resolve; }); actionQueues.set(config, current);
@@ -42,16 +46,18 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await response.json()) as Record<string, unknown>;
-    if (response.ok && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
-    if (response.status < 500) instructions.delete(key);
-    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(response.status >= 500 ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}) };
+    const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
+    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+    if (!uncertain) instructions.delete(key);
+    return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
   } catch (error) {
-    return { ok: false, uncertain: true, reason: `${(error as Error).message}${instruction ? ` Instruction ${instruction.id} may have been accepted; repeating this action will inspect or replay the same instruction.` : ""}` };
+    return { ok: false, uncertain: true, unreachable: true, reason: `${(error as Error).message}${instruction ? ` Instruction ${instruction.id} may have been accepted; repeating this action will inspect or replay the same instruction.` : ""}` };
   }
 }
 
-export const changeSettings = (config: PageConfig, change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean } }) => send(config, "POST", "/api/settings", change);
-/** Start submits the preview the page showed; a preview that changed is refused `start_changed` (run restart "Start"). */
+/** `steps` names only the optional steps being changed, true for on (Kiln Optional Implementation Steps, "HTTP"). */
+export const changeSettings = (config: PageConfig, change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean } }) => send(config, "POST", "/api/settings", change);
+/** Start submits the preview the page showed; `start_changed` with `paused` when the chosen branch may be in use (run restart "Start", AC-FROM-06). */
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */
 export const locateRepository = (config: PageConfig, repository: string, folder: string) => send(config, "POST", "/api/repository-location", { repository, folder });
 export const changeRepositoryLocation = (config: PageConfig, repository: string) => send(config, "POST", "/api/repository-location/change", { repository });
@@ -75,17 +81,42 @@ export const changeFolderPanel = (config: PageConfig, change: { start: "base" | 
 export const startFolderSetup = (config: PageConfig, body: { commandId: string; factsId: string; previewId: string; start: "base" | "branch"; fields: Record<string, unknown> }) => folderSetup(config, "/api/folder-setup/start", body);
 export const refreshMetadata = (config: PageConfig) => send(config, "POST", "/api/metadata/refresh");
 /** One phase's model, or this PRD's Audits choice; "default" returns it to Model defaults (Kiln Phase Model Tiers AC-PICK-03, AC-OTHER-01). */
-export const changeModel = (config: PageConfig, target: { phase: string } | "audits", choice: { agentId: string; model: string; effort?: string } | "default") => send(config, "POST", "/api/model", { target, choice });
-/** Model defaults as the file says now, or why it can't be read (AC-DEFAULT-02). */
-export async function modelDefaults(config: PageConfig): Promise<{ ok: true; view: import("../../../src/models/model-defaults-edit.js").ModelDefaultsView } | { ok: false; reason: string; canRestore: boolean }> {
+export const changeModel = (config: PageConfig, target: { phase: string } | { stage: string } | "audits" | "preflight" | "pull_request", choice: { agentId: string; model: string; effort?: string } | "default", remember = false) => send(config, "POST", "/api/model", { target, choice, ...(remember ? { remember: true } : {}) });
+/** Read again (Kiln Requirements Stages AC-PLAN-03). */
+export const readPlanAgain = (config: PageConfig) => send(config, "POST", "/api/requirements-plan/read");
+type ModelDefaultsView = import("../../../src/models/model-defaults-edit.js").ModelDefaultsView;
+type SaveTarget = import("../../../src/models/settings-change.js").SaveTarget;
+/**
+ * One view of Model defaults, or why it can't be shown (Kiln Accounts and Usage, "Interfaces",
+ * HTTP). A save's answer says where it went (`saved`) and may carry a `notice`. A refusal keeps
+ * its HTTP `status` (0 when no answer came); `unreadable` is the 409 that names the file that
+ * can't be read (`source`), with whether its one write is allowed (`canRestore`).
+ *
+ *   await saveModelDefaults(config, "this_prd", { fallback: { use: "never" } })
+ *   // { ok: true, view: { view: "this_prd", follows: true, … }, saved: { target: "this_prd", followsAgain: true } }
+ */
+export type ModelDefaultsAnswer =
+  | { ok: true; view: ModelDefaultsView; notice?: string; saved?: { target: SaveTarget; followsAgain?: true } }
+  | { ok: false; status: number; reason: string; code?: string; source?: "defaults" | "prd"; canRestore: boolean; unreadable: boolean; revision?: string };
+
+async function modelDefaultsRequest(config: PageConfig, path: string, body?: unknown): Promise<ModelDefaultsAnswer> {
   try {
-    const response = await fetch("/api/model-defaults", { headers: { "X-Kiln-Token": config.token } });
-    const body = await response.json() as Record<string, unknown>;
-    return response.ok ? { ok: true, view: body as never } : { ok: false, reason: String(body.reason ?? response.statusText), canRestore: body.canRestore === true };
-  } catch (error) { return { ok: false, reason: (error as Error).message, canRestore: false }; }
+    const response = await fetch(path, { ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }), headers: { "X-Kiln-Token": config.token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    const answer = await response.json() as Record<string, unknown>;
+    if (response.ok) {
+      const saved = answer.saved as { target: SaveTarget; followsAgain?: true } | undefined;
+      return { ok: true, view: answer as never, ...(typeof answer.notice === "string" ? { notice: answer.notice } : {}), ...(saved ? { saved } : {}) };
+    }
+    const source = answer.source === "defaults" || answer.source === "prd" ? answer.source : undefined;
+    return { ok: false, status: response.status, reason: String(answer.reason ?? response.statusText), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(source ? { source } : {}), ...(typeof answer.revision === "string" ? { revision: answer.revision } : {}), canRestore: answer.canRestore === true, unreadable: response.status === 409 && source !== undefined };
+  } catch (error) { return { ok: false, status: 0, reason: (error as Error).message, canRestore: false, unreadable: false }; }
 }
-/** One change to Model defaults: a row's sides, Restore, or the fallback switch and threshold. */
-export const changeModelDefaults = (config: PageConfig, change: import("../../../src/models/model-defaults-edit.js").DefaultsChange) => send(config, "POST", "/api/model-defaults", change);
+/** One view of Model defaults as the files say now: the settings in force, or with `view` Model defaults (`every_prd`) or this PRD's settings in force (`this_prd`) (AC-VIEW-01, AC-VIEW-05). */
+export const modelDefaults = (config: PageConfig, view?: SaveTarget) => modelDefaultsRequest(config, view ? `/api/model-defaults?view=${view}` : "/api/model-defaults");
+/** Saves one change for every PRD on this computer or for this PRD only, at once (AC-VIEW-02). The page sends no revision: it keeps no draft. */
+export const saveModelDefaults = (config: PageConfig, target: SaveTarget, changes: import("../../../src/models/settings-change.js").SettingsChange) => modelDefaultsRequest(config, "/api/model-defaults", { save: { target, changes } });
+/** Use my defaults here: removes this PRD's own settings, so it follows Model defaults again (AC-SAVE-05). */
+export const useModelDefaults = (config: PageConfig) => modelDefaultsRequest(config, "/api/model-defaults", { useDefaults: true });
 /** Resume at Needs you, with the person's note when they wrote one (usage-limit recovery AC-RESUME-02, 03). */
 export const resume = (config: PageConfig, note: string, bringUpToDate = false) => send(config, "POST", "/api/resume", { ...(note.trim() === "" ? {} : { note }), bringUpToDate });
 /** Resume now, during a wait; it takes no note (usage-limit recovery AC-LIMIT-02). */
@@ -103,7 +134,7 @@ export async function outputPage(config: PageConfig, sessionId: string, before?:
 /** Human confirmation is separate from Resume and applies only to this execution. */
 export const authorizeDevelopmentTarget = (config: PageConfig, body: { executionId: string; authorizationRevision: number; target: import("../../../src/state/development-delivery.js").MergeTarget }) => send(config, "POST", "/api/development-authorization", body);
 
-export const billingApproval = (config: PageConfig, action: "approval" | "clear", body: { executionId: string; readingId: string; approved?: true }) => send(config, "POST", `/api/billing/${action}`, body);
+export const billingApproval = (config: PageConfig, action: "approval", body: { executionId: string; readingId?: string; approved?: true; kind?: "warning" | "paid"; decisionId?: string }) => send(config, "POST", `/api/billing/${action}`, body);
 
 /** Target-bound manual implementation recovery. Only reply supplies note. */
 export const resumePhase = (config: PageConfig, target: PhaseRecoveryTarget, note?: string, bringUpToDate = false) => sendHandBack(config, target, "resume", note, bringUpToDate);
@@ -167,6 +198,14 @@ export async function checkForNewPhases(config: PageConfig, press: boolean): Pro
   return answer;
 }
 
+/** A choice under Start from: saved, and answered with the check made for it (Kiln Pick Up Work Built by Hand AC-PICKUP-06). */
+export async function chooseStartFrom(config: PageConfig, choice: import("../../../src/engine/finished-start-from.js").StartFromChoice): Promise<{ check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string }> {
+  const response = await fetch("/api/continuation/start-from", { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": config.token }, body: JSON.stringify(choice) });
+  const answer = await response.json() as { check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string; controlToken?: string };
+  if (typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+  return answer;
+}
+
 export async function continueFeature(config: PageConfig, executionId: string, key: { proposalId: string } | { acceptanceId: string }): Promise<CommandAnswer> {
   if (!config.controlToken) return { ok: false, reason: "Wait for a current status before continuing." };
   let commands = continuationCommands.get(config);
@@ -215,5 +254,8 @@ export async function newerVersion(config: PageConfig): Promise<string | undefin
   }
 }
 export const merge = (config: PageConfig) => send(config, "POST", "/api/merge");
-/** Exit Kiln on a finished run (Kiln After Delivery AC-EXIT-02): answered once its receipt settles; the page then hears `exited`. */
-export const exitKiln = (config: PageConfig) => send(config, "POST", "/api/exit");
+
+export const continueReview = (config: PageConfig) => send(config, "POST", "/api/review/continue");
+export const startBuild = (config: PageConfig, confirmed: boolean) => send(config, "POST", "/api/build/start", { refinementConfirmed: confirmed });
+/** Feedback to the requirements (Kiln Requirements Stages, "Feedback"): the feedback box and Send feedback at either review. */
+export const sendFeedback = (config: PageConfig, text: string, stopAgain = false) => send(config, "POST", "/api/feedback", { text, ...(stopAgain ? { stopAgain: true } : {}) });

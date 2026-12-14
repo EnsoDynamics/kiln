@@ -24,6 +24,8 @@ export interface WorkSnapshot {
   id: string; executionId: string; activityId: string; createdAt: string;
   requirements: RequirementManifest; documents: FileReference[];
   plan: { id: string; file: string; closed: boolean; content: string; splitInto?: string[] }[];
+  /** Ids of the phases cancelled out of the plan when the snapshot was taken (Kiln Home Next Step AC-READ-01); absent when none. */
+  cancelled?: string[];
   repositories: { repository: string; identity: string; branch: string; head: string; files: Record<string, { blob: string; digest: string; mode: string; changedAtMs: number }> }[];
   testPaths: TestPath[]; evidencePaths: FileReference[];
   deliveryFingerprint: string; testFingerprint: string;
@@ -79,7 +81,16 @@ export interface AuditReportV2 {
   afterDeliveryActions?: string[];
   /** On a session of test fixes' `continue_test` report: the criteria whose rows it raised (AC-LAST-01). */
   raised?: string[];
+  /**
+   * On a test audit's or a session of test fixes' `continue_test` report: the test work left, as
+   * the batches planned, one for each later session, in the order they will be worked; `criteria`
+   * are the IDs of the acceptance criteria in each (Kiln Planned Test Fix Batches, "The Fix Plan in
+   * the Report"). Absent or [] when the session planned none.
+   */
+  fixBatches?: FixBatch[];
 }
+/** One batch of test fixes a test audit planned: the work of one later session. */
+export interface FixBatch { criteria: string[] }
 /** The kinds an item for a person may have (AC-ITEM-01). */
 export const PERSON_ITEM_KINDS = ["critical_next_step", "critical", "blocker", "business_question", "test", "other"] as const;
 export type PersonItemKind = typeof PERSON_ITEM_KINDS[number];
@@ -97,12 +108,32 @@ export interface AuditActivity {
   snapshots: string[]; attempts: string[]; acceptedResult?: string;
   /** The audit-waiver result in the audit store, when this audit was marked complete (AC-WAIVE-12). */
   waivedResult?: string;
+  /** The counted-by-hand result in the audit store, when Start or Continue counted this audit from work done by hand (Kiln Pick Up Work Built by Hand AC-HAND-01; schema 33). */
+  countedResult?: string;
   /**
    * Set by the schema-24 migration on an audit Kiln 1.3.0 marked complete: the item ledger reads
    * nothing from its waiver, which covers no item, and reads its accepted report, if any, as 1.3.0
    * did (Kiln Deliver When Audit Loops Run Out, "Upgrade").
    */
   itemsUnread?: true;
+  /**
+   * A test audit or session of test fixes whose effective result counts `continue_test`: its
+   * report's batches ([] when it listed none) and whether that result counts an implementation
+   * change. Written in the record write that records the result (Kiln Planned Test Fix Batches,
+   * "The Fix Plan on the Record"); absent on any other activity and on one recorded before it.
+   */
+  testWork?: { batches: FixBatch[]; changedImplementation: boolean };
+}
+/**
+ * An audit run by hand before Kiln started, counted as done (Kiln Pick Up Work Built by Hand
+ * AC-HAND-01): the commit that says it ran, and the work it covers from here on. It has no session,
+ * skill or report.
+ */
+export interface CountedAuditResult {
+  kind: "counted_by_hand"; activityId: string;
+  commit: string; committedAt: string; subject: string;
+  /** The work committed at `readAtTip` in the PRD's repository, and at each other repository's commit then. */
+  snapshotRef: string; readAtTip: string; at: string;
 }
 export interface AuditState {
   revision: number; policy: "required" | "legacy_complete";

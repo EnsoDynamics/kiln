@@ -1,4 +1,6 @@
-import { AGENT_NAMES, type AgentId } from "../state/records.js";
+import { controlModelChoice } from "../models/cursor-choice.js";
+import { startPath } from "../requirements/run-path.js";
+import { AGENT_NAMES } from "../state/records.js";
 import { spoolResult, releaseResult } from "./spool.js";
 import { strictJson } from "../audit/storage.js";
 /** Versioned inspection and durable control API, behind the local server's unchanged authentication middleware. */
@@ -7,18 +9,26 @@ import { dirname, resolve } from "node:path";
 import { readWork } from "./private-state.js";
 import { handoffProjection, instanceEpoch, statusProjection } from "./projection.js";
 import { continuationFacts } from "./delivered-facts.js";
+import { startFromChoice } from "../engine/finished-start-from.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
 import { NO_CHECK_RUN } from "./commands.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { ResponseSpool } from "./spool.js";
-import { progressHeading, progressText, statusLabels, statusPause, type ProgressRow } from "./waiver-facts.js";
+import { requirementsStatus, progressHeading, progressText, statusLabels, statusPause, type ProgressRow } from "./waiver-facts.js";
 import type { Engine } from "../engine/engine.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 
-export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined): Promise<void> {
+/** The page's save of Model defaults, as `POST /api/model-defaults` runs it: its HTTP status and body. */
+export type ModelDefaultsSave = (body: Record<string, unknown>) => Promise<{ status: number; body: Record<string, unknown> }>;
+
+/**
+ * `accountRefreshWaitMs`: how long the account refresh waits for the one Refresh; 30 seconds unless a test shortens it.
+ * `saveModelDefaults`: the page's save, which `POST /api/control/v1/model-defaults` runs for this PRD only; without it the route and its `model_defaults` feature are absent.
+ */
+export async function installInspectionRoutes(app: Hono, current: () => Engine, cacheError: () => string | undefined, followsHome: () => boolean = () => false, accountRefreshWaitMs = ACCOUNT_REFRESH_WAIT_MS, saveModelDefaults?: ModelDefaultsSave): Promise<void> {
   const epoch = instanceEpoch(); const processTime = await processStartTime(process.pid, { timeoutMs: 2000 });
   const work = () => ({ ...readWork(dirname(dirname(current().stateDirectory)), current().stateDirectory), record: structuredClone(current().record) });
   const send = (c: Context, answer: Result) => {
@@ -29,21 +39,23 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     c.header("X-Kiln-Exit", String(exitFor(answer)));
     c.header("X-Kiln-Execution", answer.execution_id ?? "");
     c.header("X-Kiln-Prd", encodeURIComponent(answer.prd_path ?? ""));
-    return c.body(output.stream(), answer.ok ? 200 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
+    return c.body(output.stream(), answer.ok ? 200 : answer.errors[0]?.code === "start_from_not_offered" ? 422 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
   };
   const query = (c: Context, allowed: string[]) => {
     const params = new URL(c.req.url).searchParams;
     for (const key of params.keys()) if (!allowed.includes(key) || params.getAll(key).length !== 1) throw new ControlFailure("invalid_input", "Unknown or duplicate query parameter.", 2);
   };
   const route = (path: string, allowed: string[], handler: (c: Context) => Promise<Result> | Result) => {
-    app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, current().record.prdDirectory), execution_id: current().record.executionId! }); } });
+    app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, current().record.prdDirectory), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model"] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
     const answer = statusProjection(work(), current(), detail === "full");
+    // Whether the run follows a live home screen (Kiln Home Status and Navigation, "One Tab"): a home that lists the run rebuilds when it changes.
+    (answer as Record<string, unknown>).follows_home = followsHome();
     const error = cacheError();
     if (error) { answer.ok = false; answer.errors.push(errorFact("state_unavailable", error)); }
     return answer;
@@ -77,21 +89,24 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           if (!(await reader.read()).done || expired) throw new ControlFailure("invalid_input", "Account refresh accepts no inputs and must finish within five seconds.", 2);
         } finally { clearTimeout(timeout); await reader.cancel(); reader.releaseLock(); }
       }
-      await current().refreshAgents(); await current().refreshBilling();
-      const saved = work(); const status = statusProjection(saved, current(), true);
+      // The one Refresh and nothing after it, waited for at most 30 seconds so the answer lands inside the command's 35-second limit;
+      // reads still running carry on and reach the snapshot as usual (Kiln Accounts and Usage, "Command line").
+      const engine = current();
+      const refresh = engine.beginRefresh();
+      await waitAtMost(refresh.done, accountRefreshWaitMs);
+      const saved = work(); const status = statusProjection(saved, engine, true);
       releaseResult(status);
       const facts = (status.account ?? null) as Record<string, unknown> | null;
-      // `--refresh` reads every needed agent; provider_unavailable names each whose account or usage couldn't be read.
-      const engine = current();
-      const errors = (Object.keys(engine.neededBy()) as import("../state/records.js").AgentId[]).filter(id => { const account = engine.readers[id].state.account; return !engine.installed(id) || !account || !!account.error || !!account.limitsError || !account.limitsObservedAt; })
+      // provider_unavailable names only agents the run needs; an agent it doesn't need is never a command error (AC-READ-03).
+      const errors = (Object.keys(engine.neededBy()) as import("../state/records.js").AgentId[]).filter(id => engine.refreshLeftUnread(id, refresh.startedAt))
         .map(id => ({ code: "provider_unavailable", message: `${AGENT_NAMES[id]} account refresh is unavailable.`, retryable: false, next_command: null, next_argv: null }));
       return send(c, result({ prd_path: saved.canonical, execution_id: saved.record.executionId!, data: facts }, [...status.errors, ...errors]));
-    } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, current().record.prdDirectory), execution_id: current().record.executionId! }); }
+    } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); }
   });
   route("commands/:command_id", [], c => current().refreshCommand(c.req.param("command_id")!));
   // `kiln check-for-new-phases`: the finished page's check, with no inputs and no receipt (AC-BOT-01).
   app.post("/api/control/v1/continuation/check", async c => {
-    const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, engine.record.prdDirectory);
+    const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
     try {
       if (c.req.header("content-length") && Number(c.req.header("content-length")) !== 0) throw new ControlFailure("invalid_input", "check-for-new-phases accepts no inputs.", 2);
       const control = engine.newPhaseControls().find(one => one.name === "check-for-new-phases")!;
@@ -99,8 +114,35 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       // Does what the card's Check now does, and counts as a person's press (Kiln After Delivery AC-BOT-01).
       const check = await engine.checkCompletedPlan({ press: true });
       const errors = check.status === "failed" ? [errorFact("check_unavailable", check.errors.join(" ") || "The check for new phases could not read the plan.")] : [];
-      return send(c, result({ prd_path: canonical, execution_id: engine.record.executionId!, data: continuationFacts(check, engine.record.prdDirectory) }, errors));
+      return send(c, result({ prd_path: canonical, execution_id: engine.record.executionId!, data: continuationFacts(check, startPath(engine.record)) }, errors));
     } catch (e) { return send(c, { ...failed(e), prd_path: canonical, execution_id: engine.record.executionId! }); }
+  });
+  // The page's Start from choice, which takes one of the starts the latest check lists and checks again for it (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
+  app.post("/api/control/v1/continuation/start-from", async c => {
+    const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
+    try {
+      let body: unknown; try { body = strictJson(await c.req.text()); } catch { throw new ControlFailure("invalid_input", "A valid JSON choice is required.", 2); }
+      const choice = startFromChoice(body);
+      if (!choice) throw new ControlFailure("invalid_input", "Send branch with a branch's name, or newFromBase true.", 2);
+      const answer = await engine.chooseContinuationStart(choice);
+      if (!answer.ok) return send(c, result({ ...facts, ...(answer.startFrom ? { data: { startFrom: answer.startFrom } } : {}) }, [errorFact(answer.code, answer.reason)]));
+      return send(c, result({ ...facts, data: continuationFacts(answer.check, startPath(engine.record)) }, answer.check.status === "failed" ? [errorFact("check_unavailable", answer.check.errors.join(" ") || "The check for new phases could not read the plan.")] : []));
+    } catch (e) { return send(c, { ...failed(e), ...facts }); }
+  });
+  // `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
+  if (saveModelDefaults) app.post("/api/control/v1/model-defaults", async c => {
+    const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
+    try {
+      let body: unknown; try { body = strictJson(await c.req.text()); } catch { throw new ControlFailure("invalid_input", "A valid JSON save is required.", 2); }
+      const save = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).save : undefined;
+      if (!save || typeof save !== "object" || Object.keys(body as object).length !== 1 || (save as Record<string, unknown>).target !== "this_prd") throw new ControlFailure("invalid_input", "Send save with target this_prd.", 2);
+      const answer = await saveModelDefaults(body as Record<string, unknown>);
+      if (answer.status === 200) return send(c, result({ ...facts, data: answer.body }));
+      const { reason, code, source, path, canRestore } = answer.body;
+      // A refused record write is the control's refusal (exit 3); a file that can't be read, or a record write that didn't succeed after the file was written, is state (exit 4); anything else is the save's own check.
+      const error = answer.status === 409 ? code === "control_unavailable" ? "control_unavailable" : "state_unavailable" : answer.status === 500 ? "state_unavailable" : "invalid_input";
+      return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }) }, [errorFact(error, String(reason ?? "The save was refused."))]));
+    } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
   app.post("/api/control/v1/commands", async c => {
     let commandId: string | null = null;
@@ -118,10 +160,15 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         const command = body as Record<string, unknown>;
         // Public spelling; the browser and journal retain their existing action identity.
         if (command.action === "take_over") command.action = "take-over";
+        // `kiln message` aimed at a requirements session is feedback, tracked in the feedback list (Kiln Requirements Stages, "Feedback").
+        if (command.action === "message" && current().requirementsOpen && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
+          command.action = "feedback";
+          command.inputs = { text: (command.inputs as Record<string, unknown>).text };
+        }
         if (command.action === "message-review") throw new ControlFailure("invalid_input", "Use resume, verify-and-advance or carry-on with reviewed receipt IDs.", 2);
         if (command.action === "waive-and-advance" && waiveAndAdvance(current(), command) === "offer_only") {
           // At a preflight stop Mark complete is offered at once, so without --confirm it returns the offer and runs nothing (The Preflight Stop).
-          const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, engine.record.prdDirectory);
+          const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
           return c.json(result({ prd_path: canonical, execution_id: engine.record.executionId!, command_id: command.command_id, mark_complete: markCompletePreview(engine.markCompleteOffer(), canonical, engine.controlView().token), run_state: engine.controlRunState() }), 200);
         }
         // The removed loop stop controls and third loop setting, from an older script (AC-STOP-04).
@@ -135,22 +182,39 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         }
         // `kiln model` is checked at admission as `POST /api/model` checks it (Kiln Phase Model Tiers, "Command line"): an id that
         // isn't a phase Kiln builds is target_not_found, a choice its agent doesn't offer invalid_input, a phase that can't change now control_unavailable.
-        if (command.action === "model" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
+        // The removed shared target is left to the instruction check, which refuses it as removed (AC-SPLIT-02).
+        if (command.action === "model" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs) && !("preflight_pr" in command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
-          const target = typeof inputs.phase === "string" ? { phase: inputs.phase } : "audits" as const;
-          const choice = inputs.use_default === true ? "default" as const : typeof inputs.agent_id === "string" && typeof inputs.model === "string" ? { agentId: inputs.agent_id as AgentId, model: inputs.model, ...(typeof inputs.effort === "string" ? { effort: inputs.effort } : {}) } : undefined;
-          if (choice && (target === "audits" || typeof target.phase === "string")) {
+          const target: import("../engine/engine.js").ModelTarget = typeof inputs.phase === "string" ? { phase: inputs.phase } : inputs.preflight === true ? "preflight" : inputs.pull_request === true ? "pull_request" : "audits";
+          const choice = inputs.use_default === true ? "default" as const : controlModelChoice(inputs);
+          if (choice && typeof inputs.stage === "string") {
+            // A requirements stage (Kiln Requirements Stages AC-MODEL-05): checked as `POST /api/model` checks `{ stage }`,
+            // with a Cursor configuration looked up in the catalog first (AC-MODEL-01, AC-CHOICE-03).
+            const lookup = await current().loadCursorChoices([choice]);
+            if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
+            const checked = current().checkStageModelChange(inputs.stage, choice, inputs.remember === true);
+            if (!checked.ok) throw new ControlFailure(checked.status === 409 ? "control_unavailable" : /isn't a requirements stage/.test(checked.reason) ? "target_not_found" : "invalid_input", checked.reason, checked.status === 409 ? 3 : 2);
+          } else if (choice) {
             const engine = current();
+            const lookup = await engine.loadCursorChoices([choice]);
+            if (lookup) throw new ControlFailure("invalid_input", lookup, 2);
             const checked = engine.checkModelChange(target, choice);
-            if (!checked.ok) throw new ControlFailure(target !== "audits" && !engine.shownPlan.some(phase => phase.id === target.phase && phase.splitInto === undefined) ? "target_not_found" : "invalid_input", checked.reason, 2);
-            const refused = target === "audits" ? undefined : engine.modelChangeRefusal(target.phase, `Phase ${target.phase}`);
+            if (!checked.ok) {
+              // The Preflight and Pull request choices are refused once the run is complete, as a phase that can't change now is.
+              if (checked.status === 409) throw new ControlFailure("control_unavailable", checked.reason, 3);
+              throw new ControlFailure(typeof target !== "string" && !engine.shownPlan.some(phase => phase.id === target.phase && phase.splitInto === undefined) ? "target_not_found" : "invalid_input", checked.reason, 2);
+            }
+            const refused = typeof target === "string" ? undefined : engine.modelChangeRefusal(target.phase, `Phase ${target.phase}`);
             if (refused) throw new ControlFailure("control_unavailable", refused, 3);
           }
         }
         // `kiln continue-with-phases` is the finished page's Continue with N phases: the journal's continuation acceptance (AC-BOT-01).
         if (command.action === "continue-with-phases") {
           const inputs = command.inputs as Record<string, unknown> | undefined;
-          if (!inputs || typeof inputs !== "object" || Array.isArray(inputs) || Object.keys(inputs).join() !== "proposal_id" || typeof inputs.proposal_id !== "string") throw new ControlFailure("invalid_input", "continue-with-phases takes --proposal with the offer's proposal ID.", 2);
+          const named = inputs && typeof inputs === "object" && !Array.isArray(inputs) ? Object.keys(inputs) : undefined;
+          // The page's selection needs the offer's ID; a start named here may go without one (Kiln Pick Up Work Built by Hand AC-PICKUP-07).
+          const chosen = !!named && (named.includes("branch") || named.includes("new_from_base"));
+          if (!named || named.some(name => !["proposal_id", "branch", "new_from_base"].includes(name)) || !named.includes("proposal_id") && !chosen || "proposal_id" in inputs! && typeof inputs.proposal_id !== "string" || "branch" in inputs! && typeof inputs.branch !== "string" || "new_from_base" in inputs! && inputs.new_from_base !== true || named.includes("branch") && named.includes("new_from_base")) throw new ControlFailure("invalid_input", "continue-with-phases takes --proposal with the offer's proposal ID, or --branch or --new-branch with or without it.", 2);
           return c.json(...await continueWithPhases(current(), command));
         }
         const old = current().commands.all().find(r => r.command_id === command.command_id);
@@ -161,7 +225,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : current().liveTarget();
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
-            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude attempt is available. Refresh status.", 3);
+            if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude or Cursor attempt is available. Refresh status.", 3);
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;
           }
@@ -171,18 +235,18 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       // before exact-target admission; valid refusals are durable receipts too.
       const answer = current().commands.submit(body, "caller", true);
       return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
-    } catch (error) { return send(c, { ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, current().record.prdDirectory), execution_id: current().record.executionId!, command_id: commandId }); }
+    } catch (error) { return send(c, { ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }); }
   });
   app.all("/api/control/*", c => send(c, result({}, [{ code: "control_unavailable", message: "Unknown command API route or unsupported protocol.", retryable: false, next_command: null, next_argv: null }])));
 }
 
 /**
  * `kiln continue-with-phases`: submits the journal's `continuation-accept` instruction for the
- * offered proposal under the caller's command ID and status token, as the page's Continue with N
- * phases does, and answers with its receipt, refusals included (AC-BOT-01).
+ * offered proposal, or for the start the caller names, under the caller's command ID and status token,
+ * as the page's Continue does, and answers with its receipt, refusals included (AC-BOT-01).
  */
 async function continueWithPhases(engine: Engine, command: Record<string, unknown>): Promise<[Result, 202 | 400 | 409 | 503]> {
-  const answer = engine.commands.submitInternal({ command_id: command.command_id, execution_id: command.execution_id, status_token: command.status_token, action: "continuation-accept", inputs: { proposal_id: (command.inputs as Record<string, unknown>).proposal_id, via: "command_line" } });
+  const answer = engine.commands.submitInternal({ command_id: command.command_id, execution_id: command.execution_id, status_token: command.status_token, action: "continuation-accept", inputs: { ...(command.inputs as Record<string, unknown>), via: "command_line" } });
   return [answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400];
 }
 
@@ -223,12 +287,24 @@ function withProgress(answer: Result): ResponseSpool {
   const rows = answer.progress as ProgressRow[] | undefined;
   const heading = progressHeading(answer);
   const body = spoolResult(answer, false);
-  if (!rows?.length) return body;
+  const requirements = requirementsStatus(answer);
+  if (!requirements && !rows?.length) return body;
   const output = new ResponseSpool();
   try {
-    output.append(Buffer.from(`${progressText(heading, rows, statusPause(answer.live_control), [], statusLabels(answer))}\n`));
+    if (requirements) output.append(Buffer.from(requirements + "\n"));
+    if (rows?.length) output.append(Buffer.from(`${progressText(heading, rows, statusPause(answer.live_control), [], statusLabels(answer))}\n`));
     for (const chunk of body.chunks()) output.append(chunk);
     return output;
   } catch (error) { output.close(); throw error; }
   finally { body.close(); }
+}
+
+/** How long `POST /api/control/v1/account/refresh` waits for the one Refresh before answering from the snapshot. */
+export const ACCOUNT_REFRESH_WAIT_MS = 30_000;
+
+/** Waits for `work` or `ms`, whichever comes first; the work carries on either way. */
+async function waitAtMost(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([work, new Promise<void>(done => { timer = setTimeout(done, ms); timer.unref(); })]);
+  clearTimeout(timer);
 }

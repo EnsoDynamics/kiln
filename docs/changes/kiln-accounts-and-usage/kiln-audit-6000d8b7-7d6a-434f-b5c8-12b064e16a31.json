@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "executionId": "39d16e00-1f89-4413-b9da-2030e62a29ed",
+  "activityId": "6000d8b7-7d6a-434f-b5c8-12b064e16a31",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "Batch 4 of 4, the last of the Kiln Accounts and Usage test fixes, raised its five criteria from Weak to Adequate: AC-CLI-01, AC-ACCT-05, AC-ACCT-06, AC-READ-03 and AC-ACCT-02. All 37 criteria are now Adequate, and test-audit.md reads Done. Every new test was seen to fail twice with the behavior it proves broken. Three rounds of fresh re-graders checked the work: the first two named seven parts the audit had not listed, each of which now has a test, and the third found every criterion Adequate. Only tests changed. The full suite (lint, typecheck, 1939 unit tests and the integration suite) ran every test in 92 minutes and had 6 failures, none in files this batch changed. Four of them pass when run alone; they missed deadlines on a machine loaded with concurrent test runs. The two kiln-run-exit tests fail alone too, as before.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-3",
+      "problem": "npm run verify:development (CI's first gate) still stops at its dependency audit, re-checked 2026-12-06: a high-severity advisory against cross-spawn 7.0.6 (GHSA-w3gc-668g-rf8f), pulled in by eslint and @modelcontextprotocol/sdk. Nothing in this PRD changed dependencies.",
+      "action": "Update cross-spawn to 7.1.1 or later in package-lock.json (for example npm update cross-spawn) on develop or this branch before the pull request's CI runs."
+    },
+    {
+      "id": "item-4",
+      "problem": "Two integration tests in src/kiln-run-exit.integration.test.ts fail, in batch 4's full run and again when run alone: 'Exit Kiln in the finished page's header opens the run's exit page…' and 'kiln exit ends kiln run from the command line…'. No test-audit batch changed code that suite uses.",
+      "action": "Check whether these fail on develop as well, and fix them or the environment they depend on before the pull request's CI runs."
+    },
+    {
+      "kind": "other",
+      "problem": "No clean whole-PRD delivery audit has run since Phase 4 was built (the last delivery audit added Phase 4) or since test-audit batch 3's two-line fix in src/engine/accounts.ts. The test audit found every criterion built and Adequate, and deliverable-review passed the fix.",
+      "action": "Run delivery-audit on the whole PRD before the pull request merges, or accept the test audit's grading as covering it."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false
+}

@@ -42,9 +42,11 @@ Before anything starts, Kiln shows which repositories the PRD will change, as fa
 - [ ] **AC-REPO-02 — Kiln finds each named repository beside the PRD's repository.** Kiln looks for each named repository beside the PRD's repository (REPO-001). The start checks fail, naming the repository and the folder Kiln looked in, when a named repository isn't there, isn't a Git checkout, or has no `origin` on GitHub. A named repository's own checkout doesn't have to be clean, since other work may be in progress there and Kiln starts its feature branch from the base branch on `origin`. The clean-checkout check stays on the PRD's repository, whose documents Kiln reads.
   - Replaces in part: AC-START-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the named repositories are checked too; the clean-checkout check still covers only the PRD's repository)
   - Superseded in part by: AC-ASK-01 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (a repository named by its address path is asked about on Documents found, not failed in the terminal)
+  - Superseded in part by: AC-DIRTY-01 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` (in the PRD's repository the check covers the PRD's folder, not the whole checkout).
 - [ ] **AC-REPO-03 — Documents found shows the repositories.** For a PRD with more than one repository, each phase in the plan on Documents found shows the repositories it names, and the delivery settings list every repository: its name, the PRD's repository marked as such, and the base branch the feature branch starts from. Documents found also says that sessions can add a repository they find they need (AC-ADD-01), and that they follow each repository's CLAUDE.md but not its `.claude/settings.json` or hooks (REPO-005). Its passed checks add "Named repositories found beside <PRD's repository>", and the clean-checkout check names the PRD's repository, the only one it covers. The terminal's first line counts the repositories ("3 repositories"). The repository label above the feature name stays the PRD's repository.
   - Replaces in part: AC-START-04 and AC-START-09 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Documents found and the terminal's first line show the repositories)
   - Superseded in part by: AC-SEE-02 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the terminal's first line and the line under it when a repository needs locating, and a line when an answer is accepted)
+  - Superseded in part by: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` (the passed row no longer names the PRD's repository).
 
 ### Give the PRD One Workspace Across Its Repositories
 
@@ -52,6 +54,7 @@ Kiln sets up everything the sessions need before the first phase starts, so ever
 
 - [ ] **AC-SPACE-01 — One workspace, one feature branch in each repository.** At Start, Kiln creates the feature branch in each of the PRD's repositories from that repository's base branch, and a worktree of each in the workspace folder, in a folder named for the repository. Unless the person changes them before Start:
   - Superseded in part by: AC-CONTINUE-06 and AC-CONTINUE-08 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (an explicitly accepted continuation uses fresh current-base workspaces and existing controls; earlier execution settings and history remain historical), implemented in Phase 3a.
+  - Superseded in part by: AC-BEGIN-06 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a start from source material is named from the source folder or the planned PRD's directory).
   - the workspace folder is `.worktrees/<PRD folder name>/` in the folder that holds the PRD's repository, outside every repository's own checkout;
   - the feature branch is the same name in every repository (BRANCH-001);
   - each repository's base branch is chosen by v1's rule: `develop`, or that repository's default branch when it has no `develop`.
@@ -204,6 +207,7 @@ Four screens are drawn for this change. The others it touches follow the nearest
   - Superseded in part by: AC-LOOP-01 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (Documents found, the run's settings and the loop stop page gain the audit loop sections; the rest of each layout remains).
   - Superseded in part by: AC-SEE-04 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the repository rows on Documents found and in the settings while Kiln works, and the terminal's lines about locating a repository before Start)
   - Superseded in part by: AC-SEE-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the stop for a repository Kiln can't add, the terminal's lines about locating a repository after Start, and that question on the phase's other Needs you pages)
+  - Superseded in part by: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (Documents found, the PRD's settings, the current phase's step line and the plan's phase rows gain this change's section, skipped marks and row lines, as its mockups draw them; the rest of each layout remains)
 
   | Screen | Follows |
   |---|---|
@@ -220,6 +224,7 @@ Four screens are drawn for this change. The others it touches follow the nearest
   - Superseded in part by: AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (the three stopped-phase pages and the held page AC-CARRY-06 changes, and the reset line on every screen; the rest of each layout remains).
   - Superseded in part by: AC-LEFT-02 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (Complete also shows the loops of each kind used and **For you**; the rest of its layout remains)
   - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (Documents found drops Agent, Model and Effort for the model lines and links, and phase rows gain the tier tag and model choice, as this change's mockups draw them; the rest of the layout remains).
+  - Superseded in part by: AC-ACCT-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (Documents found's account line is the Accounts card, as that change's mockups draw it; the rest of the layout remains).
 
 ### Proven on Real Features
 

@@ -3,7 +3,7 @@
 // model calls. The push session "pushes" with real Git from the person's main checkout; Kiln
 // decides Done only from its own reading of origin's base branch.
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHarness, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
@@ -25,9 +25,14 @@ import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { headerState } from "../../view/src/lib/progress.js";
+import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
+import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
+import { reviewCodexFixtureWarning } from "../test-support/model-choices.js";
+import { findExecutable } from "../platform/helper-process.js";
 
 let h: Harness | undefined;
-afterEach(async () => { await h?.cleanup(); h = undefined; });
+let codex: ReturnType<typeof codexWorkFixture> | undefined;
+afterEach(async () => { await h?.cleanup(); h = undefined; await codex?.sandbox.cleanup(); codex = undefined; });
 
 const folder = "comet-library"; const directory = `docs/prds/${folder}`;
 const phase = "# Phase 1: Catalog\n\n**Closed:** 2026-10-01\n\n## Acceptance criteria covered\nAC-COMET-01\n";
@@ -93,6 +98,7 @@ const status = () => statusProjection(readWork(stateRoot(h!.env), h!.stateDirect
 /** Waits until the build Continue started has activated its fresh execution and run phase 9's session. */
 async function buildStarted(completedExecutionId: string) {
   await waitFor(() => h!.engine.record.executionId !== completedExecutionId && buildCalls().length > 0, 30_000);
+  expect(h!.engine.record.billing?.hold).toBeUndefined();
   await h!.engine.settled();
 }
 
@@ -123,10 +129,11 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     await finished([pushing([{ sleepFor: 1_500 }]), building]);
     writeFileSync(join(h!.repository, "scratch.txt"), "uncommitted, not Kiln's\n");
     // The run's effort changed after the build: the push session takes the run's agent, model and effort as they are now (AC-MERGE-05).
-    // It runs on the Audits choice (Kiln Phase Model Tiers AC-OTHER-01), changed here the way the page changes it.
+    // It runs on the Pull request choice (Kiln Preflight and Pull Request Models AC-SPLIT-01), changed here the way the page changes it.
     const choice = h!.engine.launchChoice(planPushKey("not-yet-started"));
+    if (choice.agentId !== "claude_code") throw new Error("Expected the installed Claude Code choice.");
     const effort = h!.engine.modelEntry(choice.model)!.supportedEffortLevels.find(level => level !== choice.effort)!;
-    h!.engine.record.settings.modelChoices.audits = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
+    h!.engine.record.settings.modelChoices.pullRequest = { agentId: choice.agentId, model: choice.model, effort }; h!.engine.modelChoicesChanged();
     const proposal = await offer();
     expect(proposal.commits).toEqual([{ sha: localHead(), subject: "docs(comet): add lending", onlyDocuments: true }]);
     const finishedExecution = h!.engine.record.executionId!;
@@ -176,6 +183,103 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(summary.runningMs).toBeGreaterThanOrEqual(1_500);
   });
 
+  // Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04: before the press, after it, and once the build it led to runs.
+  it("says what the push would run on and why, and keeps the decision once the build it led to starts", async () => {
+    await finished([pushing(), building]);
+    const { writeSettings } = await import("../test-support/model-choices.js");
+    const row = { first: { agentId: "codex", family: "sol", effort: "high" }, fallback: { agentId: "claude_code", family: "opus", effort: "low" } } as const;
+    writeSettings(h!.env, { fallback: { use: "everything" }, rows: { demanding: row, standard: row, mechanical: row, audits: row, preflight: row, pull_request: row } });
+    h!.engine.modelChoicesChanged();
+    const proposal = await offer();
+    const decision = { used: true, slot: 1, forEverything: true, first: { agentId: "codex" } };
+    expect(buildSnapshot(h!.engine).afterDelivery!.planPushModel).toMatchObject({ state: "will_run_on", choice: { agentId: "claude_code" }, fallback: decision });
+    const finishedExecution = h!.engine.record.executionId!;
+    const answer = await pressContinue(proposal.id);
+    expect(answer).toMatchObject({ ok: true });
+    await buildStarted(finishedExecution);
+    const pushed = buildSnapshot(h!.engine).phases.find(one => one.id === (answer as { planPush: string }).planPush)!;
+    expect(pushed).toMatchObject({ executionId: finishedExecution, model: { state: "ran_on", fallback: decision }, details: { agent: "Claude Code", fallback: decision } });
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03: the restart tries remaining fallbacks, and with none left waits as before.
+  it.each(["no fallback", "a fallback"] as const)("after a restart that follows a usage limit refused before any work, with %s left to try, waits for the reset or goes on to it", async (left) => {
+    await finished([{ actions: [{ replay: "usage-limit/controlled-before-work.jsonl" }, { exit: 1 }] }]);
+    if (left === "a fallback") {
+      const { writeSettings } = await import("../test-support/model-choices.js");
+      codex = codexWorkFixture();
+      Object.assign(h!.tools, { codex: codex.options.executable });
+      codex.configureEnvironment(h!.env);
+      codex.set({ dynamicRecord: true, stateDirectory: h!.stateDirectory });
+      const row = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [{ agentId: "claude_code", family: "opus", effort: "low" }, { agentId: "codex", family: "sol", effort: "high" }] } as const;
+      writeSettings(h!.env, { fallback: { use: "everything" }, rows: { demanding: row, standard: row, mechanical: row, audits: row, preflight: row, pull_request: row } } as never);
+      h!.engine = h!.reopenFromDisk();
+      await h!.engine.refreshAgents();
+      await reviewCodexFixtureWarning(h!.engine, h!.env);
+    }
+    const proposal = await offer();
+    atLimit();
+    // Kiln dies deciding what follows the refusal.
+    const deciding = h!.engine as unknown as { decideLaunch: (...args: unknown[]) => Promise<unknown> };
+    const decide = deciding.decideLaunch.bind(deciding);
+    let stalled = false;
+    deciding.decideLaunch = async (...args) => { if (args[2]) { stalled = true; return new Promise(() => {}); } return decide(...args); };
+    const answer = await pressContinue(proposal.id);
+    expect(answer).toMatchObject({ ok: true });
+    const key = (answer as { planPush: string }).planPush;
+    await waitFor(() => stalled, 30_000);
+    h!.engine = h!.reopenFromDisk();
+    await h!.engine.refreshAgents();
+    expect(await h!.engine.prepare()).toEqual({ ok: true });
+    if (left === "a fallback") {
+      expect(await h!.engine.decide()).toMatchObject({ kind: "start_plan_push" });
+      await h!.engine.continue();
+      await waitFor(() => h!.engine.record.phases[key]!.sessionIds.length === 2, 30_000); await h!.engine.settled();
+      expect(h!.engine.record.phases[key]!.sessionIds.map(id => h!.engine.sessionRecord(key, id)!)).toMatchObject([{ agentId: "claude_code", launch: { fallback: { slot: 1 } } }, { agentId: "codex", launch: { fallback: { slot: 2 } } }]);
+      return;
+    }
+    expect(await h!.engine.decide({ review: true })).toMatchObject({ kind: "waiting", phaseKey: key });
+    expect(h!.engine.record.phases[key]!.stop).toBeUndefined();
+    expect(pushCalls()).toHaveLength(1);
+  });
+
+  // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-01: on Cursor alone, the push session runs on Cursor in the main checkout and the build follows on Cursor.
+  it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("pushes the plan on Cursor alone, from the main checkout, and starts the build on Cursor", async () => {
+    await finished([]);
+    const root = h!.sandbox.root;
+    // The push waits for a gate, briefly, so the running Cursor session is observed.
+    const gate = join(root, "push-gate");
+    writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", shell: `while [ ! -f "${gate}" ]; do sleep 0.05; done; git push -q origin develop || true` }));
+    await configureCursorOnly(h!);
+    const proposal = await offer();
+    const finishedExecution = h!.engine.record.executionId!;
+    const tip = localHead();
+    const answer = await pressContinue(proposal.id);
+    expect(answer).toMatchObject({ ok: true, status: 202 });
+    const key = (answer as { planPush: string }).planPush;
+    // Kiln Cursor CLI and Ordered Fallbacks AC-RUN-03: the existing restriction by activity applies on Cursor,
+    // so the push session offers no message, Pause now or pause after, for the existing reason.
+    try {
+      await waitFor(() => h!.engine.latestSession(key)?.agentId === "cursor" && h!.engine.latestSession(key)!.runs.at(-1)?.endedAt === undefined);
+      expect(h!.engine.liveTarget()).toBeUndefined();
+      const controls = h!.engine.controlView().controls;
+      for (const name of ["message", "take-over", "request-pause"]) expect(controls.find(one => one.name === name), name).toMatchObject({ available: false, reason: "Like the pull request session, the push session can’t be messaged, paused or taken over while it runs." });
+    } finally { writeFileSync(gate, ""); }
+    const turns = () => existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { prompt: string; cwd: string }) : [];
+    await waitFor(() => h!.engine.stoppedPhaseKey() !== undefined || h!.engine.record.executionId !== finishedExecution && turns().some(turn => turn.prompt.includes("phase-9-lending.md") && !turn.prompt.includes("You are pushing the plan of")), 60_000);
+    await h!.engine.settled();
+    expect(h!.engine.record.executionId, JSON.stringify(buildSnapshot(h!.engine).needsYou)).not.toBe(finishedExecution);
+    const pushTurns = turns().filter(turn => turn.prompt.includes("You are pushing the plan of"));
+    expect(pushTurns).toHaveLength(1);
+    expect(realpathSync(pushTurns[0]!.cwd)).toBe(realpathSync(h!.repository));
+    expect(pushTurns[0]!.prompt).toContain("Push with a plain `git push origin develop`. Never force-push.");
+    expect(remoteHead()).toBe(tip);
+    const archived = h!.engine.historicalExecution(finishedExecution)!.record;
+    expect(archived.afterDelivery!.planPushes![0]!).toMatchObject({ operationId: key.replace("plan-push-", ""), doneAt: expect.any(String) });
+    expect(h!.engine.sessionRecord(key, archived.phases[key]!.sessionIds[0]!)).toMatchObject({ agentId: "cursor", kind: "plan_push" });
+    expect(h!.engine.latestSession("9")?.agentId).toBe("cursor");
+    expect(h!.claudeCalls()).toEqual([]);
+  });
+
   it("shows the push on the finished page while it runs, with no live controls, and kiln status says so", async () => {
     const gate = join(tmpdir(), `kiln-push-gate-${process.pid}-${Date.now()}`);
     await finished([pushing([{ waitForFile: gate }]), building]);
@@ -183,7 +287,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const finishedExecution = h!.engine.record.executionId!;
     const answer = await pressContinue(proposal.id);
     const key = (answer as { planPush: string }).planPush;
-    await waitFor(() => pushCalls().length === 1 && h!.engine.current?.processRunning === true);
+    // Read the page once the internal resume that launched the push has finished dispatching it, as it stays while the push runs.
+    await waitFor(() => pushCalls().length === 1 && h!.engine.current?.processRunning === true && !h!.engine.commands.busy);
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery?.planPush).toMatchObject({ key, state: "running", proposalId: proposal.id });
@@ -198,8 +303,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const controls = h!.engine.controlView().controls;
     for (const name of ["message", "take-over", "request-pause"]) expect(controls.find(one => one.name === name)).toMatchObject({ available: false, reason: "Like the pull request session, the push session can’t be messaged, paused or taken over while it runs." });
     expect(controls.find(one => one.name === "reset")?.reason).toBe("A session is still running. Reset becomes available when it ends.");
-    // Exit Kiln waits for the session to end (Kiln After Delivery AC-EXIT-01).
-    expect(controls.find(one => one.name === "exit")).toMatchObject({ available: false, reason: "Exit Kiln returns once the session ends, or once Kiln has started it. Ctrl+C still stops everything, the session included." });
+    // The run is working while its push runs, so its own exit offers both choices (Kiln Home Status and Navigation AC-EXIT-08; technical design, "A run's own Exit Kiln", The control).
+    expect(controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session is running.");
     expect(h!.engine.newPhaseControls().find(one => one.name === "continue-with-phases")).toMatchObject({ available: false });
     writeFileSync(gate, "");
@@ -401,8 +506,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(accepted).toMatchObject({ ok: true });
     const acceptance = h!.engine.record.continuation!.acceptances.find(row => row.state !== "superseded")!;
     expect(readAcceptance(h!.stateDirectory, acceptance.id).planPushKey).toBe(key);
-    await waitFor(() => h!.claudeCalls().length === 2, 30_000);
-    await h!.engine.settled();
+    await buildStarted(finishedExecution);
+    expect(h!.claudeCalls()).toHaveLength(2);
     expect(buildSnapshot(h!.engine).phases.find(row => row.id === key)).toMatchObject({ state: "done", executionId: finishedExecution });
   });
 
@@ -436,8 +541,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const engine = h!.reopenFromDisk();
     const decision = await engine.decide({ review: true });
     expect(decision).toEqual({ kind: "plan_push_accepting" });
-    // While the push is past Done and its check may start the build, Exit Kiln is unavailable (Kiln After Delivery AC-EXIT-01).
-    expect(engine.controlView().controls.find(one => one.name === "exit")).toMatchObject({ available: false, reason: "Kiln is checking for new phases after pushing the plan. Exit Kiln returns once Kiln has started the build or shown what it found." });
+    // While the push is past Done and its check may start the build, the run is working: its exit offers after the current step and now (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01).
+    expect(engine.controlView().controls.find(one => one.name === "exit")).toMatchObject({ available: true, modes: ["after_current_step", "now"] });
     expect(formatDecisionLine(decision, engine, terminalColors({}, {}))).toContain("The plan is pushed. Checking for new phases again before starting the build.");
     await engine.continue();
     await buildStarted(finishedExecution);
@@ -472,7 +577,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const finishedExecution = h!.engine.record.executionId!;
     const before = remoteHead();
     // The launch environment changed after the run finished: the run's billing limits hold the push session's launch.
-    h!.env.ANTHROPIC_API_KEY = "push-billing-canary";
+    h!.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h!.env.ANTHROPIC_API_KEY = "push-billing-canary";
     await h!.engine.refreshBilling();
     const key = ((await pressContinue(proposal.id)) as { planPush: string }).planPush;
     await h!.engine.settled();
@@ -484,7 +589,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(page.afterDelivery!.planPush!.state).toBe("stopped");
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
 
-    await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, approved: true });
+    await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");
     await waitFor(() => pushCalls().length === 1 && remoteHead() !== before, 30_000);
     expect(h!.engine.sessionRecord(key, h!.engine.historicalExecution(finishedExecution)!.record.phases[key]!.sessionIds[0]!)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });

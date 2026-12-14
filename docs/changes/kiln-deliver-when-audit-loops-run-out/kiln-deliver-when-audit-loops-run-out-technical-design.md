@@ -22,6 +22,8 @@ Everything here is Kiln's. No Enso Method skill changes (principles 1 and 2): th
 
 ## Settings (AC-CHOICE-01, AC-CHOICE-02)
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (each limit is 0 or more; the floor is the loops made, with no minimum of 1, and 0 once the pull request session has started).
+
 ```
 auditLoops:
   deliveryLimit: integer >= 1          — Max delivery audit loops; default 4
@@ -68,6 +70,8 @@ A kind is **closed** when its loops reach its limit in force (below): Kiln alloc
 **When a count starts.** As today: a `start` epoch per kind at the first Start, at a continuation's activation and at a base-branch Start from the Folder missing page; nothing else opens one, so a count never starts again during a run (AC-LAST-02).
 
 ## Routing After the Last Loop (AC-LAST-03, AC-CHOICE-02)
+
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a kind at 0 is closed before any audit of it; with no delivery audit the test audits are judged as after one that passed).
 
 `AdmissionContext` gains `closed: { delivery: boolean; test: boolean }`, which the engine fills from the ledger and limits. `auditNext` applies it in two places and is otherwise unchanged:
 
@@ -147,6 +151,10 @@ The audit prompt names the step each outcome leads to (§Prompts), so an audit w
 
 ## What a Delivered Run Says (AC-LEFT-01, AC-LEFT-02)
 
+Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a kind at 0 reads skipped; **Closing audits** gains the skipped steps).
+
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the **Closing audits** sentence).
+
 **The pull request description.** `pull-request-person-items.txt` is rewritten to open each description with, in order and word for word:
 
 1. `## For you`, when it lists anything (above);
@@ -164,6 +172,8 @@ When the row fails, at the routing decision or in the engine loop the pull reque
 ## The Status Line (AC-STOP-05)
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Closing-Audit Names (a session of test fixes names its loop and session on its row).
+
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the wording, and `batch` in `position`).
 
 During the closing audits the status line names what is running, from a `position` the snapshot derives from the current or stopped activity and the ledger:
 
@@ -183,6 +193,8 @@ Kiln never records a loop stop. The loop stop page, **Allow _N_ more loops** and
 ## Interfaces (AC-BOT-01, AC-BOT-02)
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`check-for-new-phases` reads GitHub first and counts as a person's press; `continue-with-phases` pushes first).
+
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Interfaces (`position` gains `batch`; the wording of the position, count and loops-used lines).
 
 **Command line.**
 

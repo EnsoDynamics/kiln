@@ -1,0 +1,67 @@
+// Built browser proof of how a Cursor conversation's live controls read (Kiln Cursor CLI and
+// Ordered Fallbacks AC-RUN-03, AC-RUN-05, AC-RUN-06). The engine's side of these states is proved
+// in src/live/cursor-live-control.integration.test.ts.
+import { afterAll, beforeAll, expect, it } from "vitest";
+import type { Receipt } from "../control/commands.js";
+import type { LiveTarget } from "../live/target.js";
+import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { pausedHoldSnapshot, pausingSnapshot, runningSnapshot, PHASE_DETAIL_LINES } from "../test-support/sample-snapshots.js";
+import { serveViewFixture } from "../test-support/view-fixture-server.js";
+
+let chrome: HeadlessChrome;
+beforeAll(async () => { chrome = await launchChrome(); });
+afterAll(async () => { await chrome?.close(); });
+
+it("names Cursor on the composer and on each receipt of a running Cursor phase", async () => {
+  const snapshot = runningSnapshot();
+  const target: LiveTarget = { executionId: "execution", activityId: "activity", activityKey: "2b", sessionId: snapshot.current!.sessionId!, providerSessionId: "3f8a9da2-fc86-49fa-babe-0bb0f2cda396", attemptId: "attempt" };
+  const received = { id: "receipt", command_id: "m1", accepted_at: "2026-10-28T12:34:56.000Z", message: { text: "/usage", uuid: "uuid", agent: "Cursor", delivery: "received" } } as Receipt;
+  snapshot.liveControl = { agent: "Cursor", target, label: "Phase 2b", observedAt: new Date().toISOString(), available: true, reason: "Ready", input: { available: true, reason: "Cursor reads this at its next opportunity. The current tool may finish first.", pending: 0 }, messages: [{ id: "receipt", instructionId: "m1", acceptedAt: received.accepted_at, delivery: "received" }] };
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: PHASE_DETAIL_LINES, respond: async () => ({ status: 200, body: { ok: true, receipts: [received] } }) });
+  const page = await chrome.open(`${server.address}/phase/2b`, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`document.querySelector('#live-message') && document.body.innerText.includes('Received by Cursor')`);
+    expect(await page.evaluate("document.querySelector('.composer h2').textContent")).toBe("Message Cursor");
+    expect(await page.evaluate("document.querySelector('.composer').getAttribute('aria-label')")).toBe("Message Cursor");
+    expect(await page.evaluate("document.querySelector('#live-message-timing').textContent")).toBe("Cursor reads this at its next opportunity. The current tool may finish first.");
+    const body = await page.evaluate<string>("document.body.innerText");
+    expect(body).toContain("Phase 2b · Cursor · 3f8a9da2-fc86-49fa-babe-0bb0f2cda396");
+    expect(body).not.toMatch(/Message Claude|Received by Claude|Claude reads this/);
+    // One message is in Cursor at a time: the composer says so while the last is being taken in.
+    snapshot.liveControl.input = { available: false, reason: "Cursor is still taking in your last message. Send the next one once it shows as received.", pending: 1 }; server.send("snapshot", snapshot);
+    await page.waitFor(`document.body.innerText.includes('Cursor is still taking in your last message.')`);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').disabled`)).toBe(true);
+  } finally { await page.close(); await server.close(); }
+});
+
+it("says what a pausing Cursor conversation is waiting on in Cursor's name", async () => {
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: pausingSnapshot({ agent: "Cursor", running: [], stopped: true }) });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`document.body.innerText.includes('Pausing — Cursor has stopped; Kiln is checking nothing is still running.')`);
+    expect(await page.evaluate<string>("document.body.innerText")).not.toContain("Claude has stopped");
+  } finally { await page.close(); await server.close(); }
+});
+
+it("tells the person on the paused page to exit Cursor, then press Resume, and names a terminal it can see", async () => {
+  const paused = (view = {}, hold = {}) => pausedHoldSnapshot({ agent: "Cursor", lastCommand: { tool: "Shell", input: "npm test -- src/refunds" }, ...view }, hold);
+  const snapshot = paused();
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`document.body.innerText.includes('Exit Cursor, then press Resume.')`);
+    let body = await page.evaluate<string>("document.body.innerText");
+    expect(body).toContain("Kiln stopped after npm test -- src/refunds finished. Nothing is running.");
+    expect(body).toContain("Last thing Cursor said:");
+    expect(body).toContain("one opened another way may not be seen, so exit it first");
+    expect(body).toContain("Ask Cursor to record those decisions in the requirements before you exit.");
+    expect(body).not.toMatch(/exit Claude|Last thing Claude said|Ask Claude/);
+    expect(body).not.toContain("Cursor is open on this conversation.");
+    // A terminal Kiln can see holds Resume, and the page says which program to exit.
+    const obstacle = { code: "terminal_in_use", reason: "Exit Cursor, then press Resume. Another terminal has this conversation open." };
+    server.send("snapshot", paused({ obstacle }, { state: "pending", obstacle, reason: obstacle.reason }));
+    await page.waitFor(`document.body.innerText.includes('Cursor is open on this conversation.')`);
+    body = await page.evaluate<string>("document.body.innerText");
+    expect(body).toContain("Exit Cursor, then press Resume.");
+  } finally { await page.close(); await server.close(); }
+});

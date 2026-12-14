@@ -1,6 +1,7 @@
 import { consumedUuids } from "../live/target.js";
+import type { OptionalStep } from "../state/optional-steps.js";
 import { LiveOwnedProcesses } from "../live/owned-processes.js";
-import { observeGate, recordStop, withGate, unsettled } from "../live/gate.js";
+import { hookFailuresSince, observeGate, readGate, recordStop, withGate, unsettled } from "../live/gate.js";
 import type { BillingSummary } from "../billing/inspection.js";
 // Starts one headless Claude Code session and supervises it: the launch flags, the prompt on
 // stdin, every event saved as received, output lines and progress steps derived from them,
@@ -94,11 +95,15 @@ export function withoutLiveArguments(args: string[]): string[] {
 }
 
 export interface SessionProcessOptions {
+  /** The optional steps the phase was asked to skip, for its progress steps (Kiln Optional Implementation Steps AC-SHOW-02). */
+  askedToSkip?: readonly OptionalStep[];
   live?: SessionRun["live"];
   /** Claude Code exited before its first event naming this live argument; the attempt relaunches without live control. */
   onLiveArgumentRejected?: (argument: string) => void;
   onLiveEvent?: (event: StreamEvent, at: string) => void | Promise<void>;
   onLiveExit?: () => void;
+  onSubmitted?: () => void;
+  checkSpending?: () => void;
   beforePrompt?: (identity: { pid: number; startTime: string }) => Promise<void>;
   control?: NonNullable<SessionRun["control"]>;
   billing?: BillingSummary;
@@ -144,7 +149,8 @@ export interface SessionProcessOptions {
 /** What Kiln can do to a session's live process (technical design, "Stopping a session"). */
 export interface SessionControl {
   pid: number;
-  sendMessage?: (text: string, uuid: string) => Promise<"written" | "uncertain">;
+  /** `not_sent` is a proven rejection before any write (Cursor: the prompt editor was not ready). */
+  sendMessage?: (text: string, uuid: string) => Promise<"written" | "uncertain" | "not_sent">;
   inputOpen?: () => boolean;
   /**
    * Writes the interrupt control request to the session's stdin, the message the Agent SDK's
@@ -186,8 +192,12 @@ export function eventsOfRun(stateDirectory: string, record: SessionRecord, runIn
   return readJsonLines<SavedEvent>(sessionFiles(stateDirectory, record).events).filter((saved) => saved.at >= run.startedAt && (until === undefined || saved.at < until));
 }
 
-/** A run's last output time: the arrival of its last saved event, or its start when it saved none. */
+/** A run's last output time: the arrival of its last saved event, or its start when it saved none. Cursor saves no events, so its last output line gives the time. */
 export function runLastOutputAt(stateDirectory: string, record: SessionRecord, runIndex: number): string | undefined {
+  if (record.agentId === "cursor") {
+    const run = record.runs[runIndex], until = record.runs[runIndex + 1]?.startedAt;
+    return run && (readJsonLines<OutputLine>(sessionFiles(stateDirectory, record).output).findLast(line => line.at >= run.startedAt && (until === undefined || line.at < until))?.at ?? run.startedAt);
+  }
   return eventsOfRun(stateDirectory, record, runIndex).at(-1)?.at ?? record.runs[runIndex]?.startedAt;
 }
 
@@ -208,7 +218,9 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   const files = sessionFiles(options.stateDirectory, record);
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
 
-  const reader = new SessionOutputReader(readJsonLines<OutputLine>(files.output).length);
+  const savedLines = readJsonLines<OutputLine>(files.output);
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}) });
+  reader.restoreCommits(savedLines);
   reader.steps = [...record.steps];
   reader.lastSkill = record.lastSkill;
   options.onReader?.(reader);
@@ -224,7 +236,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
 
   const startedAt = now().toISOString();
   const run: SessionRun = { ...(options.live ? { live: options.live } : {}), startedAt, cause: options.cause, ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
-    ...(options.billing ? { billing: options.billing } : {}), ...(options.note === undefined ? {} : { note: options.note }), ...(options.account === undefined ? {} : { account: options.account }) };
+    ...(options.note === undefined ? {} : { note: options.note }), ...(options.account === undefined ? {} : { account: options.account }) };
   // Persist the correlated attempt before spawn or stdin can have an effect.
   record.runs.push(run); saveRecord();
   // A quiet parent can still own an actively working reviewer. Claude's default
@@ -233,6 +245,9 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   const modelResponses: string[] = [];
   /** This run's usage-limit reports and model responses, in order, for the refusal verdict. */
   const limitEvents: SavedEvent[] = [];
+  let parentQuota = false;
+  let zeroUsageResult = false;
+  let otherWorkPossible = false;
   let args = options.args;
   let code: number | null;
   let signal: NodeJS.Signals | null;
@@ -316,9 +331,21 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     try {
       event = JSON.parse(text) as StreamEvent;
     } catch {
+      otherWorkPossible = true;
       appendJsonLine(files.events, { at, event: { unparsed: text } });
       return;
     }
+    if (zeroUsageResult) otherWorkPossible = true; // No further events after the terminal refusal.
+    const sameSession = event.session_id === record.sessionId;
+    const content = event.message?.content;
+    if (!parentQuota && sameSession && event.parent_tool_use_id === null && event.type === "assistant" && event.error === "rate_limit" &&
+        event.message?.model === "<synthetic>" && Array.isArray(content) && content.length === 1 && content[0]?.type === "text" && typeof content[0].text === "string") parentQuota = true;
+    else if (sameSession && event.type === "result") {
+      const usage = event.usage as Record<string, unknown> | undefined;
+      zeroUsageResult = parentQuota && event.is_error === true && event.total_cost_usd === 0 && !!usage &&
+        ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].every(key => usage[key] === 0);
+      if (!zeroUsageResult) otherWorkPossible = true;
+    } else if (!(sameSession && (event.type === "system" && event.subtype === "init" || event.type === "rate_limit_event"))) otherWorkPossible = true;
     if (isPartialDelta(event)) {
       const partial = reader.partialText(event);
       if (partial) options.onPartial?.(partial);
@@ -368,6 +395,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     if (event.type === "result") {
       run.result = { subtype: String(event.subtype ?? ""), isError: run.result?.isError === true || event.is_error === true };
       if (typeof event.result === "string") run.result.text = event.result;
+      if (typeof event.terminal_reason === "string") run.result.terminalReason = event.terminal_reason;
       changed = true;
     }
     if (changed) saveRecord();
@@ -390,6 +418,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   }));
   child.stderr!.on("data", (text: string) => guardOutput(() => {
     appendFileSync(files.stderr, text, { mode: 0o600 });
+    if (text.trim()) otherWorkPossible = true;
     stderrBuffer += text; if (!sawOutput) stderrText += text; // Only an exit before any output is read for a rejected live argument.
     const lastNewline = stderrBuffer.lastIndexOf("\n");
     if (lastNewline === -1) return;
@@ -415,14 +444,17 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
       if (!startTime) throw new Error("New dispatch PID/start identity cannot be established.");
       await options.beforePrompt({ pid, startTime });
     }
+  options.checkSpending?.();
   child.stdin!.write(`${JSON.stringify({ type: "user", message: { role: "user", content: prompt } })}\n`);
   openingSubmitted = true;
-  if (run.control) {
-    run.control.submitted = true;
+  if (options.billing) run.billing = options.billing;
+  if (run.control || options.billing) {
+    if (run.control) run.control.submitted = true;
     try { saveRecord(); } catch (error) { if (options.live) child.stdin!.end(); else endProcessTree(pid, "SIGKILL"); await closed; throw error; }
   }
+  options.onSubmitted?.();
   } catch (error) {
-    // No prompt/effect was supplied to this new process; drain its empty input.
+    // Close input and settle the process even if persisting the submitted turn failed.
     child.stdin!.end(); const [code] = await closed; await owned?.close(); clearInterval(drainTimer);
     run.endedAt = now().toISOString(); if (code !== null) run.exitCode = code; saveRecord(); throw error;
   }
@@ -475,13 +507,55 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   }
   if (run.interruptedBy === undefined && !options.stopping?.()) {
     const refusal = usageLimitRefusal(limitEvents);
-    if (refusal) run.limitRefusal = refusal;
+    if (refusal) {
+      run.limitRefusal = refusal;
+      if (options.cause === "launch" && record.runs.length === 1 && code !== null && !signal && parentQuota && zeroUsageResult && !otherWorkPossible && !record.firstResponseAt && claudeAttemptSettled(run)) {
+        run.preWorkRefusal = { kind: "quota", reason: `Claude Code refused the first request at its ${refusal.label} limit before any model or tool work.` };
+      }
+    }
   }
   const endedAt = now().toISOString();
   run.endedAt = endedAt;
   if (code !== null) run.exitCode = code;
   if (signal !== null) run.signal = signal;
+  const stoppedBy = hookStopLine(run);
+  if (stoppedBy) run.hookStop = stoppedBy;
   saveRecord();
-  saveLines([reader.exitLine(code, signal, endedAt)]);
+  saveLines([...(stoppedBy ? [reader.kilnLine("stderr", stoppedBy, endedAt)] : []), reader.exitLine(code, signal, endedAt)]);
   return run;
+}
+
+/**
+ * Why a hook ended the session, when one did and it wasn't Kiln pausing it. Claude Code's stream
+ * gives only `terminal_reason: hook_stopped`; the hook's own words are in Claude Code's
+ * transcript, and Kiln's checkpoint hook also records its failures beside its gate.
+ *
+ *   hookStopLine(run) // "Kiln's checkpoint hook failed on PostToolBatch, so Claude Code stopped the session: Kiln checkpoint unavailable: …"
+ */
+export function hookStopLine(run: SessionRun): string | undefined {
+  if (run.result?.terminalReason !== "hook_stopped" || run.result.text?.trim()) return undefined;
+  if (run.live) {
+    let gate;
+    try { gate = readGate(run.live.gateDirectory); } catch { gate = undefined; }
+    // Kiln's own pause ends the session through the same hook; its page says so.
+    if (gate?.checkpoint) return undefined;
+    // Only a PostToolBatch failure stops continuation; one Kiln couldn't parse may have been one.
+    const failure = hookFailuresSince(run.live.gateDirectory, run.startedAt).filter(f => f.event === undefined || f.event === "PostToolBatch").at(-1);
+    if (failure) return `Kiln's checkpoint hook failed${failure.event ? ` on ${failure.event}` : ""}, so Claude Code stopped the session: ${failure.reason}`;
+  }
+  return "A hook stopped Claude Code before the session finished. Claude Code keeps the hook's reason in the session's transcript, which resuming the session shows.";
+}
+
+/** A closed stdout alone cannot prove a detached child has stopped. */
+export function claudeAttemptSettled(run: SessionRun): boolean {
+  if (!run.pid || !run.processStartTime) return false;
+  if (run.live) {
+    let gate;
+    try { gate = readGate(run.live.gateDirectory); } catch { return false; }
+    if (gate.obstacle || gate.contract || gate.messageContract || gate.tracked.length || gate.processObservations?.length || unsettled(gate).length) return false;
+  }
+  if (process.platform === "win32") return false; // No POSIX process-group disappearance check.
+  try { process.kill(-run.pid, 0); }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+  return false;
 }

@@ -26,7 +26,7 @@ describe("Documents found", () => {
       "Assumptions assumptions.md 11 assumptions, 2 not yet confirmed. They’re green lights; nothing waits on them.",
       "Phase plan 6 phase docs 5 phases to implement, in this order",
       "1 Return intake 2 Refund routing split into 2a and 2b 2a Card refunds 2b Store credit 3 Returns dashboard 4 Restock check-in",
-      "Every phase cites its criteria Dependencies point backward Working tree is clean",
+      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
     ]) {
       expect(words).toContain(line);
     }
@@ -36,7 +36,7 @@ describe("Documents found", () => {
     const base = documentsFoundSnapshot();
     const plan = { ...base.documents!.plan!, closedCount: 1, phases: base.documents!.plan!.phases.map((phase) => (phase.id === "1" ? { ...phase, closed: true } : phase)) };
     const page = html(documentsFoundSnapshot({ documents: { plan } }));
-    expect(page).toMatch(/<span class="circle mono[^"]*">1<\/span><span class="title[^"]*">Return intake<\/span><span class="closed[^"]*">closed<\/span>/);
+    expect(page).toMatch(/<span class="circle mono[^"]*">1<\/span>(?:<span class="phase-(?:body|head)[^"]*">)+<span class="name[^"]*"><span class="title[^"]*">Return intake<\/span>\s*<span class="closed[^"]*">closed<\/span>/);
     expect(page).toMatch(/<span class="circle dashed mono[^"]*">2<\/span>/);
     expect(text(page)).toContain("4 phases to implement, in this order · 1 already closed");
   });
@@ -46,15 +46,19 @@ describe("Documents found", () => {
     expect(page).toMatch(/<input id="worktree"[^>]*value="~\/devel\/acme-shop-kiln\/customer-returns"/);
     expect(page).toMatch(/<input id="branch"[^>]*value="feature\/customer-returns"/);
     expect(page).toMatch(/<option value="develop"[^>]*>develop<\/option><option value="main"[^>]*>main<\/option>/);
-    // One line says models are chosen for each phase; no Agent, Model or Effort for the PRD (Kiln Phase Model Tiers AC-KEEP-01).
+    // The Models card says how models are picked; no Agent, Model or Effort while Model for each kind of work is in force (Kiln Accounts and Usage AC-MODELS-01).
     expect(page).not.toMatch(/id="agent"|id="model"|aria-pressed=/);
     const words = text(page);
-    // The delivery panel's model lines: per phase with the Model defaults link, the Audits choice, and the fallback (AC-DEFAULT-02, AC-OTHER-01, AC-FALLBACK-01).
-    expect(words).toContain("Models Chosen for each phase 4 not rated. Change any phase in the phase plan. Model defaults Audits Claude Code · Opus 5.5 · high Change The preflight and the pull request session use it too. If usage is nearly out Wait for the limit No fallback is switched on. Set one up in Model defaults . alex@acme-shop.dev · Max plan Used: 5-hour 13% · weekly 22% · Fable 0%");
+    // The delivery panel's Models card: its two labelled settings and its one link, with no Audits line (Kiln Accounts and Usage AC-MODELS-01; mockup 10, state E).
+    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Listed models do not guarantee account access.");
+    // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
+    expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
+    expect(words).not.toMatch(/Used: 5-hour|Refresh agent information/);
     expect(words).not.toContain("Effort");
     // Model defaults' table appears only on its own page, never here (AC-DEFAULT-02).
     expect(page).not.toMatch(/data-row=/);
-    expect(words).not.toMatch(/First choice|Fallback Codex|Restore Kiln’s defaults|Restore Kiln's defaults/);
+    // The Models card names no positions; the Accounts card's tags are its own.
+    expect(text(page.replace(/<section class="card accounts[\s\S]*?<\/section>/, ""))).not.toMatch(/First choice|Fallback Codex|Restore Kiln’s defaults|Restore Kiln's defaults/);
     expect(words).toContain("Keep this computer awake while a session works or Kiln waits Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards.");
     expect(words).toContain("Pushes After every phase Ends at One PR, ready for review. Kiln won’t merge.");
   });
@@ -63,6 +67,12 @@ describe("Documents found", () => {
     expect(text(html())).toContain(
       "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start Confirm refinement to start.",
     );
+  });
+
+  it("names the agent the merge session will run on in what Kiln may do, not the phases' agent (Kiln Model Modes AC-ROW-01)", () => {
+    const words = text(html(documentsFoundSnapshot({ mergeAgent: "Codex" })));
+    expect(words).toContain("Merge the delivery’s pull requests only when you press Merge with Codex on the finished page");
+    expect(words).not.toContain("Merge with Claude Code");
   });
 
   it("names the branches the person chose in what Kiln may do", () => {
@@ -81,7 +91,7 @@ describe("Documents found", () => {
     const snapshot = documentsFoundSnapshot({
       settings: {
         fieldErrors: { worktreePath: "That folder already exists and isn’t empty. Choose a new one.", baseBranch: "develop isn’t on origin." },
-        models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, problem: "Opus 5.5 can’t run unattended on this account; it needs auto mode.", fallback: { enabled: false, threshold: 95 }, audits: documentsFoundSnapshot().settings.models.audits, revision: "missing" },
+        models: { ...documentsFoundSnapshot().settings.models, problem: "Opus 5.5 can’t run unattended on this account; it needs auto mode." },
         keepAwakeError: "Can’t keep this computer awake: systemd-inhibit isn’t available.",
       },
       documents: { startError: "Couldn’t set up the worktree: fatal: could not create directory" },
@@ -94,21 +104,40 @@ describe("Documents found", () => {
       "Opus 5.5 can’t run unattended on this account; it needs auto mode.",
       "Couldn’t load Claude Code’s models: timed out",
       "Can’t keep this computer awake: systemd-inhibit isn’t available.",
-      "Couldn’t set up the worktree: fatal: could not create directory",
     ]) {
       expect(page).toMatch(new RegExp(`<span class="message[^"]*">${message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`));
     }
   });
 
-  it("shows the not-signed-in line in place of the account and usage", () => {
+  it("draws a failed setup as Can't start beside the button (run restart AC-FROM-06)", () => {
+    const page = html(documentsFoundSnapshot({ documents: { startError: "Couldn’t set up the worktree: fatal: could not create directory" } }));
+    expect(page).toMatch(/<div class="cant-start[^"]*" role="alert"><strong[^>]*>Can’t start<\/strong><span[^>]*>Couldn’t set up the worktree: fatal: could not create directory<\/span><\/div>/);
+    expect(page).not.toContain('class="paused');
+  });
+
+  it("names a failed start check in Can't start beside the unavailable button, not as a grey note (run restart AC-FROM-06)", () => {
+    const failed = "The checkout ~/acme-shop has uncommitted changes in 1 file: notes.txt";
+    const page = html(documentsFoundSnapshot({ documents: { checksFailed: true, checks: [{ name: "Every phase cites its criteria", passed: true }, { name: failed, passed: false, text: failed }] } }));
+    expect(text(page)).toContain(`Can’t start ${failed}. Fix that, then reload this page.`);
+    expect(page).toMatch(/<div class="cant-start[^"]*" role="alert"><strong[^>]*>Can’t start<\/strong>/);
+    expect(page).toMatch(/<button type="button" class="start[^"]*"[^>]* disabled[^>]*>Start<\/button>/);
+    expect(text(page)).not.toContain("Fix what failed, then reload.");
+  });
+
+  it("draws no Can't start box while nothing needs fixing", () => {
+    expect(html()).not.toContain('class="cant-start');
+    expect(text(html())).toContain("Confirm refinement to start.");
+  });
+
+  it("says in the Accounts card why a needed agent can't be used, in place of its account and usage", () => {
     const snapshot = documentsFoundSnapshot();
-    snapshot.agents[0]!.account = { startedAt: "", updatedAt: "", limits: [], error: "Not signed in to Claude Code. Run `claude auth login`." };
+    snapshot.accounts.entries = [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", usage: "none", limits: [], problem: "Not signed in to Claude Code. Run `claude auth login`." }];
     const page = html(snapshot);
-    const words = text(page);
-    expect(words).toContain("Set one up in Model defaults . Not signed in to Claude Code. Run claude auth login . Listed models");
+    expect(text(page)).toContain("Claude Code First choice Not signed in to Claude Code. Run claude auth login .");
     // The command is drawn as code, not with its backticks (UI-010 item 7).
     expect(page).toMatch(/Run <span class="code-inline">claude auth login<\/span>\./);
   });
+
 });
 
 describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-01, AC-PRS-04)", () => {
@@ -117,7 +146,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
   it("names each phase's repositories, and the checks that name the PRD's repository", () => {
     const words = text(html(documentsFoundRepositoriesSnapshot()));
     expect(words).toContain("2 Refund routing split into 2a and 2b returns-api 2a Card refunds returns-api 2b Store credit returns-api · storefront 3 Returns dashboard storefront");
-    expect(words).toContain("Every phase cites its criteria Dependencies point backward Repositories found on this computer Working tree of product is clean");
+    expect(words).toContain("Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
   });
 
   it("asks for the workspace folder, one feature branch, and a base for each repository, the PRD's marked", () => {
@@ -167,7 +196,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
   it("state 1: each row shows its address path and the folder its checkout is in, and the check reads Repositories found on this computer (AC-SEE-01)", () => {
     const page = words(1);
     expect(page).toContain("Review what Kiln found and how it will deliver, then start.");
-    expect(page).toContain("Dependencies point backward Repositories found on this computer Working tree of product is clean");
+    expect(page).toContain("Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
     expect(page).toContain("product PRD’s repository acme/product · ~/code/acme/product main returns-api acme/returns-api · ~/code/acme/returns-api develop main storefront acme-labs/storefront · ~/code/acme-labs/storefront develop main");
     expect(page).not.toContain("You told Kiln where this is");
     expect(page).toContain("Confirm refinement to start.");
@@ -177,7 +206,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     const page = html(findRepositoriesSnapshot(2));
     const shown = text(page);
     expect(shown).toContain("Tell Kiln where one repository is, then review and start.");
-    expect(shown).toContain("Dependencies point backward 1 repository to locate Working tree of product is clean");
+    expect(shown).toContain("Dependencies point backward 1 repository to locate This PRD’s documents are committed");
     expect(shown).toContain("storefront acme-labs/storefront — Kiln couldn’t find a checkout of acme-labs/storefront . It searched outward from ~/code/acme/ , never above your home folder. Where is it on this computer? Use this folder Kiln remembers this on this computer only. Nothing is written to any repository.");
     expect(shown).toContain("Tell Kiln where acme-labs/storefront is to start.");
     // The note under Start is drawn amber while a row asks (AC-SEE-04).
@@ -204,7 +233,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     const page = html(snapshot);
     const shown = text(page);
     expect(shown).toContain("Tell Kiln where two repositories are, then review and start.");
-    expect(shown).toContain("Dependencies point backward 2 repositories to locate Working tree of product is clean");
+    expect(shown).toContain("Dependencies point backward 2 repositories to locate This PRD’s documents are committed");
     expect(shown).toContain("storefront acme-labs/storefront — Kiln couldn’t find a checkout of acme-labs/storefront . It searched outward from ~/code/acme/ , never above your home folder. Where is it on this computer?");
     expect(shown).toContain("ledger acme-labs/ledger — Kiln couldn’t find a checkout of acme-labs/ledger . It searched outward from ~/code/acme/ , as far as ~/code/ . Where is it on this computer?");
     expect(page).toMatch(/<span class="[^"]*\basks\b[^"]*">Tell Kiln where 2 repositories are to start\.<\/span>/);
@@ -219,7 +248,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     expect(shown).toContain("Tell Kiln which checkout of acme-labs/storefront to use to start.");
     expect(page).toMatch(/<span class="[^"]*\basks\b[^"]*">Tell Kiln which checkout of acme-labs\/storefront to use to start\.<\/span>/);
     expect(page.match(/type="radio" name="checkout-acme-labs\/storefront"/g)).toHaveLength(3);
-    expect(page).not.toMatch(/type="radio"[^>]*checked/);
+    expect(page).not.toMatch(/type="radio" name="checkout-[^"]*"[^>]*checked/);
     expect(page).toMatch(/<button type="button" class="use[^"]*" disabled[^>]*>Use this checkout<\/button>/);
   });
 

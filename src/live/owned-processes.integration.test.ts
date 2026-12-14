@@ -101,6 +101,8 @@ it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("re
       late.stdin!.end(); await lateExit;
     }
     await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+    // The resume is offered once the billing reading for it lands, which on a slow machine comes after the release.
+    await waitFor(() => buildSnapshot(h.engine).needsYou?.resumeCommand !== undefined);
     expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(target.providerSessionId);
   } finally {
     identityReleased = true; releaseIdentity(); vi.restoreAllMocks(); await scanner?.close(); parent.stdin.end(); writeFileSync(endA, "cleanup"); writeFileSync(endB, "cleanup"); writeFileSync(release, "cleanup"); await parentExit; late?.stdin?.end(); await lateExit; await h.cleanup();

@@ -27,6 +27,8 @@ This is an extension of the local TypeScript application; no new service, databa
 
 ### One completion decision
 
+Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Counting Audits Run by Hand (a counted audit stands as a passed audit with no report, measured from its own snapshot, and both sides of that comparison read commits, not the worktree's files).
+
 Superseded in part by: [Kiln method-neutral completion audits](../kiln-method-neutral-audits/kiln-method-neutral-audits-technical-design.md) (the test-audit baseline rule).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented integrated-prerequisite continuation (Phase 3a), for explicitly accepted fresh executions, immutable prior history and restart recovery. Existing evidence and authority protections remain.
@@ -224,6 +226,8 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Closing-Audit Names (audit rows are titled Delivery audit, Test audit or Fixing tests, with a loop line, never a round or continuation number).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §When an Activity Starts (in a run underway, planned Delivery audit, Test audit and pull request rows come before allocation, and each allocated row takes the planned row's place).
+
+Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Reading the Plan (rows for batches of test fixes that have not started follow the plan leaves that have not started).
 
 Expose a unified `activities` projection in the snapshot, retaining `phases` for plan details/counts. Rows include activity identity, kind, display label, round/continuation, state, timing, session details, result summary and checks. Started rows follow monotonic execution sequence; pending plan leaves follow them in plan order. Added completion phases appear after the audit that added them. Split parents keep their existing relationships and details, without counting audits as phases.
 

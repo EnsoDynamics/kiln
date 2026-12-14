@@ -1,12 +1,18 @@
 <script lang="ts">
+  import Requirements from "./screens/Requirements.svelte";
   // The browser view: the shared frame, and the screen for where the feature stands, rendered
   // from the snapshot the event stream carries (technical design, "Snapshot"), at the route the
   // address names ("HTTP API", the phase route). Once the view loses Kiln, every screen keeps
   // the last snapshot and says so ("Connection").
   import { onDestroy, onMount } from "svelte";
   import ExecutionHistory from "./components/ExecutionHistory.svelte";
+  import FeatureHeader from "./components/FeatureHeader.svelte";
+  import Pill from "./components/Pill.svelte";
   import ResetFooter from "./components/ResetFooter.svelte";
+  import PageNotice from "./components/PageNotice.svelte";
   import TopBar from "./components/TopBar.svelte";
+  import { dismissNotice, isDismissed } from "./lib/dismissed-notices.svelte.js";
+  import { clockTime } from "./lib/time.js";
   import { newerVersion, type PageConfig } from "./lib/api.js";
   import { Connection } from "./lib/connection.svelte.js";
   import { Router } from "./lib/router.svelte.js";
@@ -24,6 +30,9 @@
   import Running from "./screens/Running.svelte";
   import Waiting from "./screens/Waiting.svelte";
   import ModelDefaults from "./screens/ModelDefaults.svelte";
+  import RunExit from "./screens/RunExit.svelte";
+  import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
+  import { exitedLabel, runExitHref } from "./lib/exit.js";
 
   let { config }: { config: PageConfig } = $props();
   // The page's config never changes after load.
@@ -52,9 +61,20 @@
     }
   });
   const connected = $derived(connection.connected);
-  // The Model defaults file's revision; the Model defaults page reads the file again when it changes.
-  const modelsKey = $derived(snapshot?.settings.models.revision ?? "");
+
+  const preparation = $derived(snapshot?.continuation?.preparation && !snapshot.phases.find(phase => phase.id === snapshot.continuation?.preparation?.phaseId)?.doneAt ? snapshot.continuation.preparation : undefined);
+  // Accepted added work is news until it is built: the notice goes once no phase is left to build,
+  // or when the person dismisses it (remembered in this browser, per PRD and acceptance).
+  const handbackKey = (notice: { acceptedAt: string }) => `${config.base}|${notice.acceptedAt}`;
+  const handback = $derived.by(() => {
+    const notice = snapshot?.continuation?.handback;
+    if (!notice || notice.remainingCount === 0 || isDismissed(handbackKey(notice))) return undefined;
+    const unbuilt = snapshot!.phases.some(phase => (phase.kind ?? "implementation") === "implementation" && phase.state !== "split" && phase.state !== "done");
+    return unbuilt ? notice : undefined;
+  });
   const lastSeenAt = $derived(connection.lastEventAt);
+  // The exit page says it itself.
+  const exitWaiting = $derived(router.route.screen !== "exit" && (!!snapshot?.exit?.waiting || !!snapshot?.home?.exiting || !!snapshot?.home?.held));
 
   /**
    * The phase route renders the live Phase detail while that phase is current, and Full session
@@ -65,7 +85,7 @@
   const phaseScreen = $derived.by(() => {
     const route = router.route;
     if (route.screen !== "phase" || !snapshot) return undefined;
-    if (snapshot.activities?.some(row => row.id === route.phaseId && row.details)) return route.phaseId;
+    if (snapshot.activities?.some(row => row.id === route.phaseId && (row.details || row.byHand))) return route.phaseId;
     if (snapshot.current?.phaseId === route.phaseId) return route.phaseId;
     if (snapshot.needsYou?.phaseId === route.phaseId && snapshot.needsYou.sessionId) return route.phaseId;
     if (snapshot.waiting?.phaseId === route.phaseId) return route.phaseId;
@@ -91,38 +111,57 @@
 </script>
 
 <div class="page">
-  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={!!connection.exited} />
+  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
+  <!-- While a home screen lists this run, every page leads back to it, in whichever tab the page is (Kiln Home Status and Navigation AC-NAV-02). -->
+  {#if snapshot?.home}<nav class="all-work-row" aria-label="All work"><a class="all-work" href={snapshot.home.address} data-all-work><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</a></nav>{/if}
   {#if connection.exited}
-    <!-- Exit Kiln (Kiln After Delivery AC-EXIT-02): the exited state replaces every screen and the page stops updating. -->
-    <Exited exit={connection.exited} several={(snapshot?.pullRequests?.length ?? 0) > 1 || (snapshot?.repositories.length ?? 0) > 1} {now} />
+    <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
+    <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
-  {#if connection.notice}<div class="command-notice" role="status">{connection.notice}<button type="button" onclick={() => { connection.notice = undefined; }}>Dismiss</button></div>{/if}
+  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting}
+    <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
+    <div class="notices">
+      <!-- While an exit waits for the current step, every page of the run says so (Kiln Home Status and Navigation AC-EXIT-05, AC-EXIT-08). -->
+      {#if exitWaiting && snapshot}<ExitWaitingBanner {snapshot} {config} {connected} />{/if}
+      {#if connection.notice}<PageNotice tone="info" onDismiss={() => { connection.notice = undefined; }}>{connection.notice}</PageNotice>{/if}
+      {#if snapshot?.compatibility?.length}
+        <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
+      {/if}
+      {#if preparation}
+        <PageNotice tone="working" title="Phase {preparation.phaseId} · {preparation.stage === "preparation" ? "Preparing prerequisites" : preparation.stage === "verification" ? "Verifying prepared work" : "Implementing additional work"}" stacked>
+          {#if preparation.reason}<p>{preparation.reason}</p>{/if}
+          {#each preparation.checks as check}<p class="mono">{check.argv.join(" ")}: {check.outcome} · <a href={check.output}>Check output</a></p>{/each}
+        </PageNotice>
+      {/if}
+      {#if snapshot?.continuation?.planCheck}
+        <PageNotice tone="alert" title="Plan needs reconciliation">{snapshot.continuation.planCheck.problem}</PageNotice>
+      {:else if handback}
+        <PageNotice tone="done" title="{handback.addedPhaseIds.length === 1 ? "Phase" : "Phases"} {handback.addedPhaseIds.join(", ")} added to the plan" meta={clockTime(handback.acceptedAt, new Date(now))} onDismiss={() => dismissNotice(handbackKey(handback))}>{handback.remainingCount} {handback.remainingCount === 1 ? "phase" : "phases"} left to build</PageNotice>
+      {/if}
+    </div>
+  {/if}
   {#if snapshot}
-    {#if snapshot.compatibility?.length}
-      <div class="command-notice" role="status" aria-label="Agent compatibility"><div><strong>Agent compatibility</strong>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</div></div>
-    {/if}
-    {#if snapshot.continuation?.preparation && !snapshot.phases.find(phase => phase.id === snapshot.continuation?.preparation?.phaseId)?.doneAt}
-      {@const preparation = snapshot.continuation.preparation}
-      <div class="command-notice" role="status"><div><strong>Phase {preparation.phaseId}: {preparation.stage === "preparation" ? "Preparing prerequisites" : preparation.stage === "verification" ? "Verifying prepared work" : "Implementing additional work"}</strong>
-        {#if preparation.reason}<p>{preparation.reason}</p>{/if}
-        {#each preparation.checks as check}<p>{check.argv.join(" ")}: {check.outcome} <a href={check.output}>Check output</a></p>{/each}
-      </div></div>
-    {/if}
-    {#if snapshot.continuation?.planCheck}
-      <div class="command-notice" role="alert"><div><strong>Plan needs reconciliation</strong><p>{snapshot.continuation.planCheck.problem}</p></div></div>
-    {:else if snapshot.continuation?.handback}
-      {@const notice = snapshot.continuation.handback}
-      <div class="command-notice" role="status"><div><strong>Added work accepted</strong><p>Phases {notice.addedPhaseIds.join(", ")} added · {notice.remainingCount} unfinished phases remain.</p><p>Plan: {notice.source}</p></div></div>
-    {/if}
-    {#if router.route.screen === "model-defaults"}
-      <!-- Model defaults, a page of its own for every PRD on this computer (Kiln Phase Model Tiers AC-DEFAULT-02). -->
-      <ModelDefaults featureName={snapshot.feature.name} {connected} changed={modelsKey} />
+    {#if router.route.screen === "exit"}
+      <!-- A run's own exit page (Kiln Home Status and Navigation AC-EXIT-08). -->
+      <RunExit {snapshot} {config} {router} {connected} {now} />
+    {:else if router.route.screen === "model-defaults"}
+      <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
+      <ModelDefaults {snapshot} {connected} {now} />
     {:else if phaseScreen !== undefined}
       {#key phaseScreen}<PhaseDetail {snapshot} phaseId={phaseScreen} {connected} {now} {lastSeenAt} />{/key}
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} {now} {lastSeenAt} />
+    {:else if snapshot.requirements && ["not_started", "early_review", "final_review"].includes(snapshot.feature.state)}
+      <Requirements {snapshot} {config} {connected} {now} {lastSeenAt} />
     {:else if snapshot.feature.state === "not_started" && snapshot.documents}
       <DocumentsFound {snapshot} {config} {connected} {lastSeenAt} {now} />
+    {:else if snapshot.requirements?.beforePrd}
+      <!-- The method puts a step before the PRD next, which Kiln doesn't run (Kiln Requirements Stages AC-PLAN-08). -->
+      <main class="page-main">
+        <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress"><Pill tone="amber" icon="warning" large>Needs you</Pill><span class="before-prd-fact">{snapshot.requirements.beforePrd.title} comes first</span></FeatureHeader>
+        <section class="card before-prd"><h2>{snapshot.requirements.beforePrd.title} comes before the PRD.</h2>
+          <p>The Enso Method puts <span class="mono">{snapshot.requirements.beforePrd.skill}</span> next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.</p></section>
+      </main>
     {:else if snapshot.feature.state === "needs_you" && connected}
       <!-- A held Pause now gets its own screen until Resume finds the work complete, when the recovery page's advance flow takes over (Kiln Pause Now, "The Paused Page"). -->
       {#if snapshot.needsYou?.phaseRecovery && snapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold {snapshot} {now} page={recoveryPage} />
@@ -136,15 +175,27 @@
     {:else}
       <Running {snapshot} {connected} {now} {lastSeenAt} />
     {/if}
-    {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}
-    <!-- The reset line comes after everything else on the page, Earlier deliveries included (run restart AC-RESET-01). -->
-    {#if snapshot.reset}<ResetFooter control={snapshot.reset} {config} {connected} />{/if}
+    {#if router.route.screen !== "exit"}
+      {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}
+      <!-- The reset line comes after everything else on the page, Earlier deliveries included (run restart AC-RESET-01). -->
+      {#if snapshot.reset}<ResetFooter control={snapshot.reset} {config} {connected} />{/if}
+    {/if}
   {/if}
   {/if}
 </div>
 
 <style>
-  .command-notice button { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; }
-  .command-notice { overflow-wrap: anywhere; margin: 16px 28px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); display: flex; justify-content: space-between; gap: 16px; }
+  /* In the page's column, with the screen beneath starting a short gap below rather than at its usual top padding. */
+  .notices { max-width: 1120px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+  .notices + :global(main) { padding-top: 24px; }
+  .all-work-row { max-width: 1120px; margin: 0 auto; padding: 16px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; }
+  .all-work-row + :global(main) { padding-top: 24px; }
+  .all-work-row + .notices { padding-top: 12px; }
+  .all-work { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 14px; color: var(--muted); text-decoration: none; }
+  .all-work:hover { color: var(--text); }
   .page { min-height: 100vh; }
+  .before-prd-fact { font-size: 14px; color: var(--muted); }
+  .before-prd { border-color: var(--amber-border); }
+  .before-prd h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3.4vw, 34px); line-height: 1.15; color: var(--text); }
+  .before-prd p { margin: 0; max-width: 640px; font-size: 15px; color: var(--muted); }
 </style>

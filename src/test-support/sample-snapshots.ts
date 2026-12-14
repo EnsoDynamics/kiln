@@ -2,16 +2,45 @@
 // then the progress screens, then the multi-repo delivery mockups' PRD across repositories.
 
 import type { AgentView, PhaseView, RepositoryDetails, RepositoryRow, Snapshot, WaiverView } from "../engine/snapshot.js";
+import { billingHeading, cardReading, type BillingCard } from "../billing/cards.js";
 import type { CheckItem, MarkCompleteOffer, WaiverRef } from "../engine/waivers.js";
 import type { CheckResult } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import { outsideWorkspacePrompt } from "../session/prompts.js";
 import type { LiveTarget, TakeoverHold } from "../live/target.js";
 import type { PauseNowView } from "../live/pause-now.js";
+import type { AccountEntry, AccountsView } from "../engine/accounts-view.js";
+
+/**
+ * Each agent's billing as one account card, headed from its next reading (or its last launch) as the snapshot heads it:
+ * for a view fixture that sets `agents[].billing` by hand, after it has.
+ */
+export function withBillingCards<T extends Pick<Snapshot, "agents" | "billingCards">>(snapshot: T): T {
+  snapshot.billingCards = snapshot.agents.flatMap((agent): BillingCard[] => {
+    const next = agent.billing?.next;
+    const launched = agent.billing?.lastLaunch;
+    const summary = next ?? launched;
+    if (!summary) return [];
+    return [{ id: `${agent.agentId}:`, agentId: agent.agentId, agent: agent.agent, ...billingHeading(summary), billed: summary.route === "subscription" ? "subscription" : "unknown",
+      ...(launched ? { lastLaunch: launched } : {}), ...(next ? { reading: cardReading(next) } : {}), pending: !!agent.billing?.pending }];
+  });
+  return snapshot;
+}
 
 export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot["settings"]>; documents?: Partial<NonNullable<Snapshot["documents"]>> } & Partial<Omit<Snapshot, "settings" | "documents">> = {}): Snapshot {
   const { settings, documents, ...rest } = overrides;
   return {
+    mergeAgent: "Claude Code",
+    billingCards: [],
+    accounts: { readAt: "2026-10-17T13:15:00Z", reading: false, entries: [{
+      id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
+      billingLine: "Claude subscription.",
+      limits: [
+        { label: "5-hour", state: "read", percent: 13, near: false },
+        { label: "Weekly", state: "read", percent: 22, near: false },
+        { label: "Weekly · Fable", state: "read", percent: 0, near: false, scope: { by: "model", name: "Fable" } },
+      ],
+    }] },
     feature: { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", state: "not_started", phasesDone: 0, phasesTotal: 5 },
     documents: {
       prd: { file: "customer-returns-prd.md", criteriaCount: 14, firstLabel: "AC-RET-01", lastLabel: "AC-RET-14" },
@@ -33,12 +62,13 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
       checks: [
         { name: "Every phase cites its criteria", passed: true },
         { name: "Dependencies point backward", passed: true },
-        { name: "Working tree is clean", passed: true },
+        { name: "This PRD’s documents are committed", passed: true },
       ],
       ...documents,
     },
     settings: {
-      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, fallback: { enabled: false, threshold: 95 }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
+      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" }, fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
+      steps: { deliverableReview: true, testHardening: true, refactorPass: true },
       keepAwake: true,
       resumeAfterUsageLimit: true,
       workspaceFolder: "~/devel/.worktrees/customer-returns",
@@ -182,8 +212,23 @@ const ACCOUNT: AccountView = {
   ],
 };
 
+/** ACCOUNT as the Accounts card's entry: its 5-hour limit close, with fallbacks off, so the line is a close limit's. */
+function accountEntry(tag: AccountEntry["tag"]): AccountEntry {
+  return {
+    id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag, identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T15:45:00Z",
+    billingLine: "Claude subscription.",
+    limits: [
+      { label: "5-hour", state: "read", percent: 82, resetsAt: "2026-10-17T16:59:00Z", near: true },
+      { label: "Weekly", state: "read", percent: 41, resetsAt: "2026-10-21T16:00:00Z", near: false },
+      { label: "Weekly · Fable", state: "read", percent: 6, resetsAt: "2026-10-21T16:00:00Z", near: false, scope: { by: "model", name: "Fable" } },
+    ],
+    next: { state: "close_to_limit", limit: "5-hour" },
+  };
+}
+
 function underway(rest: Partial<Snapshot> & Pick<Snapshot, "feature" | "phases">): Snapshot {
-  return { settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], ...rest };
+  return { mergeAgent: "Claude Code", settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
+    accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [accountEntry("in_use")] }, ...rest };
 }
 
 const FEATURE = { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", phasesTotal: 5, startedAt: "2026-10-17T13:17:00Z" };
@@ -203,7 +248,7 @@ export function runningSnapshot(): Snapshot {
         { name: "Build", state: "finished", startedAt: "2026-10-17T14:58:00Z" },
         { name: "Deliverable review", state: "current", startedAt: "2026-10-17T15:44:16Z" },
         { name: "Test hardening", state: "unreached" },
-        { name: "Commit", state: "unreached" },
+        { name: "Test & commit", state: "unreached" },
         { name: "Refactor pass", state: "unreached" },
         { name: "Push", state: "unreached" },
       ],
@@ -232,6 +277,8 @@ export function pausedSnapshot(): Snapshot {
     feature: { ...FEATURE, state: "paused", phasesDone: 2 },
     phases: [PHASE_1, PHASE_2, PHASE_2A, { ...PHASE_2B, state: "next" }, { ...PHASE_3, state: "planned" }, PHASE_4],
     pause: { pending: false, active: true },
+    // No activity is in use: the lead is the account phase 2b will run on, with the line on how to switch accounts.
+    accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [{ ...accountEntry("first_choice"), subject: "2b", switchAccount: true }] },
   });
 }
 
@@ -265,7 +312,7 @@ export function needsYouMessageSnapshot(): Snapshot {
         { name: "Build", state: "finished", startedAt: "2026-10-17T14:58:00Z" },
         { name: "Deliverable review", state: "current", startedAt: "2026-10-17T15:44:00Z" },
         { name: "Test hardening", state: "unreached" },
-        { name: "Commit", state: "unreached" },
+        { name: "Test & commit", state: "unreached" },
         { name: "Refactor pass", state: "unreached" },
         { name: "Push", state: "unreached" },
       ],
@@ -307,7 +354,7 @@ export function needsYouCrashedSnapshot(): Snapshot {
         { name: "Build", state: "finished", startedAt: "2026-10-17T16:17:00Z" },
         { name: "Deliverable review", state: "finished", startedAt: "2026-10-17T16:58:00Z" },
         { name: "Test hardening", state: "current", startedAt: "2026-10-17T17:15:00Z" },
-        { name: "Commit", state: "unreached" },
+        { name: "Test & commit", state: "unreached" },
         { name: "Refactor pass", state: "unreached" },
         { name: "Push", state: "unreached" },
       ],
@@ -383,7 +430,7 @@ export function documentsFoundRepositoriesSnapshot(): Snapshot {
         { name: "Every phase cites its criteria", passed: true },
         { name: "Dependencies point backward", passed: true },
         { name: "Repositories found on this computer", passed: true },
-        { name: "Working tree of product is clean", passed: true },
+        { name: "This PRD’s documents are committed", passed: true },
       ],
     },
     repositories: [
@@ -616,7 +663,7 @@ const LIMIT_STEPS: NonNullable<NonNullable<Snapshot["waiting"]>["steps"]> = [
   { name: "Build", state: "current", startedAt: "2026-10-17T14:58:00Z" },
   { name: "Deliverable review", state: "unreached" },
   { name: "Test hardening", state: "unreached" },
-  { name: "Commit", state: "unreached" },
+  { name: "Test & commit", state: "unreached" },
   { name: "Refactor pass", state: "unreached" },
   { name: "Push", state: "unreached" },
 ];
@@ -843,12 +890,12 @@ export function noReportAuditSnapshot(): Snapshot {
   const auditWaiver: WaiverView = { id: "waiver-audit", at: "2026-10-17T16:34:10Z", activityKey: "audit-da1", activity: "Delivery audit", effect: "completed", source: { via: "browser", account: "alex" }, checkRun: { id: "run-da1", at: "2026-10-17T16:33:00Z" }, items: [{ check: "Audit result recorded", kind: "other", subject: "No audit report yet.", text: "No audit report yet.", against: "acme-shop=0c4d8a2e9f10" }] };
   const reportCheck: CheckResult = { name: "Audit result recorded", passed: true, waived: true, facts: ["No audit report yet."], items: [{ kind: "other", subject: "No audit report yet.", text: "No audit report yet.", against: "acme-shop=0c4d8a2e9f10", waiver: { waiverId: auditWaiver.id, activityKey: "audit-da1", at: auditWaiver.at, via: "browser", account: "alex" } }] };
   const audit: PhaseView = {
-    id: "audit-da1", activityId: "da1", kind: "delivery_audit", title: "Delivery audit", file: "Loop 1 of 4", round: 1, continuationIndex: 1, state: "done", doneAt: auditWaiver.at, finishedByPerson: false,
+    id: "audit-da1", activityId: "da1", kind: "delivery_audit", title: "Delivery audit", file: "Loop 1 · max 4", round: 1, continuationIndex: 1, state: "done", doneAt: auditWaiver.at, finishedByPerson: false,
     audit: { checks: [reportCheck], criteria: [], repositories: [], blockers: [], pendingActions: [] },
     waivedChecks: 1, waivedCompletion: { checks: [reportCheck], counts: { passed: 0, waived: 1, failed: 0 } }, waivers: [auditWaiver],
     warnings: [{ kind: "no_audit_report", text: "no audit report: Kiln couldn’t tell what this audit found" }],
   };
-  snapshot.activities = [...snapshot.phases.filter(row => row.id !== "4"), audit, { id: "audit-ta1", activityId: "ta1", kind: "test_audit", title: "Test audit", file: "Loop 1 of 4", round: 1, continuationIndex: 1, state: "implementing", finishedByPerson: false }];
+  snapshot.activities = [...snapshot.phases.filter(row => row.id !== "4"), audit, { id: "audit-ta1", activityId: "ta1", kind: "test_audit", title: "Test audit", file: "Loop 1 · max 4", round: 1, continuationIndex: 1, state: "implementing", finishedByPerson: false }];
   snapshot.waivers = [WAIVER, auditWaiver];
   return snapshot;
 }
@@ -969,21 +1016,21 @@ const TEST_SESSION = "9d27f5e0-1c84-4b6a-b3e2-6a0f8c41d7e9";
 export function auditLoopsView(overrides: Partial<NonNullable<Snapshot["auditLoops"]>> = {}): NonNullable<Snapshot["auditLoops"]> {
   return {
     settings: { deliveryLimit: 4, testLimit: 4 },
-    delivery: { used: 0, limit: 4, closed: false, floor: 1 },
-    test: { used: 0, limit: 4, closed: false, floor: 1 },
+    delivery: { used: 0, limit: 4, closed: false, floor: 0, skipped: false },
+    test: { used: 0, limit: 4, closed: false, floor: 0, skipped: false },
     ...overrides,
   };
 }
 
 /**
- * A run on its last delivery audit loop (mockup screen 2): each delivery audit a loop of 4 with
+ * A run on its last delivery audit loop (mockup screen 2): each delivery audit a loop with max 4 and
  * the phase it added after it, Phase 10 building and the test audit waiting. `current` is the
  * activity running: Phase 10 by default, or the given audit row with its position.
  */
 export function closingAuditsSnapshot(current?: { id: string; position: NonNullable<NonNullable<Snapshot["auditLoops"]>["position"]> }): Snapshot {
   const snapshot = runningSnapshot();
   const done = { state: "done" as const, finishedByPerson: false };
-  const audit = (n: number, extra: Partial<PhaseView> = {}): PhaseView => ({ id: `audit-da${n}`, activityId: `da${n}`, kind: "delivery_audit", title: "Delivery audit", file: `Loop ${n} of 4`, round: n, continuationIndex: 1, ...done, loops: [{ kind: "delivery", number: n, limit: 4 }], ...extra });
+  const audit = (n: number, extra: Partial<PhaseView> = {}): PhaseView => ({ id: `audit-da${n}`, activityId: `da${n}`, kind: "delivery_audit", title: "Delivery audit", file: `Loop ${n} · max 4`, round: n, continuationIndex: 1, ...done, loops: [{ kind: "delivery", number: n, limit: 4 }], ...extra });
   const phase = (id: string, title: string, extra: Partial<PhaseView> = {}): PhaseView => ({ id, title, file: `phase-${id}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.md`, ...done, ...extra });
   const activities: PhaseView[] = [
     phase("6", "Refunds for a returned item"), audit(1),
@@ -993,7 +1040,7 @@ export function closingAuditsSnapshot(current?: { id: string; position: NonNulla
     phase("10", "Refund email shows the restocking fee", current ? {} : { state: "implementing" }),
     phase("11", "Return reason required on the form", { state: "planned" }),
     // A session of test fixes (a test audit continuation) carries no loop of its own: it names the loop it works from (Kiln After Delivery AC-AUDIT-01).
-    { id: "audit-ta1", activityId: "ta1", kind: "test_audit", title: "Test audit", file: "Loop 1 of 4", round: 1, continuationIndex: 1, ...done, loops: [{ kind: "test", number: 1, limit: 4 }] },
+    { id: "audit-ta1", activityId: "ta1", kind: "test_audit", title: "Test audit", file: "Loop 1 · max 4", round: 1, continuationIndex: 1, ...done, loops: [{ kind: "test", number: 1, limit: 4 }] },
     { id: "audit-ta1-2", activityId: "ta1-2", kind: "test_audit", title: "Fixing tests", file: "From test audit loop 1 · session 1", round: 1, continuationIndex: 2, fixing: { loop: 1, session: 1 }, state: "planned", finishedByPerson: false },
   ];
   const running = current ? activities.find(row => row.id === current.id)! : activities.find(row => row.id === "10")!;
@@ -1001,7 +1048,7 @@ export function closingAuditsSnapshot(current?: { id: string; position: NonNulla
   snapshot.feature = { ...snapshot.feature, currentPhaseId: running.id, phasesDone: 13, phasesTotal: 15 };
   snapshot.current = { ...snapshot.current!, phaseId: running.id, sessionId: running.kind === "test_audit" ? TEST_SESSION : AUDIT_SESSION };
   snapshot.activities = activities;
-  snapshot.auditLoops = auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4 }, test: { used: 1, limit: 4, closed: false, floor: 1 }, ...(current ? { position: current.position } : {}) });
+  snapshot.auditLoops = auditLoopsView({ delivery: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, test: { used: 1, limit: 4, closed: false, floor: 1, skipped: false }, ...(current ? { position: current.position } : {}) });
   return snapshot;
 }
 
@@ -1013,10 +1060,10 @@ export function storedLoopStopSnapshot(): Snapshot {
   const snapshot = needsYouMessageSnapshot();
   const stop = { ...snapshot.needsYou! };
   for (const key of ["finalMessage", "exitCode", "lastSkill", "steps"] as const) delete stop[key];
-  const audit: PhaseView = { id: "audit-ta4", activityId: "ta4", kind: "test_audit", title: "Test audit", file: "Loop 4 of 4", round: 4, continuationIndex: 1, state: "needs_you", finishedByPerson: false, loops: [{ kind: "test", number: 4, limit: 4 }] };
+  const audit: PhaseView = { id: "audit-ta4", activityId: "ta4", kind: "test_audit", title: "Test audit", file: "Loop 4 · max 4", round: 4, continuationIndex: 1, state: "needs_you", finishedByPerson: false, loops: [{ kind: "test", number: 4, limit: 4 }] };
   snapshot.feature = { ...snapshot.feature, currentPhaseId: audit.id, phasesDone: 5 };
   snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE}\nclaude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
-  snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2 }, test: { used: 4, limit: 4, closed: true, floor: 4 }, position: { audit: "test", loop: 4, limit: 4 } });
+  snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2, skipped: false }, test: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, position: { audit: "test", loop: 4, limit: 4 } });
   snapshot.activities = [audit];
   return snapshot;
 }
@@ -1058,4 +1105,132 @@ function heldNeedsYou(): Snapshot {
   const snapshot = needsYouMessageSnapshot();
   snapshot.needsYou = { ...snapshot.needsYou!, stoppedAt: "2026-10-17T15:45:40Z", phaseRecovery: { target: { executionId: "display-execution", phaseKey: "2b", sessionId: SESSION_2B, stoppedAt: "2026-10-17T15:45:40Z", live: PAUSE_TARGET }, completion: "incomplete" } };
   return snapshot;
+}
+
+// ---- The Accounts card in the Kiln Accounts and Usage mockups' states (fictional), read at 11:45
+// AM on the progress mockups' day (RUNNING_NOW, 11:47 AM EDT), so the heading says "Read 2 min ago".
+
+const MINUTE = 60_000;
+const at = (ms: number) => new Date(ms).toISOString();
+/** When the mockups' accounts were read. */
+export const ACCOUNTS_READ_AT = at(RUNNING_NOW - 2 * MINUTE);
+const IN_3_DAYS = at(RUNNING_NOW + 3 * 24 * 60 * MINUTE);
+const IN_5_DAYS = at(RUNNING_NOW + 5 * 24 * 60 * MINUTE);
+const IN_2H_10M = at(RUNNING_NOW + 130 * MINUTE);
+/** Cursor's monthly reset, 14 days and a few hours out. */
+const IN_14_DAYS = at(RUNNING_NOW + (14 * 24 + 3) * 60 * MINUTE);
+
+const CLAUDE_READING = { agentId: "claude_code" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Max plan",
+  orgId: "7c1e04b2-5d3a-4f8e-9b61-2a0d4c7e9f13", overflow: { enabled: true, observedAt: ACCOUNTS_READ_AT } };
+const CLAUDE_CARD: BillingCard = { id: "claude_code:sam@acme.example:subscription", agentId: "claude_code", agent: "Claude Code", ...billingHeading(CLAUDE_READING), billed: "subscription", reading: CLAUDE_READING, pending: false,
+  lastLaunch: { ...CLAUDE_READING, observedAt: "2026-10-17T11:04:00Z" } };
+const CODEX_READING = { agentId: "codex" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan",
+  credits: [{ bucketId: "workspace", accountId: "ws-acme", observedAt: ACCOUNTS_READ_AT, scope: "workspace" as const, balance: "58,906" }] };
+const CODEX_CARD: BillingCard = { id: "codex:sam@acme.example:subscription", agentId: "codex", agent: "Codex", ...billingHeading(CODEX_READING), billed: "subscription", reading: CODEX_READING, pending: false };
+const CURSOR_READING = { agentId: "cursor" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan" };
+const CURSOR_CARD: BillingCard = { id: "cursor:sam@acme.example:subscription", agentId: "cursor", agent: "Cursor CLI", ...billingHeading(CURSOR_READING), billed: "subscription", reading: CURSOR_READING, pending: false };
+const API_READING = { agentId: "claude_code" as const, route: "metered" as const, provider: "Anthropic API", approved: false, observedAt: ACCOUNTS_READ_AT, sources: ["ANTHROPIC_API_KEY"], diagnostics: [], orgId: "acme-engineering" };
+/** Claude Code signed in with an API key: billed for each request, with the warning and the acceptance. */
+export const API_CARD: BillingCard = { id: "claude_code:acme-engineering:metered", agentId: "claude_code", agent: "Claude Code", ...billingHeading(API_READING), billed: "separate", settingsUrl: "https://platform.claude.com/settings/limits", reading: API_READING, pending: false, held: true,
+  separate: { terms: "Anthropic bills this API account for each request, from the first one. No spending limit is known.", instructions: "The organization owner can check Anthropic Console billing.",
+    usedBy: [{ activity: "Phase 4", as: "First choice" }, { activity: "Phase 5", as: "First choice" }, { activity: "the audits", as: "First choice" }, { activity: "the pull request", as: "First choice" }],
+    executionId: "execution-1", readingId: "reading-1", canAccept: true } };
+
+/** Claude Code with its weekly limit at 84%, close to its 95% threshold (mockup 1). */
+function claudeEntry(change: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id: CLAUDE_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "sam@acme.example", plan: "Max plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    billingLine: "Claude subscription. Usage credits apply past the plan allowance.", billing: CLAUDE_CARD,
+    limits: [
+      { label: "Weekly", state: "read", percent: 84, resetsAt: IN_3_DAYS, near: true },
+      { label: "Weekly · Fable", state: "read", percent: 13, resetsAt: IN_3_DAYS, near: false, scope: { by: "model", name: "Fable" } },
+      { label: "5-hour", state: "not_reported", near: false },
+    ],
+    headline: { label: "Weekly", percent: 84, resetsAt: IN_3_DAYS },
+    ...change,
+  };
+}
+
+function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    billingLine: "ChatGPT plan. 58,906 workspace credits available.", billing: CODEX_CARD,
+    limits: [
+      { label: "5-hour", state: "read", percent: 12, resetsAt: IN_2H_10M, near: false },
+      { label: "Weekly", state: "read", percent: 31, resetsAt: IN_5_DAYS, near: false },
+    ],
+    headline: { label: "Weekly", percent: 31, resetsAt: IN_5_DAYS },
+    ...change,
+  };
+}
+
+/** Cursor CLI, signed in and not used by this run: its pool for Cursor's own models, which counts for Composer only, and Other models, which it gives no figure for. */
+function cursorEntry(change: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
+    billingLine: "Cursor plan. On-demand spending is off.", billing: CURSOR_CARD,
+    limits: [{ label: "Cursor models", state: "read", percent: 64, resetsAt: IN_14_DAYS, near: false, scope: { by: "model", name: "composer" } }, { label: "Other models", state: "not_reported", near: false }],
+    headline: { label: "Cursor models", percent: 64, resetsAt: IN_14_DAYS },
+    ...change,
+  };
+}
+
+export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallback" | "separate_charges" | "reading_failed" | "reading" | "before_start" | "fallback_never" | "needed_signed_out";
+
+/**
+ * The Accounts card in one of the mockups' states:
+ *
+ *   accountsSample("near_limit")        // mockup 1: Claude Code in use, close to its threshold; Codex Fallback 1; Cursor CLI one line
+ *   accountsSample("fallback_in_use")   // mockup 2: phase 4 started on Codex; Claude Code past its threshold until Weekly resets
+ *   accountsSample("starts_on_fallback") // AC-NEXT-03's future tense: nothing in use, phase 4 starts on Codex
+ *   accountsSample("separate_charges")  // mockup 3: Claude Code on an API key, with the warning and the acceptance
+ *   accountsSample("reading_failed")    // mockup 4 and 10 A: Cursor CLI's reading failed, its limit Unknown
+ *   accountsSample("reading")           // mockup 10 B: a Refresh's reads in flight
+ *   accountsSample("before_start")      // mockup 10 C: Documents found, the line names the preflight
+ *   accountsSample("fallback_never")    // mockup 10 D: no threshold marks, a close limit's line, Codex one line
+ *   accountsSample("needed_signed_out") // Codex is the fallback and isn't signed in
+ */
+export function accountsSample(state: AccountsState): AccountsView {
+  const view = (entries: AccountEntry[], reading = false): AccountsView => ({ readAt: ACCOUNTS_READ_AT, reading, entries });
+  const close = { state: "close" as const, limit: "Weekly", activity: "the next phase", to: { agentId: "codex" as const, agent: "Codex" } };
+  switch (state) {
+    case "near_limit": return view([claudeEntry({ next: close }), codexEntry(), cursorEntry()]);
+    case "fallback_in_use": {
+      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
+      return view([codexEntry({ tag: "in_use", limits: [{ label: "5-hour", state: "read", percent: 22, resetsAt: IN_2H_10M, near: false }, { label: "Weekly", state: "read", percent: 34, resetsAt: IN_5_DAYS, near: false }] }), past, cursorEntry()]);
+    }
+    case "starts_on_fallback": {
+      // Nothing is in use: the lead is Codex, where phase 4 will start, keeping its own tag.
+      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
+      return view([codexEntry(), past, cursorEntry()]);
+    }
+    case "separate_charges": return view([
+      { id: API_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], readAt: ACCOUNTS_READ_AT,
+        billingLine: "Anthropic API. Billed for each request.", billing: API_CARD },
+      codexEntry(), cursorEntry(),
+    ]);
+    case "reading_failed": return view([claudeEntry({ next: close }), codexEntry(), drop(cursorEntry({
+      usage: "unknown", readAt: at(RUNNING_NOW - 155 * MINUTE),
+      failed: { at: at(RUNNING_NOW - 155 * MINUTE), lastGoodAt: "2026-10-16T19:20:00Z" },
+      limits: [{ label: "Cursor models", state: "unknown", near: false, scope: { by: "model", name: "composer" } }],
+    }), "headline", "threshold")]);
+    case "reading": return view([claudeEntry({ next: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
+    case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", next: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
+    case "fallback_never": return view([
+      drop(claudeEntry({ next: { state: "close_to_limit", limit: "Weekly" } }), "threshold"),
+      drop(codexEntry({ tag: "not_used" }), "slot", "threshold"),
+      drop(cursorEntry(), "threshold"),
+    ]);
+    case "needed_signed_out": return view([claudeEntry(),
+      { id: "codex:", agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, usage: "none", limits: [], problem: "Codex isn't signed in. Run codex login in a terminal, then press Refresh." }]);
+  }
+}
+
+/** A copy without the named fields, as the snapshot leaves out what doesn't apply. */
+function drop<T extends object>(value: T, ...keys: (keyof T)[]): T {
+  const kept = { ...value };
+  for (const key of keys) delete kept[key];
+  return kept;
 }

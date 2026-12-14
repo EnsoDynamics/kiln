@@ -10,9 +10,14 @@ export interface WorkspaceCredits {
   scope: "workspace";
   balance?: string;
   hasCredits?: boolean;
+  unlimited?: boolean;
 }
 export interface BillingSummary {
-  agentId: "claude_code" | "codex";
+  agentId: "claude_code" | "codex" | "cursor";
+  routedAccount?: boolean;
+  fastMode?: boolean;
+  firstUseModels?: string[];
+  spending?: import("./spending.js").SpendingReview;
   route: "subscription" | "metered" | "settings";
   provider?: string;
   sources: string[];
@@ -23,15 +28,24 @@ export interface BillingSummary {
   plan?: string;
   observedAt: string;
   diagnostics: string[];
-  overflow?: { enabled: boolean; observedAt: string };
+  overflow?: { enabled: boolean; observedAt: string; limit?: string };
   approved: boolean;
 }
 export interface Inspection {
+  evidence?: import("./spending.js").SpendingEvidence;
   summary: BillingSummary;
   /** Private canonical material; never serialized to any record, error, log or browser. */
   identity: unknown;
   launchEnv: NodeJS.ProcessEnv;
   readinessError?: string;
+  /** Set where the reason is written, when it is about the selected model and not the account (Kiln Home Status and Navigation BILL-002). Never saved. */
+  reasonAbout?: "model";
+  /** This saved subscription conversation can proceed with an incomplete account observation. */
+  canContinueSubscription?: boolean;
+  /** The terms a saved subscription conversation continues on when this observation fell short, where `providerTerms` can't derive them (a Cursor identity read that failed). */
+  continuation?: import("./spending.js").SpendingEvidence;
+  /** A launch's own bracketed Cursor panel read, on the account it inspected; never saved (Kiln Accounts and Usage, "Account Readings"). */
+  cursorUsage?: import("./cursor.js").CursorAccountReading;
 }
 /** `version` is Claude Code's as reported, or `unrecognised`; diagnostic only, never part of approval identity. */
 export interface InventoryRead { inventory: Inventory; version: string; projected: NodeJS.ProcessEnv; }
@@ -90,6 +104,14 @@ const contextProviders: Record<string, string[]> = {
   ANTHROPIC_GOOGLE_CLOUD_LOCATION: ["anthropic_google_cloud"],
   ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID: ["anthropic_google_cloud"],
 };
+/** Whether a process environment alone would route Claude Code away from the signed-in subscription, by the same
+ * evidence classify() counts: an API credential or profile, a federation pair, a provider selector or a changed endpoint. */
+export function environmentRoutesClaudeElsewhere(env: NodeJS.ProcessEnv): boolean {
+  return ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"].some(key => !!env[key])
+    || (!!env.ANTHROPIC_FEDERATION_RULE_ID && !!env.ANTHROPIC_ORGANIZATION_ID)
+    || BILLING_KEYS.some(key => key.startsWith("CLAUDE_CODE_USE_") && active(env[key]))
+    || (!!env.ANTHROPIC_BASE_URL && endpointOverride(env.ANTHROPIC_BASE_URL));
+}
 const helperProviders: Record<string, string[]> = { awsCredentialExport: awsProviders, awsAuthRefresh: awsProviders, gcpAuthRefresh: googleProviders };
 /** Deterministic classification, paired with real resolver and auth-status boundary tests. */
 export function classify(options: { cwd: string; env: NodeJS.ProcessEnv; read: InventoryRead; auth: AccountStatus; at: string }): Inspection {
@@ -140,12 +162,17 @@ export function classify(options: { cwd: string; env: NodeJS.ProcessEnv; read: I
   if (route === "metered") {
     if (!provider && !candidates.length && !headers && !endpointOverrides.length && (effective.ANTHROPIC_API_KEY || ["api_key", "api_key_helper"].includes(auth.authMethod ?? ""))) provider = "Anthropic API";
     if (provider) summary.provider = provider;
+    if (inventory.complete && provider === "Anthropic API" && auth.authMethod === "api_key" && auth.apiProvider === "firstParty" && !endpointOverrides.length && !headers && !selectors.length && auth.orgId) {
+      summary.orgId = auth.orgId;
+      summary.plan = "Anthropic API";
+    }
     // Subscription identity is never substituted for an API payer.
   } else {
     if (auth.email) summary.email = auth.email;
     if (auth.orgId) summary.orgId = auth.orgId;
     if (auth.plan) summary.plan = auth.plan;
   }
+  if (inventory.fastMode && route === "subscription") summary.fastMode = true;
   const privateEnv = Object.fromEntries(Object.entries(effective).filter(([key]) => relevantContext(key)).filter(([key]) => key !== "ANTHROPIC_CUSTOM_HEADERS" || evidence.has(provenance[key]!)).sort(([a], [b]) => a.localeCompare(b)));
   const localSources = Object.keys(privateEnv).some(key => /^(project|local) settings/.test(provenance[key]!)) || Object.values(privateHelpers).some(helper => /^(project|local) settings/.test(helper.source));
   return { summary, launchEnv: { ...options.env }, ...(auth.error ? { readinessError: auth.error } : {}), identity: { contract: BILLING_CONTRACT, launchProfile: Object.fromEntries(["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_ENVIRONMENT_KIND", "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_HOST_AUTH_ENV_VAR", "ANTHROPIC_UNIX_SOCKET"].filter(key => options.env[key] !== undefined).map(key => [key, options.env[key]])), route, provider, sources: summary.sources, payer: route === "metered" ? auth.authMethod === "claude.ai" ? undefined : { orgId: auth.orgId, email: auth.email } : { orgId: auth.orgId, email: auth.email }, env: privateEnv, ...(!inventory.complete ? { inherited: Object.fromEntries(Object.entries(options.env).filter(([key]) => BILLING_KEYS.includes(key) && relevantContext(key))) } : {}), provenance: Object.fromEntries(Object.keys(privateEnv).map(k => [k, provenance[k]])), helpers: privateHelpers, ...(localSources ? { sourceDirectory: options.cwd } : {}) } };

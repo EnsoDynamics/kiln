@@ -1,8 +1,9 @@
+import { reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
 // The build preflight through whole runs of the engine (Kiln Build Preflight PRD, Phase 1), against
 // real Git with the stand-in claude and gh: when it runs, how its report's first line is read, its
 // stop, Check Preflight again, Mark complete, the refused controls, its row and terminal lines.
 
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -18,9 +19,13 @@ import { buildSnapshot, documentsFound } from "./snapshot.js";
 import { Engine } from "./engine.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
+import { rowModelTarget } from "../../view/src/lib/models.js";
 
 /** The planned Preflight row shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"). */
-const AUDITS_PLANNED = { state: "will_run_on", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" } };
+/** The planned Preflight row on a finished run's Continue offer: the Preflight row's choice, with no Change once the run is complete (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
+const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "medium" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
+/** The planned Preflight row before and during a run: the same choice, with Change on the row and where its choices stand (Kiln Home Status and Navigation AC-BILL-05). */
+const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true }, choices: [{ slot: 0, choice: CONTINUE_PLANNED.choice, standing: "used" }] };
 const plain = { green: (s: string) => s, amber: (s: string) => s, red: (s: string) => s, grey: (s: string) => s, bold: (s: string) => s } as unknown as Parameters<typeof formatTerminalEvent>[2];
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); harness = undefined; });
@@ -66,7 +71,7 @@ const terminal = (h: Harness) => h.events.map(event => formatTerminalEvent(event
 describe("the preflight comes before anything else the run does (AC-PREFLIGHT-01, AC-PREFLIGHT-02, AC-PREFLIGHT-08)", () => {
   it("runs first after Start, goes straight on when ready, and its row says what it found", async () => {
     const h = await fixture([ready]);
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: AUDITS_PLANNED } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: PREFLIGHT_PLANNED } });
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
     await h.engine.settled();
     const all = prompts(h);
@@ -135,7 +140,7 @@ describe("the preflight comes before anything else the run does (AC-PREFLIGHT-01
     writeFileSync(release, "");
     await waitFor(() => h.engine.record.pause.activeSince !== undefined);
     await h.engine.settled();
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "2b", model: AUDITS_PLANNED } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "2b", model: PREFLIGHT_PLANNED } });
     expect(await h.engine.start()).toMatchObject({ ok: true });
     await h.engine.settled();
     const all = prompts(h);
@@ -196,6 +201,31 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
     expect(prompts(h)[1]).toContain("phase-1-return-intake.md");
     expect(preflightRows(h.engine)[0]).toMatchObject({ state: "done", waivedChecks: 1, preflight: { outcome: "items" } });
     expect(readPrdRecord(h.stateDirectory)!.schemaVersion).toBe(SCHEMA_VERSION);
+  });
+
+  it("offers the Pull request choice through the pull request row's Change at the stop, and a change there reaches the pull request session and not the stopped preflight or a later one (Kiln Preflight and Pull Request Models AC-SPLIT-01)", async () => {
+    const h = await fixture([items]);
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    const stopKey = h.engine.preflightStopKey()!;
+    expect(stopKey).toMatch(/^preflight-/);
+    const prRow = () => (buildSnapshot(h.engine).activities ?? []).find(one => one.id === "planned-pull-request")!;
+    // The pull request row starts on the Pull request row's own choice, Opus at high.
+    expect(prRow()).toMatchObject({ kind: "final_delivery", state: "planned", model: { from: "model_defaults", choice: { modelName: "Opus 5.5", effort: "high" }, change: { available: true } } });
+    expect(rowModelTarget(prRow())).toBe("pull_request");
+    expect(rowModelTarget(preflightRows(h.engine)[0]!)).toBe("preflight");
+    const stoppedOn = preflightRows(h.engine)[0]!.model;
+    expect(stoppedOn).toMatchObject({ choice: { modelName: "Opus 5.5", effort: "medium" } });
+    expect(await h.engine.changeModel("pull_request", { agentId: "claude_code", model: "haiku", effort: "low" })).toEqual({ ok: true });
+    expect(h.engine.record.settings.modelChoices.pullRequest).toEqual({ agentId: "claude_code", model: "haiku", effort: "low" });
+    expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "haiku", effort: "low", from: "changed" });
+    expect(prRow().model).toMatchObject({ choice: { modelName: "Haiku 5.5", effort: "low" }, from: "changed", useDefault: true });
+    // The preflight keeps its own row: the stopped one what it started on, a later one the Preflight choice.
+    expect(h.engine.record.settings.modelChoices.preflight).toBeUndefined();
+    expect(preflightRows(h.engine)[0]!.model).toEqual(stoppedOn);
+    expect(h.engine.notStartedChoice("preflight-planned")).toMatchObject({ model: "opus", effort: "medium", from: "model_defaults", row: "preflight" });
+    // The audits keep their own row's choice.
+    expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "audits" });
   });
 
   it("Check Preflight again starts a fresh session under the same activity and reads its report as it read the first", async () => {
@@ -300,6 +330,23 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
     expect(h.engine.record.completedAt).toBeDefined();
   });
 
+  // Catches a phase cancelled while Kiln restarted being resumed behind the preflight (Kiln Home Next Step AC-READ-01).
+  it("an interrupted phase cancelled after the restart decided to resume it is not resumed behind the preflight; the next eligible leaf starts", async () => {
+    const h = await interruptedRun([noReport, ready]);
+    const worktree = h.engine.worktreePath;
+    const doc = "docs/prds/customer-returns/phase-1-return-intake.md";
+    writeFileSync(join(worktree, doc), readFileSync(join(worktree, doc), "utf8").replace(/^(# Phase .*\n)/, "$1**Cancelled:** 2026-12-01 — intake dropped\n"));
+    git(h.sandbox, worktree, "commit", "-qm", "docs(customer-returns): cancel phase 1", "--", doc);
+    git(h.sandbox, worktree, "push", "-q", "-u", "origin", "feature/customer-returns");
+    await h.engine.start();
+    await h.engine.settled();
+    expect(prompts(h).filter(isPreflightPrompt)).toHaveLength(2);
+    expect(prompts(h).some(prompt => prompt.includes("Carry on with"))).toBe(false);
+    expect(h.engine.record.phases["1"]!.sessionIds).toHaveLength(1);
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    expect(h.engine.record.phases["2b"]?.doneAt).toBeDefined();
+  });
+
   it("none after Resume once the preflight reported ready", async () => {
     const h = await interruptedRun([ready]);
     expect(h.engine.restartReview).toBeDefined();
@@ -312,7 +359,7 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
 
   it("one after Resume following no report, run ahead of the interrupted phase and drawn directly above its row", async () => {
     const h = await interruptedRun([noReport, ready]);
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "1", model: AUDITS_PLANNED } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "1", model: PREFLIGHT_PLANNED } });
     await h.engine.start();
     await waitFor(() => (h.engine.record.preflight?.activities.length ?? 0) === 2);
     await h.engine.settled();
@@ -522,10 +569,10 @@ describe("hardening: Continue runs a preflight before the first added phase (AC-
     h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
     await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
     await h.engine.checkCompletedPlan();
-    // A kept choice equal to Kiln's current default is dropped by the continuation, so the row shows the Audits row's choice.
+    // A kept choice equal to Kiln's current default is dropped by the continuation, so the row shows the Preflight row's choice.
     h.engine.record.settings.modelChoices.kept = { agentId: "claude_code", model: "opus", effort: "medium" };
     h.engine.modelChoicesChanged();
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: AUDITS_PLANNED } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: CONTINUE_PLANNED } });
     // Any other kept choice is carried on, Changed by you.
     h.engine.record.settings.modelChoices.kept = { agentId: "claude_code", model: "sonnet", effort: "low" };
     h.engine.modelChoicesChanged();
@@ -541,8 +588,9 @@ describe("hardening: Continue runs a preflight before the first added phase (AC-
     await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
     const before = h.claudeCalls().length;
     const check = await h.engine.checkCompletedPlan();
-    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: AUDITS_PLANNED } });
+    expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "end", model: CONTINUE_PLANNED } });
     expect((await h.engine.continuationCommand("accept", { proposalId: check.result!.proposal!.id, commandId: "continue-with-preflight", executionId: h.engine.record.executionId!, statusToken: h.engine.controlView().token })).ok).toBe(true);
+    await reviewContinuationSpending(h.engine);
     await waitFor(() => h.claudeCalls().length >= before + 2);
     const after = prompts(h).slice(before);
     expect(isPreflightPrompt(after[0]!)).toBe(true);
@@ -593,12 +641,12 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
   it.each([
     ["Phase 1 on a new branch", [] as string[], "1"],
     ["the first open phase on a branch with closed phases", ["phase-1-return-intake.md"], "2b"],
-    ["the end, after the closed phases, when every phase is closed", ALL_OPEN, "end"],
+    ["the first audit not counted, after the closed phases, when every phase is closed", ALL_OPEN, "planned-delivery-audit"],
   ])("Documents found plans the row above %s", async (_name, closed, before) => {
     harness = await createHarness({ sessions: [], preflight: true, files: closing(...closed) });
     const h = await fixture([]);
     await h.engine.refreshAgents();
-    expect(buildSnapshot(h.engine, found(h)).preflight).toEqual({ planned: { before, model: AUDITS_PLANNED } });
+    expect(buildSnapshot(h.engine, found(h)).preflight).toEqual({ planned: { before, model: PREFLIGHT_PLANNED } });
   });
 
   it("the run's plan draws the row directly above the first open phase, below the closed one, on a branch with closed phases", async () => {
@@ -693,7 +741,7 @@ describe("test audit, second fixing chat: Folder missing Starts, Resume after Ma
     expect(panelOf(h).selected).toBe("base");
     const before = h.claudeCalls().length;
     expect(await folderStart(h)).toEqual({ ok: true, status: 200 });
-    await h.engine.settled();
+    await reviewContinuationSpending(h.engine);
     expect(h.engine.record.executionId).not.toBe(oldExecution);
     // The new execution's first launch is its preflight, in the new folder, then Phase 2b.
     const launched = h.claudeCalls().slice(before).map(call => call as { prompt: string; cwd: string });

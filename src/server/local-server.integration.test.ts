@@ -3,7 +3,8 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // and closed to other web pages (PRD AC-VIEW-01, AC-VIEW-06), one address per PRD
 // (AC-MULTI-02), and the HTTP API reaching the engine only through its commands.
 
-import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { networkInterfaces } from "node:os";
 import { connect } from "node:net";
@@ -12,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
+import type { Snapshot } from "../engine/snapshot.js";
 
 let harness: Harness | undefined;
 let server: LocalServer | undefined;
@@ -258,6 +260,18 @@ describe("the local server", () => {
     expect(await post("/api/settings", { resumeAfterUsageLimit: false })).toMatchObject({ status: 200, body: { settings: { resumeAfterUsageLimit: false } } });
     expect(h.engine.record.settings.resumeAfterUsageLimit).toBe(false);
     await post("/api/settings", { resumeAfterUsageLimit: true });
+    // The page's optional steps: each change names only its step, saved at once (Kiln Optional Implementation Steps AC-STEPS-04, AC-STEPS-05).
+    expect(await post("/api/settings", { steps: { testHardening: false } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toEqual(["test_hardening"]);
+    expect(await post("/api/settings", { steps: { tests: false } })).toMatchObject({ status: 400, body: { reason: "steps takes deliverableReview, testHardening and refactorPass." } });
+    expect(await post("/api/settings", { steps: { refactorPass: "no" } })).toMatchObject({ status: 400, body: { reason: "Each step is true or false." } });
+    expect(await post("/api/settings", { steps: { testHardening: true } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toBeUndefined();
+    // Skip it on the page's question sends deliverable review off alone; ticking it again sends it on.
+    expect(await post("/api/settings", { steps: { deliverableReview: false } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toEqual(["deliverable_review"]);
+    expect(await post("/api/settings", { steps: { deliverableReview: true } })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.stepsOff).toBeUndefined();
     const taken = await post("/api/settings", { featureBranch: "develop" });
     expect(taken.body.settings.fieldErrors.featureBranch).toBe("That branch already exists. Choose a name no branch has; a new name starts this PRD over from develop.");
     expect(await post("/api/start", { refinementConfirmed: true })).toMatchObject({ status: 409, body: { fieldErrors: { featureBranch: expect.any(String) } } });
@@ -324,6 +338,25 @@ describe("the local server", () => {
     await h.engine.settled();
   });
 
+  it("saves a step change the page sends while a phase is under way, which the phase under way does not take (Kiln Optional Implementation Steps AC-STEPS-05)", async () => {
+    const { h, origin, token } = await serve([]);
+    const reached = join(h.sandbox.root, "phase-1-reached"); const go = join(h.sandbox.root, "phase-1-go");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: reached }, { waitForFile: go }, { result: "Done." }] }] }));
+    const send = async (path: string, body: unknown) =>
+      (await fetch(`${origin}${path}`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+
+    expect(await send("/api/start", { refinementConfirmed: true })).toBe(200);
+    await waitFor(() => existsSync(reached));
+    expect(h.engine.phaseUnderWay()).toEqual({ id: "1", title: "Return intake" });
+    expect(await send("/api/settings", { steps: { refactorPass: false } })).toBe(200);
+    expect(h.engine.record.settings.stepsOff).toEqual(["refactor_pass"]);
+    expect(await send("/api/settings", { steps: { deliverableReview: false } })).toBe(200);
+    expect(h.engine.record.settings.stepsOff).toEqual(expect.arrayContaining(["deliverable_review", "refactor_pass"]));
+    expect(h.engine.record.phases["1"]!.steps).toEqual({ askedToSkip: [], ranAnyway: [] });
+    writeFileSync(go, "");
+    await h.engine.settled();
+  });
+
   it("carries Resume and its note to the engine, answering once its check has run (usage-limit recovery AC-RESUME-01 to 03)", async () => {
     const { h, origin, token } = await serve([{ actions: [{ text: "Building the intake form." }, { result: "Which fields does the form need?" }] }, landingSession("src/intake.txt")]);
     const post = async (body?: unknown) => {
@@ -340,6 +373,42 @@ describe("the local server", () => {
     await h.engine.settled();
     expect(h.claudeCalls()[1]!.prompt.startsWith("The person running Kiln says:\n\nUse the mockup's fields.\n\n")).toBe(true);
     expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
+  });
+
+  // Catches an exit answer without the token of the state it left: the page's next choice, made before its next snapshot, is refused as stale.
+  it("answers the run's own exit and Keep Kiln open with the token of the state each left, which the page's next choice carries (AC-EXIT-08)", async () => {
+    const { h, origin, token } = await serve([]);
+    const release = join(h.sandbox.root, "release");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, { result: "Which fields does the returns form need?" }, { exit: 0 }] }] }));
+    const headers = { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" };
+    const post = async (path: string, status: string, body?: unknown) => {
+      const response = await fetch(`${origin}${path}`, { method: "POST", headers: { ...headers, "X-Kiln-Status": status, "X-Kiln-Command-Id": randomUUID() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: response.status, body: await response.json() as { outcome?: string; controlToken?: string } };
+    };
+    // The page's event stream: a connecting view runs the base check, which Start waits out.
+    const view = new AbortController();
+    await fetch(`${origin}/api/events?token=${token}`, { signal: view.signal });
+    await waitFor(() => h.engine.baseCheck === "ok");
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    const snapshot = async () => await (await fetch(`${origin}/api/snapshot`, { headers })).json() as Snapshot;
+    await waitFor(async () => h.engine.current?.processRunning === true && (await snapshot()).exit?.modes?.includes("after_current_step") === true && !h.engine.commands.busy);
+    try {
+      const shown = (await snapshot()).controlToken!;
+      const waiting = await post("/api/exit", shown, { mode: "after_current_step" });
+      expect(waiting).toEqual({ status: 200, body: { ok: true, outcome: "exit_waiting", controlToken: expect.any(String) } });
+      expect(waiting.body.controlToken).not.toBe(shown);
+      // Each next choice carries only the token the last answer gave, as the page does before its snapshot arrives.
+      const kept = await post("/api/exit/cancel", waiting.body.controlToken!);
+      expect(kept).toEqual({ status: 200, body: { ok: true, outcome: "exit_cancelled", controlToken: expect.any(String) } });
+      expect(await post("/api/exit", kept.body.controlToken!, { mode: "after_current_step" })).toMatchObject({ status: 200, body: { outcome: "exit_waiting" } });
+      expect((await snapshot()).exit?.waiting).toBe(true);
+    } finally {
+      view.abort();
+      // Released, the step ends and the waiting exit ends the run, so no session is left for the teardown to stop.
+      writeFileSync(release, "go");
+    }
+    await waitFor(() => !h.engine.current);
+    await h.engine.settled();
   });
 
   it("closes every open event stream when it closes", async () => {

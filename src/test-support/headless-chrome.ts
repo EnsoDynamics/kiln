@@ -28,6 +28,18 @@ export interface BrowserPage {
   evaluate<T>(expression: string): Promise<T>;
   /** Waits until the expression is truthy, or fails after `timeoutMs`. */
   waitFor(expression: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Runs `script`, which leaves the page (`history.back()`, `location.reload()`, setting
+   * `location.href`), and resolves once the page has left: a new document has loaded, or the
+   * address changed within this one. Run inside `evaluate`, Chrome can answer "Inspected target
+   * navigated or closed" when the navigation commits before the evaluation does, and a wait right
+   * after can still see the page being left.
+   */
+  navigate(script: string, timeoutMs?: number): Promise<void>;
+  /** Addresses of tabs this page opened through the browser. */
+  popupUrls(): Promise<string[]>;
+  /** Clicks the element with Chrome's user activation, so it can open a new tab. */
+  click(selector: string): Promise<void>;
   /** Moves the real pointer over the first element matching `selector`, or to the page's top-left corner when `selector` is undefined. */
   pointAt(selector: string | undefined): Promise<void>;
   /** A full-page PNG. */
@@ -40,9 +52,10 @@ export interface BrowserPage {
 export interface HeadlessChrome {
   /**
    * Opens a page. `clock` pins the page's clock to that time (milliseconds since the epoch), so
-   * relative times read as drawn; `timeZone` sets the page's time zone.
+   * relative times read as drawn; `timeZone` sets the page's time zone; `reducedMotion` has the page
+   * read as for a person who asked for reduced motion, and without it the page reads as for one who didn't.
    */
-  open(url: string, options?: { width?: number; height?: number; clock?: number; timeZone?: string }): Promise<BrowserPage>;
+  open(url: string, options?: { width?: number; height?: number; clock?: number; timeZone?: string; reducedMotion?: boolean }): Promise<BrowserPage>;
   close(): Promise<void>;
 }
 
@@ -55,6 +68,8 @@ export interface HeadlessChrome {
 export async function launchChrome(): Promise<HeadlessChrome> {
   const profile = mkdtempSync(join(tmpdir(), "kiln-chrome-"));
   const child: ChildProcess = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars", "--force-color-profile=srgb",
+    // This disposable macOS test profile must not access the user’s login keychain.
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
     // A page nobody looks at is otherwise treated as backgrounded: its timers and renderer are
     // throttled, which stalled pages and Browser.close on busy macOS runners.
     "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
@@ -138,6 +153,8 @@ export async function launchChrome(): Promise<HeadlessChrome> {
       await send("Page.enable", {}, sessionId);
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
       if (options.timeZone) await send("Emulation.setTimezoneOverride", { timezoneId: options.timeZone }, sessionId);
+      // Set either way, so a page opened without reduced motion doesn't follow the machine's own setting, which some CI images turn on.
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: options.reducedMotion ? "reduce" : "no-preference" }] }, sessionId);
       if (options.clock !== undefined) {
         // Injected by DevTools, so the page's Content Security Policy doesn't apply to it.
         const source = `(() => { const Real = Date; const offset = ${options.clock} - Real.now();
@@ -151,9 +168,24 @@ export async function launchChrome(): Promise<HeadlessChrome> {
         if (answer.exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(answer.exceptionDetails)}`);
         return answer.result.value;
       };
+      const point = (selector: string) => evaluate<{ x: number; y: number }>(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: "center" }); const box = element.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
       return {
         problems,
         evaluate,
+        async navigate(script, timeoutMs = 10_000) {
+          // The page being left is marked, so its own document can't pass for the next one.
+          const from = await evaluate<string>(`(() => { window.__kilnLeaving = true; setTimeout(() => { ${script}; }, 0); return location.href; })()`);
+          const left = `(window.__kilnLeaving !== true || location.href !== ${JSON.stringify(from)}) && document.readyState === "complete"`;
+          const until = Date.now() + timeoutMs;
+          while (!(await evaluate<boolean>(left).catch(() => false))) {
+            if (Date.now() > until) throw new Error(`The page did not leave ${from} after ${script}.`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        },
+        async popupUrls() {
+          const { targetInfos } = await send("Target.getTargets") as { targetInfos: { type: string; url: string; openerId?: string }[] };
+          return targetInfos.filter(info => info.type === "page" && info.openerId === targetId).map(info => info.url);
+        },
         async waitFor(expression, timeoutMs = 10_000) {
           const until = Date.now() + timeoutMs;
           for (;;) {
@@ -162,8 +194,15 @@ export async function launchChrome(): Promise<HeadlessChrome> {
             await new Promise((resolve) => setTimeout(resolve, 100));
           }
         },
+        async click(selector) {
+          const answer = await send("Runtime.evaluate", {
+            expression: `document.querySelector(${JSON.stringify(selector)}).click()`,
+            userGesture: true,
+          }, sessionId);
+          if (answer.exceptionDetails) throw new Error(`Could not click ${selector}: ${JSON.stringify(answer.exceptionDetails)}`);
+        },
         async pointAt(selector) {
-          const at = selector === undefined ? { x: 0, y: 0 } : await evaluate<{ x: number; y: number }>(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: "center" }); const box = element.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+          const at = selector === undefined ? { x: 0, y: 0 } : await point(selector);
           await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, sessionId);
         },
         async screenshot() {

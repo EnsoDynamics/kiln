@@ -1,3 +1,4 @@
+import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // `kiln run` on a feature not started, as a person uses it: the terminal lines, the browser view
 // it serves and opens, Start pressed through the view's API, the phases worked through in the
 // terminal, and Kiln staying in the foreground until Ctrl+C. Real git throughout, with origin
@@ -8,7 +9,7 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { Socket } from "node:net";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditWorkflow from "./audit/workflow.js";
@@ -23,7 +24,7 @@ import { readPrdRecord } from "./state/records.js";
 import { prdStateDirectory, readJsonLines, stateRoot } from "./state/state-files.js";
 import { landingSession, pullRequestSession, waitFor, type ScenarioSession } from "./test-support/engine-harness.js";
 import { FOLDER, prdDirectoryFiles } from "./test-support/fixture-documents.js";
-import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, type Sandbox } from "./test-support/git-repositories.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
@@ -91,7 +92,7 @@ function createFeature(sessions: ScenarioSession[], folders = [FOLDER]): Feature
   writeFileSync(scenarioPath, JSON.stringify({ sessions }));
   writeFileSync(ghStatePath, JSON.stringify({ pulls: [] }));
   const base = Object.fromEntries(Object.entries(sandbox.env).filter(([key]) => key.toUpperCase() !== "PATH"));
-  const env = { ...base, PATH: [bin, sandbox.env.PATH ?? sandbox.env.Path ?? ""].join(delimiter), KILN_STANDIN_SCENARIO: scenarioPath, KILN_STANDIN_GH_STATE: ghStatePath, KILN_PORT_RANGE: PORTS[FOLDER] };
+  const env = { ...base, PATH: fixtureAgentPath(sandbox.env, bin), KILN_STANDIN_SCENARIO: scenarioPath, KILN_STANDIN_GH_STATE: ghStatePath, KILN_PORT_RANGE: PORTS[FOLDER] };
   feature = { sandbox, repository, env, scenarioPath };
   return feature;
 }
@@ -138,6 +139,7 @@ async function api(address: string, token: string, method: string, path: string,
       return current.agents.every(agent => !agent.pending);
     });
   }
+  if (method === "POST" && path === "/api/start") await acceptFixtureWarning(address, token);
   const origin = new URL(address).origin;
   const response = await fetch(`${origin}${path}`, {
     method,
@@ -231,7 +233,12 @@ describe("kiln run on a feature not started", () => {
     });
     // Each phase with no child phases has its tag and the model it will run on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02).
     // Each phase that hasn't started offers Change (AC-PICK-03).
-    const opus = { state: "will_run_on", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true } };
+    // The billing read runs beside the base check, so either can finish first.
+    const row = snapshot.documents!.plan!.phases[0]!.model;
+    const billingRead = row?.state === "will_run_on" && row.choices?.[0]?.standing === "used";
+    const opus = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "high" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true },
+      // Kiln prints what it found before it has read how Claude Code is billed, and the row says so (Kiln Home Status and Navigation AC-BILL-05).
+      choices: [{ slot: 0, choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, ...(billingRead ? { standing: "used" } : { standing: "skipped", why: "Claude Code's billing setup hasn't been read yet." }) }] };
     const notRated = { value: "not_rated" };
     expect(snapshot.documents!.plan!.phases).toEqual([
       { id: "1", title: "Return intake", closed: false, repositories: [], tier: notRated, model: opus },
@@ -243,7 +250,7 @@ describe("kiln run on a feature not started", () => {
     expect(snapshot.documents!.checks).toEqual([
       { name: "Every phase cites its criteria", passed: true },
       { name: "Dependencies point backward", passed: true },
-      { name: "Working tree is clean", passed: true },
+      { name: "This PRD’s documents are committed", passed: true },
     ]);
     expect(snapshot.agents.find(entry => entry.inUse)?.agent).toBe("Claude Code");
     expect(snapshot.settings).toMatchObject({
@@ -271,9 +278,9 @@ describe("kiln run on a feature not started", () => {
       return !!(latest.body as unknown as Snapshot).agents.find(entry => entry.inUse)?.billing?.next && !(latest.body as unknown as Snapshot).agents.find(entry => entry.inUse)?.billing?.pending;
     });
     const helpers = readJsonLines<{ kind: string; cwd: string }>(`${f.scenarioPath}.helpers.jsonl`);
-    expect(helpers.map((call) => call.kind).sort()).toEqual(["account", "account", "account", "models", "models", "skills", "skills", "usage"]);
+    expect(helpers.map((call) => call.kind).sort()).toEqual(["account", "account", "account", "account", "account", "models", "models", "skills", "skills", "usage", "usage"]);
     expect(helpers.filter(call => call.kind === "account" && call.cwd === f.repository)).toHaveLength(1);
-    expect(helpers.filter(call => call.kind === "account" && call.cwd === stateDirectoryOf(f))).toHaveLength(2);
+    expect(helpers.filter(call => call.kind === "account" && call.cwd === stateDirectoryOf(f))).toHaveLength(4);
     for (const call of helpers.filter(call => call.kind !== "account")) expect(call.cwd).toBe(call.kind === "skills" ? f.repository : stateDirectoryOf(f));
 
     // Nothing has started (AC-START-03): no session, no branch, no worktree.
@@ -435,7 +442,7 @@ describe("kiln run on a feature not started", () => {
     await waitFor(() => existsSync(reached));
     const snapshot = (await api(address, token, "GET", "/api/snapshot")).body as unknown as Snapshot;
     expect(snapshot.documents!.starting).toBe(true);
-    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 409, body: { ok: false, reason: "Kiln isn't waiting for Start." } });
+    expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true })).toEqual({ status: 409, body: { ok: false, reason: "Kiln is already setting up this run. This page shows it when it’s ready." } });
     expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/other" })).toMatchObject({ status: 409 });
 
     kiln.signals.emit("SIGINT");

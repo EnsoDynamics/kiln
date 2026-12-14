@@ -1,5 +1,5 @@
-import { newPreparationState, preparesPhase } from "./preparation-state.js";
-import { preparationPermissions } from "./preparation-permissions.js";
+import { writtenDirectory } from "../requirements/run-path.js";
+import { preparesPhase } from "./preparation-state.js";
 /** Read-only proposal evaluation. Acceptance and setup remain owned by the continuation command. */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -21,13 +21,23 @@ import { findRepository, repositoriesParent } from "./repositories.js";
 import { preparationReads, reachedName, reachRecordNames, recordedName, recordLabelSet, type PlanReach } from "./plan-repositories.js";
 import { labelAmong, shortNameOf } from "./repository-labels.js";
 import { defaultBaseBranch, expandHome } from "./worktree-setup.js";
+import type { BranchSource } from "./finished-start-from.js";
 
-export interface ReadinessPrerequisite { phaseId: string; status: "integrated_verified" | "preparation_available" | "blocked" | "unknown"; evidence: string[]; recovery?: string }
+export interface ReadinessPrerequisite { phaseId: string; status: "integrated_verified" | "preparation_available" | "blocked" | "unknown"; evidence: string[]; recovery?: string;
+  /** A branch offer only: per repository whose base holds the phase, the commit there that proves it, which activation stamps. */
+  integration?: Record<string, string> }
 export interface PreparationBinding extends PreparationInstruction { sourceRevision: string; repositoryIdentity: string; baseBranch: string; baseRevision: string; authorization: "phase_preparation" | "delivery_target"; valid: boolean;
   /** Shown to the page only, never saved: the repository's label (find repositories anywhere AC-FOLDER-02). */
   label?: string }
-/** The one copy of the plan an offer was read from (Kiln After Delivery AC-BACK-03). */
-export interface ProposalSource { kind: "remote_base" | "main_checkout"; branch: string; revision: string }
+/** The one copy of the plan an offer was read from (Kiln After Delivery AC-BACK-03): `branch` is one that holds later work (Kiln Pick Up Work Built by Hand AC-PICKUP-01). */
+export interface ProposalSource { kind: "remote_base" | "main_checkout" | "branch"; branch: string; revision: string }
+/** What a branch offer's page showed of each repository, kept so the press can tell what changed. Outside `scopeDigest`: none of it voids an early-merge grant. */
+export interface BranchView {
+  /** The one folder holding the branch's worktrees in several repositories. */
+  workspaceFolder?: string;
+  closedCount: number;
+  repositories: { name: string; hasBranch: boolean; ref?: "local" | "origin"; worktreePath?: string; uncommittedCount?: number; pullRequest?: number; aheadOfOrigin?: number }[];
+}
 /** A commit the main checkout's base branch holds beyond the remote base, oldest first, and whether it touches only this PRD's documents (AC-BACK-05). */
 export interface UnpushedCommit { sha: string; subject: string; onlyDocuments: boolean }
 export interface ContinuationProposal {
@@ -38,7 +48,10 @@ export interface ContinuationProposal {
   added: { id: string; title: string; file: string }[]; firstEligiblePhase?: string;
   readiness: "ready" | "blocked"; problems: string[]; prerequisites: ReadinessPrerequisite[];
   /** shortName: kept when it differs from name, so the accepted workspace's entries keep it (find repositories anywhere AC-FOLDER-01). */
-  repositories: { name: string; shortName?: string; identity: string; path: string; baseBranch: string; baseRevision: string }[];
+  repositories: { name: string; shortName?: string; identity: string; path: string; baseBranch: string; baseRevision: string;
+    /** A branch offer only: the branch's tip and merge base here, or the base revision for both where the repository lacks the branch. */
+    startsAt?: { revision: string; mergeBase: string } }[];
+  branchView?: BranchView;
   preparation: PreparationBinding[]; settingsDigest: string;
   /** Proposals saved before Kiln After Delivery: a digest of the main checkout's files, no longer read or written. */
   sharedDigest?: string;
@@ -52,13 +65,13 @@ export interface ReadinessInput {
   commits?: UnpushedCommit[];
   /**
    * The delivery reading (Kiln After Delivery "The Plan Check", step 4): `merged` maps a repository to
-   * its delivery pull request's merge commit, `closed` lists the pull requests closed without merging,
-   * and `executionFinished` the phases the finished execution itself completed.
+   * its delivery pull request's merge commit, `heads` to the commits it delivered, and `closed` lists
+   * the pull requests closed without merging. The run's branch held every phase in its completion
+   * record, so a confirmed merge proves them all in that repository.
    */
-  delivery?: { merged: Record<string, string>; closed: { repository: string; number: number }[]; executionFinished: ReadonlySet<string> };
-  /** The agent a preparation turn runs on (Kiln Phase Model Tiers AC-AGENTS-04). */
-  agentId: import("../state/records.js").AgentId;
-  codex?: string | undefined;
+  delivery?: { merged: Record<string, string>; heads: Record<string, string[]>; closed: { repository: string; number: number }[] };
+  /** The branch the candidate plan was read from, when Continue starts from one. */
+  onBranch?: BranchSource;
   record: PrdRecord; baseline: PlanBaseline; candidate: PlanSource; accounting: Omit<CompletionAccounting, "id">;
   git: GitContext; shared: string; directory: string; problems: string[];
   observeInput?: (observation: ContinuationInputObservation) => void;
@@ -70,7 +83,9 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
   const added = accounting.leaves.filter(row => row.classification === "new_unfinished").map(({ id, title, file }) => ({ id, title, file }));
   const first = leavesOf(candidate.plan).find(phase => added.some(row => row.id === phase.id));
   const prerequisites: ReadinessPrerequisite[] = [];
-  const names = added.length ? [...new Set([record.repository.name, ...candidate.plan.phases.flatMap(phase => phase.repositories)])] : [];
+  const { onBranch } = input;
+  // A branch offer needs its workspaces for the audits and the pull request, with or without a phase left.
+  const names = added.length || onBranch ? [...new Set([record.repository.name, ...candidate.plan.phases.flatMap(phase => phase.repositories)])] : [];
   // Each name reaches its repository first, and the reader works with Kiln's name for it (find repositories anywhere "Names").
   const reach = names.length ? await reachRecordNames(git, record, shared, candidate.plan.phases) : new Map<string, PlanReach>();
   const seen = new Set<string>();
@@ -82,11 +97,14 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     return one ? labelAmong(one, labels) : name;
   };
   // A repository Kiln would ask about is left out: the stop before the phase that names it asks (find repositories anywhere AC-ASK-07), unless the first phase's preparation reads it.
-  const prepared = names.length ? preparationReads(candidate, record.prdDirectory, first, record.repository.name) : new Set<string>();
+  // So is it on a branch, unless a phase closed there names it: that phase's work must be found.
+  const namedClosed = (written: string) => accounting.leaves.find(leaf => leaf.classification === "closed_on_branch" && candidate.plan.phases.some(phase => (phase.id === leaf.id || isAncestorOf(phase.id, leaf.id)) && phase.repositories.includes(written)))?.id;
+  const prepared = names.length ? preparationReads(candidate, writtenDirectory(record), first, record.repository.name) : new Set<string>();
   for (const written of names) {
     const reached = reachedName(written, record.repository.name, reach.get(written));
-    if ("question" in reached && !prepared.has(written.toLowerCase())) continue;
-    if ("problem" in reached) { if (reached.unavailable) throw new Error(`source_unavailable: ${reached.problem} Restore repository access, then check again.`); problems.push(reached.problem); continue; }
+    const closedBy = "problem" in reached ? namedClosed(written) : undefined;
+    if ("question" in reached && !prepared.has(written.toLowerCase()) && closedBy === undefined) continue;
+    if ("problem" in reached) { if (reached.unavailable) throw new Error(`source_unavailable: ${reached.problem} Restore repository access, then check again.`); problems.push(closedBy === undefined ? reached.problem : `Phase ${closedBy}: ${reached.problem}`); continue; }
     const name = reached.name;
     if (seen.has(name)) continue;
     seen.add(name);
@@ -105,51 +123,47 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     input.observeInput?.({ kind: "repository", repository: name, identity: origin ? `${origin.owner}/${origin.name}` : null });
     if (!origin || `${origin.owner}/${origin.name}`.toLowerCase() !== repo.github.toLowerCase()) { problems.push(`Restore the recorded ${repo.github} origin for ${shown(name)}, then check again.`); continue; }
     const baseRevision = await remoteBase(git, path, repo.baseBranch, true, revision => input.observeInput?.({ kind: "base", repository: name, branch: repo.baseBranch, revision }));
-    repositories.push({ name, ...(repo.shortName === undefined ? {} : { shortName: repo.shortName }), identity: repo.github, path, baseBranch: repo.baseBranch, baseRevision });
+    repositories.push({ name, ...(repo.shortName === undefined ? {} : { shortName: repo.shortName }), identity: repo.github, path, baseBranch: repo.baseBranch, baseRevision, ...(onBranch ? { startsAt: startOn(onBranch, name, baseRevision, problems, shown(name)) } : {}) });
   }
   const extracted = await bindPreparation({ git, record, candidate, first, repositories, problems, label: shown, ...(input.observeInput ? { observeInput: input.observeInput } : {}) });
   const preparation = extracted.preparation;
   for (const row of accounting.leaves) {
     if (row.classification === "new_unfinished") continue;
     const integrationProblems: string[] = [];
-    if (row.classification === "carried_completed" && added.length) {
+    if (row.classification === "closed_on_branch") {
+      prerequisites.push({ phaseId: row.id, status: "integrated_verified", evidence: [`${onBranch!.branch}@${onBranch!.tip}`] }); continue;
+    }
+    const integration: Record<string, string> = {};
+    if (row.classification === "carried_completed" && (added.length || onBranch)) {
       const receipt = baseline.completions[row.id];
       const affected = [...new Set([record.repository.name, ...(receipt?.scopeRepositories ?? phaseRepositories(baseline.active, row.id)).map(name => recordedName(record, name))])];
       for (const name of affected) {
         const repo = repositories.find(repo => repo.name === name);
         const revision = receipt?.repositories?.[name]?.revision ?? (name === record.repository.name ? receipt?.revision : undefined);
-        // A merge Kiln confirmed counts, by any merge method: the base holds the pull request's merge commit (AC-WAIT-01).
-        const mergeCommit = input.delivery?.executionFinished.has(row.id) ? input.delivery.merged[name] : undefined;
-        if (repo && mergeCommit) {
-          if (await baseContains(git, repo.path, mergeCommit, repo.baseRevision)) continue;
-          integrationProblems.push(`Phase ${row.id}: the merge commit ${mergeCommit.slice(0, 7)} of ${shown(name)}'s pull request is not in origin/${repo.baseBranch}.`); continue;
+        const closed = input.delivery?.closed.find(pull => pull.repository === name);
+        const mergeCommit = input.delivery?.merged[name];
+        if (repo && onBranch) {
+          const found = await proofOf(input, row.id, repo, name, revision);
+          if (found.inBase) integration[name] = found.inBase;
+          if (found.atStart) continue;
+          await requireRetained(git, row.id, repo.path, mergeCommit ? undefined : revision, shown(name));
+          const where = onBranch.preview.repositories.some(one => one.name === name && one.hasBranch) ? onBranch.branch : `origin/${repo.baseBranch}`;
+          integrationProblems.push(closed ? `Pull request #${closed.number} in ${shown(name)} was closed without merging, and its work is not in ${where}. Bring that work in there, then check again.`
+            : mergeCommit ? `Phase ${row.id}: the merge commit ${mergeCommit.slice(0, 7)} of ${shown(name)}'s pull request is not in ${where}.`
+            : revision ? `Phase ${row.id}: ${shown(name)} completion ${revision} is not in ${where}. Bring that work in there, then check again.`
+            : `Phase ${row.id}: restore the retained ${shown(name)} completion revision before checking integration.`);
+          continue;
         }
-        const closed = input.delivery?.executionFinished.has(row.id) ? input.delivery.closed.find(pull => pull.repository === name) : undefined;
+        if (repo && (mergeCommit || revision) && (await proofOf(input, row.id, repo, name, revision)).atStart) continue;
+        if (repo && mergeCommit) { integrationProblems.push(`Phase ${row.id}: the merge commit ${mergeCommit.slice(0, 7)} of ${shown(name)}'s pull request is not in origin/${repo.baseBranch}.`); continue; }
         if (!repo || !revision) { integrationProblems.push(`Phase ${row.id}: restore the retained ${shown(name)} completion revision before checking integration.`); continue; }
-        const result = await runGit(git, repo.path, ["merge-base", "--is-ancestor", revision, repo.baseRevision]);
-        if (result.exitCode !== 0 && result.exitCode !== 1) throw new Error(`Could not check retained Phase ${row.id} integration in ${shown(name)}. Restore revision ${revision}.`);
-        if (result.exitCode === 1) {
-          let covered = false;
-          const retained = receipt?.repositories?.[name];
-          if (retained?.identity.toLowerCase() === repo.identity.toLowerCase() && retained.integration?.sourceRevision === revision && /^[a-f0-9]{40,64}$/.test(retained.integration.baseRevision)) {
-            const priorBase = await runGit(git, repo.path, ["merge-base", "--is-ancestor", retained.integration.baseRevision, repo.baseRevision]);
-            if (priorBase.exitCode !== 0 && priorBase.exitCode !== 1) throw new Error(`Could not verify retained integration of Phase ${row.id} in ${shown(name)}.`);
-            covered = priorBase.exitCode === 0;
-          }
-          for (const checkpoint of record.developmentDelivery?.checkpoints ?? []) {
-            const merge = checkpoint.merge;
-            if (!merge || checkpoint.mergeUnresolvedReason || checkpoint.supersededBy || checkpoint.target.repository !== `github.com/${repo.identity}`.toLowerCase() || checkpoint.target.baseBranch !== repo.baseBranch || merge.sourceHead !== checkpoint.headSha || merge.mergedHead !== merge.sourceHead) continue;
-            const source = await runGit(git, repo.path, ["merge-base", "--is-ancestor", revision, merge.sourceHead]);
-            const target = await runGit(git, repo.path, ["merge-base", "--is-ancestor", merge.resultSha, repo.baseRevision]);
-            if (source.exitCode === 0 && target.exitCode === 0) covered = true;
-          }
-          if (!covered && closed) integrationProblems.push(`Pull request #${closed.number} in ${shown(name)} was closed without merging, so its work is not in ${repo.baseBranch}. Reopen it on GitHub and merge it, and Continue comes back.`);
-          else if (!covered) integrationProblems.push(`Phase ${row.id}: ${shown(name)} completion ${revision} is not integrated in origin/${repo.baseBranch}; reconcile explicit preparation before continuing.`);
-        }
+        await requireRetained(git, row.id, repo.path, revision, shown(name));
+        if (closed) integrationProblems.push(`Pull request #${closed.number} in ${shown(name)} was closed without merging, so its work is not in ${repo.baseBranch}. Reopen it on GitHub and merge it, and Continue comes back.`);
+        else integrationProblems.push(`Phase ${row.id}: ${shown(name)} completion ${revision} is not integrated in origin/${repo.baseBranch}; reconcile explicit preparation before continuing.`);
       }
     }
     if (row.classification === "externally_verified" || row.classification === "carried_completed" && !integrationProblems.length) {
-      prerequisites.push({ phaseId: row.id, status: "integrated_verified", evidence: row.repositories.map(repo => `${repo.identity}@${repo.revision} in ${repo.baseRevision}`) }); continue;
+      prerequisites.push({ phaseId: row.id, status: "integrated_verified", evidence: row.repositories.map(repo => `${repo.identity}@${repo.revision} in ${repo.baseRevision}`), ...(onBranch ? { integration } : {}) }); continue;
     }
     const bindings = preparation.filter(binding => preparesPhase(binding, row.id));
     const requiredNames = [...new Set([record.repository.name, ...(row.classification === "carried_completed" ? baseline.completions[row.id]?.scopeRepositories ?? phaseRepositories(baseline.active, row.id) : phaseRepositories(candidate, row.id)).map(name => recordedName(record, name))])];
@@ -162,7 +176,8 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     const descendants = accounting.leaves.filter(row => row.id === id || isAncestorOf(id, row.id));
     if (!descendants.length || descendants.some(row => row.classification === "new_unfinished" || !prerequisites.some(value => value.phaseId === row.id && ["integrated_verified", "preparation_available"].includes(value.status)))) problems.push(`Phase ${first.id}: prerequisite ${id} is not ready. Reconcile its evidence/preparation before starting dependent implementation.`);
   }
-  for (const repo of repositories) {
+  // A branch offer stands on the branch's tips, which the check compares once more; new commits on the base don't fail it.
+  if (!onBranch) for (const repo of repositories) {
     const revision = await remoteBase(git, repo.path, repo.baseBranch, false);
     input.observeInput?.({ kind: "base", repository: repo.name, branch: repo.baseBranch, revision });
     if (revision !== repo.baseRevision) throw new Error(`source_changed: ${shown(repo.name)}/${repo.baseBranch} moved during readiness evaluation. Check again.`);
@@ -174,16 +189,6 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     if (revision !== binding.sourceRevision) throw new Error(`source_changed: preparation source ${binding.sourceRef} moved. Check again.`);
   }
   const body: Omit<ContinuationProposal, "id"> = { formatVersion: 1, completedExecutionId: record.executionId, baselineId: baseline.id, candidateDigest: candidate.digest, ...(input.source ? { source: input.source } : {}), ...(input.commits ? { commits: input.commits } : {}), added, ...(first ? { firstEligiblePhase: first.id } : {}), readiness: problems.length ? "blocked" : "ready", problems: [...new Set(problems)], prerequisites, repositories, preparation, settingsDigest: authorityDigest(record.settings) };
-  const permissionInputs: NonNullable<ContinuationProposal["permissionInputs"]> = [];
-  if (preparation.length && preparation.every(binding => binding.valid)) {
-    const proposed = { ...body, id: authorityDigest(body) };
-    const permissionRecord: PrdRecord = { ...record, preparation: newPreparationState(proposed), repositories: repositories.map(repo => ({ name: repo.name, kind: repo.name === record.repository.name ? "prd" : "named", github: repo.identity, mainCheckoutPath: repo.path, worktreePath: repo.path, baseBranch: repo.baseBranch, baseCommit: repo.baseRevision })) };
-    let observedPermissionDigest: string | undefined;
-    try { body.permissionDigest = await preparationPermissions({ agentId: input.agentId, record: permissionRecord, stateDirectory: input.directory, git, env: git.env ?? process.env, signal: git.signal ?? AbortSignal.timeout(30_000), codex: input.codex, save: () => {}, now: () => new Date().toISOString() }, true, (repository, digest) => { permissionInputs.push({ repository, digest }); }, digest => { observedPermissionDigest = digest; }); }
-    catch (error) { body.permissionDigest = authorityDigest((error as Error).message); problems.push((error as Error).message); body.problems.push((error as Error).message); }
-    for (const observation of permissionInputs) input.observeInput?.({ kind: "provider_settings", ...observation });
-    if (observedPermissionDigest) input.observeInput?.({ kind: "permissions", digest: observedPermissionDigest });
-  }
   const scopeDigest = authorityDigest(body);
   const retained = readPendingAuthority(input.directory, record);
   const pending = pendingForProposal(retained, { scopeDigest, completedExecutionId: record.executionId });
@@ -191,10 +196,61 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     const target = { repository: `github.com/${binding.repositoryIdentity}`.toLowerCase(), baseBranch: binding.baseBranch };
     return [mergeTargetKey(target), target];
   })).values()].map(target => ({ target, granted: !!pending?.authorization.grants.some(grant => mergeTargetKey(grant.target) === mergeTargetKey(target)) }));
-  const bound = { ...body, ...(permissionInputs.length ? { permissionInputs } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
+  const bound = { ...body, ...(onBranch ? { branchView: viewOf(onBranch) } : {}), scopeDigest, grantEligible: !problems.length, authorization: { revision: pending?.authorization.revision ?? 0, ...(pending ? { executionId: pending.executionId } : {}), superseded: !!retained && !pending, targets } };
   for (const { target, granted } of targets) if (!granted) bound.problems.push(`${target.repository}/${target.baseBranch} needs an explicit early-merge target grant for the proposed fresh run. Earlier execution grants do not apply; existing CI/CD may run before the PRD finishes.`);
   bound.readiness = bound.problems.length ? "blocked" : "ready";
   return { ...bound, id: authorityDigest(bound) };
+}
+
+/** Where Continue on a branch starts in one repository: the branch's tip and merge base, or the base where it is cut new. */
+function startOn(source: BranchSource, name: string, baseRevision: string, problems: string[], label: string): { revision: string; mergeBase: string } {
+  const read = source.preview.repositories.find(one => one.name === name);
+  if (read?.hasBranch && read.tip && read.mergeBase) return { revision: read.tip, mergeBase: read.mergeBase };
+  // A branch the preview refused has its reason already; a repository it never read does not.
+  if (!read) problems.push(`Kiln couldn’t read ${source.branch} in ${label}. Check for new phases again.`);
+  return { revision: baseRevision, mergeBase: baseRevision };
+}
+
+function viewOf(source: BranchSource): BranchView {
+  const { preview } = source;
+  return { ...(preview.workspaceFolder ? { workspaceFolder: preview.workspaceFolder } : {}), closedCount: preview.closedCount,
+    repositories: preview.repositories.map(one => ({ name: one.name, hasBranch: one.hasBranch, ...(one.tipFrom ? { ref: one.tipFrom } : {}), ...(one.worktree ? { worktreePath: one.worktree.path } : {}), ...(one.worktree?.uncommittedFiles ? { uncommittedCount: one.worktree.uncommittedFiles } : {}),
+      ...(one.pullRequest && "number" in one.pullRequest ? { pullRequest: one.pullRequest.number } : {}), ...(one.aheadOfOrigin ? { aheadOfOrigin: one.aheadOfOrigin } : {}) })) };
+}
+
+/** A completion whose commit this machine no longer has proves nothing either way. */
+async function requireRetained(git: GitContext, phaseId: string, path: string, revision: string | undefined, label: string): Promise<void> {
+  if (revision && (await runGit(git, path, ["cat-file", "-e", `${revision}^{commit}`])).exitCode !== 0) throw new Error(`Could not check retained Phase ${phaseId} integration in ${label}. Restore revision ${revision}.`);
+}
+
+/**
+ * What proves a completed phase is in one repository where the continued run starts (Kiln Pick Up
+ * Work Built by Hand, "What proves a phase reached the base"): the confirmed merge commit, by any
+ * merge method, a commit that merge delivered, the phase's own commit, the base an earlier
+ * continuation verified it in, or an early merge. `inBase` is the one the base itself holds.
+ */
+async function proofOf(input: ReadinessInput, phaseId: string, repo: ContinuationProposal["repositories"][number], name: string, revision: string | undefined): Promise<{ atStart: boolean; inBase?: string }> {
+  const { git, record } = input;
+  const start = repo.startsAt?.revision ?? repo.baseRevision;
+  const holds = (commit: string, at: string) => baseContains(git, repo.path, commit, at);
+  const proofs: string[] = [];
+  const merged = input.delivery?.merged[name];
+  if (merged) proofs.push(merged);
+  if (revision) proofs.push(revision);
+  const retained = input.baseline.completions[phaseId]?.repositories?.[name];
+  if (revision && retained?.identity.toLowerCase() === repo.identity.toLowerCase() && retained.integration?.sourceRevision === revision && /^[a-f0-9]{40,64}$/.test(retained.integration.baseRevision)) proofs.push(retained.integration.baseRevision);
+  if (revision) for (const checkpoint of record.developmentDelivery?.checkpoints ?? []) {
+    const merge = checkpoint.merge;
+    if (!merge || checkpoint.mergeUnresolvedReason || checkpoint.supersededBy || checkpoint.target.repository !== `github.com/${repo.identity}`.toLowerCase() || checkpoint.target.baseBranch !== repo.baseBranch || merge.sourceHead !== checkpoint.headSha || merge.mergedHead !== merge.sourceHead) continue;
+    if (await holds(revision, merge.sourceHead)) proofs.push(merge.resultSha);
+  }
+  // A delivered head stands for the merge only once GitHub confirmed it; it proves a start, and never what the base holds.
+  const heads = merged ? input.delivery?.heads[name] ?? [] : [];
+  let atStart = false;
+  for (const commit of [...proofs, ...heads]) if (await holds(commit, start)) { atStart = true; break; }
+  if (!repo.startsAt) return { atStart };
+  for (const commit of proofs) if (await holds(commit, repo.baseRevision)) return { atStart, inBase: commit };
+  return { atStart };
 }
 
 /**
@@ -216,7 +272,7 @@ export async function bindPreparation(input: { git: GitContext; record: PrdRecor
   const label = input.label ?? ((name: string) => name);
   const labelWritten = input.labelWritten ?? label;
   const preparation: PreparationBinding[] = [];
-  const extracted = first ? extractPreparation(candidate, record.prdDirectory, first, [...new Set([record.repository.name, ...candidate.plan.phases.filter(phase => phase.id === first.id || isAncestorOf(phase.id, first.id)).flatMap(phase => phase.repositories)])]) : { instructions: [], problems: [] };
+  const extracted = first ? extractPreparation(candidate, writtenDirectory(record), first, [...new Set([record.repository.name, ...candidate.plan.phases.filter(phase => phase.id === first.id || isAncestorOf(phase.id, first.id)).flatMap(phase => phase.repositories)])]) : { instructions: [], problems: [] };
   problems.push(...extracted.problems);
   for (const instruction of extracted.instructions) {
     const problemCount = problems.length;
@@ -229,7 +285,7 @@ export async function bindPreparation(input: { git: GitContext; record: PrdRecor
     const binding: PreparationBinding = { ...instruction, sourceRevision: pinned.stdout.trim(), repositoryIdentity: repository.identity, baseBranch: repository.baseBranch, baseRevision: repository.baseRevision, authorization: instruction.destination === "assigned_feature" ? "phase_preparation" : "delivery_target", valid: false };
     preparation.push(binding);
     if (repository.name === record.repository.name) {
-    const sourcePlan = await observeGitPlan(git, repository.path, record.prdDirectory, binding.sourceRevision);
+    const sourcePlan = await observeGitPlan(git, repository.path, writtenDirectory(record), binding.sourceRevision);
     for (const prerequisite of instruction.prerequisites) {
       const descendants = leavesOf(candidate.plan).filter(phase => preparesPhase({ prerequisites: [prerequisite] }, phase.id));
       if (!descendants.length || descendants.some(phase => !phase.closed || !sourcePlan.plan.phases.some(original => original.id === phase.id && original.closed && !original.splitInto) || !completedPhaseScopeUnchanged(sourcePlan, candidate, phase.id))) problems.push(`Phase ${instruction.phaseId}: source ${binding.sourceRevision} does not contain the unchanged Closed scope for prerequisite ${prerequisite} and every applicable leaf. Restore the matching source before preparation.`);

@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { displayMinimum, TOOLING_MINIMUMS, toolName, type Tool } from "./agents/tooling-minimums.js";
+import { GROUPS } from "./home/place.js";
+import { GROUP_HEADINGS } from "../view/src/lib/home.js";
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string; engines: { node: string } };
@@ -48,6 +50,20 @@ describe("the README's requirements", () => {
 
   it("state the platform support Kiln has: macOS validated, Linux and Windows best effort", () => {
     expect(section("Requirements")).toMatch(/\| Platform \| macOS is validated\. Linux and Windows are best effort/);
+  });
+
+  // AC-RUN-04: installation guidance names the tested Cursor prerequisites, the platform exercised and the controls.
+  it("name Cursor's tested prerequisites and platform, and the version the release note says was tested", () => {
+    const note = readFileSync(new URL("../docs/release/kiln-cursor-macos-validation.md", import.meta.url), "utf8");
+    const tested = /tested with CLI `([^`]+)`/.exec(note)?.[1];
+    expect(tested).toBeDefined();
+    const row = section("Requirements").split("\n").find(line => line.startsWith("| An agent |"));
+    expect(row).toMatch(/\[Cursor CLI\]\([^)]+\) signed in \(`agent login`\), on macOS with `tmux` on the PATH/);
+    expect(row).toContain(`tested with CLI ${tested}`);
+    const control = readme.split("\n").find(line => line.startsWith("- **Message or pause now.**"));
+    expect(control).toMatch(/\*\*Message Cursor\*\* with Cursor CLI and `tmux` on your PATH/);
+    expect(control).toMatch(/\*\*Pause now\*\*/);
+    expect(readme).toContain("[Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md)");
   });
 
   it("agree with the package's engines field", () => {
@@ -102,26 +118,248 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   it("say how to change a phase's model in the browser and from a terminal", () => {
     expect(choosing).toMatch(/press \*\*Change\*\* on a phase that hasn't started/);
     expect(choosing).toContain("until you press **Use the default**");
-    expect(terminal).toContain("`kiln model` changes a phase's model or the Audits choice");
+    expect(terminal).toContain("`kiln model` changes a phase's model, or the Audits, Preflight or Pull request choice, in a run underway.");
     expect(guide.indexOf("\n## Choosing models\n")).toBeGreaterThanOrEqual(0);
     expect(guideModels).toContain("kiln model <PRD-path> --phase 3 --agent codex");
     expect(guideModels).toContain("kiln model <PRD-path> --audits --use-default");
   });
 
   it("say how to change Model defaults in the browser and from a terminal", () => {
-    expect(choosing).toContain("The **Model defaults** link in the delivery panel or the run's settings opens the page");
+    expect(choosing).toContain("It has one link, **Change in Model defaults**, and no controls of its own.");
+    expect(choosing).toContain("the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold");
     expect(choosing).toContain("**Restore Kiln's defaults**");
-    expect(terminal).toContain("`kiln model-defaults` prints and changes Model defaults, the fallback switch and its threshold");
-    for (const command of ["kiln model-defaults set --row mechanical", "kiln model-defaults restore", "kiln model-defaults fallback --on --threshold 90"]) {
+    expect(terminal).toContain("`kiln model-defaults` prints and saves everything the Model defaults page does, for every PRD or, with `--prd`, for one");
+    for (const command of ["kiln model-defaults set --row mechanical", "kiln model-defaults restore", "kiln model-defaults fallback --at-threshold --threshold 90"]) {
       expect(guideModels, command).toContain(command);
     }
   });
 
-  it("say the fallback is off by default, decided only at launch, and spends the other agent's account", () => {
-    expect(fallback).toContain("**Use the fallback when usage is nearly out**, off until you turn it on");
+  it("say the fallback is never used by default, decided only at launch, and spends the other agent's account", () => {
+    expect(fallback).toContain("- **Never**, the default");
     expect(fallback).toContain("It is decided only at launch, never partway through an activity");
     expect(fallback).toContain("**The fallback spends your other agent's account**");
-    expect(guideModels).toContain("each time Kiln launches an activity that hasn't started, it reads both accounts");
-    expect(guideModels).toContain("It spends the other agent's account.");
+    expect(guideModels).toContain("`--at-threshold`, when a limit on the first choice's account reads at or above the threshold");
+    expect(guideModels).toContain("The fallback spends the other agent's account.");
+  });
+
+  // Kiln Model Modes AC-GUIDE-01.
+  it("say how to choose one model for everything or for one PRD, in the browser and from a terminal", () => {
+    expect(choosing).toContain("- **One model for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick");
+    expect(choosing).toContain("- **Model for each kind of work**, the default");
+    expect(choosing).toContain("How models are picked is changed in one place: the **Model defaults** page");
+    expect(guideModels).toContain("kiln model-defaults mode --one-model --agent codex --model sol --effort high");
+    expect(guideModels).toContain("kiln model-defaults mode --each-kind-of-work --prd <PRD-path>");
+  });
+
+  it("say what the three fallback settings do and what For everything is for", () => {
+    for (const setting of ["- **Never**", "- **When an account reaches its threshold.**", "- **Always use configured fallbacks**"]) expect(fallback, setting).toContain(setting);
+    expect(fallback).toContain("- **Never**, the default: at a usage limit the run waits and picks up again.");
+    expect(fallback).toContain("- **Always use configured fallbacks**: every activity that hasn't started launches on its row's fallback without reading usage.");
+    expect(fallback).toContain("This is how you keep a run off an account you want to spare");
+    expect(guideModels).toContain("kiln model-defaults fallback --for-everything --prd <PRD-path>");
+    expect(guideModels).toContain("`--on` and `--off` still work and mean `--at-threshold` and `--never`");
+  });
+
+  it("say that the preflight and the pull request session each have a row of their own, and the commands that change them (AC-SPLIT-04)", () => {
+    expect(choosing).toContain("The preflight has a row of its own, **Preflight**");
+    expect(choosing).toContain("The pull request session, and the merge and push sessions after delivery, which can mean resolving merge conflicts, have theirs, **Pull request**.");
+    expect(choosing).toContain("| Preflight | Claude Code · Opus · medium | Codex · GPT Sol · medium |");
+    expect(choosing).toContain("| Pull request, and the merge and push sessions after delivery | Claude Code · Opus · high | Codex · GPT Sol · high |");
+    expect(choosing).not.toContain("Preflight and pull request");
+    expect(choosing).toContain("**Change** on the Preflight row changes its Preflight choice, and **Change** on the pull request row its Pull request choice.");
+    expect(guideModels).toContain("kiln model-defaults set --row pull-request");
+    expect(guideModels).toContain("its Preflight choice (`--preflight`), or its Pull request choice (`--pull-request`)");
+    expect(guideModels).toContain("`--preflight-pr`, from before the preflight and the pull request had a row each, is refused.");
+    expect(guideModels).toContain("for the `demanding`, `standard`, `mechanical`, `audits`, `preflight`, `pull-request`, `requirements` or `refining-design` row; `preflight` covers the preflight, and `pull-request` the pull request session and the merge and push sessions after delivery. `preflight-pr`, the row they replaced, is refused.");
+    expect(guideModels).not.toContain("`preflight-pr` covers");
+    expect(guideModels).toContain("returns the mode, the eight rows,");
+  });
+
+  it("say a change is saved for every PRD or for one PRD, in the browser and from a terminal", () => {
+    expect(choosing).toContain("chooses between **Every PRD on this computer** and **This PRD only**, the PRD you opened the page from");
+    expect(choosing).toContain("**Use my defaults here** returns it at once");
+    expect(guideModels).toContain("without `--prd`, Model defaults, as **Every PRD on this computer** does on the page; with `--prd <PRD-path>`, that PRD only, as **This PRD only** does");
+    expect(guideModels).toContain("kiln model-defaults use-defaults --prd <PRD-path>");
+  });
+
+  // Kiln Accounts and Usage AC-GUIDE-01, AC-NAME-01.
+  it("describe the Accounts card, each agent's threshold and where settings are changed, under the name Model for each kind of work", () => {
+    const accounts = subsection("The Accounts card");
+    // The card, and what an account the run doesn't use shows.
+    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools.");
+    for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
+    expect(accounts).toContain("An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full.");
+    expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
+    expect(accounts).toContain("**Refresh** in the card's heading rereads every account's sign-in, usage and billing");
+    expect(guideModels).toContain("`kiln account <PRD-path>` reports the run's accounts.");
+    expect(guideModels).toContain("lists every signed-in account as the Accounts card shows it");
+    // Each agent has its own threshold, set in the browser and from a terminal.
+    expect(fallback).toContain("Each agent has its own threshold, a whole-number percent of a limit from 1 to 100, 95 until you change it.");
+    expect(fallback).toContain("The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
+    expect(fallback).toContain("measures each choice against its own agent's threshold");
+    expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
+    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor>` only that agent's");
+    // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
+    expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
+    expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");
+    expect(choosing).toContain("When a PRD's settings come to match your defaults it follows them again by itself");
+    expect(guideModels).toContain("they are removed and the PRD follows the defaults again");
+    expect(guideModels).toContain("`mode` chooses the model for each kind of work (`--each-kind-of-work`; `--recommended`, its earlier spelling, still works)");
+    // The old name, the Save button and the switch on a PRD's page are gone from both.
+    for (const text of [readme, guide]) {
+      expect(text).not.toMatch(/recommended model for each phase/i);
+      expect(text).not.toMatch(/press \*\*Save\*\*|\*\*Discard\*\*|Models block|One model for this PRD|Audits line/);
+      // The reread controls the pages no longer have: the Accounts card's Refresh replaces them (AC-ACCT-06).
+      expect(text).not.toMatch(/recheck|refresh (codex|cursor|agent) information/i);
+    }
+    expect(readme).toContain("then press Refresh in the Accounts card |");
+    expect(guide).not.toContain("goes into both");
+  });
+});
+
+describe("the README's guide to the requirements stages (Kiln Requirements Stages AC-GUIDE-01)", () => {
+  it("says Kiln can start from source material, what it is and how to bring it in, where Kiln waits and stops, how to give feedback and how stage models are chosen", () => {
+    const source = section("Starting from source material");
+    expect(source).toContain("**Source material** is what a PRD is written from");
+    for (const kind of ["`source-material/<name>/<name>-brief.md`", "`source-material/<name>/<name>-requirements-intake.md`", "`docs/initiatives/<name>/<name>-initiative-prds.md`"]) expect(source).toContain(kind);
+    expect(source).toContain("**Bringing it in** is a conversation");
+    expect(source).toContain("**The early review**");
+    expect(source).toContain("**The final review**, always");
+    expect(source).toContain("only **Start the build** begins it");
+    expect(source).toContain("**Giving feedback.** Say it whenever it comes to mind");
+    expect(source).toContain("**A PRD started by hand** continues from where it stands.");
+    expect(section("Quick start")).toContain("kiln run source-material/<name>");
+    const models = readme.slice(readme.indexOf("### Choosing models"), readme.indexOf("### The usage fallback"));
+    expect(models).toContain("| Requirements stages, and the sessions that read the plan and apply feedback | Claude Code · Fable · high | Codex · GPT Astra · high |");
+    expect(models).toContain("| Refining the design | Claude Code · Opus · high | Codex · GPT Sol · extra high |");
+    expect(models).toContain("**Change one requirements stage.**");
+  });
+
+  it("no longer says Kiln starts only where planning ends, and the agent instructions no longer say it drives only the implementation half", () => {
+    expect(readme).not.toContain("starts where planning ends");
+    const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
+    expect(agents).not.toContain("drives the implementation half");
+    expect(agents).toContain("the requirements stages, then the implementation");
+  });
+});
+
+describe("the README's guide to the home screen (Kiln Home Status and Navigation AC-GUIDE-01)", () => {
+  const start = section("Quick start");
+
+  it("describes the groups in the order the home screen shows them", () => {
+    // The headings and their order are the home screen's own.
+    const groups = GROUPS.map(group => start.indexOf(`| **${GROUP_HEADINGS[group]}** |`));
+    expect(groups).toHaveLength(7);
+    expect(groups.every(at => at >= 0)).toBe(true);
+    expect(groups).toEqual([...groups].sort((a, b) => a - b));
+  });
+
+  it("says a run opens in the same tab with All work to return, and describes Set aside and Exit Kiln from the header", () => {
+    expect(start).toContain("**Open**, or **Review and start** on source material, shows the run in the same tab.");
+    expect(start).toContain("**All work** at the top of every page of the run returns to the home screen");
+    expect(start).toContain("**Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group");
+    expect(start).toContain("**Put back** returns it");
+    expect(start).toContain("**Exit Kiln** is in the header of every page.");
+    for (const choice of ["**Exit after the current step**", "**Exit now**", "**Keep Kiln open**"]) expect(start).toContain(choice);
+  });
+
+  it("no longer mentions Review and continue or the spending card", () => {
+    expect(readme).not.toContain("Review and continue");
+    expect(readme).not.toMatch(/spending card|Spending for this execution|Recheck spending|spending review/i);
+    // Nor a run opening in a Kiln or tab of its own.
+    expect(readme).not.toContain("in a Kiln of its own");
+  });
+});
+
+describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const cli = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const between = (text: string, from: string, to: RegExp) => {
+    const start = text.indexOf(from);
+    expect(start, from).toBeGreaterThanOrEqual(0);
+    const rest = text.slice(start + from.length);
+    const end = rest.search(to);
+    return flat(end < 0 ? rest : rest.slice(0, end));
+  };
+  const guides = {
+    readme: flat(section("Quick start")),
+    cli: between(cli, "\n## The home screen from a terminal\n", /\n## /),
+    // The entry shipped in 1.6.0, so it is read from that release's section, where it stays once later releases are prepared.
+    changelog: between(changelog, "\n## [1.6.0] - ", /\n## \[/),
+  };
+  const STAGES = ["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"];
+
+  it("the README leads each line with its next step, names the seven stages in order, says what More opens and links the pull request on a Finished line", () => {
+    const text = guides.readme;
+    expect(text).toContain("Each unfinished line leads with its next step: the skill the next session runs and the step in plain words");
+    expect(text).toContain("a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between");
+    expect(text).toContain("**More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed");
+    expect(text).toContain("A Finished line instead says how it was built and links the pull request");
+  });
+
+  it("the command-line guide gives each line's next_step, its track by the seven stages in order, what More shows, and a Finished line's pull request with its url", () => {
+    const text = guides.cli;
+    expect(text).toContain("`next_step` (its lead, the skill where it has one, the step in plain words");
+    expect(text).toContain(`\`track\` (the seven stages in order: ${STAGES.slice(0, -1).join(", ")} and Merge`);
+    expect(text).toContain("**More** shows the rest with the line's branch, its documents folder and when it last changed");
+    expect(text).toContain("`finished` on a Finished line (how it was built and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
+  });
+
+  it("the changelog's 1.6.0 entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
+    const text = guides.changelog;
+    expect(text).toContain("Each unfinished line leads with its next step");
+    expect(text).toContain("a track runs from Source material to Merge, with PRD, Technical design, Review & plan, Build and Audits between");
+    expect(text).toContain("with More to read the rest and see the line's branch, documents folder and last change");
+    expect(text).toContain("links the pull request that brought it there");
+  });
+
+  it("none still describes the line as it was: five steps, the old stage names, or a sentence", () => {
+    for (const [name, text] of Object.entries(guides)) {
+      expect(text, name).not.toMatch(/five[- ]step|\bsentence\b/i);
+      expect(text, name).not.toMatch(/\bSource, PRD, Design, Plan\b/);
+    }
+  });
+});
+
+describe("the guides to a source-material folder Kiln can't start from (Kiln Home Unrecognized Source Folders AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  // The entry shipped in 1.6.0, so it is read from that release's section, where it stays once later releases are prepared.
+  const released = flat(changelog.slice(changelog.indexOf("\n## [1.6.0] - "), changelog.indexOf("\n## [", changelog.indexOf("\n## [1.6.0] - ") + 1)));
+
+  it("the README lists such a folder under Not ready yet with See what to fix, leaves only feedback off, and no longer says other folders are not listed", () => {
+    const text = flat(section("Starting from source material"));
+    expect(text).toContain("A folder under `source-material/` holding neither a brief nor an intake record by those names, and not feedback, is listed under **Not ready yet** with **See what to fix**");
+    expect(text).toContain("Feedback folders, such as `source-material/acme-feedback-2026-11-03/`, `source-material/discovery-findings-2026-12-04/` or a folder a document under `docs/` names, are not listed.");
+    expect(flat(readme)).not.toMatch(/Other folders under `source-material\/`[^.]*are not listed/);
+  });
+
+  it("the command-line guide gives the line under not_ready with track null, and the changelog's 1.6.0 entry describes the line and its panel", () => {
+    expect(cli).toContain("is listed under `not_ready` with its `summary`");
+    expect(cli).toContain("and `track` set to `null`");
+    expect(released).toContain("under Not ready yet instead of skipping it");
+    expect(released).toContain("**See what to fix** opens a panel under it with the folder's files");
+    expect(released).toContain("Feedback folders stay off the home screen, and **Bring in something new** now says so.");
+  });
+});
+
+describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  // The entry shipped in 1.6.0, so it is read from that release's section, where it stays once later releases are prepared.
+  const changelog = flat(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split("\n## [1.6.0] - ")[1]!.split(/\n## \[/)[0]!);
+  const guides = { readme: flat(section("Quick start")), changelog };
+
+  // Catches a guide that leaves out which groups have the button, what the panel says, or what the prompt asks of an agent.
+  it("each says which groups have the button, what the panel says, and what the prompt asks an agent to do", () => {
+    for (const [name, text] of Object.entries(guides)) {
+      expect(text, name).toContain("**Why is this here?**");
+      expect(text, name).toMatch(/under Idle, Ready to start and Not ready yet/);
+      expect(text, name).toMatch(/says why (?:the line is|Kiln put it) in that group, lists the facts Kiln read for it/);
+      expect(text, name).toMatch(/the documents, the git history and every branch/);
+      expect(text, name).toMatch(/where the work really stands/);
+      expect(text, name).toMatch(/changing nothing until you agree/);
+    }
   });
 });

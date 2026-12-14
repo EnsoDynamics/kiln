@@ -86,6 +86,8 @@ describe("a schema 1 record read by this Kiln", () => {
     // retained usage stale. Only the read started after both is fresh.
     await engine.refreshAgents();
     await engine.refreshBilling();
+    const migrated = buildSnapshot(engine).needsYou!;
+    expect(migrated.terminalSpendingReason).toBeUndefined();
     await engine.refreshAgents();
     // The next kiln run checks the stop again, reading its commits from Git, as v1 does.
     expect(await engine.decide()).toEqual({ kind: "needs_you", phaseKey: "1", again: true });
@@ -102,8 +104,11 @@ describe("a schema 1 record read by this Kiln", () => {
     const advanceWaiting = (earlier: Timing, later: Timing): Timing => ({ ...earlier, asOf: later.asOf, waitingMs: earlier.waitingMs + Date.parse(later.asOf) - Date.parse(earlier.asOf) });
     expect(after).toEqual({
       ...before,
-      // Each agent's account and billing are read afresh after the restart.
+      // Each agent's account and billing are read afresh after the restart, and the cards with them,
+      // the Accounts card included (Kiln Accounts and Usage, the snapshot's accounts).
       agents: after.agents,
+      billingCards: after.billingCards,
+      accounts: after.accounts,
       // Schema 1–4 deliberately receive revision-0 restricted authority. The new grant
       // control must use that revision without changing the historical execution view.
       developmentDelivery: after.developmentDelivery,
@@ -135,7 +140,7 @@ describe("a schema 1 record read by this Kiln", () => {
     // activity was recorded. The live run read the clock for each separately, so the two can be a millisecond apart.
     const pullRequestActivity = harness.engine.record.activities!.find(activity => activity.kind === "final_delivery")!;
     const auditLoops = { ...before.auditLoops!, frozen: { ...before.auditLoops!.frozen!, at: pullRequestActivity.createdAt } };
-    expect(buildSnapshot(engine)).toEqual({ ...before, auditLoops, agents: buildSnapshot(engine).agents, auditHistoryUnavailable: true });
+    expect(buildSnapshot(engine)).toEqual({ ...before, auditLoops, agents: buildSnapshot(engine).agents, billingCards: buildSnapshot(engine).billingCards, accounts: buildSnapshot(engine).accounts, auditHistoryUnavailable: true });
     expect(buildSnapshot(engine).pullRequests).toEqual([expect.objectContaining({ repository: "acme-shop", number: 218 })]);
     // Written as schema 3, through schema 2, at its next write (usage-limit recovery, Data Models).
     expect(await engine.changeSettings({ keepAwake: !engine.record.settings.keepAwake })).toMatchObject({ ok: true });
