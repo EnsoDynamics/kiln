@@ -101,6 +101,7 @@ it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("re
       late.stdin!.end(); await lateExit;
     }
     await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+    { const snap = buildSnapshot(h.engine); const session = h.engine.latestSession(target.phaseKey ?? "1"); console.log("DIAG owned", JSON.stringify({ needsYou: snap.needsYou, takeover: h.engine.record.liveControl?.takeover, billingTarget: session ? h.engine.billing.forTarget(h.engine.resumeBillingTarget(session)) : null, reopen: session ? h.engine.reopenCheck(session) : null }, null, 1)); }
     expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(target.providerSessionId);
   } finally {
     identityReleased = true; releaseIdentity(); vi.restoreAllMocks(); await scanner?.close(); parent.stdin.end(); writeFileSync(endA, "cleanup"); writeFileSync(endB, "cleanup"); writeFileSync(release, "cleanup"); await parentExit; late?.stdin?.end(); await lateExit; await h.cleanup();

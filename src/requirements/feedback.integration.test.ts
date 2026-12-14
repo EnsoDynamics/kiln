@@ -457,7 +457,7 @@ it.skipIf(process.platform !== "darwin")("delivers a short message live to the r
   expect(buildSnapshot(h.engine).requirements?.feedbackTo).toBe("running_session");
   // Over 4,000 characters: never delivered live; it waits.
   const long = "Reply: " + "z".repeat(4100);
-  expect((await post("feedback", { text: long })).status).toBe(202);
+  { const r = await post("feedback", { text: long }); console.log("DIAG feedback long", r.status, JSON.stringify(r.body), JSON.stringify({ open: h.engine.requirementsOpen, live: h.engine.feedbackGoesLive(), stop: buildSnapshot(h.engine).needsYou, stage: buildSnapshot(h.engine).requirements?.feedbackTo })); expect(r.status).toBe(202); }
   expect(feedback()[0]).toMatchObject({ id: "m-1", state: "waiting" });
   // Message Claude aimed at the requirements session joins the same list and is delivered at once.
   const target = h.engine.liveTarget()!;

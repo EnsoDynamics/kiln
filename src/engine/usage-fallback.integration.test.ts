@@ -812,6 +812,7 @@ describe("ordered dispatch through Start", () => {
     writeSessionRecord(h.stateDirectory, session);
     writePrdRecord(h.stateDirectory, h.engine.record);
     const restored = h.reopenFromDisk();
+    console.log("DIAG run", JSON.stringify({ run: restored.latestSession("1")?.runs[0] }, null, 1));
     const start = await restored.readStart("1");
     expect(start, restored.unknownStarts.get("1")).toBe(process.platform === "win32" ? "unknown" : "started");
     if (process.platform !== "win32") {
