@@ -133,7 +133,8 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.full == 'true'
     runs-on: macos-latest
-    timeout-minutes: 40
+    # The Cursor tests that need tmux make each macOS shard run close to 40 minutes.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

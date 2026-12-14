@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { EventEmitter } from "node:events";
@@ -343,6 +343,10 @@ it("shows the planned Preflight row just above the build on the requirements pla
   const root = h.sandbox.root;
   Object.assign(h.tools, { cursor: installCursorPicker(join(root, "bin")) });
   Object.assign(h.env, { PATH: join(root, "bin") + delimiter + h.env.PATH, KILN_CURSOR_TEST_ROOT: root, KILN_CURSOR_FIXTURE: "personal", KILN_CURSOR_FIXTURE_COMPOSER: "1" });
+  // Cursor finds the method's skills under HOME, so the sandbox's own skills stand in for the person's, as configureCursorOnly
+  // does: a machine with the Enso Method installed would otherwise pass this on its real skills, and a clean one fail.
+  h.env.HOME = root;
+  symlinkSync(h.env.CLAUDE_CONFIG_DIR!, join(root, ".claude"));
   const composer = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } } } as const;
   writeSettings(h.env, { rows: { demanding: composer, standard: composer, mechanical: composer } });
   h.reopenFromDisk();

@@ -68,6 +68,8 @@ export interface HeadlessChrome {
 export async function launchChrome(): Promise<HeadlessChrome> {
   const profile = mkdtempSync(join(tmpdir(), "kiln-chrome-"));
   const child: ChildProcess = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars", "--force-color-profile=srgb",
+    // This disposable macOS test profile must not access the user’s login keychain.
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
     // A page nobody looks at is otherwise treated as backgrounded: its timers and renderer are
     // throttled, which stalled pages and Browser.close on busy macOS runners.
     "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
