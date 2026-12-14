@@ -39,13 +39,14 @@ test('workflow policy keeps development cheap and gates release jobs and the exa
   const developmentPackage = ci.jobs.build.steps.find(step => step.run === 'npm run test:package');
   assert.ok(ci.jobs.build.steps.some(step => step.run === 'npm run verify:development' && !step.if), 'every build runs everything but the integration suite');
   assert.ok(developmentPackage);
-  for (const [name, runner, full] of [['integration', 'ubuntu-latest', 'false'], ['macos-integration', 'macos-latest', 'true']]) {
+  // Ubuntu cuts the suite in four; macOS, slower and the only runner for the Cursor tests that need tmux, in eight.
+  for (const [name, runner, full, count] of [['integration', 'ubuntu-latest', 'false', 4], ['macos-integration', 'macos-latest', 'true', 8]]) {
     const job = ci.jobs[name];
     assert.equal(job['runs-on'], runner);
     assert.equal(evaluate(job.if, { needs: { preflight: { outputs: { full } } } }), true, 'development runs the integration suite on Ubuntu; main keeps it on macOS');
-    assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
+    assert.deepEqual(job.strategy.matrix.shard, Array.from({ length: count }, (_, i) => i + 1));
     assert.equal(job.strategy['fail-fast'], false);
-    assert.ok(job.steps.some(step => step.run === 'npm run test:integration -- --shard=${{ matrix.shard }}/4'), 'the shards together run every integration file');
+    assert.ok(job.steps.some(step => step.run === `npm run test:integration -- --shard=\${{ matrix.shard }}/${count}`), 'the shards together run every integration file');
   }
   for (const full of ['false', 'true']) {
     const context = { needs: { preflight: { outputs: { full } } } };
