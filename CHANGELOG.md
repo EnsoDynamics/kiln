@@ -12,6 +12,18 @@ section to the new version.
 
 ## [Unreleased]
 
+### Highlights
+
+- Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
+  because its CI took longer than 30 minutes.
+
+### Changed
+
+- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
+  the local tests while the pull request's checks run, instead of one after the other. It waits
+  for the required checks for as long as they run, and stops only when one fails, when none has
+  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
+
 ## [1.6.0] - 2026-12-13
 
 ### Highlights

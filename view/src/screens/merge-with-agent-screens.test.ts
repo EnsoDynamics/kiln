@@ -16,7 +16,7 @@ import type { PhaseView } from "../../../src/engine/snapshot.js";
 import type { ChoiceView, FallbackView } from "../../../src/engine/activity-models.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const NOTE = "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.";
+const NOTE = "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.";
 function finished(after: Partial<AfterDeliveryView>, rows?: AfterDeliveryView["pullRequests"]): Snapshot {
   const snapshot = completeSnapshot();
   snapshot.afterDelivery = { pullRequests: rows ?? [{ repository: "acme-shop", number: 218, state: "open", conflicts: true, readAt: "2026-10-17T19:00:00Z" }], waiting: true, offer: { kind: "offered", available: true, note: NOTE }, ...after };
@@ -282,7 +282,7 @@ describe("the check's answer and the header after delivery", () => {
 // Test audit of Kiln After Delivery: a delivery of two pull requests, one merged and one open; another
 // agent's press; the header while a closed reading meets a merge activity; a hand merge with no summary.
 describe("a delivery of several pull requests and the merge's other faces (AC-MERGE-01, AC-MERGE-04, AC-MERGE-07)", () => {
-  const PARTLY = "acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.";
+  const PARTLY = "acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.";
   const MERGED_AT = "2026-10-17T19:18:00Z";
   function twoPulls(after: Partial<AfterDeliveryView>, api: AfterDeliveryView["pullRequests"][number], shop: AfterDeliveryView["pullRequests"][number]): Snapshot {
     const snapshot = finished(after, [shop, api]);
