@@ -14,7 +14,7 @@ const joined = (items: string[]) => items.length <= 1 ? items.join("") : items.l
  * CI or deployment, and, with more than one pull request, any order the descriptions state.
  *
  *   mergeNote({ agent: "Claude Code", multi: false, toMerge: [{ repository: "acme-shop", number: 218, base: "develop", ordered: false }], merged: [] })
- *   // "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub."
+ *   // "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub."
  */
 export function mergeNote(input: { agent: string; multi: boolean; toMerge: MergeNoteRow[]; merged: { repository: string; number: number }[] }): string {
   const { agent, multi, toMerge, merged } = input;
@@ -22,12 +22,12 @@ export function mergeNote(input: { agent: string; multi: boolean; toMerge: Merge
   const lead = merged.length ? `${joined(merged.map(row => `${row.repository} #${row.number}`)).replace(" first and then ", " and ")} ${merged.length === 1 ? "is" : "are"} already merged, so Merge with ${agent} merges only ${joined(toMerge.map(row => name(row, true))).replace(" first and then ", " and ")}. It starts one more session in this PRD’s ${place}` : `Merge with ${agent} starts one more session in this PRD’s ${place}`;
   if (toMerge.length === 1) {
     const [only] = toMerge as [MergeNoteRow];
-    return `${lead}. It brings ${only.base} into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges ${name(only, multi)} into ${only.base}. Merging into ${only.base} may start its CI or deployment.${merged.length ? "" : " To review it yourself first, open it on GitHub."}`;
+    return `${lead}. It brings ${only.base} into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges ${name(only, multi)} into ${only.base}. Merging into ${only.base} may start its CI or deployment.${merged.length ? "" : " To review it yourself first, open it on GitHub."}`;
   }
   const bases = [...new Set(toMerge.map(row => row.base))];
   const base = bases.length === 1 ? bases[0]! : "each base branch";
   const order = toMerge.every(row => row.ordered) ? `It merges ${joined(toMerge.map(row => name(row, true)))}, the order the pull requests state` : `It merges ${toMerge.map(row => name(row, true)).join(", ").replace(/, ([^,]*)$/, " and $1")}, following any order their descriptions state`;
-  return `${lead}. ${order}, bringing ${base} into each branch, resolving any conflicts, running the tests and waiting for the required checks before each merge. If one can’t be merged, it stops there and leaves the ${toMerge.length === 2 ? "other" : "rest"} open. Each merge into ${base} may start that repository’s CI or deployment.`;
+  return `${lead}. ${order}, bringing ${base} into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the ${toMerge.length === 2 ? "other" : "rest"} open. Each merge into ${base} may start that repository’s CI or deployment.`;
 }
 
 /**
