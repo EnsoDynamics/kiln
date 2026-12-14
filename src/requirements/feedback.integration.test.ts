@@ -453,7 +453,9 @@ it.skipIf(process.platform !== "darwin")("delivers a short message live to the r
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
   const post = await serve();
   expect(await h.engine.start()).toMatchObject({ ok: true });
-  await waitFor(() => h.engine.feedbackGoesLive());
+  // The stage takes live feedback once Kiln has finished applying the instruction that launched it; on a slow machine that
+  // finishes after the stage goes live, and feedback sent before then is refused as busy.
+  await waitFor(() => h.engine.feedbackGoesLive() && !h.engine.commands.busy);
   expect(buildSnapshot(h.engine).requirements?.feedbackTo).toBe("running_session");
   // Over 4,000 characters: never delivered live; it waits.
   const long = "Reply: " + "z".repeat(4100);
@@ -649,7 +651,8 @@ it.skipIf(process.platform !== "darwin")("sends a delivered message the session 
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
   const post = await serve();
   expect(await h.engine.start()).toMatchObject({ ok: true });
-  await waitFor(() => h.engine.feedbackGoesLive());
+  // As above: feedback sent while Kiln still applies the launch's instruction is refused as busy.
+  await waitFor(() => h.engine.feedbackGoesLive() && !h.engine.commands.busy);
   expect((await post("feedback", { text: "Boxes can be empty." })).body.outcome).toBe("feedback_delivered");
   await h.engine.settled();
   // AC-TALK-02: never shown as read, waiting again with no delivery hold, while the stage waits at Needs you.

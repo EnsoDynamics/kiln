@@ -9,6 +9,7 @@ import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { claudeAttemptSettled } from "../session/claude-session.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
@@ -805,6 +806,9 @@ describe("ordered dispatch through Start", () => {
     const session = h.engine.latestSession("1")!;
     const run = session.runs[0]!;
     expect(run.pid).toBeGreaterThan(0);
+    // The crash below happens after the child exited, so wait until its live gate has let go of its processes, which on a
+    // slow machine comes after the run settles.
+    await waitFor(() => claudeAttemptSettled(h.engine.latestSession("1")!.runs[0]!));
     // The child exited and kept its transcript. Restore only the local facts that a crash would lose.
     delete run.endedAt;
     delete session.firstResponseAt;
