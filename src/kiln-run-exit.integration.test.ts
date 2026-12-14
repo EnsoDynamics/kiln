@@ -71,6 +71,17 @@ async function cli(h: Harness, args: string[]) {
 }
 
 /** What Exit must leave as it was: refs, worktrees, every status, and the saved record. */
+/**
+ * Waits until what `kept` reads has held still for three seconds. kiln run reads the accounts as it opens and saves the
+ * reading when it lands, which on a slow machine is after the page is ready, so a snapshot taken at once could
+ * credit that save to the exit.
+ */
+async function settledKept(h: Harness): Promise<string> {
+  let last = kept(h); let since = Date.now();
+  await waitFor(() => { const now = kept(h); if (now !== last) { last = now; since = Date.now(); } return Date.now() - since >= 3000; }, 30_000);
+  return last;
+}
+
 const kept = (h: Harness) => [
   git(h.sandbox, h.repository, "show-ref"), git(h.sandbox, h.repository, "worktree", "list", "--porcelain"),
   git(h.sandbox, h.repository, "status", "--porcelain"), git(h.sandbox, h.origin, "show-ref"),
@@ -91,7 +102,7 @@ it("Exit Kiln in the finished page's header opens the run's exit page, whose Exi
       await page.evaluate(`document.querySelector("[data-exit-kiln]").click()`);
       await page.waitFor(`location.pathname.endsWith("/exit") && Boolean(document.querySelector('[data-mode="nothing_working"]:not([disabled])'))`, 15_000);
       expect(await page.evaluate<string>(text)).toContain("Keep Kiln open");
-      const before = kept(h);
+      const before = await settledKept(h);
       await page.evaluate(`document.querySelector('[data-mode="nothing_working"]').click()`);
       await page.waitFor(`${text}.includes("Customer returns has exited.")`, 15_000);
       const shown = await page.evaluate<string>(text);
@@ -124,7 +135,7 @@ it("kiln exit ends kiln run from the command line, with the same end", { timeout
     expect(exit).toMatchObject({ available: true });
     const stale = await cli(h, ["exit", "--only-if-status-matches", "stale:token", "--command-id", "bot-exit-stale"]);
     expect(stale.code).toBe(3);
-    const before = kept(h);
+    const before = await settledKept(h);
     const answer = await cli(h, ["exit", "--only-if-status-matches", String(status.body.status_token), "--command-id", "bot-exit"]);
     expect(answer.code, answer.error).toBe(0);
     // The answer is the accepted receipt; it completes before Kiln ends (read below with command-status).
