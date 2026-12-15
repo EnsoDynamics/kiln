@@ -1,4 +1,4 @@
-# Brief: Kiln home, find your work
+# Brief: Kiln home, find your work and where Kiln is running
 
 Source material for a PRD. Nothing here is a requirement until the PRD states it.
 
@@ -6,6 +6,8 @@ Source material for a PRD. Nothing here is a requirement until the PRD states it
 **Prototype:** [kiln-home-find-your-work-prototype.html](kiln-home-find-your-work-prototype.html) (mock data only). It opens by playing the reading of the folder; add `#reading` to the address to hold it part way through, or `#read` to open it with everything read. Its Claude Design sources are in `design-canvas-sources/`. It shows what to build; its data and wording are placeholders.
 
 The owner on the board, 2026-12-15: "I think it looks good now. The UI part looks good anyway." And then: "let's write this up now", with the prototype brought into the repository "so that we can proceed to build it from there."
+
+This brief has two parts, built as one change. The first is the list on the home page, which the prototype shows. The second is knowing where Kiln is running, under "Second part: where Kiln is running"; it has no screens.
 
 ## Why This, Why Now (required)
 
@@ -56,6 +58,58 @@ Two parts of the board are Claude's proposals. Each was named to the owner as an
 - **Ready to start and Not ready yet lines have no track.** Every one showed the same empty track, which was most of that group's height. They keep the one line saying what the next session runs. This reverses "a track on every line" from Kiln Home Next Step for these two groups.
 - **The top of the page is shorter.** The paragraph under the heading is gone, the two "Reading …" lines are folded into the progress line, and the repositories with nothing in them are one line, "Nothing in 8 others", with Show.
 
+## Second part: where Kiln is running
+
+There are no screens for this part. It came out of the same conversation on 2026-12-15 between Kiln's product owner and Claude. Everything quoted is the owner's, as typed or dictated, with only obvious dictation errors fixed. Everything else is labelled.
+
+### Kiln's product owner, 2026-12-15: the concern
+
+> "The other thing that I'm often confused about now is that it used to be, when I used the kiln run command, that if I used that, that was an instance running. If I killed it, it was only related to that one. Now that we just start kiln in some directory and I can launch multiple things from it, it's sort of like it's still running somewhere, but I often don't really know where it's running anymore. Even as the creator of this thing, I still don't even exactly know what's going on."
+
+> "I think that it will have one homepage per directory that you started in, and I'm not even totally sure about that. That means if I start kiln from a different directory, I could have two home screen kiln instances running at the same time. If I actually click Review and Start, does that launch another process, or only once I click Start, the build? Meaning, if I killed the original kiln that was just the homepage, the other build would continue to run, or would that wind up getting killed too?"
+
+> "Right? You can probably start to see why I'm a little bit concerned about this, because now, if I have some kiln running somewhere and one of the 100 terminal windows that I have open at any given point (and I don't know where it's at), it's like a whole bunch of things could sort of be dependent on that. I'm not really sure what to do about that at all. I just feel some discomfort with it."
+
+They asked for a recommendation.
+
+### How it works today
+
+Claude's reading of the code on 2026-12-15 (`src/home/home.ts`, `src/home/hand-over.ts`, `src/control/private-state.ts`), not the owner's words. It answers the owner's questions above.
+
+- There is one home screen per folder or repository `kiln` is started in. Two folders means two home screens running at once. Running `kiln` again in the same one does not start a second: the same version of Kiln says which terminal and process already has it, and a newer version takes the home screen over (Kiln One Home Screen).
+- Review and start, or Open, launches a separate Kiln process for that item. Start then runs the build inside that process.
+- Ctrl-C in the home screen's terminal, or closing that terminal, stops every build that home screen launched, at once and without asking. A crash or a hard kill leaves them running, and so does a takeover by a newer Kiln: the builds the old home screen started carry on.
+- A build started with `kiln run` in its own terminal is not affected by any home screen.
+- `kiln status` lists builds and leaves home screens out.
+- The home page does not say which terminal it runs in. Kiln does not set its terminal's title. The only name it has for its terminal is a device name such as `ttys012`.
+- Exit Kiln on the home page stops the home screen and what it launched from the browser.
+
+### Kiln's product owner, 2026-12-15: on letting builds outlive the terminal
+
+Claude first recommended that closing the terminal should no longer stop builds. The owner turned that down:
+
+> "your whole thing about closing the terminal no longer stops builds. I'm actually slightly concerned about that. That makes me feel like you're doing some sort of nohup thing, where we're launching it in the background, I'm not sure that that makes me more comfortable. It's just one of many terminal windows that I probably have open somewhere, and I'm just not clear where it is."
+
+Claude's revised recommendation, which the owner accepted below, therefore keeps today's rule: the terminal `kiln` was run in is Kiln, and closing it stops what it started. Nothing is moved into the background.
+
+### What the owner agreed to
+
+Claude's revised recommendation, in Claude's wording. The owner's answer to it: "Okay, that sounds good. I'm good with your revised recommendations, so let's write this up now." Option chosen, wording not theirs.
+
+1. **Kiln names its terminal tab.** The tab title reads something like "Kiln · {folder} · 2 building", so it stands out among many open terminals.
+2. **Ctrl-C asks first when builds are running.** It lists what would stop and needs a second Ctrl-C.
+3. **`kiln status` lists home screens.** From any terminal it shows each one's folder, when it started and what it is building.
+4. **The home page says where it runs from.** It shows the folder and the start time, next to Exit Kiln.
+
+Said with the recommendation, also Claude's:
+
+- Kiln cannot ask anything when a terminal window is closed outright. Most terminal apps warn before closing a tab with a program running; this was not checked for the owner's terminal.
+- The wording of the tab title, of the Ctrl-C question and of the new `kiln status` lines is not settled.
+
+### What it is not
+
+No background or `nohup` style running: the owner's concern, quoted above. No change to what closing the terminal does: part of Claude's revised recommendation, which the owner accepted.
+
 ## How It Should Work and Feel
 
 The owner asked that the screen keep Kiln's overall look and feel, and added: "If there's something to improve the UI/UX of it, I would definitely consider doing that."
@@ -66,13 +120,13 @@ Not discussed.
 
 ## What It Is Not
 
-Not discussed.
+For the list on the home page: not discussed. For where Kiln is running: under "What it is not" in the second part.
 
 ## Approach
 
 Claude's read, from the approved prototype: rework the existing home screen in place, with the same groups, lines, buttons and flows.
 
-The owner raised a second concern in the same conversation, not knowing where Kiln is running, and left it to Claude whether it belongs in this change: "There's something that is kind of separate from it, but if we're going to do all this, it may or may not be good to group in the same change period. I'll let you ultimately make that decision or recommendation anyway later." Claude's decision: it is its own change, with its own brief in `source-material/kiln-where-kiln-is-running/`.
+The owner raised a second concern in the same conversation, not knowing where Kiln is running, and left it to Claude whether it belongs in this change: "There's something that is kind of separate from it, but if we're going to do all this, it may or may not be good to group in the same change period. I'll let you ultimately make that decision or recommendation anyway later." Claude first brought it in as a brief of its own. The owner, on seeing two lines on the home page: "well i'd have to run all of these skills twice, but you tell me, which way is better and why?" Claude's decision: one change with two parts. The second part is small, both parts change the home page, and one change is one PRD, one design and one build.
 
 ## What Good Looks Like (required)
 
@@ -86,6 +140,8 @@ None.
 
 ## What the Prototype Settles (required)
 
+The prototype covers the first part only. Nothing in the second part is drawn, including the folder and start time next to Exit Kiln.
+
 The whole home screen list is the design, to be built as drawn: the progress line, the search and its results, the repository chips with "Nothing in 8 others", the Recently changed rows, the full lines with their facts and next step, the lines without a track under Ready to start and Not ready yet, and the folded Finished and Set aside groups.
 
 Drawn only to show where the design sits, and not changed by it: the top bar, the line with the folder and its repositories, the heading and Bring in something new, the Needs you panel, the track itself, Why is this here?, Set aside with its Undo, and Put back.
@@ -96,7 +152,9 @@ The folder, repositories, work items, times, branches and counts are invented. T
 
 ## What It Touches
 
-Kiln's home screen (`view/src/screens/Home.svelte` and its line components). Claude's read, not confirmed: it changes a screen people already use, but only how the list is shown and searched, and nothing a run does depends on it. Every fact on a line is one the home screen already reads. The one thing it may not have today is how far the reading has got, as counts, for the progress line.
+The first part: Kiln's home screen (`view/src/screens/Home.svelte` and its line components). Claude's read, not confirmed: it changes a screen people already use, but only how the list is shown and searched, and nothing a run does depends on it. Every fact on a line is one the home screen already reads. The one thing it may not have today is how far the reading has got, as counts, for the progress line.
+
+The second part: how the home screen handles Ctrl-C (`src/home/home.ts`), the terminal tab title, `kiln status` (`src/control/private-state.ts`), and one line on the home page. Claude's read, not confirmed: the Ctrl-C change is the one that touches something people already run on, since it decides when running builds are stopped.
 
 ## People
 
